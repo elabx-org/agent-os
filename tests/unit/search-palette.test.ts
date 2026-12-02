@@ -253,8 +253,10 @@ test("Go to: places a query names, only with New look or Runs on", () => {
     rows.map((r) => resultKey(r)),
     ["place:runs"]
   );
-  // First in the palette's order
+  // After the sessions, so ↵ on a query still opens the top session
   const sections = { ...paletteSections(response, "all"), places: rows };
-  assert.equal(resultKey(paletteRows(sections)[0]), "place:runs");
+  const keys = paletteRows(sections).map((r) => resultKey(r));
+  assert.equal(keys[0], resultKey(sections.sessions[0]));
+  assert.equal(keys.indexOf("place:runs"), sections.sessions.length);
   assert.deepEqual(paletteSections(undefined, "all").places, []);
 });

@@ -270,9 +270,9 @@ function bootNext(
   stored: Record<string, string>,
   {
     width = 1400,
-    fine = true,
+    coarse = false,
     native = false,
-  }: { width?: number; fine?: boolean; native?: boolean } = {}
+  }: { width?: number; coarse?: boolean; native?: boolean } = {}
 ) {
   const attrs = new Map<string, string>();
   const g = globalThis as Record<string, unknown>;
@@ -291,7 +291,10 @@ function bootNext(
     },
   };
   g.innerWidth = width;
-  g.matchMedia = () => ({ matches: fine });
+  // Only "(pointer: coarse)" may decide, as densityFor does
+  g.matchMedia = (q: string) => ({
+    matches: q === "(pointer: coarse)" ? coarse : false,
+  });
   g.window = native ? { agentosNative: {} } : {};
   try {
     new Function(NEXT_BOOT_SCRIPT)();
@@ -307,14 +310,14 @@ describe("NEXT_BOOT_SCRIPT", () => {
     assert.deepEqual(bootNext({ [NEW_LOOK_STORAGE_KEY]: "0" }), {});
   });
 
-  test("with it: the new look, desk only for a wide window and a fine pointer", () => {
+  test("with it: the new look, desk for a wide window without a coarse pointer", () => {
     const on = { [NEW_LOOK_STORAGE_KEY]: "1" };
     assert.deepEqual(bootNext(on), {
       "data-look": "next",
       "data-density": "desk",
     });
     assert.equal(bootNext(on, { width: 390 })["data-density"], "touch");
-    assert.equal(bootNext(on, { fine: false })["data-density"], "touch");
+    assert.equal(bootNext(on, { coarse: true })["data-density"], "touch");
     assert.equal(bootNext(on, { native: true })["data-density"], "touch");
   });
 

@@ -217,12 +217,12 @@ function PaletteBody(props: SearchSurfaceProps) {
   const selected = Math.min(index, Math.max(0, rows.length - 1));
 
   const list: Section[] = [
-    { key: "places", label: "Go to", rows: sections.places },
     {
       key: "sessions",
       label: searching ? "Sessions" : "Recent sessions",
       rows: sections.sessions,
     },
+    { key: "places", label: "Go to", rows: sections.places },
     { key: "messages", label: "Messages", rows: sections.messages },
     {
       key: "actions",

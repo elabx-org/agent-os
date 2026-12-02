@@ -148,11 +148,14 @@ export function paletteSections(
   };
 }
 
-/** Every row in display order: what ↑/↓ move over and ↵ opens */
+/**
+ * Every row in display order: what ↑/↓ move over and ↵ opens. "Go to" comes
+ * after the sessions, so ↵ on a query still opens the top session as before
+ */
 export function paletteRows(sections: PaletteSections): SearchResult[] {
   return [
-    ...sections.places,
     ...sections.sessions,
+    ...sections.places,
     ...sections.messages,
     ...sections.actions,
     ...sections.files,

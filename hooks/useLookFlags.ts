@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { subscribeKey } from "valtio/utils";
 import { usePreference } from "@/data/preferences/queries";
 import { FLAGS_PREFERENCE_KEY, parseFlags, type Flags } from "@/lib/flag-names";
@@ -22,6 +22,16 @@ export function useLookFlags() {
     null
   );
   const { newLook, runs } = parseFlags(data);
+
+  // Until the flags arrive (or if they never do), the shell follows what the
+  // boot script decided, so the grey look and the new sidebar always come
+  // together and the old sidebar is never drawn first. Only ever turns it
+  // on: without the boot attribute nothing changes.
+  useLayoutEffect(() => {
+    if (document.documentElement.getAttribute("data-look") === "next") {
+      placesStore.newLook = true;
+    }
+  }, []);
 
   useEffect(() => {
     placesStore.runs = runs;

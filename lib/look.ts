@@ -212,8 +212,8 @@ export const NEW_LOOK_STORAGE_KEY = "agentos:new-look";
 /**
  * Before the first paint, Labs' New look: html[data-look="next"] and its
  * density, only where this device saw the flag on before. With no key it
- * does nothing. The density here is a first guess (a wide window with a fine
- * pointer, outside the iOS app); hooks/useLookFlags.ts corrects it from the
- * layout once it's known
+ * does nothing. The density here is a first guess by the same rule as
+ * densityFor (a wide window with no coarse pointer, outside the iOS app);
+ * hooks/useLookFlags.ts corrects it from the layout once it's known
  */
-export const NEXT_BOOT_SCRIPT = `(function(){try{if(localStorage.getItem("${NEW_LOOK_STORAGE_KEY}")!=="1")return;var d=document.documentElement;d.setAttribute("data-look","next");d.setAttribute("data-density",innerWidth>=768&&matchMedia("(pointer: fine)").matches&&!window.agentosNative?"desk":"touch")}catch(e){}})()`;
+export const NEXT_BOOT_SCRIPT = `(function(){try{if(localStorage.getItem("${NEW_LOOK_STORAGE_KEY}")!=="1")return;var d=document.documentElement;d.setAttribute("data-look","next");d.setAttribute("data-density",innerWidth>=768&&!matchMedia("(pointer: coarse)").matches&&!window.agentosNative?"desk":"touch")}catch(e){}})()`;
