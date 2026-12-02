@@ -36,6 +36,7 @@ static const char *const BUTTON_NAME[5] = {"", "home", "lock", "side", "siri"};
 
 // ---- gCtlQ state ----
 static bool c_down;               // a finger is down, as far as accepted messages go
+static bool c_refused;            // the last down was refused: its moves and up are dropped quietly
 static double c_lastTouchMs;
 static double c_tokens = SIM_INPUT_BURST, c_tokensAt;
 static double c_lastLimitErr = -1e9;
@@ -293,6 +294,10 @@ static void do_touch(uint32_t id, const uint8_t *b) {
     out_error(id, SIM_E_BAD_VALUE, SIM_T_TOUCH, "reserved must be 0");
     return;
   }
+  if (phase != SIM_TOUCH_DOWN && !c_down && c_refused) {
+    if (phase == SIM_TOUCH_UP) c_refused = false;
+    return;
+  }
   if (phase != SIM_TOUCH_DOWN && !c_down) {
     out_error(id, SIM_E_BAD_VALUE, SIM_T_TOUCH, "phase: a move or up needs a down first");
     return;
@@ -341,9 +346,11 @@ static void do_touch(uint32_t id, const uint8_t *b) {
   if (phase == SIM_TOUCH_DOWN) {
     if (atomic_load(&gQueued) >= SIM_HID_QUEUE_MAX || !take_token()) {
       limited(id, SIM_T_TOUCH);
+      c_refused = true;
       return;
     }
     c_down = true;
+    c_refused = false;
   } else {
     take_token();  // an up is always accepted, so a finger is never left down
     c_down = false;
