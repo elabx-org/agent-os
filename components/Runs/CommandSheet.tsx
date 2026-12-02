@@ -15,6 +15,7 @@ import { ShimmeringLoader } from "@/components/ui/skeleton";
 import { startCommand, useCommandTargets } from "@/data/commands";
 import { runKeys } from "@/data/runs";
 import { useViewport } from "@/hooks/useViewport";
+import { keepFromText } from "@/lib/commands/keep";
 import {
   LIMIT_CHOICES,
   canPick,
@@ -85,6 +86,7 @@ function CommandForm({
   const [code, setCode] = useState<string | null>(null);
   const [command, setCommand] = useState("");
   const [limit, setLimit] = useState(30);
+  const [keepText, setKeepText] = useState("");
   const [starting, setStarting] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
 
@@ -102,9 +104,15 @@ function CommandForm({
           ? `session:${sessions[0].id}`
           : "";
   const codeValue = code ?? fallbackCode;
-  const problem = formProblem({ target, code: codeValue, command });
+  const keepCheck = keepFromText(keepText);
+  const keepProblem = keepCheck.ok ? null : keepCheck.error;
+  const problem =
+    formProblem({ target, code: codeValue, command }) ?? keepProblem;
   // Said under the command once there is one: a greyed Start says nothing
-  const shownProblem = command.length > 0 ? problem : null;
+  const shownProblem =
+    command.length > 0
+      ? formProblem({ target, code: codeValue, command })
+      : null;
   const anyReady = targets.some(canPick);
 
   const start = async () => {
@@ -118,6 +126,9 @@ function CommandForm({
         command,
         limitMinutes: limit,
         code: pick,
+        ...(keepCheck.ok && keepCheck.paths.length
+          ? { keep: keepCheck.paths }
+          : {}),
       });
       await client.refetchQueries({ queryKey: runKeys.all });
       toast.success(`Started on ${target.name}`);
@@ -357,6 +368,43 @@ function CommandForm({
           It is stopped if it runs longer.
         </span>
       </fieldset>
+
+      <label className="flex min-w-0 flex-col gap-1.5">
+        <span className={LABEL}>Keep files (optional)</span>
+        <textarea
+          value={keepText}
+          onChange={(e) => setKeepText(e.target.value)}
+          rows={3}
+          placeholder="build/Feather.app"
+          autoCapitalize="off"
+          autoCorrect="off"
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={keepProblem ? true : undefined}
+          aria-describedby={keepProblem ? "keep-problem" : "keep-hint"}
+          className={cn(
+            "bg-nx-b1 border-border focus-visible:ring-ring nx-desk:rounded-[8px] field-sizing-content max-h-[calc(5lh+1rem)] min-h-[calc(3lh+1rem)] w-full min-w-0 resize-none rounded-xl border px-3 py-2 font-mono [overflow-wrap:anywhere] whitespace-pre-wrap focus-visible:ring-2 focus-visible:outline-none",
+            isTouch ? "text-[16px]" : "text-[13px]"
+          )}
+        />
+        {keepProblem ? (
+          <span
+            id="keep-problem"
+            role="status"
+            className="text-nx-warn nx-desk:text-[length:var(--nx-fs-sm)] text-[13px]"
+          >
+            {keepProblem}
+          </span>
+        ) : (
+          <span
+            id="keep-hint"
+            className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[13px]"
+          >
+            One per line. Up to 5 files or folders, relative to the code. They
+            stay on the machine for 14 days.
+          </span>
+        )}
+      </label>
 
       {refused && (
         <p role="alert" className="text-nx-bad text-[14px]">

@@ -56,7 +56,7 @@ export function RunRow({
   const kind = SOURCE_SHORT[run.source];
   const took = durationCell(run, now);
   const when = whenText(run.startedAt, now);
-  const label = `${run.title}, ${SOURCE_WORD[run.source]}, ${runStateWord(run.state)}, ${when}`;
+  const label = `${run.title}, ${SOURCE_WORD[run.source]}, ${runStateWord(run.state)}, ${run.where}, ${when}`;
   const title = (
     <span className="flex min-w-0 items-baseline gap-1.5">
       <span className="min-w-0 truncate font-medium">{run.title}</span>
@@ -84,6 +84,11 @@ export function RunRow({
         <span className="flex min-w-0 flex-[2.2] flex-col gap-0.5">
           {title}
           <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[length:max(0.85em,11px)]">
+            {/* Where it stands, the same words as its page */}
+            <span className="max-w-[60%] flex-none truncate" title={run.where}>
+              {run.where}
+            </span>
+            <span aria-hidden>·</span>
             {run.source === "command" && !run.startedBy ? (
               // The person started it themselves, not a chat
               <User aria-hidden className="h-3 w-3 flex-none" />
@@ -133,6 +138,9 @@ export function RunRow({
       <RunMark state={run.state} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         {title}
+        <span className="text-foreground/80 truncate text-[13px]">
+          {run.where}
+        </span>
         <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[13px]">
           <Machine aria-hidden className="h-3.5 w-3.5 flex-none" />
           <span className="truncate">{meta}</span>
