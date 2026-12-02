@@ -27,6 +27,8 @@ import type { SessionStatus } from "@/components/views/types";
 import type { BackgroundAgent } from "@/lib/claude-background";
 import type { Session } from "@/lib/db";
 import { cn } from "@/lib/utils";
+import { MarkedTitle, useRowMarks } from "@/components/Attention/RowMarks";
+import { attentionKey } from "@/data/attention";
 import { MachineTag } from "@/components/Machines/MachineTag";
 import { openOnMachine } from "@/components/Machines/useOtherMachinesNow";
 import {
@@ -106,6 +108,8 @@ export function NeedsSection({
   skipFirst,
   others = EMPTY_OTHERS,
 }: SectionProps & { skipFirst?: boolean }) {
+  // The owner's marks (the new look): unread rows say so
+  const marksFor = useRowMarks();
   const agents = now.blocked.flatMap((group) =>
     group.agents.map((agent) => ({ agent, projectName: group.projectName }))
   );
@@ -122,7 +126,14 @@ export function NeedsSection({
               key={session.id}
               session={session}
               pollMs={pollFor(i)}
-              title={displayTitle(session, now.titles).title}
+              title={
+                <MarkedTitle
+                  title={displayTitle(session, now.titles).title}
+                  mark={marksFor(attentionKey(session.id), {
+                    status: "waiting",
+                  })}
+                />
+              }
               selected={session.id === selectedId}
               onOpen={() => onOpenSession(session)}
             />
@@ -141,7 +152,17 @@ export function NeedsSection({
             <GroupRow
               key={`${item.tag.target}:${item.session.id}`}
               leading={<Avatar {...agentAvatar(item.session.agent_type)} />}
-              title={otherTitle(item)}
+              title={
+                <MarkedTitle
+                  title={otherTitle(item)}
+                  mark={marksFor(
+                    attentionKey(item.session.id, item.tag.target),
+                    {
+                      status: "waiting",
+                    }
+                  )}
+                />
+              }
               subtitle={joined(item.project, "Your turn")}
               trailing={<MachineTag tag={item.tag} />}
               onClick={() => openOther(item)}
@@ -252,7 +273,7 @@ function NeedsRow({
   onOpen,
 }: {
   session: Session;
-  title: string;
+  title: ReactNode;
   selected: boolean;
   pollMs?: number;
   onOpen: () => void;
@@ -380,6 +401,7 @@ export function WorkingSection({
 }: SectionProps) {
   const { working } = now;
   const { settle } = useSettle();
+  const marksFor = useRowMarks();
   if (now.workingCount + othersWorkingCount(others) === 0) return null;
 
   // A working row: ask first (its turn ends with the tmux window), then it
@@ -433,7 +455,14 @@ export function WorkingSection({
             >
               <WorkingSessionRow
                 session={session}
-                title={title}
+                title={
+                  <MarkedTitle
+                    title={title}
+                    mark={marksFor(attentionKey(session.id), {
+                      status: "running",
+                    })}
+                  />
+                }
                 {...row(
                   projectOf(projectNames, session),
                   now.moves[session.id] ??
@@ -555,7 +584,7 @@ function WorkingSessionRow({
   onSettle,
 }: {
   session: Session;
-  title: string;
+  title: ReactNode;
   subtitle: ReactNode;
   trailing?: ReactNode;
   chevron?: boolean;
@@ -648,6 +677,7 @@ export function DoneTodaySection({
   onOpenSession,
 }: Pick<SectionProps, "now" | "wide" | "onOpenSession">) {
   const [all, setAll] = useState(false);
+  const marksFor = useRowMarks();
   const done = now.doneToday;
   if (!wide || !done.length) return null;
 
@@ -673,7 +703,12 @@ export function DoneTodaySection({
             <GroupRow
               key={item.sessionId}
               leading={<Avatar {...agentAvatar(session?.agent_type)} />}
-              title={item.title}
+              title={
+                <MarkedTitle
+                  title={item.title}
+                  mark={marksFor(attentionKey(item.sessionId))}
+                />
+              }
               subtitle={
                 item.prNumber ? `PR #${item.prNumber} merged` : "Settled"
               }
@@ -699,6 +734,7 @@ export function QuietSection({
   /** This server's projects' last use, to place the other machines' */
   lastUsed?: ReadonlyMap<string, string>;
 }) {
+  const marksFor = useRowMarks();
   const projects = mergeQuiet(now.quiet, lastUsed, others.quiet).slice(
     0,
     QUIET_SHOWN
@@ -772,7 +808,12 @@ export function QuietSection({
                   className={handoff ? "opacity-60" : undefined}
                 />
               }
-              title={quietRow(displayTitle(session, now.titles).title)}
+              title={
+                <MarkedTitle
+                  title={quietRow(displayTitle(session, now.titles).title)}
+                  mark={marksFor(attentionKey(session.id))}
+                />
+              }
               subtitle={handoff ?? now.moves[session.id]}
               trailing={handoff ? STATE_WORD.paused : undefined}
               chevron
@@ -787,7 +828,12 @@ export function QuietSection({
             leading={
               <Avatar {...agentAvatar(item.session.agent_type)} size="sm" />
             }
-            title={quietRow(otherTitle(item))}
+            title={
+              <MarkedTitle
+                title={quietRow(otherTitle(item))}
+                mark={marksFor(attentionKey(item.session.id, item.tag.target))}
+              />
+            }
             trailing={<MachineTag tag={item.tag} />}
             chevron
             onClick={() => openOther(item)}

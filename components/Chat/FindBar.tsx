@@ -32,6 +32,20 @@ const MARK_NEAR = 40;
 const MARK_MAX = 400;
 const ALL = "agentos-find";
 const CURRENT = "agentos-find-current";
+/** The marks' look, with the bar (the CSS build doesn't read ::highlight) */
+const HIGHLIGHT_CSS = `
+html[data-look="next"] ::highlight(${ALL}) {
+  background-color: color-mix(in srgb, var(--nx-warn) 28%, transparent);
+  color: inherit;
+}
+html[data-look="next"] ::highlight(${CURRENT}) {
+  background-color: var(--nx-warn);
+  color: #111114;
+}
+@media (forced-colors: active) {
+  html[data-look="next"] ::highlight(${ALL}) { background-color: Mark; color: MarkText; }
+  html[data-look="next"] ::highlight(${CURRENT}) { background-color: Highlight; color: HighlightText; }
+}`;
 
 interface HighlightRegistry {
   set: (name: string, value: unknown) => void;
@@ -273,6 +287,7 @@ export function FindBar({
           : "mt-2 mr-4 ml-auto w-[320px] max-w-[calc(100%-2rem)] rounded-[var(--nx-card-radius)] px-1.5 py-1"
       )}
     >
+      <style>{HIGHLIGHT_CSS}</style>
       <div className="flex min-w-0 items-center gap-1">
         <input
           ref={inputRef}
