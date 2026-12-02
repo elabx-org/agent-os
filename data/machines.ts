@@ -39,6 +39,13 @@ export interface MachineView {
   usesHub?: boolean;
   /** It can ask this server at all (its version); null while offline */
   up?: boolean | null;
+  /**
+   * How it holds this server's identity (lib/link/hub-pin.ts); null while
+   * offline or when its version doesn't check it
+   */
+  hubIdentity?: "remembered" | "enforced" | null;
+  /** From when this server asks it to insist on that identity */
+  hubIdentityFrom?: number | null;
   /** Copies of its sessions are kept here (lib/backup) */
   backup?: boolean;
   copies?: number;

@@ -60,6 +60,7 @@ import { openCopies } from "@/stores/copiesSheet";
 import { useSnapshot } from "valtio";
 import { ABILITY_LABELS, type Abilities } from "@/lib/abilities-types";
 import { SetupWalk } from "@/components/Machines/SetupWalk";
+import { identityText } from "@/lib/link/identity-text";
 import {
   closeSetupWalk,
   openSetupWalk,
@@ -692,6 +693,11 @@ function LinkedRow({
         }
       />
       <ActivityRow machine={machine} machineName={machineName} />
+      {online && machine.hubIdentity && (
+        <p className="text-muted-foreground row py-2 pl-[68px] text-[13px]">
+          {identityText(machine.hubIdentity, true, machine.hubIdentityFrom)}
+        </p>
+      )}
       {online && machine.aheadOfServer && <AheadRow name={machine.name} />}
       {online && <ReposFolderRow target={machine.id} name={machine.name} />}
       {online && <AbilitiesRow target={machine.id} name={machine.name} />}
