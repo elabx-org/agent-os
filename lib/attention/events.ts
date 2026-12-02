@@ -9,7 +9,7 @@
 
 import { getFlag } from "../flags";
 import { quietKind, snoozeHoldVerdict } from "./rules";
-import { clearAsking, getMark, stampEvent } from "./store";
+import { carryMarks, clearAsking, getMark, stampEvent } from "./store";
 import { isMarkId, isMarkMachine, type EventKind } from "./types";
 
 interface Notice {
@@ -100,5 +100,26 @@ export function onRunning(sessionId: string): void {
     clearAsking("", sessionId);
   } catch {
     // Only a mark: the session runs regardless
+  }
+}
+
+/**
+ * A move this hub ran finished (lib/link/move.ts), or the hub continued a
+ * machine's session from its copy (lib/backup/takeover.ts): the note and
+ * pins kept under the machine's key follow the session to where it runs
+ * now. "hub" is this server's own key (''). A move out of the hub is
+ * carried by the hub's move-out finish route instead. Safe to run twice,
+ * and a note already at the destination is kept
+ */
+export function carryAfterMove(from: string, to: string, id: string): void {
+  const key = (ref: string) => (ref === "hub" ? "" : ref);
+  const fromKey = key(from);
+  const toKey = key(to);
+  if (!isMarkId(id) || !isMarkMachine(fromKey) || !isMarkMachine(toKey)) return;
+  if (!fromKey.startsWith("m_") || fromKey === toKey || !flagOn()) return;
+  try {
+    carryMarks(fromKey, toKey, id);
+  } catch (error) {
+    console.error("[attention] carrying marks:", error);
   }
 }
