@@ -61,6 +61,7 @@ export function GroupRow({
         {/* Fixed px, as the mocks' .body/.sub: the density root size moves
             rem, and the large title doesn't */}
         <span
+          data-nx="t"
           className={cn(
             "block truncate",
             compact ? "text-[15px]" : "text-[16px] font-medium"
@@ -70,6 +71,7 @@ export function GroupRow({
         </span>
         {subtitle && (
           <span
+            data-nx="sub"
             className={cn(
               "text-muted-foreground block truncate",
               compact ? "text-[13px]" : "mt-0.5 text-[14px]"
@@ -80,7 +82,10 @@ export function GroupRow({
         )}
       </span>
       {trailing != null && (
-        <span className="text-muted-foreground flex shrink-0 items-center text-[13px]">
+        <span
+          data-nx="end"
+          className="text-muted-foreground flex shrink-0 items-center text-[13px]"
+        >
           {trailing}
         </span>
       )}

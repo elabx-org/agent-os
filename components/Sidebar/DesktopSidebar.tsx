@@ -152,7 +152,7 @@ function SessionRows({
  * The Mac window's sidebar pins what waits on you, with its answer in
  * place: the first waiting session's question or permission request
  */
-function PinnedNeedsYou({
+export function PinnedNeedsYou({
   session,
   onOpen,
 }: {

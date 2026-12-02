@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, type ReactNode } from "react";
-import { ChevronLeft, MonitorPlay, Plus } from "lucide-react";
+import { ChevronLeft, Hand, MonitorPlay, Plus } from "lucide-react";
 import { FoldSplit } from "@/components/FoldSplit";
 import { AppLogo } from "@/components/SessionList/SessionListHeader";
 import { InboxItem } from "@/components/Inbox";
@@ -85,6 +85,11 @@ interface MissionControlProps {
   onRunning?: () => void;
   /** Projects, the column's item: the session list until M1b's page */
   projectsView?: ReactNode;
+  /**
+   * Labs' New look on the desktop (the Now page): a 46px top bar with the
+   * counts in place of the large header, and compact rows
+   */
+  bar?: boolean;
 }
 
 /**
@@ -102,6 +107,7 @@ export function MissionControl({
   onClose,
   onRunning,
   projectsView,
+  bar = false,
 }: MissionControlProps) {
   const mode = useLayoutMode();
   const { homeTab } = useSnapshot(mobileNavStore);
@@ -152,8 +158,9 @@ export function MissionControl({
     <div
       className={cn(
         "min-h-0 flex-1 overflow-y-auto pb-[calc(1.5rem+var(--home-pad-b,0px))]",
-        PAD[mode]
+        bar ? "px-4 pt-3" : PAD[mode]
       )}
+      data-nx-list={bar ? "now" : undefined}
       style={
         toastRoom
           ? {
@@ -163,7 +170,7 @@ export function MissionControl({
       }
     >
       <div className="flex flex-col gap-3.5">
-        {(onClose || onRunning) && (
+        {!bar && (onClose || onRunning) && (
           <div className="-mb-2 flex min-w-0 items-center gap-2">
             {onClose && (
               <button
@@ -190,50 +197,52 @@ export function MissionControl({
             )}
           </div>
         )}
-        <header className="flex items-end justify-between gap-3">
-          <div className="min-w-0">
-            <div className="mb-1 flex min-w-0 items-center gap-2.5">
-              <p className="text-primary flex items-center gap-1.5 text-[15px] font-semibold">
-                <AppLogo className="h-5 w-5 shrink-0" />
-                AgentOS
-              </p>
-              {/* On a linked machine: which, and the way back */}
-              <MachineChip home />
-            </div>
-            <h1 className="t-large">Now</h1>
-            {/* One line: a count that doesn't fit wraps out of sight, so
+        {!bar && (
+          <header className="flex items-end justify-between gap-3">
+            <div className="min-w-0">
+              <div className="mb-1 flex min-w-0 items-center gap-2.5">
+                <p className="text-primary flex items-center gap-1.5 text-[15px] font-semibold">
+                  <AppLogo className="h-5 w-5 shrink-0" />
+                  AgentOS
+                </p>
+                {/* On a linked machine: which, and the way back */}
+                <MachineChip home />
+              </div>
+              <h1 className="t-large">Now</h1>
+              {/* One line: a count that doesn't fit wraps out of sight, so
                 the line drops whole counts from the end, never cuts a word;
                 beside the taller limited pill it is 14px (N-Limited) */}
-            <p
-              className={cn(
-                "text-muted-foreground mt-1 flex flex-wrap overflow-hidden",
-                counts.limited > 0
-                  ? "h-5 text-[14px] leading-5"
-                  : "h-[22px] text-[15px] leading-[22px]"
-              )}
-            >
-              {sublineParts.length === 0 ? (
-                <span className="truncate">{subline}</span>
-              ) : (
-                <span className="sr-only">{subline}</span>
-              )}
-              {sublineParts.length > 0 &&
-                sublineParts.map((part, i) => (
-                  <span
-                    key={part}
-                    aria-hidden
-                    className={cn(
-                      "whitespace-nowrap",
-                      i === 0 && "max-w-full min-w-0 truncate"
-                    )}
-                  >
-                    {i ? `\u00a0· ${part}` : part}
-                  </span>
-                ))}
-            </p>
-          </div>
-          <UsagePill variant={PILL[mode]} />
-        </header>
+              <p
+                className={cn(
+                  "text-muted-foreground mt-1 flex flex-wrap overflow-hidden",
+                  counts.limited > 0
+                    ? "h-5 text-[14px] leading-5"
+                    : "h-[22px] text-[15px] leading-[22px]"
+                )}
+              >
+                {sublineParts.length === 0 ? (
+                  <span className="truncate">{subline}</span>
+                ) : (
+                  <span className="sr-only">{subline}</span>
+                )}
+                {sublineParts.length > 0 &&
+                  sublineParts.map((part, i) => (
+                    <span
+                      key={part}
+                      aria-hidden
+                      className={cn(
+                        "whitespace-nowrap",
+                        i === 0 && "max-w-full min-w-0 truncate"
+                      )}
+                    >
+                      {i ? `\u00a0· ${part}` : part}
+                    </span>
+                  ))}
+              </p>
+            </div>
+            <UsagePill variant={PILL[mode]} />
+          </header>
+        )}
 
         <NeedsSection {...sectionProps} skipFirst={cardOnBase} />
         <LimitedSection {...sectionProps} />
@@ -289,6 +298,7 @@ export function MissionControl({
         wide ? "bg-page" : "bg-background"
       )}
     >
+      {bar && <NowBar needs={counts.needs} working={counts.working} />}
       <FoldSplit
         el={ref}
         className="flex-1"
@@ -313,6 +323,54 @@ export function MissionControl({
         {list(false)}
       </FoldSplit>
       {toasts}
+    </div>
+  );
+}
+
+/** Today, as the Now page's bar says it: "Wednesday 2 December" */
+function today(): string {
+  return new Date().toLocaleDateString(undefined, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+}
+
+/**
+ * The Now page's top bar on the desktop (Labs' New look): the title, the
+ * date, what needs you and what's working as chips (a shape and a colour),
+ * then the usage and New
+ */
+function NowBar({ needs, working }: { needs: number; working: number }) {
+  return (
+    <div className="border-nx-ln flex h-[var(--nx-topbar)] flex-none items-center gap-2.5 overflow-hidden border-b px-4 whitespace-nowrap">
+      <h1 className="text-[0.875rem] font-semibold">Now</h1>
+      <span className="text-nx-t3 min-w-0 truncate">{today()}</span>
+      {needs > 0 && (
+        <span className="bg-nx-warn-bg text-nx-warn inline-flex h-[22px] flex-none items-center gap-1.5 rounded-full px-2 text-[length:var(--nx-fs-sm)] font-medium">
+          <Hand aria-hidden className="h-3 w-3" />
+          {needs === 1 ? "1 needs you" : `${needs} need you`}
+        </span>
+      )}
+      {working > 0 && (
+        <span className="bg-nx-run-bg text-nx-run inline-flex h-[22px] flex-none items-center gap-1.5 rounded-full px-2 text-[length:var(--nx-fs-sm)] font-medium">
+          <span
+            aria-hidden
+            className="border-nx-run-bg border-t-nx-run inline-block h-2.5 w-2.5 rounded-full border-[1.5px] motion-safe:animate-spin"
+          />
+          {working} working
+        </span>
+      )}
+      <span className="min-w-0 flex-1" />
+      <UsagePill variant="wide" className="flex-none" />
+      <button
+        type="button"
+        onClick={() => openNew()}
+        className="border-nx-ln bg-nx-b3 hover:bg-nx-b4 inline-flex h-[var(--nx-btn)] flex-none items-center gap-1.5 rounded-full border px-3 text-[length:var(--nx-fs)] font-medium"
+      >
+        <Plus aria-hidden className="h-3.5 w-3.5" />
+        New session
+      </button>
     </div>
   );
 }

@@ -117,3 +117,51 @@ export function railSessions<
       (a, b) => rank(a) - rank(b) || b.updated_at.localeCompare(a.updated_at)
     );
 }
+
+/** How many sessions the new sidebar lists under a project before "N more" */
+export const NEXT_PROJECT_SESSIONS = 5;
+
+const ATTENTION: Record<string, number> = { waiting: 0, running: 1 };
+
+/**
+ * The new sidebar's sessions in one group (Labs' New look): what needs you,
+ * then what's working, then the most recent, capped at `limit`; workers
+ * stay inside their conductor, and a terminal whose tmux is gone is left out
+ */
+export function groupSessions<
+  S extends Pick<
+    Session,
+    "id" | "updated_at" | "conductor_session_id" | "agent_type"
+  >,
+>(
+  sessions: S[],
+  statuses: Record<string, Pick<SessionStatus, "status">>,
+  limit = NEXT_PROJECT_SESSIONS
+): { shown: S[]; more: number } {
+  const rank = (s: S) => ATTENTION[statuses[s.id]?.status ?? ""] ?? 2;
+  const listed = sessions
+    .filter(
+      (s) =>
+        !s.conductor_session_id &&
+        (s.agent_type !== "shell" || isLive(s, statuses))
+    )
+    .sort(
+      (a, b) => rank(a) - rank(b) || b.updated_at.localeCompare(a.updated_at)
+    );
+  const shown = listed.slice(0, limit);
+  return { shown, more: listed.length - shown.length };
+}
+
+/**
+ * The new sidebar's projects: the first `limit` in the sidebar's order, then
+ * any later one with a session that needs you or is working, so nothing
+ * waiting is out of sight
+ */
+export function nextSidebarProjects<P extends { id: string }>(
+  listed: SidebarProject<P>[],
+  busy: ReadonlySet<string>,
+  limit = SIDEBAR_PROJECTS
+): { shown: SidebarProject<P>[]; more: number } {
+  const shown = listed.filter((p, i) => i < limit || busy.has(p.project.id));
+  return { shown, more: listed.length - shown.length };
+}

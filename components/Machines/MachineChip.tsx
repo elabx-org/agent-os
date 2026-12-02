@@ -115,7 +115,7 @@ function Chip({
   );
 }
 
-function PickerItem({
+export function PickerItem({
   icon: Icon,
   name,
   online,

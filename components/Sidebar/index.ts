@@ -11,3 +11,9 @@ export {
 } from "./AvatarRail";
 export { SessionPill, type SessionPillProps } from "./SessionPill";
 export { UsageCard } from "./UsageCard";
+export {
+  NextSidebar,
+  NEXT_SIDEBAR_WIDTH,
+  type NextSidebarProps,
+  type PlaceCounts,
+} from "./NextSidebar";

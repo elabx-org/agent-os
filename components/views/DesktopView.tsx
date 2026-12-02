@@ -38,8 +38,11 @@ import {
   DESKTOP_PROJECTS_WIDTH,
   DESKTOP_SIDEBAR_WIDTH,
   DesktopSidebar,
+  NEXT_SIDEBAR_WIDTH,
+  NextSidebar,
   SessionPill,
 } from "@/components/Sidebar";
+import { placesStore } from "@/stores/places";
 
 export function DesktopView(props: ViewProps) {
   const {
@@ -71,6 +74,9 @@ export function DesktopView(props: ViewProps) {
   // in a browser is as wide and keeps its column and Now)
   const desktop = useLayoutMode() === "desktop" && !native;
   const { homeTab } = useSnapshot(mobileNavStore);
+  // Labs' New look: the compact shell's sidebar (components/Sidebar/NextSidebar)
+  const { newLook } = useSnapshot(placesStore);
+  const shell = desktop && newLook;
   const { state: paneState, focusPane, getActiveTab } = usePanes();
   const paneIds = getAllPaneIds(paneState.layout);
   const paneSessions = paneIds.map((id) => getActiveTab(id)?.sessionId ?? null);
@@ -186,7 +192,9 @@ export function DesktopView(props: ViewProps) {
       ? AVATAR_RAIL_WIDTH
       : projectsShown
         ? DESKTOP_PROJECTS_WIDTH
-        : DESKTOP_SIDEBAR_WIDTH;
+        : shell
+          ? NEXT_SIDEBAR_WIDTH
+          : DESKTOP_SIDEBAR_WIDTH;
   // New's desktop layer (portalled to body) starts where the home ends
   useEffect(() => {
     const root = document.documentElement.style;
@@ -250,7 +258,9 @@ export function DesktopView(props: ViewProps) {
           page?.kind === "inbox" ||
           page?.kind === "running" ||
           page?.kind === "mocks" ||
-          page?.kind === "runners"
+          page?.kind === "runners" ||
+          page?.kind === "now" ||
+          page?.kind === "runs"
         }
         page={
           pageOpen && (
@@ -277,6 +287,13 @@ export function DesktopView(props: ViewProps) {
               onOpenSession={openOnDesktop}
               onFocusPane={focusPane}
               onNewSession={() => runNav("new")}
+            />
+          ) : shell ? (
+            <NextSidebar
+              view={props}
+              activeSessionId={focusedActiveTab?.sessionId || undefined}
+              onOpenSession={openOnDesktop}
+              projectsView={projectList}
             />
           ) : (
             <DesktopSidebar

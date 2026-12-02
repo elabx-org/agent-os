@@ -261,3 +261,39 @@ html[data-look="next"][data-density="desk"] [data-nx="row"] {
   background: var(--nx-warn-bg);
   color: var(--nx-warn);
 }
+
+/* Now as a page on the desktop (data-nx-list): flat compact rows, no cards */
+html[data-look="next"][data-density="desk"] [data-nx-list] .group-card {
+  background: transparent;
+  border-radius: 0;
+}
+html[data-look="next"][data-density="desk"]
+  [data-nx-list]
+  .group-card
+  .row
+  + .row {
+  border-top: 0;
+}
+html[data-look="next"][data-density="desk"] [data-nx-list] .row {
+  min-height: 2.5rem;
+  padding: 5px 10px;
+  gap: 10px;
+  border-radius: var(--nx-row-radius);
+}
+html[data-look="next"][data-density="desk"] [data-nx-list] .row.sel {
+  background: var(--nx-b2);
+}
+html[data-look="next"][data-density="desk"] [data-nx-list] [data-nx="t"] {
+  font-size: var(--nx-fs);
+}
+html[data-look="next"][data-density="desk"] [data-nx-list] [data-nx="sub"] {
+  margin-top: 0;
+  font-size: var(--nx-fs-sm);
+}
+html[data-look="next"][data-density="desk"] [data-nx-list] [data-nx="end"] {
+  font-size: var(--nx-fs-xs);
+}
+html[data-look="next"][data-density="desk"] [data-nx-list] .t-sec {
+  font-size: var(--nx-fs-sm);
+  padding: 0 10px;
+}
