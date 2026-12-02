@@ -189,11 +189,18 @@ html[data-look="next"][data-density="desk"] {
   --nx-gap: 8px;
 }
 
-/* Keyboard focus is always visible on the desktop */
+/* Keyboard focus is always visible on the desktop (a text field shows its
+   caret, so it keeps its own look) */
 html[data-look="next"][data-density="desk"]
-  :focus-visible:not([tabindex="-1"]):not(.xterm-helper-textarea) {
+  :focus-visible:not([tabindex="-1"]):not(input):not(textarea):not(
+    [contenteditable]
+  ) {
   outline: 2px solid hsl(var(--primary));
   outline-offset: 1px;
+}
+/* Rows inside a scroller: drawn inside, so the edge doesn't clip it */
+html[data-look="next"][data-density="desk"] .nx-row:focus-visible {
+  outline-offset: -2px;
 }
 
 /* ---- Shell parts the new look restyles by attribute (data-nx) ---- */

@@ -51,6 +51,8 @@ export function PageEdge({
       aria-label={label}
       className={cn(
         "group absolute inset-y-0 z-20 flex w-5 cursor-ew-resize touch-none items-center justify-center",
+        // A touch grip: the compact desktop has its back and close buttons
+        "nx-desk:hidden",
         side === "left" ? "left-0" : "right-0",
         className
       )}

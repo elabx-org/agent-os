@@ -362,7 +362,9 @@ function NowBar({ needs, working }: { needs: number; working: number }) {
   return (
     <div className="border-nx-ln flex h-[var(--nx-topbar)] flex-none items-center gap-2.5 overflow-hidden border-b px-4 whitespace-nowrap">
       <h1 className="text-[0.875rem] font-semibold">Now</h1>
-      <span className="text-nx-t3 min-w-0 truncate">{today()}</span>
+      <span className="text-nx-t3 min-w-0 truncate text-[length:var(--nx-fs)]">
+        {today()}
+      </span>
       {needs > 0 && (
         <span className="bg-nx-warn-bg text-nx-warn inline-flex h-[22px] flex-none items-center gap-1.5 rounded-full px-2 text-[length:var(--nx-fs-sm)] font-medium">
           <Hand aria-hidden className="h-3 w-3" />
