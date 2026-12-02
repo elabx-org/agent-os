@@ -42,11 +42,11 @@ import {
   type MachineRow,
 } from "../link/store";
 import { parseStartedBy } from "../session-started-by";
-import { readTailSnapshot, runPaths } from "./exec";
+import { readTailSnapshot, runPaths, runsRoot } from "./exec";
 import { codeFolder, startHere } from "./local";
 import { appendAt, logSize, logsRoot, readTail, sweepLogs } from "./log-store";
 import { tailLines } from "./log-text";
-import { logMetaOf, resumeRuns, stopRun } from "./runner";
+import { logMetaOf, resumeRuns, stopRun, sweepRuns } from "./runner";
 import { commandsHere } from "./switch";
 import {
   CHUNK_MAX,
@@ -66,6 +66,7 @@ import {
   defaultTitle,
   type CodeFrom,
   type CommandLogMeta,
+  type CommandReport,
   type CommandRun,
   type CommandVia,
   type EndReason,
@@ -434,7 +435,9 @@ async function tellStop(row: JobRow): Promise<void> {
 export async function stopCommandRun(
   id: string,
   bySession?: string,
-  reason: "cancelled" | "switch_off" = "cancelled"
+  reason: "cancelled" | "switch_off" = "cancelled",
+  /** false: its machine is told by the next round, not waited on here */
+  { tell = true }: { tell?: boolean } = {}
 ): Promise<CommandRun | null> {
   const row = commandRow(id);
   if (!row) return null;
@@ -468,7 +471,7 @@ export async function stopCommandRun(
     ["sending", "running"]
   );
   // One being sent takes itself back when its send notices
-  if (!state().sending.has(id)) {
+  if (tell && !state().sending.has(id)) {
     const stopped = commandRow(id);
     if (stopped) await tellStop(stopped);
   }
@@ -479,13 +482,22 @@ export async function stopCommandRun(
 /** The switch went off for a machine ("hub": this server): all of it stops */
 export async function cancelCommandsOn(
   machineId: string,
-  reason: "cancelled" | "switch_off" = "switch_off"
+  reason: "cancelled" | "switch_off" = "switch_off",
+  /**
+   * false: marked stopped at once and the machine told by the ticker, so a
+   * switch answers without waiting on a slow machine
+   */
+  { tell = true }: { tell?: boolean } = {}
 ): Promise<number> {
   let n = 0;
   for (const row of commandRows(["queued", "sending", "running"])) {
     if (row.machine_id !== machineId) continue;
-    await stopCommandRun(row.id, undefined, reason).catch(() => null);
+    await stopCommandRun(row.id, undefined, reason, { tell }).catch(() => null);
     n++;
+  }
+  if (!tell && n > 0) {
+    ensureTicker();
+    void tick();
   }
   return n;
 }
@@ -836,6 +848,32 @@ async function followOne(row: JobRow): Promise<void> {
   }
   const report = cleanCommandReport(raw);
   if (!report) return;
+  // The machine keeps its own limit; this only if it somehow didn't (a
+  // machine on an older build lost track of it): it stops here, and the
+  // machine is told
+  if (
+    row.state === "running" &&
+    report.state === "running" &&
+    row.started_at &&
+    Date.now() > row.started_at + (row.limit_ms ?? 0) + BACKSTOP_MS
+  ) {
+    const now = Date.now();
+    updateJob(
+      row.id,
+      "sent",
+      {
+        state: "failed",
+        step: null,
+        end_reason: "timeout",
+        ended_at: now,
+        remove_at: 1,
+      },
+      ["running"]
+    );
+    const stopped = commandRow(row.id);
+    if (stopped) await tellStop(stopped);
+    return;
+  }
   const { size, over } = await collect(
     row,
     call,
@@ -883,10 +921,44 @@ async function followOne(row: JobRow): Promise<void> {
     // Ended here first (a cancel): what the machine says fills in the rest
     if (final && isOver(report.state)) {
       Object.assign(fields, { exit_code: report.exitCode });
+      // It had ended there by itself before the cancel reached it: it ended
+      // as it ended there, not as cancelled
+      if (endedByItself(row, report)) {
+        Object.assign(fields, {
+          state: report.state,
+          end_reason: report.endReason,
+          error: report.error,
+          ended_at: endedHere(row, report),
+        });
+      }
     }
     updateJob(row.id, "sent", fields);
   }
 }
+
+/** The hub marked it cancelled, but the machine's run had already ended its own way */
+function endedByItself(row: JobRow, report: CommandReport): boolean {
+  return (
+    row.state === "stopped" &&
+    row.end_reason === "cancelled" &&
+    report.state !== "stopped" &&
+    isOver(report.state) &&
+    report.endReason !== null &&
+    report.endReason !== "cancelled" &&
+    report.endReason !== "switch_off"
+  );
+}
+
+/** When it ended, on this server's clock: as long after its start as there */
+function endedHere(row: JobRow, report: CommandReport): number | null {
+  if (row.started_at && report.startedAt && report.endedAt) {
+    return row.started_at + Math.max(0, report.endedAt - report.startedAt);
+  }
+  return row.ended_at;
+}
+
+/** Past its limit by this much and the machine still says it runs: it is stopped here */
+const BACKSTOP_MS = 10 * 60_000;
 
 async function follow(): Promise<void> {
   if (!machinesOn()) return;
@@ -961,7 +1033,12 @@ export async function sweepCommandLogs(): Promise<void> {
     )
     .all() as Pick<JobRow, "id" | "ended_at" | "log_meta">[];
   const gone = await sweepLogs(
-    new Map(rows.map((r) => [r.id, { endedAt: r.ended_at }]))
+    new Map(
+      rows.map((r) => [
+        r.id,
+        { endedAt: r.ended_at, final: logMetaOf(r).final },
+      ])
+    )
   );
   for (const id of gone) {
     const row = rows.find((r) => r.id === id);
@@ -971,6 +1048,36 @@ export async function sweepCommandLogs(): Promise<void> {
     });
     s.live.delete(id);
   }
+}
+
+/** What a restart cut off while a run here was getting ready */
+const RESTARTED_HERE =
+  "AgentOS restarted while it was being set up. Run it again.";
+
+/**
+ * A run on this server cut off by a restart while its code was being got
+ * ready: nothing of it runs (its wrapper starts last), so it fails, and the
+ * refs its code was packed into go. One whose folder was made is cleared
+ * by resumeRuns
+ */
+async function settleHere(row: JobRow): Promise<void> {
+  const cwd = codeFolder(parseJson<CodeFrom>(row.code_from));
+  if (cwd && fs.existsSync(cwd)) {
+    const { toplevel } = await import("../turns-git");
+    const top = await toplevel(cwd).catch(() => null);
+    if (top) await dropRefs(top, row.id).catch(() => {});
+  }
+  if (!row.folder) failRow(row, RESTARTED_HERE, "error");
+}
+
+/**
+ * Often, on this server: the folders and worktrees of its own ended runs
+ * go at their time, and run folders past the space (lib/commands/runner.ts
+ * sweepRuns). Nothing when no command ever ran here
+ */
+export async function sweepCommandsHere(now = Date.now()): Promise<void> {
+  if (isMachineMode() || !fs.existsSync(runsRoot())) return;
+  await sweepRuns(now);
 }
 
 /**
@@ -983,7 +1090,11 @@ export async function startCommands(): Promise<void> {
   if (s.started || isMachineMode()) return;
   s.started = true;
   for (const row of commandRows(["sending"])) {
-    if (row.machine_id === HERE || row.step?.startsWith(SETTING_UP)) continue;
+    if (row.machine_id === HERE) {
+      await settleHere(row);
+      continue;
+    }
+    if (row.step?.startsWith(SETTING_UP)) continue;
     await fsp.rm(bundlePath(row.id), { force: true }).catch(() => {});
     const cwd = codeFolder(parseJson<CodeFrom>(row.code_from));
     if (cwd && fs.existsSync(cwd)) {

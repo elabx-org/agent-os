@@ -38,6 +38,8 @@ interface FakeRun {
   /** Report this many bytes fewer than it has */
   short?: number;
   tail?: string | null;
+  /** It had ended by itself: a cancel finds it over and leaves it so */
+  keep?: boolean;
 }
 const runs = new Map<string, FakeRun>();
 const seen: string[] = [];
@@ -83,6 +85,7 @@ function machineServer(): http.Server {
         return res.end(run.log.subarray(from, from + max + (run.extra ?? 0)));
       }
       if (req.method === "DELETE") {
+        if (run.keep) return json(200, { ok: true });
         run.state = "stopped";
         run.endReason =
           url.searchParams.get("reason") === "switch_off"
@@ -95,8 +98,8 @@ function machineServer(): http.Server {
         state: run.state,
         step: null,
         error: null,
-        startedAt: 1,
-        endedAt: run.final ? 2 : null,
+        startedAt: 1000,
+        endedAt: run.final ? 3000 : null,
         exitCode: run.exitCode,
         endReason: run.endReason,
         log: {
@@ -522,6 +525,18 @@ test("the hub's log store keeps each byte once", async () => {
   assert.equal(fs.existsSync(logs.logPath(id)), false);
   assert.deepEqual(gone, [old]);
   assert.equal(fs.existsSync(logs.logPath(newer)), true);
+  // One ended (a cancel) whose output still comes in is never the one to go
+  const collecting = "cmd_00000000a004";
+  logs.appendAt(collecting, 0, Buffer.alloc(100));
+  const next = await logs.sweepLogs(
+    new Map([
+      [collecting, { endedAt: 1, final: false }],
+      [newer, { endedAt: 2, final: true }],
+    ]),
+    150
+  );
+  assert.deepEqual(next, [newer]);
+  assert.equal(fs.existsSync(logs.logPath(collecting)), true);
 });
 
 test("a run on this server itself, with the chat's unsaved files", async () => {
@@ -562,7 +577,7 @@ test("a run on this server itself, with the chat's unsaved files", async () => {
   assert.ok(!out.includes(`${work}\n`));
   assert.equal(fs.readFileSync(path.join(work, "a.txt"), "utf8"), "unsaved\n");
   // No refs left behind in the chat's repo
-  assert.equal(git("for-each-ref", "refs/agentos").toString().trim(), "");
+  assert.equal(git("for-each-ref", "refs/agent-os").toString().trim(), "");
   const tail = await hub.commandTail(done, 10);
   assert.equal(tail.lines[0], "unsaved");
   // Off: chats are refused, and a running one stops
@@ -587,4 +602,168 @@ test("a run on this server itself, with the chat's unsaved files", async () => {
   assert.equal(off.state, "stopped");
   assert.equal(off.endReason, "switch_off");
   assert.throws(() => start("echo", "this server"), refused(409));
+});
+
+const gitIn = async (...args: string[]) => {
+  const { execFileSync } = await import("node:child_process");
+  return execFileSync(
+    "git",
+    ["-c", "user.name=t", "-c", "user.email=t@t", ...args],
+    { cwd: work }
+  ).toString();
+};
+
+test("a run on this server: its folder and worktree go at their time", async () => {
+  const { setCommandsHere } = await import("../../lib/commands/switch");
+  setCommandsHere(true);
+  const run = hub.createCommand({
+    chat: "s1",
+    machine: "this server",
+    command: "echo hi",
+    via: "chat",
+  });
+  await until(
+    async () => (await hub.tick(), hub.commandView(run.id)!),
+    (r) => r.state === "done" && r.log.final,
+    30_000
+  );
+  const folder = store.jobRow(run.id, "sent")!.folder!;
+  assert.ok(folder && fs.existsSync(folder));
+  // A worktree of the chat's own repository, until it is cleared
+  assert.ok((await gitIn("worktree", "list", "--porcelain")).includes(folder));
+  // Not before its time (an hour after it ended)
+  await hub.sweepCommandsHere();
+  assert.ok(fs.existsSync(folder));
+  db.prepare(`UPDATE machine_jobs SET remove_at = ? WHERE id = ?`).run(
+    Date.now() - 1000,
+    run.id
+  );
+  await hub.sweepCommandsHere();
+  assert.equal(fs.existsSync(folder), false);
+  assert.ok(!(await gitIn("worktree", "list", "--porcelain")).includes(folder));
+  assert.equal(store.jobRow(run.id, "sent")!.folder, null);
+  setCommandsHere(false);
+});
+
+test("a run on this server cut off by a restart while its code was got ready", async () => {
+  const { setCommandsHere } = await import("../../lib/commands/switch");
+  setCommandsHere(true);
+  const head = (await gitIn("rev-parse", "HEAD")).trim();
+  const ids = ["cmd_0000000be001", "cmd_0000000be002"];
+  for (const id of ids) {
+    store.insertJob({
+      id,
+      role: "sent",
+      kind: "command",
+      machine_id: "hub",
+      origin_session: "s1",
+      origin_name: "Chat s1",
+      project_id: "p1",
+      title: "cut",
+      task: "",
+      command: "echo",
+      code_from: JSON.stringify({ kind: "session", id: "s1", name: "Chat s1" }),
+      state: "sending",
+      step: "Getting the code ready",
+      via: "chat",
+    });
+    await gitIn("update-ref", `refs/agent-os/jobs/${id}/head`, head);
+  }
+  (
+    globalThis as unknown as Record<string, { started?: boolean }>
+  ).__agentosCommands!.started = false;
+  await hub.startCommands();
+  for (const id of ids) {
+    const row = store.jobRow(id, "sent")!;
+    assert.equal(row.state, "failed");
+    assert.equal(
+      row.error,
+      "AgentOS restarted while it was being set up. Run it again."
+    );
+  }
+  assert.equal((await gitIn("for-each-ref", "refs/agent-os")).trim(), "");
+  // Its two places here are free again: a new one runs
+  const next = hub.createCommand({
+    chat: "s1",
+    machine: "this server",
+    command: "echo free",
+    via: "chat",
+  });
+  await until(
+    async () => (await hub.tick(), hub.commandView(next.id)!),
+    (r) => r.state === "done",
+    30_000
+  );
+  setCommandsHere(false);
+});
+
+test("a cancel that lands after it ended there keeps how it ended", async () => {
+  const run = start("quick");
+  await until(
+    async () => (await hub.tick(), hub.commandView(run.id)!.state),
+    (s) => s === "running"
+  );
+  Object.assign(runs.get(run.id)!, {
+    state: "done",
+    exitCode: 0,
+    endReason: "exit",
+    final: true,
+    keep: true,
+    log: Buffer.from("a\nb\n"),
+  });
+  const stopped = await hub.stopCommandRun(run.id);
+  assert.equal(stopped?.state, "stopped");
+  const v = await until(
+    async () => (await hub.tick(), hub.commandView(run.id)!),
+    (r) => r.log.final
+  );
+  assert.equal(v.state, "done");
+  assert.equal(v.endReason, "exit");
+  assert.equal(v.exitCode, 0);
+  // As long as it ran there, not until the cancel
+  assert.equal(v.endedAt! - v.startedAt!, 2000);
+});
+
+test("past its limit and still said to run: stopped here, its machine told", async () => {
+  const run = hub.createCommand({
+    chat: "s1",
+    machine: "Mac Studio",
+    command: "forever",
+    limitMinutes: 1,
+    via: "chat",
+  });
+  await until(
+    async () => (await hub.tick(), hub.commandView(run.id)!.state),
+    (s) => s === "running"
+  );
+  db.prepare(
+    `UPDATE machine_jobs SET started_at = ? WHERE id = ? AND role = 'sent'`
+  ).run(Date.now() - 12 * 60_000, run.id);
+  await hub.tick();
+  const v = hub.commandView(run.id)!;
+  assert.equal(v.state, "failed");
+  assert.equal(v.endReason, "timeout");
+  assert.ok(
+    seen.includes(
+      `DELETE /m/${MAC}/api/link/inbox/job/${run.id}?reason=cancelled`
+    )
+  );
+});
+
+test("a switch going off doesn't wait on the machine; the ticker tells it", async () => {
+  const run = start("x");
+  await until(
+    () => runs.get(run.id)?.state,
+    (s) => s === "running"
+  );
+  const del = `DELETE /m/${MAC}/api/link/inbox/job/${run.id}?reason=switch_off`;
+  const n = await hub.cancelCommandsOn(MAC, "switch_off", { tell: false });
+  assert.equal(n, 1);
+  assert.equal(hub.commandView(run.id)!.state, "stopped");
+  assert.ok(!seen.includes(del));
+  await until(
+    async () => (await hub.tick(), seen.includes(del)),
+    (told) => told
+  );
+  assert.equal(store.jobRow(run.id, "sent")!.remove_at, null);
 });

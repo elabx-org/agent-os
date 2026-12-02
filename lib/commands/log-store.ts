@@ -107,12 +107,13 @@ export async function removeLog(id: string): Promise<void> {
 }
 
 /**
- * Logs whose run is gone go; then, over the total, the oldest ended ones.
- * `runs`: every command run the hub has, and whether each has ended (and
- * when). Answers the ids whose logs went for space
+ * Logs whose run is gone go; then, over the total, the oldest ended ones
+ * whose output is all here (one still coming in would start over). `runs`:
+ * every command run the hub has, whether each has ended (and when), and
+ * whether all its output is here. Answers the ids whose logs went for space
  */
 export async function sweepLogs(
-  runs: Map<string, { endedAt: number | null }>,
+  runs: Map<string, { endedAt: number | null; final?: boolean }>,
   total = HUB_LOGS_TOTAL
 ): Promise<string[]> {
   if (!fs.existsSync(logsRoot())) return [];
@@ -129,7 +130,7 @@ export async function sweepLogs(
     }
     const bytes = logSize(id);
     sum += bytes;
-    kept.push({ id, bytes, endedAt: run.endedAt });
+    kept.push({ id, bytes, endedAt: run.final === false ? null : run.endedAt });
   }
   const gone: string[] = [];
   const ended = kept
