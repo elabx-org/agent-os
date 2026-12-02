@@ -89,14 +89,18 @@ export function offerH264(
   return "sent";
 }
 
-/** A JPEG for one viewer: every one stands alone, so only room matters */
+/**
+ * A JPEG for one viewer: every one stands alone, so only room matters.
+ * anyMode: still pictures, which every viewer takes
+ */
 export function offerJpeg(
   viewer: PaceViewer,
   seq: number,
   w: number,
-  at: number
+  at: number,
+  anyMode = false
 ): boolean {
-  if (!viewer.visible || viewer.mode !== "jpeg") return false;
+  if (!viewer.visible || (viewer.mode !== "jpeg" && !anyMode)) return false;
   if (seq <= viewer.j.sentSeq || !hasRoom(viewer.j, w)) return false;
   sent(viewer.j, seq, at);
   return true;

@@ -17,6 +17,14 @@
 //   hangterm   never says anything and ignores SIGTERM
 //   silent     HELLO, then answers nothing; logs "got <type> <id>" to stderr
 //   reserved   HELLO, then an OK whose reserved header bytes aren't 0
+//   stream     a working helper for the stream tests and the Linux rig:
+//              HELLO for the asked device, OK to every request, and the
+//              recorded H.264 and JPEG pictures in a loop (each loop starts
+//              at the recorded key frame) at the configured fps, honouring
+//              the ack window, each picture padded to the configured bitrate
+//              with a filler NAL. "stream still": a still screen (pictures
+//              only after a CONFIG or a KEYFRAME). Input is logged to
+//              stderr as "in <what>" (typed text only as its length).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -172,7 +180,234 @@ switch (mode) {
     );
     break;
   }
+  case "stream":
+    stream();
+    break;
   default:
     process.stderr.write(`unknown mode ${mode}\n`);
     process.exit(64);
+}
+
+function stream() {
+  const args = process.argv.slice(3);
+  const still = args[0] === "still";
+  const udidAt = args.indexOf("--udid");
+  const udid = udidAt >= 0 ? args[udidAt + 1] : null;
+  const started = process.hrtime.bigint();
+  const nowUs = () => Number((process.hrtime.bigint() - started) / 1000n);
+  const frameOut = (type, id, body) => {
+    const head = Buffer.alloc(12);
+    head.writeUInt32LE(8 + body.length, 0);
+    head[4] = type;
+    head.writeUInt32LE(id >>> 0, 8);
+    out(Buffer.concat([head, body]));
+  };
+  const json = (o) => Buffer.from(JSON.stringify(o));
+  const helloJson = JSON.parse(hello.bytes.subarray(12).toString("utf8"));
+  if (udid && helloJson.device) helloJson.device.udid = udid;
+  frameOut(0x80, 0, json(helloJson));
+
+  const rec = (type) => session.filter((f) => f.type === type);
+  const configs = rec(0x84).map((f) =>
+    JSON.parse(f.bytes.subarray(12).toString("utf8"))
+  );
+  const h264Config = configs.find((c) => c.stream === "h264");
+  const jpegConfig = configs.find((c) => c.stream === "jpeg");
+  const h264 = rec(0x85).map((f) => f.bytes.subarray(12));
+  const jpegs = rec(0x86).map((f) => f.bytes.subarray(12));
+  const stillOut = rec(0x87);
+  const statusOut = rec(0x88)[0];
+
+  let cfg = null;
+  const st = {
+    h264: { seq: 0, acked: 0, next: 0, key: true, timer: null, last: 0 },
+    jpeg: { seq: 0, acked: 0, next: 0, key: true, timer: null, last: 0 },
+  };
+  let encoded = 0;
+  const FILLER_MAX = 400000;
+
+  function videoBody(name, src, seq, key) {
+    const hdr = Buffer.from(src.subarray(0, 24));
+    hdr.writeUInt32LE(seq, 0);
+    hdr[4] = key ? 1 : hdr[4] & ~1;
+    hdr[5] = 0;
+    hdr.writeUInt16LE(0, 6);
+    const cap = nowUs();
+    hdr.writeUInt32LE(cap % 4294967296, 8);
+    hdr.writeUInt32LE(Math.floor(cap / 4294967296), 12);
+    let data = src.subarray(24);
+    if (name === "h264" && cfg) {
+      const want = Math.min(
+        FILLER_MAX,
+        Math.floor(cfg.bitrate / 8 / Math.max(1, cfg.maxFps))
+      );
+      if (want > data.length + 6) {
+        const pad = Buffer.alloc(want - data.length);
+        pad.writeUInt32BE(1, 0);
+        pad[4] = 0x0c; // filler data NAL
+        pad.fill(0xff, 5, pad.length - 1);
+        pad[pad.length - 1] = 0x80; // rbsp trailing bits
+        data = Buffer.concat([data, pad]);
+      }
+    }
+    return Buffer.concat([hdr, data]);
+  }
+
+  function emit(name) {
+    const s = st[name];
+    const on = name === "h264" ? cfg?.h264 : cfg?.jpeg;
+    if (!on) return;
+    const win = name === "h264" ? cfg.window : cfg.jpegWindow;
+    if (s.seq - s.acked >= win) return;
+    if (still && !s.key) return;
+    const list = name === "h264" ? h264 : jpegs;
+    if (s.key) s.next = 0;
+    const src = list[s.next % list.length];
+    s.next = (s.next + 1) % list.length;
+    s.seq += 1;
+    const key = s.key || (name === "h264" ? (src[4] & 1) === 1 : true);
+    s.key = false;
+    encoded++;
+    frameOut(
+      name === "h264" ? 0x85 : 0x86,
+      0,
+      videoBody(name, src, s.seq, key)
+    );
+  }
+
+  function schedule(name) {
+    const s = st[name];
+    if (s.timer) clearInterval(s.timer);
+    s.timer = null;
+    const on = name === "h264" ? cfg?.h264 : cfg?.jpeg;
+    if (!on) return;
+    const fps = name === "h264" ? cfg.maxFps : cfg.jpegFps;
+    s.timer = setInterval(
+      () => emit(name),
+      Math.max(5, Math.round(1000 / fps))
+    );
+  }
+
+  function configure(body, id) {
+    const b = Buffer.from(body);
+    const was = cfg;
+    cfg = {
+      maxLongSide: b.readUInt16LE(0),
+      h264: b[2] === 1,
+      maxFps: b[3],
+      bitrate: b.readUInt32LE(4),
+      window: b[8],
+      forceKey: b[11] === 1,
+      jpeg: b[14] === 1,
+      jpegFps: b[15],
+      jpegLongSide: b.readUInt16LE(16),
+      jpegQuality: b[18],
+      jpegWindow: b[19],
+    };
+    frameOut(0x82, id, Buffer.alloc(0));
+    if (cfg.h264 && (!was?.h264 || was.maxLongSide !== cfg.maxLongSide)) {
+      frameOut(0x84, 0, json(h264Config));
+      st.h264.key = true;
+    }
+    if (cfg.jpeg && (!was?.jpeg || was.jpegLongSide !== cfg.jpegLongSide)) {
+      frameOut(0x84, 0, json(jpegConfig));
+      st.jpeg.key = true;
+    }
+    if (cfg.forceKey) st.h264.key = true;
+    schedule("h264");
+    schedule("jpeg");
+    if (cfg.h264) setImmediate(() => emit("h264"));
+    if (cfg.jpeg) setImmediate(() => emit("jpeg"));
+  }
+
+  let buf = Buffer.alloc(0);
+  const log = (s) => process.stderr.write(`in ${s}\n`);
+  const ok = (id, ms = 0) =>
+    setTimeout(() => frameOut(0x82, id, Buffer.alloc(0)), ms);
+  process.stdin.on("data", (d) => {
+    buf = Buffer.concat([buf, d]);
+    while (buf.length >= 4 && buf.length >= 4 + buf.readUInt32LE(0)) {
+      const n = buf.readUInt32LE(0);
+      const type = buf[4];
+      const id = buf.readUInt32LE(8);
+      const body = buf.subarray(12, 4 + n);
+      buf = buf.subarray(4 + n);
+      switch (type) {
+        case 0x01:
+          configure(body, id);
+          break;
+        case 0x02:
+          st.h264.key = true;
+          st.jpeg.key = true;
+          frameOut(0x82, id, json({ coalesced: false }));
+          setImmediate(() => {
+            emit("h264");
+            emit("jpeg");
+          });
+          break;
+        case 0x03: {
+          const name = body[0] === 1 ? "h264" : "jpeg";
+          const seq = body.readUInt32LE(4);
+          if (seq > st[name].acked && seq <= st[name].seq) st[name].acked = seq;
+          break;
+        }
+        case 0x04: {
+          const want = body[0] === 1 ? 1 : 2;
+          const f =
+            stillOut.find((x) => x.bytes[12 + 4] === want) ?? stillOut[0];
+          frameOut(0x87, id, f.bytes.subarray(12));
+          break;
+        }
+        case 0x05: {
+          const s = JSON.parse(statusOut.bytes.subarray(12).toString("utf8"));
+          s.encoded = encoded;
+          s.inFlight = {
+            h264: st.h264.seq - st.h264.acked,
+            jpeg: st.jpeg.seq - st.jpeg.acked,
+          };
+          frameOut(0x88, id, json(s));
+          break;
+        }
+        case 0x06:
+          frameOut(0x8a, 0, json({ reason: "bye", text: "Asked to stop." }));
+          process.stdout.end(() => process.exit(0));
+          return;
+        case 0x10:
+          log(
+            `touch ${body[0]} ${body.readUInt16LE(2)} ${body.readUInt16LE(4)}`
+          );
+          break;
+        case 0x12:
+          log(`button ${body[0]}`);
+          ok(id, 5);
+          break;
+        case 0x13:
+          log(`key ${body.readUInt16LE(0)} ${body[3]}`);
+          ok(id, 5);
+          break;
+        case 0x14:
+          log(`text ${Array.from(body.toString("utf8")).length}`);
+          ok(id, 2 * Array.from(body.toString("utf8")).length);
+          break;
+        case 0x11:
+        case 0x15:
+          log(type === 0x11 ? "swipe" : "cancel");
+          ok(id, 5);
+          break;
+        default:
+          if (id) frameOut(0x82, id, Buffer.alloc(0));
+      }
+    }
+  });
+  process.stdin.on("end", () => {
+    frameOut(
+      0x8a,
+      0,
+      json({
+        reason: "stdin_closed",
+        text: "The parent closed the helper's input.",
+      })
+    );
+    process.stdout.end(() => process.exit(0));
+  });
 }
