@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { hubSignIn, installCommand } from "@/lib/link/hub-config";
+import { hubIdentity } from "@/lib/link/hub-identity";
 import { linkHub, machinesOn, ownSha } from "@/lib/link/server";
 import { requestOrigin } from "@/lib/public-origin";
 import { requireUser } from "@/lib/user-proof";
@@ -42,6 +43,8 @@ export async function POST(request: Request) {
         code,
         signIn: hubSignIn(),
         sha: ownSha(),
+        // The machine pins it, so it only ever answers this hub
+        hubKey: hubIdentity()?.publicKey,
       }),
     },
     { headers: { "Cache-Control": "no-store" } }
