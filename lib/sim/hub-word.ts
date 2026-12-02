@@ -78,8 +78,9 @@ const shared = globalThis as typeof globalThis & {
 };
 
 /**
- * server.ts on the hub, once: when Labs' iOS Simulator or Linked machines
- * is saved, every connected Mac hears the new word at once
+ * server.ts, once: when Labs' iOS Simulator or Linked machines is saved,
+ * every connected Mac hears the new word at once (on a hub), and pages
+ * on this computer that watch its own simulator close when it went off
  */
 export function watchSimFlag(): void {
   if (shared.__agentosSimFlagWatch) return;
@@ -91,5 +92,13 @@ export function watchSimFlag(): void {
     } catch (error) {
       console.error("[sim] telling machines:", error);
     }
+    let on = false;
+    try {
+      on = getFlag("simulator");
+    } catch {
+      on = false;
+    }
+    if (!on)
+      void import("./sessions").then((m) => m.simFlagOffHere()).catch(() => {});
   });
 }

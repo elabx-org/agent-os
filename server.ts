@@ -554,8 +554,9 @@ app.prepare().then(() => {
   server.listen(port, bind, () => {
     console.log(`> AgentOS ready on http://${bind ?? hostname}:${port}`);
     startMachineLink(port);
-    // A hub tells its linked Macs when Labs' iOS Simulator changes (a callback, no ticker)
-    if (!isMachineMode()) watchSimFlag();
+    // Labs' iOS Simulator saved: a hub tells its linked Macs, and this
+    // computer's own pages close when it went off (a callback, no ticker)
+    watchSimFlag();
     scheduleStoreSync();
     startPushWatcher();
     startTickers();
