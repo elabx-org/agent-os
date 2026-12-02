@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils";
 import { StateDot } from "@/components/a/StateDot";
 import { AgentRow, StateWord } from "@/components/rows/AgentRow";
 import { WorkflowCard } from "@/components/WorkflowPhases";
+import { RunCard, drawsRunCard, useRunCards } from "./RunCard";
 import { fromSubagentStatus } from "@/lib/agent-state";
 import type { SubagentInfo } from "@/lib/claude-subagents";
 import type { WorkflowInfo } from "@/lib/claude-workflows";
@@ -620,6 +621,7 @@ export function ToolRun({
 }) {
   const [expanded, setExpanded] = useState(false);
   const { newLook } = useSnapshot(placesStore);
+  const cards = useRunCards();
   // The plan chip shows the plan, and a question still open is the
   // needs-you card: neither is a line here
   const all = toolLines(tools, results);
@@ -657,6 +659,22 @@ export function ToolRun({
       else if (agent && onOpenAgent)
         own = <SubagentRow key={line.id} agent={agent} onOpen={onOpenAgent} />;
     }
+    // Labs' Runs: a run_command call is drawn as its run (not when refused)
+    if (
+      !own &&
+      cards &&
+      sessionId &&
+      line.kind === "tool" &&
+      drawsRunCard(line)
+    )
+      own = (
+        <RunCard
+          key={line.id}
+          sessionId={sessionId}
+          tool={line.tool}
+          result={line.result}
+        />
+      );
     const last = blocks[blocks.length - 1];
     if (own) blocks.push(own);
     else if (Array.isArray(last)) last.push(line);
