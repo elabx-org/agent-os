@@ -6,6 +6,7 @@
 
 import { isOver, type Job, type JobState } from "../../jobs/types";
 import { clip, TITLE_MAX } from "../format";
+import { jobGraph } from "../steps";
 import type { RunState, RunView } from "../types";
 
 const STATE: Record<JobState, RunState> = {
@@ -33,6 +34,7 @@ export function jobToRun(
   const over = isOver(job.state);
   const endedAt = over ? (job.endedAt ?? null) : null;
   return {
+    where: jobGraph({ ...job, sentAt: job.sentAt ?? null }, Date.now()).where,
     id: `job:${job.id}`,
     source: "job",
     sourceId: job.id,

@@ -7,6 +7,7 @@
  */
 
 import type { JobCode, JobReport, JobState } from "../jobs/types";
+import type { KeptReport, KeptView } from "./keep";
 
 /** A command run's id; disjoint from a job's (job_…), which an older machine expects */
 export const CMD_ID = /^cmd_[0-9a-f]{12}$/;
@@ -117,6 +118,15 @@ export interface CommandRun {
   ahead: number;
   /** Its machine can't be reached right now */
   offline: boolean;
+  /** When its code set off, and when its machine began to set it up; null: not stored */
+  sentAt: number | null;
+  setupAt: number | null;
+  /** queue | send | setup | run: where it ended; null while going or on an older row */
+  endStage: "queue" | "send" | "setup" | "run" | null;
+  /** What it was asked to keep when it ends */
+  keep: string[];
+  /** What it kept: names, sizes and why not (never contents) */
+  kept: KeptView;
   log: {
     size: number;
     final: boolean;
@@ -141,6 +151,11 @@ export interface CommandReport extends JobReport {
   log: { size: number; dropped: number; cutAt: number | null; final: boolean };
   /** The newest output while the middle is being cut; null otherwise */
   tail: string | null;
+  /**
+   * What it kept (a machine on this build always says; an older one never
+   * does). Checked against what was asked by the hub (lib/commands/keep.ts)
+   */
+  kept?: unknown;
 }
 
 export const COMMAND_REFUSALS = {

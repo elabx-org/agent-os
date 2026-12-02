@@ -2,8 +2,10 @@
  * Runs (Labs' Runs): one read model over what already runs. Jobs sent to
  * machines, project script runs, Workflow-tool runs and background agents
  * each map to a RunView (lib/runs/sources/*); nothing is copied or stored.
- * Pure: no imports.
+ * Pure: type imports only.
  */
+
+import type { KeptView } from "../commands/keep";
 
 export const RUN_SOURCES = [
   "job",
@@ -74,6 +76,19 @@ export interface CommandFacts {
   offline: boolean;
   /** When it ran, for its live sentence */
   startedAt: number | null;
+  /** When it was asked for */
+  queuedAt: number;
+  /** When its code set off, and when its machine began to set it up; null: not stored */
+  sentAt: number | null;
+  setupAt: number | null;
+  /** queue | send | setup | run: where it ended; null while going or on an older row */
+  endStage: string | null;
+  /** Runs ahead of it on its machine while it waits */
+  ahead: number;
+  /** What it was asked to keep */
+  keep: string[];
+  /** What it kept */
+  kept: KeptView;
 }
 
 export interface RunView {
@@ -85,6 +100,11 @@ export interface RunView {
   title: string;
   /** One short plain line: the step or question, the command, the phase */
   detail: string | null;
+  /**
+   * Where it stands, in words, from the step model (lib/runs/steps.ts): the
+   * list row, the page header and the chat's run card all show this
+   */
+  where: string;
   state: RunState;
   /** Epoch ms */
   startedAt: number;

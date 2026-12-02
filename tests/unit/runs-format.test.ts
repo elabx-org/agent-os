@@ -25,6 +25,7 @@ import {
 import type { RunState, RunView } from "../../lib/runs/types";
 
 const run = (over: Partial<RunView> & { id: string }): RunView => ({
+  where: "",
   source: "job",
   sourceId: over.id,
   title: "A run",

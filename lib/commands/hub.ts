@@ -43,7 +43,9 @@ import {
   type MachineRow,
 } from "../link/store";
 import { parseStartedBy } from "../session-started-by";
+import { isCommandStage } from "../runs/steps";
 import { readTailSnapshot, runPaths, runsRoot } from "./exec";
+import { keptView, parseKept, parseKeep } from "./keep";
 import { codeFolder, startHere } from "./local";
 import { appendAt, logSize, logsRoot, readTail, sweepLogs } from "./log-store";
 import { tailLines } from "./log-text";
@@ -213,6 +215,16 @@ function toCommand(row: JobRow, ahead = 0): CommandRun {
       !over &&
       row.machine_id !== HERE &&
       (!machinesOn() || !online(row.machine_id)),
+    sentAt: row.sent_at ?? null,
+    setupAt: row.setup_at ?? null,
+    endStage: isCommandStage(row.end_stage) ? row.end_stage : null,
+    keep: parseKeep(row.keep),
+    kept: keptView(
+      parseKeep(row.keep),
+      parseKept(row.kept),
+      machineName(row),
+      Date.now()
+    ),
     log: {
       size: logSize(row.id),
       final: meta.final,

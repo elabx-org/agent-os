@@ -182,6 +182,17 @@ const base: CommandRun = {
   endedAt: null,
   ahead: 0,
   offline: false,
+  sentAt: null,
+  setupAt: null,
+  endStage: null,
+  keep: [],
+  kept: {
+    asked: [],
+    state: "none",
+    items: [],
+    expiresAt: null,
+    machineName: "Mac Studio",
+  },
   log: {
     size: 0,
     final: false,
