@@ -7,11 +7,33 @@
 export const MIN_TERMINAL_COLS = 20;
 export const MIN_TERMINAL_ROWS = 2;
 
+/**
+ * A box around the terminal can ask for a minimum width (data-term-min, in
+ * px): the New look's side by side, whose terminal side is never meant to
+ * be narrower. Narrower means it's mid-change (the window shrinking past
+ * where the pane falls back to one view), so nothing is sent
+ */
+export const TERM_MIN_ATTR = "data-term-min";
+
+type SizedBox = Pick<HTMLElement, "clientWidth"> & {
+  getAttribute?: (name: string) => string | null;
+};
+
 export function canSendTerminalSize(
-  el: Pick<HTMLElement, "offsetParent" | "clientWidth"> | null | undefined,
+  el:
+    | (Pick<HTMLElement, "offsetParent" | "clientWidth"> & {
+        closest?: (selector: string) => SizedBox | Element | null;
+      })
+    | null
+    | undefined,
   cols: number,
   rows: number
 ): boolean {
   if (!el || el.offsetParent === null || el.clientWidth <= 0) return false;
+  const box = el.closest?.(`[${TERM_MIN_ATTR}]`) as SizedBox | null;
+  if (box) {
+    const min = Number(box.getAttribute?.(TERM_MIN_ATTR));
+    if (Number.isFinite(min) && min > 0 && box.clientWidth < min) return false;
+  }
   return cols >= MIN_TERMINAL_COLS && rows >= MIN_TERMINAL_ROWS;
 }

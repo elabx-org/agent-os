@@ -1,6 +1,14 @@
 "use client";
 
-import { useRef, useCallback, useEffect, memo, useState, useMemo } from "react";
+import {
+  useRef,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  memo,
+  useState,
+  useMemo,
+} from "react";
 import dynamic from "next/dynamic";
 import { usePanes } from "@/contexts/PaneContext";
 import { PageEdge } from "@/components/ui/page-edge";
@@ -71,7 +79,13 @@ import {
 } from "@/lib/background-tmux";
 import { placesStore } from "@/stores/places";
 import { setSplitOn, splitStore } from "@/stores/split";
-import { chatWidth, splitMode, splitOffered } from "@/lib/split";
+import {
+  minTerm,
+  splitColumns,
+  splitMode,
+  splitOffered,
+  splitWanted,
+} from "@/lib/split";
 import { useSplitFold, useSpreadPages } from "@/components/views/SessionSpread";
 import { SplitCaption, SplitDivider } from "./SplitDivider";
 
@@ -430,44 +444,56 @@ export const Pane = memo(function Pane({
   const { newLook } = useSnapshot(placesStore);
   const { on: splitOn, ratio: splitRatio } = useSnapshot(splitStore);
   const contentRef = useRef<HTMLDivElement>(null);
-  const [contentWidth, setContentWidth] = useState(0);
+  const [contentBox, setContentBox] = useState({ width: 0, rem: 16 });
+  const contentWidth = contentBox.width;
   const measureSplit =
     newLook && splitOn && !isMobile && layoutMode === "desktop";
-  useEffect(() => {
+  // Measured as the box changes, before paint (not a frame later): which
+  // side shows must change in the same frame as the room for it, or the
+  // terminal fits itself to a squeezed column and tells tmux
+  useLayoutEffect(() => {
     const el = contentRef.current;
     if (!measureSplit || !el) return;
-    let frame = 0;
     const measure = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() =>
-        setContentWidth(Math.round(el.getBoundingClientRect().width))
+      const width = Math.round(el.getBoundingClientRect().width);
+      const rem =
+        parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      setContentBox((box) =>
+        box.width === width && box.rem === rem ? box : { width, rem }
       );
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => {
-      cancelAnimationFrame(frame);
-      ro.disconnect();
-    };
+    return () => ro.disconnect();
   }, [measureSplit]);
   const splitPages = useSpreadPages(contentRef, useSplitFold());
-  const split = isMobile || !session || sessionPaused
-    ? "off"
-    : splitMode({
-        newLook,
-        on: splitOn,
-        layout: layoutMode,
-        viewMode,
-        width: contentWidth,
-        duoPages: !!splitPages,
-      });
+  const split =
+    isMobile ||
+    !splitWanted({
+      newLook,
+      on: splitOn,
+      hasSession: !!session,
+      paused: sessionPaused,
+      viewMode,
+    })
+      ? "off"
+      : splitMode({
+          newLook,
+          on: splitOn,
+          layout: layoutMode,
+          viewMode,
+          width: contentWidth,
+          duoPages: !!splitPages,
+          rem: contentBox.rem,
+        });
   const splitShown = split !== "off";
-  const splitChatPx = chatWidth(contentWidth, splitRatio);
   const splitGrid: React.CSSProperties | undefined =
     split === "desk"
       ? {
-          gridTemplateColumns: `${splitChatPx}px 1px minmax(0,1fr)`,
+          // The browser works the columns out in the same layout pass as
+          // the box (lib/split.ts), each side kept to its minimum
+          gridTemplateColumns: splitColumns(splitRatio),
           gridTemplateRows: "2rem minmax(0,1fr)",
         }
       : split === "pages" && splitPages
@@ -966,6 +992,13 @@ export const Pane = memo(function Pane({
                             ? { gridColumn: 3, gridRow: 2 }
                             : undefined
                         }
+                        // Side by side on the desktop: never tell tmux a
+                        // size under the terminal side's minimum
+                        data-term-min={
+                          split === "desk" && isActive
+                            ? Math.floor(minTerm(contentBox.rem)) - 2
+                            : undefined
+                        }
                       >
                         <Terminal
                           ref={getTerminalRef(tab.id)}
@@ -1115,6 +1148,7 @@ export const Pane = memo(function Pane({
                   {split === "desk" && (
                     <SplitDivider
                       width={contentWidth}
+                      rem={contentBox.rem}
                       ratio={splitRatio}
                       style={{ gridColumn: 2, gridRow: "1 / 3" }}
                     />

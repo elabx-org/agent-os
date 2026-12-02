@@ -15,6 +15,7 @@ import {
   chatWidth,
   edgeRatio,
   ratioFor,
+  splitRange,
   stepRatio,
 } from "@/lib/split";
 import { setSplitRatio } from "@/stores/split";
@@ -27,11 +28,14 @@ import { setSplitRatio } from "@/stores/split";
  */
 export function SplitDivider({
   width,
+  rem = 16,
   ratio,
   style,
 }: {
   /** The pane's content width, px */
   width: number;
+  /** The root font size, px (the sides' minimums follow it) */
+  rem?: number;
   ratio: number;
   style?: CSSProperties;
 }) {
@@ -42,14 +46,15 @@ export function SplitDivider({
   );
   const lastRef = useRef<number | null>(null);
   const [dragging, setDragging] = useState(false);
-  const chat = chatWidth(width, ratio);
+  const chat = chatWidth(width, ratio, rem);
   const percent = Math.round((chat / Math.max(width, 1)) * 100);
+  const range = splitRange(width, rem);
 
   const ghostAt = (clientX: number) => {
     const box = boxRef.current;
     const ghost = ghostRef.current;
     if (!box || !ghost) return;
-    const px = chatWidth(width, (clientX - box.left) / Math.max(width, 1));
+    const px = chatWidth(width, (clientX - box.left) / Math.max(width, 1), rem);
     lastRef.current = px;
     ghost.style.transform = `translateX(${box.left + px}px)`;
   };
@@ -74,7 +79,7 @@ export function SplitDivider({
     const px = lastRef.current;
     lastRef.current = null;
     if (commit && px !== null && px !== chat)
-      setSplitRatio(ratioFor(width, px));
+      setSplitRatio(ratioFor(width, px, rem));
   };
 
   // Escape mid-drag puts it back where it was
@@ -93,10 +98,10 @@ export function SplitDivider({
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     let next: number | null = null;
-    if (e.key === "ArrowLeft") next = stepRatio(ratio, width, -1);
-    else if (e.key === "ArrowRight") next = stepRatio(ratio, width, 1);
-    else if (e.key === "Home") next = edgeRatio(width, "min");
-    else if (e.key === "End") next = edgeRatio(width, "max");
+    if (e.key === "ArrowLeft") next = stepRatio(ratio, width, -1, rem);
+    else if (e.key === "ArrowRight") next = stepRatio(ratio, width, 1, rem);
+    else if (e.key === "Home") next = edgeRatio(width, "min", rem);
+    else if (e.key === "End") next = edgeRatio(width, "max", rem);
     else if (e.key === "Enter") next = SPLIT_DEFAULT;
     if (next === null) return;
     e.preventDefault();
@@ -112,8 +117,8 @@ export function SplitDivider({
       role="separator"
       aria-orientation="vertical"
       aria-label="Resize chat and terminal"
-      aria-valuemin={0}
-      aria-valuemax={100}
+      aria-valuemin={range.min}
+      aria-valuemax={range.max}
       aria-valuenow={percent}
       tabIndex={0}
       style={style}

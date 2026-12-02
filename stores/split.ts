@@ -1,5 +1,11 @@
 import { proxy } from "valtio";
-import { parseSplit, SPLIT_DEFAULT, SPLIT_STORAGE_KEY } from "@/lib/split";
+import {
+  keepRatio,
+  parseSplit,
+  SPLIT_DEFAULT,
+  SPLIT_STORAGE_KEY,
+} from "@/lib/split";
+import { dockStore, setDockOpen } from "@/stores/dock";
 
 /**
  * Chat and terminal side by side (New look): the choice and the divider
@@ -33,13 +39,29 @@ function save() {
   } catch {}
 }
 
+/** The dock was open when side by side folded it away */
+let dockFolded = false;
+
+/**
+ * Turning side by side on folds the side panel away, as the approved mock
+ * does, so both sides get room; turning it off brings the panel back if it
+ * was open before
+ */
 export function setSplitOn(on: boolean) {
   splitStore.on = on;
   save();
+  if (on && dockStore.open && dockStore.room) {
+    dockFolded = true;
+    setDockOpen(false);
+  } else if (!on && dockFolded) {
+    dockFolded = false;
+    if (!dockStore.open) setDockOpen(true);
+  }
 }
 
 export function setSplitRatio(ratio: number) {
   if (!Number.isFinite(ratio)) return;
-  splitStore.ratio = ratio;
+  // Kept inside what loadSplit reads back, so the edges are remembered too
+  splitStore.ratio = keepRatio(ratio);
   save();
 }
