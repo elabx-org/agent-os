@@ -73,22 +73,9 @@ import { useDevices } from "@/data/devices";
 import { DevicesSection, devicesSummary } from "./DevicesSection";
 import { Chevron, SettingGroup } from "./SettingGroup";
 import { PageEdge } from "@/components/ui/page-edge";
+import { SETTINGS_LABEL } from "@/lib/palette-actions";
 
-const SECTION_TITLE: Record<SettingsSection, string> = {
-  notifications: "Notifications",
-  display: "Display",
-  keys: "Keys",
-  column: "Control column",
-  duo: "iPhone Duo",
-  usage: "Usage",
-  claude: "Claude Code",
-  sessions: "Sessions",
-  uploads: "Uploads",
-  server: "Server",
-  devices: "Devices",
-  machines: "Machines",
-  labs: "Labs",
-};
+const SECTION_TITLE = SETTINGS_LABEL;
 
 /** Each section's 30px tile: its icon on its own colour (Closed-Settings) */
 const SECTION_TILE = {

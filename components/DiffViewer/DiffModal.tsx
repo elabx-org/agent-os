@@ -75,7 +75,7 @@ export function DiffModal({
         </button>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <h3 className="t-head truncate font-mono">{name}</h3>
+        <h3 className="t-head nx:font-sans truncate font-mono">{name}</h3>
         {folder && (
           <p className="text-muted-foreground truncate text-[13px]">{folder}</p>
         )}

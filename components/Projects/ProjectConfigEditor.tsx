@@ -196,8 +196,8 @@ export function ProjectConfigEditor({
     return (
       <div className="group-card px-4 py-4 text-[15px]">
         <p>
-          <span className="font-mono text-[14px]">{CONFIG_FILE}</span> in{" "}
-          {projectName} isn&apos;t a JSON object, so it can&apos;t be edited
+          <span className="nx-code font-mono text-[14px]">{CONFIG_FILE}</span>{" "}
+          in {projectName} isn&apos;t a JSON object, so it can&apos;t be edited
           here. Fix it in the repo and come back.
         </p>
       </div>
@@ -233,7 +233,7 @@ export function ProjectConfigEditor({
         >
           <span className="min-w-0 flex-1">
             This version of{" "}
-            <span className="font-mono text-[13px]">{CONFIG_FILE}</span>{" "}
+            <span className="nx-code font-mono text-[13px]">{CONFIG_FILE}</span>{" "}
             isn&apos;t approved, so its setup steps, scripts and default mode
             don&apos;t apply. Saving here doesn&apos;t approve it.
           </span>
@@ -295,7 +295,7 @@ export function ProjectConfigEditor({
                   <ScriptIcon icon={s.icon} size={28} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[15px]">{s.name}</span>
-                    <span className="text-muted-foreground block truncate font-mono text-[12px]">
+                    <span className="text-muted-foreground nx:font-sans block truncate font-mono text-[12px]">
                       {s.command}
                     </span>
                   </span>
@@ -387,7 +387,9 @@ export function ProjectConfigEditor({
             label="Preview URL"
             value={
               file.previewUrl ? (
-                <span className="font-mono text-[12px]">{file.previewUrl}</span>
+                <span className="nx:font-sans font-mono text-[12px]">
+                  {file.previewUrl}
+                </span>
               ) : (
                 "None"
               )
@@ -463,13 +465,17 @@ export function ProjectConfigEditor({
               {moved ? (
                 <>
                   Setup steps still come from{" "}
-                  <span className="font-mono">{LEGACY_CONFIG_FILE}</span>, which
-                  is read first. Delete it to edit them here.
+                  <span className="nx-code font-mono">
+                    {LEGACY_CONFIG_FILE}
+                  </span>
+                  , which is read first. Delete it to edit them here.
                 </>
               ) : (
                 <>
                   Setup steps come from{" "}
-                  <span className="font-mono">{LEGACY_CONFIG_FILE}</span>
+                  <span className="nx-code font-mono">
+                    {LEGACY_CONFIG_FILE}
+                  </span>
                 </>
               )}
             </span>
@@ -482,8 +488,10 @@ export function ProjectConfigEditor({
 
       <p className="text-muted-foreground px-1 text-[13px] leading-snug">
         Saved to{" "}
-        <span className="text-foreground/90 font-mono">{CONFIG_FILE}</span> in{" "}
-        {projectName}, so every device and agent sees it.{" "}
+        <span className="text-foreground/90 nx-code font-mono">
+          {CONFIG_FILE}
+        </span>{" "}
+        in {projectName}, so every device and agent sees it.{" "}
         <button
           type="button"
           onClick={() => setPicker("file")}

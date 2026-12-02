@@ -196,7 +196,7 @@ function ClosedRow({
           <span
             className={cn(
               "truncate",
-              node.kind === "workflow" && "font-mono text-[13px]"
+              node.kind === "workflow" && "nx:font-sans font-mono text-[13px]"
             )}
           >
             {node.title}
@@ -277,7 +277,7 @@ function OpenRow({
         <span
           className={cn(
             "truncate",
-            node.kind === "workflow" && "font-mono text-[13px]",
+            node.kind === "workflow" && "nx:font-sans font-mono text-[13px]",
             (node.kind === "session" || node.kind === "phase") &&
               "font-semibold"
           )}

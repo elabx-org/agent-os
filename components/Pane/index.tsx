@@ -1,6 +1,14 @@
 "use client";
 
-import { useRef, useCallback, useEffect, memo, useState, useMemo } from "react";
+import {
+  useRef,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  memo,
+  useState,
+  useMemo,
+} from "react";
 import dynamic from "next/dynamic";
 import { usePanes } from "@/contexts/PaneContext";
 import { PageEdge } from "@/components/ui/page-edge";
@@ -69,6 +77,17 @@ import {
   attachBackgroundCommand,
   backgroundAgentOfTmux,
 } from "@/lib/background-tmux";
+import { placesStore } from "@/stores/places";
+import { setSplitOn, splitStore } from "@/stores/split";
+import {
+  minTerm,
+  splitColumns,
+  splitMode,
+  splitOffered,
+  splitWanted,
+} from "@/lib/split";
+import { useSplitFold, useSpreadPages } from "@/components/views/SessionSpread";
+import { SplitCaption, SplitDivider } from "./SplitDivider";
 
 // The page the session's web server serves, in place of its views
 const SessionPreview = dynamic(
@@ -420,6 +439,125 @@ export const Pane = memo(function Pane({
   // Not twice: Changes as the view takes the drawer's place
   const showGitDrawer = gitDrawerOpen && viewMode !== "git";
 
+  // New look: chat and terminal side by side (lib/split.ts). The desktop
+  // measures the box the views share; the open Duo splits at its fold
+  const { newLook } = useSnapshot(placesStore);
+  const { on: splitOn, ratio: splitRatio } = useSnapshot(splitStore);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [contentBox, setContentBox] = useState({ width: 0, rem: 16 });
+  const contentWidth = contentBox.width;
+  const measureSplit =
+    newLook && splitOn && !isMobile && layoutMode === "desktop";
+  // Measured as the box changes, before paint (not a frame later): which
+  // side shows must change in the same frame as the room for it, or the
+  // terminal fits itself to a squeezed column and tells tmux
+  useLayoutEffect(() => {
+    const el = contentRef.current;
+    if (!measureSplit || !el) return;
+    const measure = () => {
+      const width = Math.round(el.getBoundingClientRect().width);
+      const rem =
+        parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      setContentBox((box) =>
+        box.width === width && box.rem === rem ? box : { width, rem }
+      );
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [measureSplit]);
+  const splitPages = useSpreadPages(contentRef, useSplitFold());
+  const split =
+    isMobile ||
+    !splitWanted({
+      newLook,
+      on: splitOn,
+      hasSession: !!session,
+      paused: sessionPaused,
+      viewMode,
+    })
+      ? "off"
+      : splitMode({
+          newLook,
+          on: splitOn,
+          layout: layoutMode,
+          viewMode,
+          width: contentWidth,
+          duoPages: !!splitPages,
+          rem: contentBox.rem,
+        });
+  const splitShown = split !== "off";
+  const splitGrid: React.CSSProperties | undefined =
+    split === "desk"
+      ? {
+          // The browser works the columns out in the same layout pass as
+          // the box (lib/split.ts), each side kept to its minimum
+          gridTemplateColumns: splitColumns(splitRatio),
+          gridTemplateRows: "2rem minmax(0,1fr)",
+        }
+      : split === "pages" && splitPages
+        ? {
+            gridTemplateColumns: `${splitPages.left}px ${splitPages.gutter}px minmax(0,1fr)`,
+            gridTemplateRows: "2rem minmax(0,1fr)",
+          }
+        : undefined;
+  const splitProp = useMemo(
+    () =>
+      // A paused session stays one view, so it isn't offered there
+      newLook && session && !sessionPaused && !isMobile && splitOffered(layoutMode)
+        ? {
+            on: splitOn,
+            shown: splitShown,
+            onToggle: () => setSplitOn(!splitStore.on),
+          }
+        : undefined,
+    [newLook, session, sessionPaused, isMobile, layoutMode, splitOn, splitShown]
+  );
+  // Side by side, picking Chat or Terminal (the header, ⌘1 and ⌘2) moves
+  // the keyboard to that side. Only with a fine pointer: on touch focus
+  // would bring the keyboard up
+  const splitViewRef = useRef(viewMode);
+  // A view picked by where the keyboard went (below) is already focused
+  const followedFocus = useRef(false);
+  useEffect(() => {
+    const before = splitViewRef.current;
+    splitViewRef.current = viewMode;
+    const followed = followedFocus.current;
+    followedFocus.current = false;
+    if (!splitShown || before === viewMode || followed) return;
+    if (document.documentElement.getAttribute("data-density") !== "desk")
+      return;
+    const frame = requestAnimationFrame(() => {
+      if (viewMode === "terminal") {
+        if (activeTab) terminalRefs.current.get(activeTab.id)?.focus();
+      } else if (viewMode === "chat") {
+        const box = contentRef.current?.querySelector<HTMLTextAreaElement>(
+          '[data-nx="split-chat"] textarea'
+        );
+        box?.focus({ preventScroll: true });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [viewMode, splitShown, activeTab]);
+
+  // Side by side, the view in front follows the side the keyboard is in, so
+  // Chat or Terminal (the header, ⌘1 and ⌘2) always moves it across
+  const onSplitFocus = useCallback(
+    (e: React.FocusEvent<HTMLDivElement>) => {
+      const target = e.target as HTMLElement;
+      const side = target.closest('[data-nx="split-chat"]')
+        ? "chat"
+        : target.closest('[data-nx="split-term"]')
+          ? "terminal"
+          : null;
+      if (!side || side === splitViewRef.current) return;
+      followedFocus.current = true;
+      setViewMode(side);
+    },
+    [setViewMode]
+  );
+
   const handleFocus = useCallback(() => {
     focusPane(paneId);
   }, [focusPane, paneId]);
@@ -709,6 +847,7 @@ export const Pane = memo(function Pane({
         onSplitHorizontal={() => splitHorizontal(paneId, undefined, true)}
         onSplitVertical={() => splitVertical(paneId, true)}
         onClose={() => close(paneId)}
+        split={splitProp}
       />
       )}
       {/* Here, not in the header: Changes and Files on the Duo have none */}
@@ -847,7 +986,12 @@ export const Pane = memo(function Pane({
                 defaultSize={shellDrawerOpen ? 70 : 100}
                 minSize={10}
               >
-                <div className="relative h-full">
+                <div
+                  ref={contentRef}
+                  className={cn("relative h-full", splitShown && "grid")}
+                  style={splitGrid}
+                  onFocus={splitShown ? onSplitFocus : undefined}
+                >
                   {/* Terminals - one per tab */}
                   {paneData.tabs.map((tab) => {
                     const isActive = tab.id === activeTab?.id;
@@ -860,9 +1004,26 @@ export const Pane = memo(function Pane({
                       <div
                         key={tab.id}
                         className={
-                          viewMode === "terminal" && isActive
+                          splitShown && isActive
+                            ? "h-full min-h-0 min-w-0 overflow-hidden"
+                            : viewMode === "terminal" && isActive
                             ? "h-full"
                             : "hidden"
+                        }
+                        style={
+                          splitShown && isActive
+                            ? { gridColumn: 3, gridRow: 2 }
+                            : undefined
+                        }
+                        // Side by side on the desktop: never tell tmux a
+                        // size under the terminal side's minimum
+                        data-nx={
+                          splitShown && isActive ? "split-term" : undefined
+                        }
+                        data-term-min={
+                          split === "desk" && isActive
+                            ? Math.floor(minTerm(contentBox.rem)) - 2
+                            : undefined
                         }
                       >
                         <Terminal
@@ -873,7 +1034,9 @@ export const Pane = memo(function Pane({
                               ? tab.attachedTmux
                               : null
                           }
-                          active={viewMode === "terminal" && isActive}
+                          active={
+                            (viewMode === "terminal" || splitShown) && isActive
+                          }
                           agentType={
                             sessions.find((s) => s.id === tab.sessionId)
                               ?.agent_type
@@ -882,10 +1045,13 @@ export const Pane = memo(function Pane({
                             (s) => s.id === tab.sessionId
                           )}
                           onDeck={
-                            viewMode === "terminal" && isActive
+                            viewMode === "terminal" && isActive && !splitShown
                               ? setDeckShown
                               : undefined
                           }
+                          {...(splitShown
+                            ? { takeFocus: false, composerOff: true }
+                            : {})}
                           onConnected={getTerminalConnectedHandler(tab)}
                           onBeforeUnmount={(scrollState) => {
                             sessionRegistry.saveTerminalState(paneId, tab.id, {
@@ -911,16 +1077,52 @@ export const Pane = memo(function Pane({
 
                   {pickSession}
 
-                  {/* Chat */}
-                  {viewMode === "chat" && session && (
-                    <ChatView
-                      session={session}
-                      active
-                      hideAgentsBar={agentsShown}
-                      onOpenTerminal={() => setViewMode("terminal")}
-                      onDeck={setDeckShown}
-                      onEmpty={chatEmpty}
-                    />
+                  {/* Chat. New look: in a wrapper that holds its place, so it
+                      stays mounted as side by side comes and goes */}
+                  {newLook ? (
+                    <div
+                      data-nx="split-chat"
+                      className={
+                        splitShown
+                          ? "flex min-h-0 min-w-0 flex-col"
+                          : "contents"
+                      }
+                      style={
+                        splitShown
+                          ? { gridColumn: 1, gridRow: "1 / 3" }
+                          : undefined
+                      }
+                    >
+                      {splitShown && <SplitCaption kind="chat" />}
+                      <div
+                        className={
+                          splitShown ? "relative min-h-0 flex-1" : "contents"
+                        }
+                      >
+                        {(viewMode === "chat" || splitShown) && session && (
+                          <ChatView
+                            session={session}
+                            active
+                            hideAgentsBar={agentsShown}
+                            onOpenTerminal={() => setViewMode("terminal")}
+                            onDeck={setDeckShown}
+                            onEmpty={chatEmpty}
+                          />
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    viewMode === "chat" &&
+                    session && (
+                      <ChatView
+                        session={session}
+                        active
+                        hideAgentsBar={agentsShown}
+                        onOpenTerminal={() => setViewMode("terminal")}
+                        onDeck={setDeckShown}
+                        onEmpty={chatEmpty}
+                      />
+                    )
                   )}
 
                   {/* Files */}
@@ -959,6 +1161,29 @@ export const Pane = memo(function Pane({
                           openingView(session.id, session.agent_type, chatDefault)
                         )
                       }
+                    />
+                  )}
+
+                  {/* Side by side: the terminal's caption and the line */}
+                  {splitShown && (
+                    <SplitCaption
+                      kind="terminal"
+                      style={{ gridColumn: 3, gridRow: 1 }}
+                    />
+                  )}
+                  {split === "desk" && (
+                    <SplitDivider
+                      width={contentWidth}
+                      rem={contentBox.rem}
+                      ratio={splitRatio}
+                      style={{ gridColumn: 2, gridRow: "1 / 3" }}
+                    />
+                  )}
+                  {split === "pages" && (
+                    <div
+                      aria-hidden
+                      data-nx="split-fold"
+                      style={{ gridColumn: 2, gridRow: "1 / 3" }}
                     />
                   )}
                 </div>

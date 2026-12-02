@@ -12,7 +12,7 @@ export const POPOVER =
   "glass bg-[rgba(255,255,255,0.98)] dark:bg-[rgba(44,44,50,0.96)] overflow-hidden rounded-[20px] p-1.5";
 
 export const GROUP_HEADING =
-  "text-muted-foreground/80 px-2.5 pt-1.5 pb-0.5 text-[10px] font-semibold tracking-[0.08em] uppercase";
+  "text-muted-foreground/80 px-2.5 pt-1.5 pb-0.5 text-[10px] font-semibold tracking-[0.08em] uppercase nx:normal-case nx:tracking-normal";
 
 interface SuggestionPopoverProps {
   /** The composer box points at it (aria-controls) and its options */

@@ -73,7 +73,9 @@ export function UnifiedDiff({
         ) : (
           <ChevronRight className="text-muted-foreground h-4 w-4 shrink-0" />
         )}
-        <span className="min-w-0 flex-1 truncate font-mono">{fileName}</span>
+        <span className="nx:font-sans min-w-0 flex-1 truncate font-mono">
+          {fileName}
+        </span>
         {!diff.isBinary && (
           <DiffCounts added={diff.additions} removed={diff.deletions} />
         )}

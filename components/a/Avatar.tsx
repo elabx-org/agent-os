@@ -32,7 +32,8 @@ const TONE_CLASS: Record<AvatarTone, string> = {
   claude: "bg-[#FBE7DF] text-[#B4532F] dark:bg-[#2A1F1A] dark:text-[#E9967A]",
   codex: "bg-[#DDF3EE] text-[#0F766E] dark:bg-[#14262A] dark:text-[#7DD3C0]",
   gemini: "bg-[#E2E9FB] text-[#2F5BB7] dark:bg-[#1A1F2E] dark:text-[#93B4F5]",
-  shell: "bg-[#E5E5EA] text-[#3A3A3F] dark:bg-[#1C1C20] dark:text-[#C7C7CC]",
+  shell:
+    "bg-[#E5E5EA] text-[#3A3A3F] dark:bg-[#1C1C20] dark:text-[#C7C7CC] nx:bg-secondary nx:text-foreground/80",
   other: "bg-secondary text-muted-foreground",
   // E-Projects' .pj tiles
   purple: "bg-[#EDE5FB] text-[#6D28D9] dark:bg-[#2E1F4D] dark:text-[#C4B5FD]",

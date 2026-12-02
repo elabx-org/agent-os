@@ -173,7 +173,7 @@ export function FileTree({
           {variant === "narrow" && <span className="w-4 flex-shrink-0" />}
           <span
             className={cn(
-              "min-w-0 flex-1 truncate font-mono text-[13px]",
+              "nx:font-sans min-w-0 flex-1 truncate font-mono text-[13px]",
               badge && gitBadgeClass(badge)
             )}
           >

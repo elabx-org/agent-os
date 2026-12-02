@@ -107,7 +107,7 @@ export function BranchSelector({
                 onSelect={() => handleSelect(branch)}
                 className="cursor-pointer"
               >
-                <span className="flex-1 truncate font-mono text-[13px]">
+                <span className="nx:font-sans flex-1 truncate font-mono text-[13px]">
                   {branch}
                 </span>
                 {branch === currentBranch && (
@@ -141,8 +141,10 @@ export function BranchSelector({
             </DialogTitle>
             <DialogDescription>
               You have uncommitted changes. Switching to{" "}
-              <span className="font-mono font-medium">{pendingBranch}</span> may
-              cause conflicts or loss of work. Switch anyway?
+              <span className="nx:font-sans font-mono font-medium">
+                {pendingBranch}
+              </span>{" "}
+              may cause conflicts or loss of work. Switch anyway?
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

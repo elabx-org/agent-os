@@ -75,7 +75,7 @@ export function CommentTray({
           const label = rangeLabel(c);
           const text = (
             <>
-              <span className="text-muted-foreground w-[clamp(6rem,35%,13.75rem)] shrink-0 truncate font-mono text-[13px]">
+              <span className="text-muted-foreground nx:font-sans w-[clamp(6rem,35%,13.75rem)] shrink-0 truncate font-mono text-[13px]">
                 {label}
               </span>
               <span className="min-w-0 flex-1 truncate">{c.body}</span>

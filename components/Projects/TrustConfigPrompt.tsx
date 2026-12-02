@@ -100,9 +100,11 @@ export function TrustConfigPrompt({
               Run {projectName}&apos;s commands?
             </DialogTitle>
             <DialogDescription className="text-muted-foreground mt-1 text-[14px] leading-snug">
-              <span className="font-mono text-[13px]">{CONFIG_FILE}</span> in{" "}
-              {projectName} is new or changed. Agent-OS runs what it lists only
-              once you allow this version.
+              <span className="nx-code font-mono text-[13px]">
+                {CONFIG_FILE}
+              </span>{" "}
+              in {projectName} is new or changed. Agent-OS runs what it lists
+              only once you allow this version.
             </DialogDescription>
           </div>
         </div>
@@ -122,7 +124,7 @@ export function TrustConfigPrompt({
                 <li key={s.id} className="row min-h-0 py-2.5">
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[15px]">{s.name}</span>
-                    <span className="text-muted-foreground block font-mono text-[12px] break-all">
+                    <span className="text-muted-foreground nx:font-sans block font-mono text-[12px] break-all">
                       {s.command}
                     </span>
                   </span>

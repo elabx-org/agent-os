@@ -224,7 +224,7 @@ function Field({
           );
         }}
         className={cn(
-          "w-full min-w-0 border-0 bg-transparent p-0 font-mono text-[14px] outline-none disabled:opacity-60",
+          "nx:font-sans w-full min-w-0 border-0 bg-transparent p-0 font-mono text-[14px] outline-none disabled:opacity-60",
           !keepEnd && "truncate",
           faded &&
             "[mask-image:linear-gradient(to_right,transparent,black_20px)]",
@@ -388,7 +388,7 @@ function MoveBody({
                 {preview.currentBranch && (
                   <>
                     {" on "}
-                    <span className="font-mono text-[12px]">
+                    <span className="nx:font-sans font-mono text-[12px]">
                       {preview.currentBranch}
                     </span>
                   </>
@@ -439,7 +439,7 @@ function MoveBody({
             <div className="row">
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="text-base">Take my uncommitted changes</span>
-                <span className="text-muted-foreground truncate font-mono text-[12px]">
+                <span className="text-muted-foreground nx:font-sans truncate font-mono text-[12px]">
                   {changesCaption(files)}
                 </span>
               </span>
@@ -488,7 +488,7 @@ function MoveBody({
         <p className="text-muted-foreground px-1 text-[13px]">
           {footnote.map((part, i) =>
             part.mono ? (
-              <span key={i} className="font-mono text-[12px]">
+              <span key={i} className="nx:font-sans font-mono text-[12px]">
                 {part.text}
               </span>
             ) : (

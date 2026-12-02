@@ -49,7 +49,7 @@ export function SessionListHeader({
   onOpenProject,
 }: SessionListHeaderProps) {
   return (
-    <div className="text-muted-foreground flex items-center gap-2 pt-1 pr-2 pl-4 text-[11.5px] font-semibold tracking-[.07em] uppercase">
+    <div className="text-muted-foreground nx:normal-case nx:tracking-normal flex items-center gap-2 pt-1 pr-2 pl-4 text-[11.5px] font-semibold tracking-[.07em] uppercase">
       <span className="min-w-0 flex-1 truncate">Projects · {projectCount}</span>
       <DropdownMenu>
         <Tooltip>

@@ -163,23 +163,23 @@ export function SessionPreviewPopover({
       <div
         className={cn(
           "w-[720px] overflow-hidden rounded-xl",
-          "bg-zinc-900/95 backdrop-blur-xl",
-          "border border-zinc-700/50",
+          "nx:bg-popover/95 bg-zinc-900/95 backdrop-blur-xl",
+          "nx:border-border border border-zinc-700/50",
           "shadow-2xl shadow-black/50"
         )}
       >
         {/* Header */}
-        <div className="border-b border-zinc-800 bg-zinc-800/50 px-4 py-3">
+        <div className="nx:border-border nx:bg-secondary/50 border-b border-zinc-800 bg-zinc-800/50 px-4 py-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <TerminalIcon className="h-4 w-4 text-zinc-400" />
-              <span className="max-w-[280px] truncate text-sm font-medium text-zinc-100">
+              <TerminalIcon className="nx:text-muted-foreground h-4 w-4 text-zinc-400" />
+              <span className="nx:text-foreground max-w-[280px] truncate text-sm font-medium text-zinc-100">
                 {session.name}
               </span>
             </div>
             <div className="flex items-center gap-2">
               {isRefreshing && (
-                <RefreshCw className="h-3 w-3 animate-spin text-zinc-500" />
+                <RefreshCw className="nx:text-muted-foreground h-3 w-3 animate-spin text-zinc-500" />
               )}
               <span
                 className={cn(
@@ -191,7 +191,7 @@ export function SessionPreviewPopover({
               </span>
             </div>
           </div>
-          <div className="mt-2 flex items-center gap-3 text-xs text-zinc-500">
+          <div className="nx:text-muted-foreground mt-2 flex items-center gap-3 text-xs text-zinc-500">
             <span className="flex items-center gap-1">
               <Clock className="h-3 w-3" />
               {formatRelativeTime(session.created_at)}
@@ -210,15 +210,15 @@ export function SessionPreviewPopover({
             ref={terminalRef}
             className={cn(
               "h-[480px] rounded-lg",
-              "bg-zinc-950 font-mono text-[13px] leading-relaxed",
+              "nx:bg-[var(--code-bg)] bg-zinc-950 font-mono text-[13px] leading-relaxed",
               "overflow-auto p-3",
-              "border border-zinc-800"
+              "nx:border-border border border-zinc-800"
             )}
           >
             {loading ? (
               <div className="flex h-full items-center justify-center">
-                <div className="flex items-center gap-2 text-zinc-500">
-                  <div className="border-t-primary h-4 w-4 animate-spin rounded-full border-2 border-zinc-700" />
+                <div className="nx:text-muted-foreground flex items-center gap-2 text-zinc-500">
+                  <div className="border-t-primary nx:border-border h-4 w-4 animate-spin rounded-full border-2 border-zinc-700" />
                   <span>Loading preview...</span>
                 </div>
               </div>
@@ -227,7 +227,7 @@ export function SessionPreviewPopover({
                 {snapshot.lines.map((line, i) => (
                   <div
                     key={i}
-                    className="whitespace-pre text-zinc-300"
+                    className="nx:text-foreground/85 whitespace-pre text-zinc-300"
                     dangerouslySetInnerHTML={{
                       __html: parseAnsiToHtml(line),
                     }}
@@ -235,7 +235,7 @@ export function SessionPreviewPopover({
                 ))}
               </div>
             ) : (
-              <div className="flex h-full items-center justify-center text-zinc-500">
+              <div className="nx:text-muted-foreground flex h-full items-center justify-center text-zinc-500">
                 <span>No output yet</span>
               </div>
             )}
@@ -243,8 +243,10 @@ export function SessionPreviewPopover({
         </div>
 
         {/* Footer hint */}
-        <div className="border-t border-zinc-800 bg-zinc-800/30 px-4 py-2">
-          <div className="text-xs text-zinc-500">Click to connect</div>
+        <div className="nx:border-border nx:bg-secondary/30 border-t border-zinc-800 bg-zinc-800/30 px-4 py-2">
+          <div className="nx:text-muted-foreground text-xs text-zinc-500">
+            Click to connect
+          </div>
         </div>
       </div>
     </div>

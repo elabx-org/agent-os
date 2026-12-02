@@ -72,7 +72,7 @@ export function LogTail({
     <div
       aria-label="Last output"
       className={cn(
-        "rounded-xl bg-[var(--block)] px-3 py-2 font-mono text-[12px] leading-[1.6] text-[#3A3A3C] dark:text-[#C7C7CC]",
+        "nx-raw rounded-xl bg-[var(--block)] px-3 py-2 font-mono text-[12px] leading-[1.6] text-[#3A3A3C] dark:text-[#C7C7CC]",
         className
       )}
     >

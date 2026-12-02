@@ -59,7 +59,8 @@ const TILE: Partial<
   opencode: { tone: "green" },
   minimax: { tone: "pink" },
   cursor: {
-    className: "bg-[#E5E5EA] text-[#3A3A3F] dark:bg-[#222] dark:text-[#E5E5EA]",
+    className:
+      "bg-[#E5E5EA] text-[#3A3A3F] dark:bg-[#222] dark:text-[#E5E5EA] nx:bg-secondary nx:text-foreground",
   },
   aider: {
     className:

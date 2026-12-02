@@ -238,7 +238,7 @@ export function SendMenu({
               )}
             </span>
             {item.hint && (
-              <span className="text-muted-foreground flex-none rounded-md bg-[hsl(var(--foreground)/0.08)] px-1.5 py-[3px] font-mono text-[11px] whitespace-nowrap">
+              <span className="text-muted-foreground nx:font-sans flex-none rounded-md bg-[hsl(var(--foreground)/0.08)] px-1.5 py-[3px] font-mono text-[11px] whitespace-nowrap">
                 {item.hint}
               </span>
             )}

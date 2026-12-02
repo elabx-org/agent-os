@@ -122,7 +122,7 @@ export function ProjectSettingsPage({ page }: PageProps<"projectSettings">) {
                 <p
                   className={cn(
                     "text-muted-foreground truncate",
-                    wide ? "font-mono text-[12px]" : "text-[13px]"
+                    wide ? "nx:font-sans font-mono text-[12px]" : "text-[13px]"
                   )}
                 >
                   {wide ? home(project.working_directory) : project.name}

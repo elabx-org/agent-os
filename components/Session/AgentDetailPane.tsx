@@ -84,7 +84,7 @@ function Crumbs({ crumbs }: { crumbs: string[] }) {
               className={cn(
                 first || last
                   ? "flex-none"
-                  : "min-w-0 truncate font-mono text-xs",
+                  : "nx:font-sans min-w-0 truncate font-mono text-xs",
                 last && "text-[#3A3A3F] dark:text-[#E5E5EA]",
                 // One crumb alone, or a long first one, may still cut
                 first && crumbs.length === 1 && "min-w-0 truncate"
@@ -122,7 +122,7 @@ function ToolRow({ call, now }: { call: ToolCallSummary; now: number }) {
       <span className="min-w-0 flex-1 truncate">
         {call.verb}{" "}
         {call.target && (
-          <span className="font-mono text-xs">{call.target}</span>
+          <span className="nx-code font-mono text-xs">{call.target}</span>
         )}
       </span>
       <span className="text-muted-foreground flex-none text-[13px] tabular-nums">
@@ -359,7 +359,7 @@ export function AgentDetailPane({
                 title={file.path}
                 className="flex min-w-0 items-center gap-2 text-[13px]"
               >
-                <span className="min-w-0 flex-1 truncate font-mono">
+                <span className="nx:font-sans min-w-0 flex-1 truncate font-mono">
                   {name}
                 </span>
                 {dir && (
@@ -368,12 +368,12 @@ export function AgentDetailPane({
                   </span>
                 )}
                 {file.added > 0 && (
-                  <span className="n-add flex-none font-mono">
+                  <span className="n-add nx:font-sans nx:tabular-nums flex-none font-mono">
                     +{file.added}
                   </span>
                 )}
                 {file.removed > 0 && (
-                  <span className="n-del flex-none font-mono">
+                  <span className="n-del nx:font-sans nx:tabular-nums flex-none font-mono">
                     −{file.removed}
                   </span>
                 )}

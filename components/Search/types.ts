@@ -1,5 +1,6 @@
 import type { Session } from "@/lib/db";
 import type { PlaceId } from "@/lib/places";
+import type { PaletteItem } from "@/lib/palette-actions";
 import type {
   SearchCommand,
   SearchFileHit,
@@ -32,7 +33,9 @@ export type SearchResult =
   | { kind: "file"; hit: SearchFileHit }
   | { kind: "command"; hit: SearchCommand }
   /** Find's "Go to" (Labs' New look or Runs): a place, by name */
-  | { kind: "place"; placeId: PlaceId; label: string };
+  | { kind: "place"; placeId: PlaceId; label: string }
+  /** New look: a project, a Settings section or an action (lib/palette-actions) */
+  | { kind: "item"; item: PaletteItem };
 
 export interface OpenResultOptions {
   /** ⌘↵: a session (or a message's session) opens beside the focused one */

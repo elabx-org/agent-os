@@ -137,7 +137,7 @@ export function ContextPanel({
           aria-hidden="true"
           className="text-muted-foreground h-3 w-3 shrink-0"
         />
-        <span className="text-muted-foreground min-w-0 flex-1 truncate text-[10px] font-medium tracking-[0.08em] uppercase">
+        <span className="text-muted-foreground nx:normal-case nx:tracking-normal min-w-0 flex-1 truncate text-[10px] font-medium tracking-[0.08em] uppercase">
           {label}
         </span>
         {onShowLive && (

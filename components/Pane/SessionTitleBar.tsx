@@ -17,6 +17,7 @@ import {
   Unplug,
   Plus,
   SplitSquareHorizontal,
+  SquareSplitHorizontal,
   SplitSquareVertical,
   X,
   Settings,
@@ -145,6 +146,8 @@ interface SessionTitleBarProps {
   onSplitHorizontal?: () => void;
   onSplitVertical?: () => void;
   onClose?: () => void;
+  /** New look: chat and terminal side by side (the header's toggle, More) */
+  split?: { on: boolean; shown: boolean; onToggle: () => void };
 }
 
 // The buttons look 36px but take a 44pt touch
@@ -195,6 +198,7 @@ export function SessionTitleBar({
   onSplitHorizontal,
   onSplitVertical,
   onClose,
+  split,
 }: SessionTitleBarProps) {
   const native = useIsNative();
   const { statuses, railActive, railWidth, nativeKeyboard } =
@@ -535,6 +539,14 @@ export function SessionTitleBar({
             <DropdownMenuSeparator />
           </>
         )}
+        {/* The Mac window's toolbar holds the views, and the open Duo's
+            header has no room for the toggle: both reach it here */}
+        {split && session && (
+          <DropdownMenuItem onSelect={split.onToggle}>
+            <SquareSplitHorizontal className="h-4 w-4" />
+            {split.on ? "One view at a time" : "Chat and terminal side by side"}
+          </DropdownMenuItem>
+        )}
         {(agentCount > 0 || viewMode === "agents") && (
           <DropdownMenuItem
             onSelect={() =>
@@ -693,6 +705,7 @@ export function SessionTitleBar({
           onViewModeChange={onViewModeChange}
           dimmed={wide && !isFocused}
           preview={previewTab}
+          split={split}
           actions={
             <>
               {session && switchable && (
@@ -700,7 +713,7 @@ export function SessionTitleBar({
                   session={session}
                   open={switchOpen}
                   onOpen={switcher.onOpen}
-                  className="max-w-[320px] @max-[640px]/bar:hidden"
+                  className="nx-model-chip max-w-[320px] @max-[640px]/bar:hidden"
                 />
               )}
               {/* The branch's PR; merged and still running, Settle */}
@@ -713,7 +726,7 @@ export function SessionTitleBar({
                       ? () => void settle(info.session, info.title)
                       : undefined
                   }
-                  className="shrink-0 self-center @max-[900px]/bar:hidden"
+                  className="nx-pr-chip shrink-0 self-center @max-[900px]/bar:hidden"
                 />
               )}
               {/* Handed off or settled: no running agent to set a mode on */}
@@ -765,6 +778,8 @@ export function SessionTitleBar({
                 : "title"
           }
           switcher={switcher}
+          // The open Duo's way to put chat and terminal across its pages
+          split={variant === "large" ? split : undefined}
         />
       </div>
     );
@@ -970,7 +985,7 @@ export function SessionTitleBar({
               />
             )}
             {replyPage && (
-              <span className="text-muted-foreground shrink-0 text-[10px] font-medium tracking-[0.08em] uppercase">
+              <span className="text-muted-foreground nx:normal-case nx:tracking-normal shrink-0 text-[10px] font-medium tracking-[0.08em] uppercase">
                 Your reply ·
               </span>
             )}

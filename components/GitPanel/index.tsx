@@ -611,10 +611,14 @@ function ReviewBar({
       <span className="text-muted-foreground mr-auto flex min-w-0 items-baseline gap-2 truncate text-[13px]">
         {total.files} {total.files === 1 ? "file" : "files"}
         {total.additions > 0 && (
-          <span className="n-add font-mono">+{total.additions}</span>
+          <span className="n-add nx:font-sans nx:tabular-nums font-mono">
+            +{total.additions}
+          </span>
         )}
         {total.deletions > 0 && (
-          <span className="n-del font-mono">−{total.deletions}</span>
+          <span className="n-del nx:font-sans nx:tabular-nums font-mono">
+            −{total.deletions}
+          </span>
         )}
       </span>
       <button

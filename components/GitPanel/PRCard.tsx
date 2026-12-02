@@ -57,7 +57,7 @@ export function PRCard({
       onClick={onOpen}
       aria-label={`Open pull request #${pr.number}`}
       className={cn(
-        "text-primary dark:text-meter flex-none font-mono",
+        "text-primary dark:text-meter nx:font-sans nx:tabular-nums flex-none font-mono",
         wide ? "text-[15px]" : "text-[13px]"
       )}
     >

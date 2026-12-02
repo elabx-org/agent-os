@@ -6,6 +6,7 @@
  */
 
 import type { PlaceId } from "@/lib/places";
+import type { PaletteRun } from "@/lib/palette-actions";
 import type { SearchRequest } from "@/stores/searchActions";
 import type { OpenResultOptions, SearchResult } from "./types";
 
@@ -26,6 +27,8 @@ export type OpenStep =
   | { kind: "openScripts"; projectId: string }
   /** Go to a place (lib/places-open.ts openPlace) */
   | { kind: "place"; placeId: PlaceId }
+  /** New look's project, Settings section or action (lib/palette-run.ts) */
+  | { kind: "item"; run: PaletteRun }
   /** A slash command or turn action for the session's views */
   | {
       kind: "request";
@@ -85,6 +88,8 @@ export function openSteps(
     }
     case "place":
       return [{ kind: "place", placeId: result.placeId }];
+    case "item":
+      return [{ kind: "item", run: result.item.run }];
     case "file": {
       const { root, path, line } = result.hit;
       return [{ kind: "file", file: joinPath(root, path), line: line ?? 1 }];

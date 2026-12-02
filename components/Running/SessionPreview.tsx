@@ -68,7 +68,7 @@ export function SessionPreview({ session }: { session: Session }) {
                         type="button"
                         onClick={() => setPicked(server.port)}
                         title={server.command || server.name}
-                        className="pill pill-secondary pill-sm font-mono"
+                        className="pill pill-secondary pill-sm nx:font-sans font-mono"
                       >
                         {previewLabel(server)}
                       </button>
@@ -104,7 +104,7 @@ export function SessionPreview({ session }: { session: Session }) {
             id="preview-server"
             value={shown.port}
             onChange={(event) => setPicked(Number(event.target.value))}
-            className="bg-muted min-h-[32px] rounded-full px-3 font-mono text-[13px]"
+            className="bg-muted nx:font-sans nx:tabular-nums min-h-[32px] rounded-full px-3 font-mono text-[13px]"
           >
             {choices.mine.length > 0 && (
               <optgroup label="This session">

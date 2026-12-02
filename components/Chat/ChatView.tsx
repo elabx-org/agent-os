@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { useSnapshot } from "valtio";
+import { placesStore } from "@/stores/places";
 import { Bot, ChevronRight, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useQuoteMenu } from "@/components/QuoteMenu";
@@ -308,6 +309,22 @@ export function ChatView({
     shown.current = { first: items[0]?.id, height: top.scrollHeight };
   }, [items, rows, results, status, book, seam]);
 
+  // New look: a narrower or wider chat (side by side, the dock, the
+  // window) keeps the reader at the bottom when they were there
+  const { newLook } = useSnapshot(placesStore);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!newLook || book || !el) return;
+    let width = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      if (atBottom.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [newLook, book]);
+
   // The left page stays on its latest rows while they change size
   useEffect(() => {
     const left = leftRef.current;
@@ -555,7 +572,11 @@ export function ChatView({
   const inset = roomy ? "px-6" : "px-5";
   const controlsPad = roomy ? 24 : 16;
   // Desktop: one centred 672px column for the chat and the composer
-  const column = mode === "desktop" ? "max-w-[672px]" : "max-w-3xl";
+  // New look: the reading column follows the text size (--nx-read)
+  const column =
+    mode === "desktop"
+      ? "max-w-[672px] nx:max-w-[var(--nx-read)]"
+      : "max-w-3xl";
 
   // The answer Claude waits on: the screen's prompt with its options, or
   // what the hook recorded when the screen can't be read
@@ -708,7 +729,12 @@ export function ChatView({
                 />
               </button>
               {agentList && (
-                <div className="mx-auto flex max-h-[40vh] max-w-3xl flex-col gap-1.5 overflow-y-auto pt-1.5 pb-1">
+                <div
+                  className={cn(
+                    "mx-auto flex max-h-[40vh] max-w-3xl flex-col gap-1.5 overflow-y-auto pt-1.5 pb-1",
+                    mode === "desktop" && "nx:max-w-[var(--nx-read)]"
+                  )}
+                >
                   {[
                     ...running,
                     ...agents.filter((a) => a.status !== "running").reverse(),
@@ -792,6 +818,19 @@ export function ChatView({
                   </button>
                 </div>
               )}
+              {/* New look: an empty conversation says so */}
+              {newLook &&
+                state === "ready" &&
+                !items.length &&
+                !fresh &&
+                !paused && (
+                  <div
+                    data-nx="chat-empty"
+                    className="text-muted-foreground py-8 text-center text-sm"
+                  >
+                    No messages yet. Write below to start.
+                  </div>
+                )}
               {!book && earlier}
               {book ? (
                 <div ref={rowsRef} className="flex flex-col gap-3">

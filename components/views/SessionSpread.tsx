@@ -59,6 +59,13 @@ import {
 } from "@/components/ReplyContext/store";
 import { PagePanel } from "@/components/ui/page-panel";
 import { PageEdge } from "@/components/ui/page-edge";
+import { SessionDock } from "@/components/Dock/SessionDock";
+import { placesStore } from "@/stores/places";
+import { splitStore } from "@/stores/split";
+import { splitWanted } from "@/lib/split";
+import { isEnded } from "@/lib/settle-types";
+import { dockStore, setDockOpen, setDockTab } from "@/stores/dock";
+import { dockShown } from "@/lib/dock";
 
 const GitPanel = dynamic(
   () => import("@/components/GitPanel").then((mod) => mod.GitPanel),
@@ -130,6 +137,17 @@ export function besidePills(): boolean {
  */
 export function useSpreadFold(): SpreadFold | null {
   return useContext(SpreadContext);
+}
+
+const SplitFoldContext = createContext<SpreadFold | null>(null);
+
+/**
+ * The fold, while the pane spans both pages of the open Duo with chat and
+ * terminal side by side (New look): the chat takes the left page and the
+ * terminal the right, so the views inside see no fold of their own
+ */
+export function useSplitFold(): SpreadFold | null {
+  return useContext(SplitFoldContext);
 }
 
 /** Narrower pages than this and an element stays one column */
@@ -267,6 +285,9 @@ export function SessionSpread({
   const { open: review } = useSnapshot(diffReviewStore);
   const reviewOpen = !!review && review.sessionId === session?.id;
   const roomForRail = useMinWidth(RAIL_MIN_VIEWPORT);
+  const { newLook } = useSnapshot(placesStore);
+  const { on: splitOn, still: splitStill } = useSnapshot(splitStore);
+  const { open: dockOpen } = useSnapshot(dockStore);
 
   // Two pages either side of the fold: the left one's width, then the gap
   const pages = duo && (book || hingeX !== null);
@@ -304,6 +325,7 @@ export function SessionSpread({
     paneRight,
     paneWide,
     pageGap,
+    splitWide,
   } = spreadLayout({
     duo,
     desktop,
@@ -323,6 +345,17 @@ export function SessionSpread({
     changesOpen,
     roomForRail,
     reviewOpen,
+    // The same rule the Pane splits by, so the fold is only taken from the
+    // views when the pane really draws the two sides
+    split:
+      paneCount === 1 &&
+      splitWanted({
+        newLook,
+        on: splitOn,
+        hasSession: !!session,
+        paused: !!session && isEnded(session),
+        viewMode,
+      }),
   });
   // The Mac window's inspector button puts the rail away by itself. In a
   // browser the review of changes takes the rail's room: the header's Live
@@ -344,6 +377,50 @@ export function SessionSpread({
         : null,
     [paneWide, spreadStart, spreadEnd]
   );
+
+  // New look, side by side on the open Duo's pages: the pane's own split
+  // takes the fold (useSplitFold), so the chat's book layout and the
+  // terminal's two-page key row see none. Providers stay in the tree, so a
+  // changed value remounts nothing
+  const splitPages = splitWide;
+  const paneFold = splitPages ? null : spreadFold;
+  const splitFold_ = splitPages ? spreadFold : null;
+
+  // New look on the desktop: the dock takes the rail's place
+  const dockSlot = newLook && desktop && !pages;
+  const dockOn = dockShown({
+    room: showRail,
+    mac,
+    inspector: true,
+    open: mac || dockOpen,
+  });
+  const railOn = dockSlot ? dockOn : showRail;
+  const dockRoom =
+    dockSlot && railWanted && (mac ? true : viewMode !== "git") && !!session;
+  useEffect(() => {
+    if (!dockSlot) return;
+    dockStore.room = dockRoom;
+    return () => {
+      dockStore.room = false;
+    };
+  }, [dockSlot, dockRoom]);
+  // Live activity (the header's button, the status card, links to it)
+  // opens the dock's Activity tab rather than the sheet
+  useEffect(() => {
+    if (!dockRoom || mac) return;
+    return registerNavHandlers({
+      openLive: () => {
+        setDockOpen(true);
+        setDockTab("activity");
+      },
+    });
+  }, [dockRoom, mac]);
+  useEffect(() => {
+    if (!dockRoom || mac || !liveOpen) return;
+    mobileNavStore.liveOpen = false;
+    setDockOpen(true);
+    setDockTab("activity");
+  }, [dockRoom, mac, liveOpen]);
 
   // The left page shows the context, so the card above the box steps aside
   const replyId = replyLeft ? session?.id : undefined;
@@ -367,11 +444,11 @@ export function SessionSpread({
   }, [roomFor]);
 
   useEffect(() => {
-    mobileNavStore.railShown = showRail;
+    mobileNavStore.railShown = railOn;
     return () => {
       mobileNavStore.railShown = false;
     };
-  }, [showRail]);
+  }, [railOn]);
 
   // The column (web) or the iOS app's own bar switches views here
   useEffect(() => {
@@ -519,6 +596,8 @@ export function SessionSpread({
         data-open={homeOpen ? "true" : "false"}
         className={cn(
           "kb-compact-hide bg-sidebar-background relative flex-shrink-0 overflow-hidden transition-all duration-200",
+          // Side by side just turned on or off: no slide (lib/split.ts)
+          newLook && splitStill && "transition-none",
           !homeWidth && "shadow-xl shadow-black/10 dark:shadow-black/30",
           homeOpen && !pages && !homeWidth && (duo ? "w-1/2" : "w-[22rem]"),
           homeOpen && duo && !book && "border-border border-r"
@@ -598,7 +677,11 @@ export function SessionSpread({
 
       <div
         // A spread page keeps its controls on its own pages
-        data-spread={paneWide && !pageWide ? "wide" : undefined}
+        // Side by side across the pages: each side lays out its own
+        // controls on its own page, so they don't step right of the fold
+        data-spread={
+          paneWide && !pageWide ? (splitPages ? "split" : "wide") : undefined
+        }
         data-mac-pane={desktop ? "main" : undefined}
         className={cn("flex min-w-0", paneLeft ? "flex-shrink-0" : "flex-1")}
         style={paneLeft ? { width: leftPage } : undefined}
@@ -611,10 +694,12 @@ export function SessionSpread({
           <div
             className={cn("h-full w-full", (pageOpen || previewOn) && "hidden")}
           >
-            <SpreadContext.Provider value={spreadFold}>
-              <SpreadPanesContext.Provider value={spreadPanes}>
-                {children}
-              </SpreadPanesContext.Provider>
+            <SpreadContext.Provider value={paneFold}>
+              <SplitFoldContext.Provider value={splitFold_}>
+                <SpreadPanesContext.Provider value={spreadPanes}>
+                  {children}
+                </SpreadPanesContext.Provider>
+              </SplitFoldContext.Provider>
             </SpreadContext.Provider>
           </div>
           {previewOn && !pageOpen && session && (
@@ -669,8 +754,11 @@ export function SessionSpread({
         />
       )}
 
+      {/* New look on the desktop: the dock, in the rail's place */}
+      {dockSlot && dockOn && session && <SessionDock session={session} />}
+
       {/* Live activity: solid, beside the pane */}
-      {showRail && session && (
+      {!dockSlot && showRail && session && (
         <aside
           aria-label="Live activity"
           data-mac-pane={desktop ? "inspector" : undefined}

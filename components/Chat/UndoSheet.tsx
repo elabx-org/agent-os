@@ -48,7 +48,9 @@ function FileRow({
       ) : (
         <Circle className="text-muted-foreground/60 h-4 w-4 shrink-0" />
       )}
-      <span className="min-w-0 flex-1 truncate font-mono">{name}</span>
+      <span className="nx:font-sans min-w-0 flex-1 truncate font-mono">
+        {name}
+      </span>
       <Counts added={file.added} removed={file.removed} />
     </button>
   );
@@ -256,7 +258,7 @@ export function UndoSheet({
                 className="text-muted-foreground flex items-center gap-2.5"
               >
                 <Circle className="h-4 w-4 shrink-0" />
-                <span className="min-w-0 truncate font-mono text-[13px]">
+                <span className="nx:font-sans min-w-0 truncate font-mono text-[13px]">
                   {names.get(k.path) ?? k.path}
                 </span>
                 <span className="shrink-0">changed since, kept</span>

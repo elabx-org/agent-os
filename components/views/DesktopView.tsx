@@ -42,6 +42,7 @@ import {
   NextSidebar,
   SessionPill,
 } from "@/components/Sidebar";
+import { useRootFontPx } from "@/hooks/useRootFontPx";
 import { placesStore } from "@/stores/places";
 
 export function DesktopView(props: ViewProps) {
@@ -77,6 +78,8 @@ export function DesktopView(props: ViewProps) {
   // Labs' New look: the compact shell's sidebar (components/Sidebar/NextSidebar)
   const { newLook } = useSnapshot(placesStore);
   const shell = desktop && newLook;
+  // New look: the sidebar's width follows the text size
+  const rootPx = useRootFontPx(shell);
   const { state: paneState, focusPane, getActiveTab } = usePanes();
   const paneIds = getAllPaneIds(paneState.layout);
   const paneSessions = paneIds.map((id) => getActiveTab(id)?.sessionId ?? null);
@@ -193,7 +196,7 @@ export function DesktopView(props: ViewProps) {
       : projectsShown
         ? DESKTOP_PROJECTS_WIDTH
         : shell
-          ? NEXT_SIDEBAR_WIDTH
+          ? Math.round((NEXT_SIDEBAR_WIDTH * rootPx) / 16)
           : DESKTOP_SIDEBAR_WIDTH;
   // New's desktop layer (portalled to body) starts where the home ends
   useEffect(() => {

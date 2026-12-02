@@ -444,3 +444,365 @@ html[data-look="next"][data-density="desk"] [data-nx="titlebar"] .seg > button {
   border-radius: 14px;
   font-size: var(--nx-fs);
 }
+
+/* ==== 1D LAYOUT ==== */
+/* The chat's reading column and the dock follow the text size */
+html[data-look="next"] {
+  --nx-read: 45rem; /* 720px at the desktop's 16 */
+  --nx-dock: 18.75rem; /* 300px at 16 */
+}
+
+/* Chat and terminal side by side: the captions over each side */
+html[data-look="next"] [data-nx="split-caption"] {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 2rem;
+  min-width: 0;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--nx-ln);
+  background: var(--nx-b1);
+  color: var(--nx-t2);
+  font-size: var(--nx-fs-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+html[data-look="next"] [data-nx="split-caption"] [data-nx="sub"] {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--nx-t3);
+  font-weight: 400;
+}
+
+/* The divider: a hairline with a wider strip to grab */
+html[data-look="next"] [data-nx="split-divider"] {
+  position: relative;
+  z-index: 10;
+  background: var(--nx-ln);
+}
+html[data-look="next"] [data-nx="split-divider"] > [data-nx="grip"] {
+  position: absolute;
+  inset: 0 -4px;
+  cursor: col-resize;
+  touch-action: none;
+}
+html[data-look="next"] [data-nx="split-divider"]:hover,
+html[data-look="next"] [data-nx="split-divider"]:focus-visible {
+  background: hsl(var(--primary) / 0.5);
+}
+html[data-look="next"][data-density="desk"]
+  [data-nx="split-divider"]:focus-visible {
+  outline-offset: -1px;
+}
+/* While dragging: a sheet over both sides so the terminal neither selects
+   nor takes the moves, and a ghost line that follows the pointer */
+html[data-look="next"] [data-nx="split-drag"] {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  cursor: col-resize;
+}
+html[data-look="next"] [data-nx="split-ghost"] {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: hsl(var(--primary) / 0.5);
+  pointer-events: none;
+}
+/* The open Duo: the fold between the two sides */
+html[data-look="next"] [data-nx="split-fold"] {
+  background: hsl(var(--background));
+}
+
+/* The right dock: tabs in the 46px bar */
+html[data-look="next"] [data-nx="dock"] {
+  width: var(--nx-dock);
+}
+html[data-look="next"] [data-nx="dock-bar"] {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--nx-topbar);
+  flex: none;
+  padding: 0 8px 0 10px;
+  border-bottom: 1px solid var(--nx-ln);
+}
+html[data-look="next"] [data-nx="dock-tab"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--nx-btn-sm);
+  padding: 0 10px;
+  border-radius: 13px;
+  color: var(--nx-t2);
+  font-size: var(--nx-fs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+html[data-look="next"] [data-nx="dock-tab"]:hover {
+  color: hsl(var(--foreground));
+}
+html[data-look="next"] [data-nx="dock-tab"][aria-selected="true"] {
+  background: var(--nx-b4);
+  color: hsl(var(--foreground));
+}
+html[data-look="next"] [data-nx="dock-tab"] [data-nx="count"] {
+  color: var(--nx-t3);
+  font-variant-numeric: tabular-nums;
+}
+html[data-look="next"][data-density="touch"] [data-nx="dock-tab"] {
+  min-height: 38px;
+}
+/* A narrow chat side keeps the composer's hint on one line */
+html[data-look="next"] [data-nx="split-chat"] textarea::placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==== 1D TYPE AND RESULTS ==== */
+/* One typeface outside the terminal. Code the person may copy (a command,
+   a pattern, a sha, a path to paste) is a quiet chip on grey, never black */
+html[data-look="next"] .nx-code {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.9em;
+  background: var(--nx-b3);
+  color: hsl(var(--foreground));
+  padding: 1px 5px;
+  border-radius: 5px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+/* Raw text the person opened (output, a log, pasted text): monospace on the
+   grey code surface with a hairline */
+html[data-look="next"] .nx-raw {
+  background: var(--code-bg);
+  border: 1px solid var(--nx-ln);
+  color: hsl(var(--foreground) / 0.85);
+}
+/* Counts and status letters read in the normal face, digits lined up */
+html[data-look="next"] :is(.n-add, .n-del) {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+html[data-look="next"] :is(.git-letter, .git-st) {
+  font-family: inherit;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tool cards in the chat: grey card, hairline, kit radius */
+html[data-look="next"] .tools {
+  border: 1px solid var(--nx-ln);
+  border-radius: var(--nx-card-radius);
+  background: hsl(var(--card));
+}
+html[data-look="next"] .tools .tool + .tool,
+html[data-look="next"] .tools .tool + .mini-diff,
+html[data-look="next"] .tools .mini-diff + .tool,
+html[data-look="next"] .tools [data-nx="raw"] + .tool,
+html[data-look="next"] .tools .tool + [data-nx="why"] + .tool {
+  border-top: 1px solid var(--nx-ln);
+}
+html[data-look="next"][data-density="desk"] .tool {
+  min-height: 2.125rem;
+  padding: 7px 12px;
+  font-size: var(--nx-fs);
+}
+html[data-look="next"][data-density="touch"] button.tool {
+  min-height: 44px;
+}
+html[data-look="next"] .tool [data-nx="end"] {
+  flex: none;
+  color: var(--nx-t3);
+  font-size: var(--nx-fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+html[data-look="next"] .tool[data-outcome="failed"] [data-nx="lead"] {
+  color: var(--nx-bad);
+}
+/* The failed step's reason, under its line, lined up with the words */
+html[data-look="next"] .tools [data-nx="why"] {
+  padding: 0 14px 9px 40px;
+  margin-top: -4px;
+  color: var(--nx-t2);
+  font-size: var(--nx-fs-sm);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+html[data-look="next"][data-density="desk"] .tools [data-nx="why"] {
+  padding: 0 12px 7px 38px;
+  margin-top: -3px;
+}
+/* The raw output under a line, once opened */
+html[data-look="next"] .tools [data-nx="raw"] {
+  margin: 0 10px 10px;
+  border-radius: 12px;
+  overflow: hidden;
+}
+html[data-look="next"][data-density="desk"] .tools [data-nx="raw"] {
+  margin: 0 8px 8px;
+  border-radius: 8px;
+}
+html[data-look="next"] [data-nx="raw"] pre {
+  margin: 0;
+  padding: 8px 12px;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+html[data-look="next"] [data-nx="raw"] [data-nx="raw-bar"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 0 12px;
+  color: var(--nx-t3);
+  font-size: var(--nx-fs-xs);
+}
+html[data-look="next"] [data-nx="raw"] [data-nx="raw-foot"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 0 12px 8px;
+  color: var(--nx-t3);
+  font-size: var(--nx-fs-xs);
+}
+html[data-look="next"] [data-nx="raw"] button {
+  color: var(--nx-t2);
+  font-weight: 500;
+  border-radius: 6px;
+  padding: 2px 6px;
+}
+html[data-look="next"] [data-nx="raw"] button:hover {
+  color: hsl(var(--foreground));
+  background: var(--nx-b3);
+}
+html[data-look="next"][data-density="touch"] [data-nx="raw"] button {
+  min-height: 38px;
+  padding: 0 10px;
+}
+
+/* Code blocks in chat: the grey code surface, syntax colours from the
+   tokens so light mode reads too (github-dark alone is light on white) */
+html[data-look="next"] [data-nx="code"] .hljs {
+  color: hsl(var(--foreground));
+}
+html[data-look="next"]
+  [data-nx="code"]
+  :is(
+    .hljs-keyword,
+    .hljs-built_in,
+    .hljs-literal,
+    .hljs-type,
+    .hljs-selector-tag,
+    .hljs-doctag
+  ) {
+  color: var(--syn-key);
+}
+html[data-look="next"]
+  [data-nx="code"]
+  :is(
+    .hljs-string,
+    .hljs-regexp,
+    .hljs-addition,
+    .hljs-symbol,
+    .hljs-template-variable
+  ) {
+  color: var(--syn-str);
+}
+html[data-look="next"]
+  [data-nx="code"]
+  :is(
+    .hljs-title,
+    .hljs-function,
+    .hljs-attr,
+    .hljs-attribute,
+    .hljs-number,
+    .hljs-variable,
+    .hljs-name,
+    .hljs-property,
+    .hljs-selector-class,
+    .hljs-selector-id
+  ) {
+  color: var(--syn-fn);
+}
+html[data-look="next"]
+  [data-nx="code"]
+  :is(.hljs-comment, .hljs-quote, .hljs-meta) {
+  color: var(--syn-com);
+}
+html[data-look="next"] [data-nx="code"] .hljs-deletion {
+  color: var(--del);
+}
+html[data-look="next"]
+  [data-nx="code"]
+  :is(.hljs-params, .hljs-punctuation, .hljs-subst) {
+  color: hsl(var(--foreground) / 0.85);
+}
+
+/* ==== 1D REPAIRS ==== */
+/* Side by side: the terminal's text clear of the divider (FitAddon counts
+   the padding) */
+html[data-look="next"] [data-nx="split-term"] .terminal-container .xterm {
+  padding-left: 10px;
+}
+/* Side by side across the open Duo's pages: the activity strip under the
+   title stays on the left page, as it does with the pane across the fold */
+html[data-look="next"][data-hinge] [data-spread="split"] .activity-strip {
+  padding-right: calc(
+    100vw - var(--hinge-x) + var(--fold-clear) + 0.5rem
+  ) !important;
+}
+/* Text size: the session's bar folds by rem, so at a bigger text size it
+   folds sooner and its last buttons stay on screen (the same widths in px
+   at the default size: 1100, 900 and 640) */
+@container bar (max-width: 68.75rem) {
+  html[data-look="next"][data-density="desk"]
+    [data-nx="titlebar"]
+    .pill-sm
+    > span {
+    display: none;
+  }
+}
+@container bar (max-width: 56.25rem) {
+  html[data-look="next"][data-density="desk"] [data-nx="titlebar"] .nx-pr-chip,
+  html[data-look="next"][data-density="desk"]
+    [data-nx="titlebar"]
+    [data-chip-label] {
+    display: none;
+  }
+}
+@container bar (max-width: 40rem) {
+  html[data-look="next"][data-density="desk"]
+    [data-nx="titlebar"]
+    :is(.nx-seg-wide, .nx-model-chip) {
+    display: none;
+  }
+  html[data-look="next"][data-density="desk"]:not([data-mac])
+    [data-nx="titlebar"]
+    .nx-seg-narrow {
+    display: flex;
+  }
+  html[data-look="next"][data-density="desk"]
+    [data-nx="titlebar"]
+    > div:has(> [data-nx="title"]) {
+    min-width: 6rem;
+  }
+}
+/* Side by side keeps its word longer than the other pills, so the three
+   panel icons in the bar don't all look alike at the usual widths */
+@container bar (min-width: 50rem) {
+  html[data-look="next"][data-density="desk"]
+    [data-nx="titlebar"]
+    [data-nx="split-toggle"]
+    > span {
+    display: inline;
+  }
+}

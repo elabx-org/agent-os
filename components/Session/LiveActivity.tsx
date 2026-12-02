@@ -9,6 +9,7 @@ import type { SubagentInfo } from "@/lib/claude-subagents";
 import type { WorkflowInfo } from "@/lib/claude-workflows";
 import type { GitFile } from "@/lib/git-status";
 import { cn } from "@/lib/utils";
+import { gitBadgeClass, gitBadgeOf } from "@/lib/git-types";
 import {
   fromSubagentStatus,
   LIMIT_EDGE_CLASS,
@@ -28,6 +29,7 @@ import { runNav } from "@/lib/nav-actions";
 import {
   formatAge,
   liveSummary,
+  liveSummaryLabelled,
   phaseRows,
   workingLine,
 } from "./activity-format";
@@ -71,11 +73,17 @@ export function LiveActivity({
   menu,
   onNavigate,
   onClose,
+  part = "all",
   className,
 }: {
   session: Session;
   active?: boolean;
   variant: "sheet" | "rail";
+  /**
+   * The New look's dock shows it under its own Activity tab: no heading,
+   * and Files changed moves to the Changes tab
+   */
+  part?: "all" | "activity";
   title?: (text: string) => ReactNode;
   menu?: ReactNode;
   /** After anything that leaves the Live activity, so a sheet can close */
@@ -133,29 +141,43 @@ export function LiveActivity({
         className
       )}
     >
-      <div className="flex min-w-0 items-center gap-2">
-        <div
-          className={cn(
-            "min-w-0 truncate",
-            rail ? "t-head" : "text-[20px] leading-tight font-bold"
+      {part === "activity" ? (
+        summary && (
+          <div className="text-muted-foreground -mb-2 flex min-w-0 text-[13px] tabular-nums">
+            {liveSummaryLabelled(
+              state === "work" || state === "needs" ? state : null,
+              state === "work" || state === "needs"
+                ? Date.now() - activity.since
+                : null,
+              tokens
+            )}
+          </div>
+        )
+      ) : (
+        <div className="flex min-w-0 items-center gap-2">
+          <div
+            className={cn(
+              "min-w-0 truncate",
+              rail ? "t-head" : "text-[20px] leading-tight font-bold"
+            )}
+          >
+            {title("Live activity")}
+          </div>
+          {menu}
+          {summary && (
+            <span className="text-muted-foreground ml-auto shrink-0 text-[13px] tabular-nums">
+              {summary}
+            </span>
           )}
-        >
-          {title("Live activity")}
+          {onClose && (
+            <PanelClose
+              label="Live activity"
+              onClose={onClose}
+              className={summary ? undefined : "ml-auto"}
+            />
+          )}
         </div>
-        {menu}
-        {summary && (
-          <span className="text-muted-foreground ml-auto shrink-0 text-[13px] tabular-nums">
-            {summary}
-          </span>
-        )}
-        {onClose && (
-          <PanelClose
-            label="Live activity"
-            onClose={onClose}
-            className={summary ? undefined : "ml-auto"}
-          />
-        )}
-      </div>
+      )}
 
       {state === "needs" ? (
         <NeedsYouCard
@@ -205,35 +227,37 @@ export function LiveActivity({
         <WorkflowBlock key={run.runId} run={run} onOpenAgent={openAgent} />
       ))}
 
-      <Section
-        label="Files changed"
-        action={
-          files.count
-            ? {
-                label: "Review",
-                onClick: () => {
-                  runNav("git");
-                  onNavigate?.();
-                },
-              }
-            : undefined
-        }
-      >
-        {files.count === 0 ? (
-          <p className="text-muted-foreground text-[13px]">No changes</p>
-        ) : (
-          <>
-            {files.list.slice(0, MAX_FILES).map((file) => (
-              <FileRow key={file.path} file={file} fullPath={rail} />
-            ))}
-            {files.count > MAX_FILES && (
-              <span className="text-muted-foreground text-[13px]">
-                {files.count - MAX_FILES} more
-              </span>
-            )}
-          </>
-        )}
-      </Section>
+      {part === "all" && (
+        <Section
+          label="Files changed"
+          action={
+            files.count
+              ? {
+                  label: "Review",
+                  onClick: () => {
+                    runNav("git");
+                    onNavigate?.();
+                  },
+                }
+              : undefined
+          }
+        >
+          {files.count === 0 ? (
+            <p className="text-muted-foreground text-[13px]">No changes</p>
+          ) : (
+            <>
+              {files.list.slice(0, MAX_FILES).map((file) => (
+                <FileRow key={file.path} file={file} fullPath={rail} />
+              ))}
+              {files.count > MAX_FILES && (
+                <span className="text-muted-foreground text-[13px]">
+                  {files.count - MAX_FILES} more
+                </span>
+              )}
+            </>
+          )}
+        </Section>
+      )}
 
       {agentRows.length > 0 && (
         <Section label="Background agents">
@@ -270,7 +294,7 @@ export function LiveActivity({
               aria-hidden
               className="text-muted-foreground h-[14px] w-[14px] shrink-0"
             />
-            <span className="min-w-0 flex-1 truncate font-mono">
+            <span className="nx:font-sans min-w-0 flex-1 truncate font-mono">
               #{pr.number}
               {pr.title ? ` ${pr.title}` : ""}
             </span>
@@ -409,7 +433,9 @@ function WhereSection({ session }: { session: Session }) {
                   title={value}
                   className={cn(
                     "min-w-0 flex-1",
-                    label === "Folder" ? "truncate font-mono" : "break-words"
+                    label === "Folder"
+                      ? "nx:font-sans truncate font-mono"
+                      : "break-words"
                   )}
                 >
                   {value}
@@ -489,7 +515,7 @@ function WorkflowBlock({
   const rows = phaseRows(run);
   return (
     <Section label={`Workflow · ${run.name}`}>
-      <div className="flex flex-col gap-2 rounded-2xl bg-[#f7f7f9] px-3 py-2.5 dark:bg-[#141416]">
+      <div className="nx:bg-card flex flex-col gap-2 rounded-2xl bg-[#f7f7f9] px-3 py-2.5 dark:bg-[#141416]">
         {rows.map((row) => {
           // A phase opens its agent: the running one, else the last
           const agents = run.agents.filter(
@@ -546,8 +572,18 @@ function WorkflowBlock({
   );
 }
 
-function FileRow({ file, fullPath }: { file: GitFile; fullPath: boolean }) {
+export function FileRow({
+  file,
+  fullPath,
+  letter,
+}: {
+  file: GitFile;
+  fullPath: boolean;
+  /** The status letter first, as the Changes view shows it (the dock) */
+  letter?: boolean;
+}) {
   const name = fullPath ? file.path : file.path.split("/").pop() || file.path;
+  const badge = letter ? gitBadgeOf(file.status) : null;
   return (
     <button
       type="button"
@@ -555,7 +591,17 @@ function FileRow({ file, fullPath }: { file: GitFile; fullPath: boolean }) {
       onClick={() => runNav("git")}
       className="flex min-w-0 items-center gap-2 text-left text-[13px]"
     >
-      <span className="min-w-0 flex-1 truncate font-mono">{name}</span>
+      {badge && (
+        <span
+          className={cn("git-letter", gitBadgeClass(badge))}
+          title={file.status}
+        >
+          {badge}
+        </span>
+      )}
+      <span className="nx:font-sans min-w-0 flex-1 truncate font-mono">
+        {name}
+      </span>
       {file.additions !== undefined && (
         <span className="n-add shrink-0">+{file.additions}</span>
       )}
@@ -611,7 +657,7 @@ function RunningRow({
   return (
     <div className="flex min-w-0 items-center gap-2 text-sm">
       <span aria-hidden className="bg-work h-2 w-2 shrink-0 rounded-full" />
-      <span className="min-w-0 flex-1 truncate font-mono">
+      <span className="nx:font-sans nx:tabular-nums min-w-0 flex-1 truncate font-mono">
         {server.command || server.name}
         {port ? ` :${port}` : ""}
       </span>

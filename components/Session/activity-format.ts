@@ -41,6 +41,25 @@ export function liveSummary(
 }
 
 /**
+ * The dock's Activity tab has no title to sit beside, so its corner says
+ * what the time is: "Working for 9m · 41k tokens", "Waiting for 2m"
+ */
+export function liveSummaryLabelled(
+  state: "work" | "needs" | null,
+  ms: number | null | undefined,
+  tokens: number | null | undefined
+): string {
+  return [
+    ms != null && state
+      ? `${state === "needs" ? "Waiting" : "Working"} for ${formatAge(ms)}`
+      : null,
+    tokens != null && tokens > 0 ? formatTokens(tokens) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
  * "Editing ActivityStrip.tsx": the activity's verb and what it's on, a
  * path cut to its file name (a command stays whole, the card truncates it)
  */

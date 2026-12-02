@@ -166,7 +166,7 @@ export function PRCreationModal({
             {/* Branch into base */}
             <div className="text-muted-foreground flex min-w-0 items-center gap-2 px-1 text-[13px]">
               <GitBranch className="h-4 w-4 flex-none" />
-              <span className="truncate font-mono">
+              <span className="nx:font-sans truncate font-mono">
                 {prData?.branch} → {prData?.baseBranch}
               </span>
             </div>
@@ -193,7 +193,10 @@ export function PRCreationModal({
                 onChange={(e) => setBody(e.target.value)}
                 placeholder="Describe your changes"
                 rows={10}
-                className={cn(field, "resize-none font-mono text-[13px]")}
+                className={cn(
+                  field,
+                  "nx:font-sans resize-none font-mono text-[13px]"
+                )}
               />
             </label>
 
@@ -206,7 +209,7 @@ export function PRCreationModal({
                       key={commit.hash}
                       className="row min-h-[44px] min-w-0 py-0 text-[14px]"
                     >
-                      <span className="text-muted-foreground flex-none font-mono text-[13px]">
+                      <span className="text-muted-foreground nx-code flex-none font-mono text-[13px]">
                         {commit.hash.slice(0, 7)}
                       </span>
                       <span className="min-w-0 flex-1 truncate">

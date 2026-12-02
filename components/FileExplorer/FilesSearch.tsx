@@ -154,13 +154,13 @@ export function FilesSearchResults({
           >
             <span
               className={cn(
-                "flex-none font-mono text-[13px]",
+                "nx:font-sans nx:tabular-nums flex-none font-mono text-[13px]",
                 f.changed && "git-m"
               )}
             >
               {baseName(f.path)}
             </span>
-            <span className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-[12px]">
+            <span className="text-muted-foreground nx:font-sans min-w-0 flex-1 truncate font-mono text-[12px]">
               {dir.replace(/\/$/, "")}
             </span>
           </button>
@@ -170,7 +170,7 @@ export function FilesSearchResults({
         <div key={`t:${group.path}`} className="py-1">
           <div
             className={cn(
-              "truncate px-3.5 pt-2 pb-1 font-mono text-[12px]",
+              "nx:font-sans truncate px-3.5 pt-2 pb-1 font-mono text-[12px]",
               group.changed ? "git-m" : "text-muted-foreground"
             )}
           >

@@ -35,7 +35,7 @@ export function FreshSessionHint({ session }: { session: Session }) {
       )}
     >
       {agentName(session.agent_type)} is ready in{" "}
-      <span className="text-foreground font-mono text-[13px]">
+      <span className="text-foreground nx-code font-mono text-[13px]">
         {freshSessionPlace(session, projects)}
       </span>
       . Say what to do.

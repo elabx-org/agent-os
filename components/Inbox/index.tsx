@@ -157,7 +157,7 @@ export function InboxItem({
         {question && split && (
           <>
             {prompt.detail ? (
-              <pre className="bg-background border-border line-clamp-3 rounded-[9px] border px-2.5 py-2 font-mono text-xs break-all whitespace-pre-wrap">
+              <pre className="bg-background border-border nx-raw line-clamp-3 rounded-[9px] border px-2.5 py-2 font-mono text-xs break-all whitespace-pre-wrap">
                 {prompt.detail}
               </pre>
             ) : (
@@ -274,7 +274,7 @@ export function InboxItem({
             </p>
           )}
           {prompt.detail && (
-            <pre className="bg-background max-h-40 overflow-auto rounded-lg px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+            <pre className="bg-background nx-raw max-h-40 overflow-auto rounded-lg px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap">
               {prompt.detail}
             </pre>
           )}

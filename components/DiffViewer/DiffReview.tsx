@@ -424,7 +424,9 @@ export function DiffReview({
         )}
       >
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate font-mono text-[13px]">{split.name}</span>
+          <span className="nx:font-sans truncate font-mono text-[13px]">
+            {split.name}
+          </span>
           {split.folder && (
             <span className="text-muted-foreground truncate text-[13px]">
               {split.folder}
@@ -519,7 +521,9 @@ export function DiffReview({
                 className="text-primary dark:text-meter h-4 w-4 shrink-0"
               />
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate font-mono text-[13px]">{name}</span>
+                <span className="nx:font-sans truncate font-mono text-[13px]">
+                  {name}
+                </span>
                 <span className="text-muted-foreground truncate text-[13px]">
                   {fileIndex + 1} of {files.length}{" "}
                   {files.length === 1 ? "file" : "files"}

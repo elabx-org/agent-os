@@ -129,6 +129,7 @@ function RowView({
       onOpenAgent={onOpenAgent}
       workflows={workflows}
       onShowWorkflow={onShowWorkflow}
+      sessionId={sessionId}
     />
   );
 }
@@ -186,7 +187,7 @@ function UserBubble({
               <div key={i} className="flex min-w-0 flex-col gap-1.5">
                 <span
                   title={c.path}
-                  className="truncate border-l-2 border-current/50 pl-2.5 font-mono text-[13px] opacity-80"
+                  className="nx:font-sans nx:tabular-nums truncate border-l-2 border-current/50 pl-2.5 font-mono text-[13px] opacity-80"
                 >
                   {rangeLabel(c)}
                   {c.side === "old" && " (removed)"}

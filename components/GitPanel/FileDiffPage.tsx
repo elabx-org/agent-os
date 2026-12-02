@@ -108,7 +108,7 @@ export function FileDiffPage({
       onBack={onBack}
       layer={layer}
       closed={closed}
-      title={<span className="font-mono text-[14px]">{name}</span>}
+      title={<span className="nx:font-sans font-mono text-[14px]">{name}</span>}
       subtitle={
         index >= 0
           ? `${index + 1} of ${files.length}${file.staged ? " · staged" : ""}`

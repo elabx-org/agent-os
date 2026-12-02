@@ -140,13 +140,14 @@ function CodeBlock({
 
   return (
     <div
-      className="border-border/60 my-3 overflow-hidden rounded-xl border bg-zinc-950/60"
+      data-nx="code"
+      className="border-border/60 nx:border-border nx:bg-[var(--code-bg)] nx-desk:rounded-lg my-3 overflow-hidden rounded-xl border bg-zinc-950/60"
       // Quoted whole, fenced, wherever it sits in the source
       data-quote={
         quotable ? `${fence(code)}${lang}\n${code}\n${fence(code)}` : undefined
       }
     >
-      <div className="border-border/60 flex items-center justify-between border-b py-1 pr-1 pl-3 text-xs text-zinc-400">
+      <div className="border-border/60 nx:text-muted-foreground flex items-center justify-between border-b py-1 pr-1 pl-3 text-xs text-zinc-400">
         <span>{lang || "code"}</span>
         <button
           type="button"
@@ -219,15 +220,15 @@ function ArtifactCard({ href, title }: { href: string; title: string }) {
     >
       <span
         aria-hidden
-        className="grid h-[50px] w-[66px] flex-none content-start gap-[3px] rounded-[9px] bg-[#0a0b0d] p-1.5 ring-1 ring-white/10 ring-inset"
+        className="nx:bg-[var(--nx-b1)] nx:ring-[var(--nx-ln)] grid h-[50px] w-[66px] flex-none content-start gap-[3px] rounded-[9px] bg-[#0a0b0d] p-1.5 ring-1 ring-white/10 ring-inset"
       >
-        <i className="block h-1.5 w-3/5 rounded-sm bg-[#cfd4db]" />
-        <i className="block h-1 rounded-sm bg-[#3a3f48]" />
-        <i className="block h-1 w-4/5 rounded-sm bg-[#3a3f48]" />
+        <i className="nx:bg-[var(--nx-t3)] block h-1.5 w-3/5 rounded-sm bg-[#cfd4db]" />
+        <i className="nx:bg-[var(--nx-b4)] block h-1 rounded-sm bg-[#3a3f48]" />
+        <i className="nx:bg-[var(--nx-b4)] block h-1 w-4/5 rounded-sm bg-[#3a3f48]" />
         <span className="mt-0.5 grid grid-cols-3 gap-[3px]">
-          <i className="block h-3.5 rounded-[3px] bg-[#1b1f24]" />
-          <i className="block h-3.5 rounded-[3px] bg-[#1b1f24]" />
-          <i className="block h-3.5 rounded-[3px] bg-[#1b1f24]" />
+          <i className="nx:bg-[var(--nx-b3)] block h-3.5 rounded-[3px] bg-[#1b1f24]" />
+          <i className="nx:bg-[var(--nx-b3)] block h-3.5 rounded-[3px] bg-[#1b1f24]" />
+          <i className="nx:bg-[var(--nx-b3)] block h-3.5 rounded-[3px] bg-[#1b1f24]" />
         </span>
       </span>
       <span className="min-w-0 flex-1">
@@ -416,7 +417,7 @@ const components: Components = {
         />
       );
     return (
-      <code className="bg-secondary rounded px-1.5 py-0.5 font-mono text-[0.85em] break-words">
+      <code className="bg-secondary nx:rounded-[5px] nx:px-[5px] nx:py-px nx:text-[0.9em] rounded px-1.5 py-0.5 font-mono text-[0.85em] break-words">
         {children}
       </code>
     );

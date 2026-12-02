@@ -179,7 +179,7 @@ export function AgentDetail({
         </div>
       )}
       <div className="flex shrink-0 items-center justify-between">
-        <span className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+        <span className="text-muted-foreground nx:normal-case nx:tracking-normal text-xs font-semibold tracking-wide uppercase">
           Its conversation
         </span>
         <button
@@ -196,7 +196,7 @@ export function AgentDetail({
       ) : (
         <pre
           className={cn(
-            "bg-secondary/60 rounded-xl p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap",
+            "bg-secondary/60 nx-raw rounded-xl p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap",
             scrollClass
           )}
         >
@@ -285,7 +285,7 @@ function Conversation({
         item.kind === "tool" ? (
           <p
             key={item.id}
-            className="text-muted-foreground truncate font-mono text-[11px]"
+            className="text-muted-foreground nx-code nx:w-fit nx:max-w-full truncate font-mono text-[11px]"
           >
             {item.name} {item.summary}
           </p>

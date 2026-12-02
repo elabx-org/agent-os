@@ -47,7 +47,7 @@ function Waited({ since }: { since: number }) {
     return () => clearInterval(timer);
   }, []);
   return (
-    <span className="text-muted-foreground ml-auto shrink-0 font-mono text-[13px] tabular-nums">
+    <span className="text-muted-foreground nx:font-sans nx:tabular-nums ml-auto shrink-0 font-mono text-[13px] tabular-nums">
       {clockElapsed(now - since)}
     </span>
   );

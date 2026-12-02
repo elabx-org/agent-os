@@ -118,7 +118,7 @@ export function ColumnItem({
       >
         {label}
         {shortcut && (
-          <kbd className="border-border text-muted-foreground rounded border px-1 font-mono text-[11px]">
+          <kbd className="border-border text-muted-foreground nx:font-sans rounded border px-1 font-mono text-[11px]">
             {shortcut}
           </kbd>
         )}

@@ -77,7 +77,9 @@ export function ProjectScripts({
                 leading={<ScriptIcon icon={script.icon} />}
                 title={script.name}
                 subtitle={
-                  <span className="font-mono text-[13px]">{detail}</span>
+                  <span className="nx-code font-mono text-[13px]">
+                    {detail}
+                  </span>
                 }
                 onClick={sheet}
                 trailing={
@@ -130,7 +132,7 @@ export function ProjectScripts({
                       {last}
                     </span>
                   ) : (
-                    <span className="font-mono text-[13px]">
+                    <span className="nx-code font-mono text-[13px]">
                       {script.command}
                     </span>
                   )

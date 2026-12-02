@@ -65,7 +65,7 @@ export function ContextCard({
         <>
           <div className="pointer-events-none relative flex items-center gap-1.5">
             <ClaudeMark size={11} />
-            <span className="text-muted-foreground min-w-0 flex-1 truncate text-[10px] font-medium tracking-[0.08em] uppercase">
+            <span className="text-muted-foreground nx:normal-case nx:tracking-normal min-w-0 flex-1 truncate text-[10px] font-medium tracking-[0.08em] uppercase">
               {label}
             </span>
             {onJump && (

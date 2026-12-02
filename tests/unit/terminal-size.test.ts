@@ -15,3 +15,23 @@ test("only a terminal on screen at a usable size resizes tmux", () => {
   assert.equal(canSendTerminalSize(shown, 14, 5), false);
   assert.equal(canSendTerminalSize(shown, 66, 1), false);
 });
+
+test("side by side: a terminal squeezed under its side's minimum says nothing", () => {
+  const inBox = (width: number, min: string | null) => ({
+    ...shown,
+    closest: () =>
+      min === null
+        ? null
+        : {
+            clientWidth: width,
+            getAttribute: (n: string) => (n === "data-term-min" ? min : null),
+          },
+  });
+  // The window shrinking past the fallback: a 23-column frame
+  assert.equal(canSendTerminalSize(inBox(190, "478"), 23, 39), false);
+  // At or over the minimum, as usual
+  assert.equal(canSendTerminalSize(inBox(478, "478"), 58, 39), true);
+  assert.equal(canSendTerminalSize(inBox(900, "478"), 110, 39), true);
+  // No box asking (one view, the flag off): today's rule
+  assert.equal(canSendTerminalSize(inBox(190, null), 23, 39), true);
+});

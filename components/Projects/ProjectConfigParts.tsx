@@ -44,7 +44,7 @@ export function ShortcutChip({
   return (
     <kbd
       className={cn(
-        "border-foreground/10 text-foreground/80 inline-flex h-6 flex-none items-center rounded-md border bg-[var(--block)] px-1.5 font-mono text-[11px]",
+        "border-foreground/10 text-foreground/80 nx:font-sans inline-flex h-6 flex-none items-center rounded-md border bg-[var(--block)] px-1.5 font-mono text-[11px]",
         className
       )}
     >

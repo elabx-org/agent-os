@@ -284,7 +284,7 @@ function statusText(state: ClaudeState): string {
 }
 
 const ROW =
-  "flex min-w-0 items-center gap-1.5 font-mono text-[10.5px] leading-4 whitespace-nowrap text-muted-foreground/80";
+  "flex min-w-0 items-center gap-1.5 font-mono nx:font-sans nx:tabular-nums text-[10.5px] leading-4 whitespace-nowrap text-muted-foreground/80";
 // Small to look at, the size of a finger to press (16px + 28 = 44)
 const HIT = "relative after:absolute after:-inset-x-1 after:-inset-y-3.5";
 
@@ -394,7 +394,7 @@ export function QueuedMessages({
       className="border-border text-muted-foreground mb-1.5 ml-12 flex items-center gap-2 rounded-[14px] border border-dashed py-1 pr-1 pl-3 text-[12.5px]"
       onMouseDown={(e) => e.preventDefault()}
     >
-      <em className="text-muted-foreground/70 shrink-0 text-[9.5px] tracking-[0.06em] uppercase not-italic">
+      <em className="text-muted-foreground/70 nx:normal-case nx:tracking-normal shrink-0 text-[9.5px] tracking-[0.06em] uppercase not-italic">
         queued
       </em>
       <div className="flex min-w-0 flex-1 flex-col py-1">
@@ -451,7 +451,7 @@ export function StrayInput({
       className="border-border text-muted-foreground mb-1.5 ml-12 flex items-center gap-2 rounded-[14px] border border-dashed py-1 pr-1 pl-3 text-[12.5px]"
       onMouseDown={(e) => e.preventDefault()}
     >
-      <em className="text-muted-foreground/70 shrink-0 text-[9.5px] tracking-[0.06em] uppercase not-italic">
+      <em className="text-muted-foreground/70 nx:normal-case nx:tracking-normal shrink-0 text-[9.5px] tracking-[0.06em] uppercase not-italic">
         in Claude&apos;s box
       </em>
       <span className="min-w-0 flex-1 truncate">{text}</span>

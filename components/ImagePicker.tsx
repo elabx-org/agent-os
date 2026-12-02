@@ -337,7 +337,7 @@ export function ImagePicker({
 
       {recent.length > 0 && (
         <div className="mt-3">
-          <h4 className="text-muted-foreground px-3 pb-1.5 text-xs font-medium tracking-wide uppercase">
+          <h4 className="text-muted-foreground nx:normal-case nx:tracking-normal px-3 pb-1.5 text-xs font-medium tracking-wide uppercase">
             Recent
           </h4>
           <div className="flex gap-2 overflow-x-auto px-3 pb-1">

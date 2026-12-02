@@ -49,7 +49,7 @@ export function BranchCard({
         />
       )}
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate font-mono text-[14px]">
+        <span className="nx:font-sans truncate font-mono text-[14px]">
           {branch || "No branch"}
         </span>
         {caption && (

@@ -37,6 +37,12 @@ export interface SpreadInput {
   roomForRail: boolean;
   /** The session's chat has a turn's diff review (M12) open */
   reviewOpen?: boolean;
+  /**
+   * New look: chat and terminal side by side is wanted (lib/split.ts
+   * splitWanted). Flat open, the session then takes both pages, chat left
+   * and terminal right, and Now, the rail and the reply context step aside
+   */
+  split?: boolean;
 }
 
 export interface SpreadLayout {
@@ -84,12 +90,25 @@ export interface SpreadLayout {
   paneWide: boolean;
   /** The gutter between a left page and the pane */
   pageGap: boolean;
+  /** Side by side across the pages: chat left, terminal right */
+  splitWide: boolean;
 }
 
 export function spreadLayout(i: SpreadInput): SpreadLayout {
   const conversation = i.viewMode === "terminal" || i.viewMode === "chat";
   const pageWide = i.pages && i.pageOpen && i.pageSpread;
   const twoPages = i.pages && i.paneCount > 1 && !i.pageOpen;
+  // Side by side flat open: one session, a conversation, nothing over it
+  // (a diff review beside the chat keeps the right page)
+  const splitWide =
+    !!i.split &&
+    i.pages &&
+    !i.book &&
+    i.hasSession &&
+    !i.pageOpen &&
+    !twoPages &&
+    conversation &&
+    !(i.reviewOpen && i.viewMode === "chat");
   // Typing beside an open review keeps the review on the right page. The
   // terminal shows the turn itself, so it keeps both pages while typing
   const replyLeft =
@@ -98,6 +117,7 @@ export function spreadLayout(i: SpreadInput): SpreadLayout {
     !i.pageOpen &&
     !twoPages &&
     i.replying &&
+    !splitWide &&
     i.viewMode !== "terminal" &&
     !(i.reviewOpen && i.viewMode === "chat");
   // O-Diff, D-Diff: the review takes the right page or the desktop's room
@@ -112,7 +132,11 @@ export function spreadLayout(i: SpreadInput): SpreadLayout {
   const reviewBeside = reviewRoom && !!i.reviewOpen;
   // On the pages the review takes the home's place while it's open
   const homeOpen =
-    i.homeWanted && !pageWide && !replyLeft && !(reviewBeside && i.pages);
+    i.homeWanted &&
+    !pageWide &&
+    !replyLeft &&
+    !splitWide &&
+    !(reviewBeside && i.pages);
   const splitFold = twoPages && !homeOpen;
   // Typing a reply only lends the pages to the context for a while, so it
   // hides Changes without closing it
@@ -121,7 +145,12 @@ export function spreadLayout(i: SpreadInput): SpreadLayout {
   const changesRoom = changesReach && !i.homeWanted && conversation;
   // Live and Changes share the right page; Live asked last wins
   const changesBeside =
-    changesRoom && i.changesOpen && !replyLeft && !i.liveOpen && !reviewBeside;
+    changesRoom &&
+    i.changesOpen &&
+    !replyLeft &&
+    !i.liveOpen &&
+    !reviewBeside &&
+    !splitWide;
   const changesLeft =
     i.book &&
     i.focus &&
@@ -143,6 +172,7 @@ export function spreadLayout(i: SpreadInput): SpreadLayout {
     !replyLeft &&
     !changesBeside &&
     !reviewBeside &&
+    !splitWide &&
     (i.pages
       ? !homeOpen && (i.liveOpen || i.railByDefault) && conversation
       : i.roomForRail &&
@@ -193,5 +223,6 @@ export function spreadLayout(i: SpreadInput): SpreadLayout {
     paneRight,
     paneWide,
     pageGap,
+    splitWide: splitWide && paneWide,
   };
 }

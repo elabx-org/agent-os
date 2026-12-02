@@ -54,7 +54,9 @@ export function RunningCardSlot({
             </div>
             <div className="flex min-w-0 items-center gap-2">
               <MonitorPlay className="text-primary h-4 w-4 shrink-0" />
-              <span className="font-mono text-[15px]">:{s.port}</span>
+              <span className="nx:font-sans nx:tabular-nums font-mono text-[15px]">
+                :{s.port}
+              </span>
               <span className="text-muted-foreground min-w-0 truncate text-[13px]">
                 {s.command || s.name}
               </span>
@@ -63,7 +65,7 @@ export function RunningCardSlot({
               href={link}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-primary truncate font-mono text-[13px] underline underline-offset-2"
+              className="text-primary nx:font-sans truncate font-mono text-[13px] underline underline-offset-2"
             >
               {link.replace(/^https?:\/\//, "")}
             </a>

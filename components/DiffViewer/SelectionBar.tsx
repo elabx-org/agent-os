@@ -78,7 +78,7 @@ export function SelectionBar({
         Comment
       </button>
       {desktop ? (
-        <kbd className="text-muted-foreground px-1.5 font-mono text-[13px]">
+        <kbd className="text-muted-foreground nx:font-sans px-1.5 font-mono text-[13px]">
           C
         </kbd>
       ) : (

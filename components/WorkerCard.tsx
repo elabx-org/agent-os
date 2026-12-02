@@ -173,7 +173,7 @@ export function WorkerCard({
           {/* Task */}
           <div className="pt-2">
             <div className="text-muted-foreground mb-1 text-xs">Task:</div>
-            <div className="bg-muted/30 rounded p-2 font-mono text-sm text-xs">
+            <div className="bg-muted/30 nx-raw rounded p-2 font-mono text-sm text-xs">
               {worker.task}
             </div>
           </div>
@@ -184,7 +184,7 @@ export function WorkerCard({
               <div className="text-muted-foreground mb-1 text-xs">
                 Recent output:
               </div>
-              <pre className="bg-muted/30 max-h-32 overflow-x-auto overflow-y-auto rounded p-2 font-mono text-xs whitespace-pre-wrap">
+              <pre className="bg-muted/30 nx-raw max-h-32 overflow-x-auto overflow-y-auto rounded p-2 font-mono text-xs whitespace-pre-wrap">
                 {output.slice(-500)}
               </pre>
             </div>

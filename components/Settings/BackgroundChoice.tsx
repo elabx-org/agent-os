@@ -120,7 +120,7 @@ export function BackgroundChoice() {
                 maxLength={7}
                 spellCheck={false}
                 autoCapitalize="off"
-                className="bg-background border-border h-8 w-[5.5rem] rounded-md border px-2 font-mono text-xs"
+                className="bg-background border-border nx:font-sans nx:tabular-nums h-8 w-[5.5rem] rounded-md border px-2 font-mono text-xs"
               />
               <button
                 type="submit"

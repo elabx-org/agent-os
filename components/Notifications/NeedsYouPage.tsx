@@ -431,7 +431,7 @@ function AskText({
   return (
     <>
       {text}
-      {code && <span className="font-mono text-[13px]">{code}</span>}
+      {code && <span className="nx-code font-mono text-[13px]">{code}</span>}
       {after}
     </>
   );
@@ -1027,7 +1027,7 @@ function PickedDetail({
             )
           }
         />
-        <p className="text-muted-foreground -mt-2 truncate px-6 pb-2 font-mono text-[11px]">
+        <p className="text-muted-foreground nx:font-sans -mt-2 truncate px-6 pb-2 font-mono text-[11px]">
           <AgentCrumb agent={agent} />
         </p>
         <AgentDetail

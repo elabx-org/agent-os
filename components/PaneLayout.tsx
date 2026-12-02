@@ -28,7 +28,7 @@ function LayoutRenderer({ layout, renderPane, cards }: PaneLayoutProps) {
         className={cn(
           "h-full w-full",
           cards &&
-            "bg-card overflow-hidden rounded-[18px] border border-[var(--hair)] dark:bg-[#050506]"
+            "bg-card nx:bg-card overflow-hidden rounded-[18px] border border-[var(--hair)] dark:bg-[#050506]"
         )}
       >
         {renderPane(layout.paneId)}

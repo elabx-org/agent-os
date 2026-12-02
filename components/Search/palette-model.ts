@@ -13,6 +13,12 @@ import type {
   SearchSessionHit,
 } from "@/lib/search/types";
 import { matchPlaces, type Place } from "@/lib/places";
+import {
+  matchItems,
+  matchRank,
+  quickItems,
+  type PaletteItem,
+} from "@/lib/palette-actions";
 import type { SearchResult } from "./types";
 
 /** The filters Tab cycles through ("tab Filter: All") */
@@ -108,6 +114,16 @@ export interface PaletteSections {
   files: SearchResult[];
   /** Scripts and slash commands */
   commands: SearchResult[];
+  /** New look: the projects a query names */
+  projects: SearchResult[];
+  /** New look: actions (New session, side by side, appearance, machines) */
+  apps: SearchResult[];
+  /**
+   * New look: an action the query names by its own words comes before Go to
+   * rows found only by a keyword ("light": Use light appearance, then
+   * Display)
+   */
+  appsFirst?: boolean;
 }
 
 export const EMPTY_SECTIONS: PaletteSections = {
@@ -117,6 +133,8 @@ export const EMPTY_SECTIONS: PaletteSections = {
   actions: [],
   files: [],
   commands: [],
+  projects: [],
+  apps: [],
 };
 
 /** A response as sections, under a filter (commands and actions: All only) */
@@ -129,6 +147,8 @@ export function paletteSections(
   const commands = filter === "all" ? data.commands : [];
   return {
     places: [],
+    projects: [],
+    apps: [],
     sessions: show("sessions")
       ? data.sessions.map((hit) => ({ kind: "session", hit }))
       : [],
@@ -153,14 +173,23 @@ export function paletteSections(
  * after the sessions, so ↵ on a query still opens the top session as before
  */
 export function paletteRows(sections: PaletteSections): SearchResult[] {
-  return [
-    ...sections.sessions,
-    ...sections.places,
-    ...sections.messages,
-    ...sections.actions,
-    ...sections.files,
-    ...sections.commands,
+  return sectionOrder(sections).flatMap((key) => sections[key]);
+}
+
+export type RowSection = Exclude<keyof PaletteSections, "appsFirst">;
+
+/** The order the sections show in, the same for the rows and the list */
+export function sectionOrder(sections: PaletteSections): RowSection[] {
+  const tail: RowSection[] = [
+    "places",
+    "messages",
+    "actions",
+    "files",
+    "commands",
   ];
+  return sections.appsFirst
+    ? ["sessions", "projects", "apps", ...tail]
+    : ["sessions", "projects", ...tail, "apps"];
 }
 
 /** A row's React key */
@@ -176,7 +205,43 @@ export function resultKey(result: SearchResult): string {
       return `c:${result.hit.id}`;
     case "place":
       return `place:${result.placeId}`;
+    case "item":
+      return `item:${result.item.id}`;
   }
+}
+
+/**
+ * New look's own rows for a query: the projects and Settings sections it
+ * names, and the actions (with nothing typed, the few quick ones). All
+ * empty while `on` is false, so Find is as before
+ */
+export function itemResults(
+  query: string,
+  items: readonly PaletteItem[],
+  on: boolean
+): {
+  projects: SearchResult[];
+  goto: SearchResult[];
+  apps: SearchResult[];
+  appsFirst: boolean;
+} {
+  const none = { projects: [], goto: [], apps: [], appsFirst: false };
+  if (!on) return none;
+  const row = (item: PaletteItem): SearchResult => ({ kind: "item", item });
+  const of = (group: PaletteItem["group"]) =>
+    items.filter((i) => i.group === group);
+  const q = query.trim();
+  if (!q) return { ...none, apps: quickItems(items).map(row) };
+  const goto = matchItems(q, of("goto"), 4);
+  const apps = matchItems(q, of("actions"), 5);
+  const best = (list: PaletteItem[]) =>
+    list.length ? (matchRank(q, list[0]) ?? 3) : 3;
+  return {
+    projects: matchItems(q, of("projects"), 5).map(row),
+    goto: goto.map(row),
+    apps: apps.map(row),
+    appsFirst: best(apps) === 0 && best(goto) > 0,
+  };
 }
 
 /**

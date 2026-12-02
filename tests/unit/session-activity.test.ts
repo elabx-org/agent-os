@@ -5,6 +5,7 @@ import {
   formatAge,
   formatTokens,
   liveSummary,
+  liveSummaryLabelled,
   phaseRows,
   workingLine,
 } from "../../components/Session/activity-format";
@@ -116,4 +117,14 @@ test("phaseRows: a finished run shows its phases with agents as done", () => {
       ["Test", "todo"],
     ]
   );
+});
+
+test("liveSummaryLabelled: the dock's corner says what the time is", () => {
+  assert.equal(
+    liveSummaryLabelled("work", 9 * 60_000, 41_200),
+    "Working for 9m · 41k tokens"
+  );
+  assert.equal(liveSummaryLabelled("needs", 120_000, null), "Waiting for 2m");
+  assert.equal(liveSummaryLabelled(null, null, 500), "500 tokens");
+  assert.equal(liveSummaryLabelled(null, null, 0), "");
 });
