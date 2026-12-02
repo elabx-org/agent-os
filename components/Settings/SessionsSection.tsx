@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { sessionKeys } from "@/data/sessions/keys";
+import { fetchAsUser, refusalText } from "@/lib/client/user-fetch";
 import { SettingGroup, SettingRow } from "./SettingGroup";
 
 /** Kill all sessions, kept away from the list; asks before it stops anything */
@@ -15,11 +17,18 @@ export function SessionsSection() {
   const killAll = async () => {
     setKilling(true);
     try {
-      await fetch("/api/tmux/kill-all", { method: "POST" });
+      // As the user: ending every session is theirs alone
+      const res = await fetchAsUser("/api/tmux/kill-all", { method: "POST" });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        toast.error(refusalText(body));
+        return;
+      }
       await queryClient.invalidateQueries({ queryKey: sessionKeys.list() });
       setConfirming(false);
     } catch (error) {
       console.error("Failed to kill sessions:", error);
+      toast.error("Couldn't reach AgentOS");
     } finally {
       setKilling(false);
     }

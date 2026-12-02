@@ -4,7 +4,7 @@ import { usePendingRemoval } from "@/stores/pendingRemoval";
 import type { ProjectWithRepositories } from "@/lib/projects";
 import type { ProjectPlacement } from "@/lib/project-groups";
 import type { JobRule } from "@/lib/jobs/types";
-import { fetchAsUser } from "@/lib/client/user-fetch";
+import { fetchAsUser, refusalText } from "@/lib/client/user-fetch";
 import type { MergedPr, MergedTodayResponse } from "@/lib/merged-today";
 import { projectKeys } from "./keys";
 import { sessionKeys } from "../sessions/keys";
@@ -116,11 +116,16 @@ export function useDeleteProject() {
 
   return useMutation({
     mutationFn: async (projectId: string) => {
-      const res = await fetch(`/api/projects/${projectId}`, {
+      // As the user: deleting a project is theirs alone. Refused, the
+      // project comes back with "Couldn't delete" (lib/undo.ts)
+      const res = await fetchAsUser(`/api/projects/${projectId}`, {
         method: "DELETE",
         keepalive: true,
       });
-      if (!res.ok) throw new Error("Failed to delete project");
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ? refusalText(body) : "Couldn't delete it");
+      }
       return res.json();
     },
     onSuccess: () => {

@@ -178,8 +178,16 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   }
 }
 
-// DELETE /api/projects/[id] - Delete a project
+// DELETE /api/projects/[id] - Delete a project (its sessions move to
+// Uncategorized). The user's alone: no session may remove a project
 export async function DELETE(request: NextRequest, { params }: RouteParams) {
+  const proof = requireUser(request);
+  if (!proof.ok) {
+    return NextResponse.json(
+      { error: "user_only", reason: proof.reason },
+      { status: 403 }
+    );
+  }
   try {
     const { id } = await params;
     const deleted = deleteProject(id);
