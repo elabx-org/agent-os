@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSnapshot } from "valtio";
 import { fetchOn } from "@/lib/client/machine";
@@ -52,7 +53,8 @@ const busy = (data: RunsResponse | undefined) =>
 export function useRuns(query: Partial<RunQuery>, on = true) {
   const { runs } = useSnapshot(placesStore);
   const enabled = runs && on;
-  return useQuery({
+  const client = useQueryClient();
+  const result = useQuery({
     queryKey: runKeys.list(query),
     queryFn: () => readRuns(query),
     enabled,
@@ -64,11 +66,26 @@ export function useRuns(query: Partial<RunQuery>, on = true) {
     refetchIntervalInBackground: false,
     placeholderData: (previous) => previous,
   });
+  // Unnarrowed, its counts are the sidebar's too (counts ignore the state
+  // filter and paging): the sidebar shows them without asking again
+  const whole =
+    !query.sources?.length &&
+    !query.machine &&
+    !query.project &&
+    !query.session;
+  const fresh = result.isPlaceholderData ? undefined : result.data;
+  useEffect(() => {
+    if (whole && fresh) client.setQueryData(runKeys.counts(), fresh);
+  }, [whole, fresh, client]);
+  return result;
 }
 
 /**
  * The counts alone ("1 running" beside Runs in the sidebar). Asks only
- * while Runs is on and something shows it
+ * while Runs is on and something shows it, and slowly: the sidebar is always
+ * up, a run waiting for you can stay busy for hours, and each read asks the
+ * background-agents CLI once its cache is out. The Runs page itself asks
+ * more often while it is open
  */
 export function useRunCounts(on = true) {
   const { runs } = useSnapshot(placesStore);
@@ -77,10 +94,10 @@ export function useRunCounts(on = true) {
     queryKey: runKeys.counts(),
     queryFn: () => readRuns({ limit: 1 }),
     enabled,
-    staleTime: 2500,
+    staleTime: 10_000,
     retry: false,
     refetchInterval: (q) =>
-      !enabled ? false : busy(q.state.data) ? 5000 : 30000,
+      !enabled ? false : busy(q.state.data) ? 15_000 : 60_000,
     refetchIntervalInBackground: false,
   });
   return enabled ? (data?.counts ?? null) : null;

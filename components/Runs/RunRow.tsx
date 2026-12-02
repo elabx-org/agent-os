@@ -55,7 +55,7 @@ export function RunRow({
     <span className="flex min-w-0 items-baseline gap-1.5">
       <span className="min-w-0 truncate font-medium">{run.title}</span>
       {!run.title.toLowerCase().includes(kind.toLowerCase()) && (
-        <span className="text-muted-foreground flex-none text-[0.85em] font-normal">
+        <span className="text-muted-foreground flex-none text-[length:max(0.85em,11px)] font-normal">
           {kind}
         </span>
       )}
@@ -77,7 +77,7 @@ export function RunRow({
         <RunMark state={run.state} />
         <span className="flex min-w-0 flex-[2.2] flex-col gap-0.5">
           {title}
-          <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[0.85em]">
+          <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[length:max(0.85em,11px)]">
             <MessageSquare aria-hidden className="h-3 w-3 flex-none" />
             <span className="truncate">{from(run)}</span>
             <span className="flex min-w-0 items-center gap-1.5 @min-[900px]:hidden">
@@ -86,19 +86,19 @@ export function RunRow({
             </span>
           </span>
         </span>
-        <span className="text-muted-foreground hidden w-[120px] min-w-0 flex-none items-center gap-1.5 text-[0.85em] @min-[900px]:flex">
+        <span className="text-muted-foreground hidden w-[120px] min-w-0 flex-none items-center gap-1.5 text-[length:max(0.85em,11px)] @min-[900px]:flex">
           <Machine aria-hidden className="h-3.5 w-3.5 flex-none" />
           <span className="truncate">{run.machine.name}</span>
         </span>
         <span
           className={cn(
-            "w-[100px] flex-none truncate text-[0.85em] tabular-nums",
+            "w-[100px] flex-none truncate text-[length:max(0.85em,11px)] tabular-nums",
             run.state === "waiting" ? "text-nx-warn" : "text-muted-foreground"
           )}
         >
           {took}
         </span>
-        <span className="text-muted-foreground w-[78px] flex-none truncate text-right text-[0.85em]">
+        <span className="text-muted-foreground w-[78px] flex-none truncate text-right text-[length:max(0.85em,11px)]">
           {when}
         </span>
       </button>

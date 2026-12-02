@@ -283,3 +283,37 @@ test("a background agent: parked ones are sessions, not runs", () => {
   assert.equal(agentRunState("error"), "failed");
   assert.equal(agentRunState("killed"), "cancelled");
 });
+
+test("text from any source is cut to a length, a script's exit kept", () => {
+  const long = "x".repeat(5_000);
+  const session = { id: "s9", name: long, project_id: null };
+  const flow = workflowToRun(
+    wf({ name: long, phase: long }),
+    session,
+    null,
+    HUB
+  )!;
+  assert.equal(flow.title.length, 200);
+  assert.ok(flow.title.endsWith("…"));
+  assert.equal(flow.startedBy!.name.length, 200);
+  assert.ok(flow.detail!.length <= 2000);
+  assert.equal(agentToRun(agent({ name: long }), [], HUB)!.title.length, 200);
+  assert.equal(
+    jobToRun(job({ title: "", task: long }), new Map()).title.length,
+    200
+  );
+  const failed = scriptToRun(
+    script({ status: "failed", exit_code: 3, command: long }),
+    long,
+    null,
+    HUB
+  );
+  assert.equal(failed.title.length, 200);
+  assert.ok(failed.detail!.endsWith("… · exit 3"));
+  assert.equal(failed.detail!.length, 2000 + " · exit 3".length);
+  // Short text is left as it is
+  assert.equal(
+    scriptToRun(script(), "Unit tests", null, HUB).title,
+    "Unit tests"
+  );
+});

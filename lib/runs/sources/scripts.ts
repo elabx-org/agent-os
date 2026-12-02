@@ -5,6 +5,7 @@
  */
 
 import type { ScriptRun, ScriptRunStatus } from "../../project-config-types";
+import { clip, DETAIL_MAX, TITLE_MAX } from "../format";
 import type { RunState, RunView } from "../types";
 
 const STATE: Record<ScriptRunStatus, RunState> = {
@@ -30,8 +31,8 @@ export function scriptToRun(
     id: `script:${row.id}`,
     source: "script",
     sourceId: row.id,
-    title: scriptName?.trim() || row.script_id,
-    detail: `${row.command}${exit}`,
+    title: clip(scriptName?.trim() || row.script_id, TITLE_MAX),
+    detail: `${clip(row.command, DETAIL_MAX)}${exit}`,
     state,
     startedAt: row.started_at,
     endedAt,

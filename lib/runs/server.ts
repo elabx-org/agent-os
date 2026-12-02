@@ -53,13 +53,25 @@ const WORKFLOW_SESSIONS = 30;
 const WORKFLOW_WINDOW_MS = 48 * 3_600_000;
 const TRANSCRIPT_TTL_MS = 60_000;
 const WORKFLOWS_TTL_MS = 10_000;
+/**
+ * The user's whole read, shared by the list and the sidebar's counts and by
+ * every open tab: each request would otherwise reconcile the script runs,
+ * read every project's config and ask the background-agents cache again
+ */
+const READ_TTL_MS = 2_000;
 
 // On globalThis: a live lookup asks tmux, and the page asks every few
 // seconds while a run is going
 const shared = globalThis as unknown as {
   __agentosRunTranscripts?: Map<string, { file: string | null; at: number }>;
   __agentosRunWorkflows?: Map<string, { runs: RunView[]; at: number }>;
+  __agentosRunReads?: Map<string, { read: Read; at: number }>;
 };
+
+interface Read {
+  runs: RunView[];
+  sources: Record<RunSource, SourceStatus>;
+}
 
 interface Context {
   hub: { id: string; name: string };
@@ -207,15 +219,13 @@ async function agentRuns(ctx: Context): Promise<RunView[]> {
     .filter((r): r is RunView => r !== null);
 }
 
-/** The runs a query asks for, as the scope allows */
-export async function listRuns(
-  query: RunQuery,
-  scope: RunScope
-): Promise<RunsResponse> {
-  const ctx = context();
+/** Every run the scope may see from the sources asked for, unfiltered */
+async function readSources(
+  ctx: Context,
+  scope: RunScope,
+  wanted: (source: RunSource) => boolean
+): Promise<Read> {
   const agent = "agentSession" in scope;
-  const wanted = (source: RunSource) =>
-    !query.sources || query.sources.includes(source);
   const sources = Object.fromEntries(
     RUN_SOURCES.map((s) => [s, "off"])
   ) as Record<RunSource, SourceStatus>;
@@ -243,18 +253,49 @@ export async function listRuns(
   if (!agent) await take("script", () => scriptRuns(ctx));
   await take("workflow", () => workflowRuns(ctx, scope));
   if (!agent) await take("agent", () => agentRuns(ctx));
+  return { runs: all, sources };
+}
+
+/** The user's read, kept a moment so a burst of asks reads the sources once */
+async function sharedRead(
+  ctx: Context,
+  wanted: (source: RunSource) => boolean
+): Promise<Read> {
+  const key = RUN_SOURCES.filter(wanted).join(",");
+  const cache = (shared.__agentosRunReads ??= new Map());
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < READ_TTL_MS) return hit.read;
+  const read = await readSources(ctx, { all: true }, wanted);
+  cache.set(key, { read, at: Date.now() });
+  return read;
+}
+
+/** The runs a query asks for, as the scope allows */
+export async function listRuns(
+  query: RunQuery,
+  scope: RunScope
+): Promise<RunsResponse> {
+  const ctx = context();
+  const wanted = (source: RunSource) =>
+    !query.sources || query.sources.includes(source);
+  // A session's own read is never shared: it is a different scope
+  const { runs: all, sources } =
+    "agentSession" in scope
+      ? await readSources(ctx, scope, wanted)
+      : await sharedRead(ctx, wanted);
 
   // The scope again, whatever a source returned: a session's own only
-  const mine = agent
-    ? all.filter((r) => r.startedBy?.sessionId === scope.agentSession)
-    : all;
+  const mine =
+    "agentSession" in scope
+      ? all.filter((r) => r.startedBy?.sessionId === scope.agentSession)
+      : all;
   const scoped = scopeRuns(mine, { ...query, state: "all" });
   const page = pageRuns(filterRuns(scoped, query), query);
   return {
     runs: page.runs,
     next: page.next,
     counts: countRuns(scoped),
-    sources,
+    sources: { ...sources },
     here: ctx.hub.name,
   };
 }

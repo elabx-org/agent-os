@@ -256,3 +256,34 @@ test("not on the link's list: a session elsewhere can't reach it", async () => {
   );
   assert.ok(!src.includes("/api/runs"));
 });
+
+test("a linked machine's frames up to the hub never reach it", async () => {
+  // The rules the hub checks every frame from a machine against (lib/link/server.ts)
+  const { decideUp, BASE_UP_RULES } = await import("../../lib/link/up");
+  const { AGENT_UP_RULES } = await import("../../lib/link/up-agent-rules");
+  const { BACKUP_UP_RULES } = await import("../../lib/link/up-backup-rules");
+  const rules = [...BASE_UP_RULES, ...AGENT_UP_RULES, ...BACKUP_UP_RULES];
+  const machine = {
+    id: "m_000000000001",
+    status: "approved",
+    uses_hub: 1,
+    backup: 1,
+  } as never;
+  for (const kind of ["agent", "system"]) {
+    for (const method of ["GET", "POST"]) {
+      for (const p of [
+        "/api/runs",
+        "/api/runs?state=all",
+        "/m/m_000000000002/api/runs",
+      ]) {
+        const d = decideUp(
+          rules,
+          machine,
+          { kind, method, path: p, headers: {} },
+          { port: 1, proof: "x" }
+        ) as { ok: boolean };
+        assert.equal(d.ok, false, `${kind} ${method} ${p}`);
+      }
+    }
+  }
+});

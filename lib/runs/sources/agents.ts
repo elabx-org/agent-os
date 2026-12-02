@@ -5,7 +5,7 @@
  */
 
 import type { BackgroundAgent } from "../../claude-background";
-import { projectForCwd, type ProjectDir } from "../format";
+import { clip, projectForCwd, TITLE_MAX, type ProjectDir } from "../format";
 import type { RunState, RunView } from "../types";
 
 export function agentRunState(state: string): RunState {
@@ -40,7 +40,7 @@ export function agentToRun(
     id: `agent:${agent.id}`,
     source: "agent",
     sourceId: agent.id,
-    title: agent.name || agent.id,
+    title: clip(agent.name || agent.id, TITLE_MAX),
     detail: null,
     state,
     startedAt: agent.startedAt,
@@ -52,7 +52,9 @@ export function agentToRun(
     startedBy: null,
     actions: {
       open: { kind: "agent", agentId: agent.id },
-      // DELETE /api/background-agents/[id]: stops it, keeps its conversation
+      // DELETE /api/background-agents/[id]: stops it, keeps its conversation.
+      // That route has no user check of its own yet (as for the Background
+      // agents list); the page sends the user's proof anyway
       cancel: live
         ? {
             method: "DELETE",

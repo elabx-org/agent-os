@@ -5,6 +5,7 @@
  */
 
 import { isOver, type Job, type JobState } from "../../jobs/types";
+import { clip, TITLE_MAX } from "../format";
 import type { RunState, RunView } from "../types";
 
 const STATE: Record<JobState, RunState> = {
@@ -35,7 +36,7 @@ export function jobToRun(
     id: `job:${job.id}`,
     source: "job",
     sourceId: job.id,
-    title: job.title.trim() || firstLine(job.task) || "Job",
+    title: clip(job.title.trim() || firstLine(job.task) || "Job", TITLE_MAX),
     detail:
       (job.state === "waiting" ? job.question : null) ??
       (over ? null : job.step) ??

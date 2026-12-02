@@ -184,8 +184,8 @@ html[data-look="next"][data-density="desk"] {
   --nx-row-radius: 8px;
   --nx-card-radius: 10px;
   --nx-topbar: 46px;
-  --nx-btn: 30px;
-  --nx-btn-sm: 26px;
+  --nx-btn: 1.875rem; /* 30px at 16 */
+  --nx-btn-sm: 1.625rem; /* 26px */
   --nx-gap: 8px;
 }
 

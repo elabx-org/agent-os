@@ -151,7 +151,7 @@ export function RunList() {
     machine: filter.machine,
     limit,
   };
-  const { data, error, isPending, isError, refetch, isFetching } =
+  const { data, error, isPending, isError, refetch, isPlaceholderData } =
     useRuns(query);
   const runs = useMemo(() => data?.runs ?? [], [data]);
   const now = useRunClock(runs.some((r) => isLive(r.state)));
@@ -267,7 +267,8 @@ export function RunList() {
             <NoteButton
               onClick={() => setLimit((n) => Math.min(MOST, n + PAGE))}
             >
-              {isFetching ? "Loading…" : "Load more"}
+              {/* Only while the bigger page is on its way, not on each refresh */}
+              {isPlaceholderData ? "Loading…" : "Load more"}
             </NoteButton>
           </div>
         )}
@@ -300,7 +301,7 @@ export function RunList() {
     return (
       <div data-runs-page className="flex min-h-0 flex-1 flex-col">
         <header className="border-border flex h-[var(--nx-topbar)] flex-none items-center gap-2.5 overflow-hidden border-b px-3.5">
-          <h1 className="flex-none text-[14px] font-semibold">Runs</h1>
+          <h1 className="flex-none text-[0.875rem] font-semibold">Runs</h1>
           <div className="ml-1.5 min-w-0 overflow-x-auto">{segments}</div>
           <span className="min-w-0 flex-1" />
           {menus}

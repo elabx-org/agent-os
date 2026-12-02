@@ -203,7 +203,7 @@ test("whenText reads like a person would say it", () => {
   );
 });
 
-test("groups keep their first order, no project last", () => {
+test("groups sit where their newest run is, no project too", () => {
   const groups = groupByProject([
     run({ id: "a", project: { id: "p2", name: "Two" } }),
     run({ id: "b" }),
@@ -214,9 +214,17 @@ test("groups keep their first order, no project last", () => {
     groups.map((g) => [g.name, g.runs.map((r) => r.id)]),
     [
       ["Two", ["a", "d"]],
-      ["One", ["c"]],
       ["No project", ["b"]],
+      ["One", ["c"]],
     ]
+  );
+  // The newest run of all is outside any project: its group comes first
+  assert.deepEqual(
+    groupByProject([
+      run({ id: "w", state: "waiting" }),
+      run({ id: "x", project: { id: "p1", name: "One" } }),
+    ]).map((g) => g.name),
+    ["No project", "One"]
   );
 });
 

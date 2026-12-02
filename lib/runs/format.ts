@@ -20,6 +20,15 @@ export const RUN_LIMIT_MAX = 200;
 const FILTER_STATES: RunFilterState[] = ["all", "running", "failed", "waiting"];
 const ID = /^[\w:.-]{1,200}$/;
 
+/** What a run shows at most: its sources' text can be any length */
+export const TITLE_MAX = 200;
+export const DETAIL_MAX = 2000;
+
+/** `text` cut to `max` characters, with an ellipsis when it was longer */
+export function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+}
+
 /** A run that is still going: the page ticks its clock and asks again soon */
 export const isLive = (state: RunState) =>
   state === "queued" || state === "running" || state === "waiting";
@@ -267,24 +276,23 @@ export interface RunGroup {
   runs: RunView[];
 }
 
-/** By project, in the order each first shows; runs without one go last */
+/**
+ * By project, in the order each first shows: given newest first, a group
+ * sits where its newest run would. Runs without a project are a group like
+ * any other, so a new one is never pushed below older runs
+ */
 export function groupByProject(runs: readonly RunView[]): RunGroup[] {
-  const groups = new Map<string, RunGroup>();
-  let loose: RunGroup | null = null;
+  const groups = new Map<string | null, RunGroup>();
   for (const run of runs) {
-    if (!run.project) {
-      loose ??= { id: null, name: "No project", runs: [] };
-      loose.runs.push(run);
-      continue;
-    }
-    let group = groups.get(run.project.id);
+    const id = run.project?.id ?? null;
+    let group = groups.get(id);
     if (!group) {
-      group = { id: run.project.id, name: run.project.name, runs: [] };
-      groups.set(run.project.id, group);
+      group = { id, name: run.project?.name ?? "No project", runs: [] };
+      groups.set(id, group);
     }
     group.runs.push(run);
   }
-  return loose ? [...groups.values(), loose] : [...groups.values()];
+  return [...groups.values()];
 }
 
 export interface ProjectDir {

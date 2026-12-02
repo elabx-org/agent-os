@@ -149,7 +149,7 @@ export function RunDetail({
         {bar ? (
           <header className="border-border flex h-[var(--nx-topbar)] flex-none items-center gap-2.5 border-b px-3.5">
             {backButton}
-            <h1 className="text-[14px] font-semibold">Runs</h1>
+            <h1 className="text-[0.875rem] font-semibold">Runs</h1>
           </header>
         ) : (
           backButton
@@ -191,7 +191,9 @@ export function RunDetail({
           onClick={() => void doAction("cancel", cancel)}
           className={cn(
             "pill text-nx-bad border-border border bg-transparent disabled:opacity-50",
-            bar ? "h-[26px] px-3 text-[12px]" : "h-[44px] px-4 text-[15px]"
+            bar
+              ? "h-[var(--nx-btn-sm)] px-3 text-[length:var(--nx-fs-sm)]"
+              : "h-[44px] px-4 text-[15px]"
           )}
         >
           {busy === "cancel" ? "Cancelling…" : "Cancel run"}
@@ -204,7 +206,9 @@ export function RunDetail({
           onClick={() => void doAction("again", again)}
           className={cn(
             "pill pill-secondary disabled:opacity-50",
-            bar ? "h-[26px] px-3 text-[12px]" : "h-[44px] px-4 text-[15px]"
+            bar
+              ? "h-[var(--nx-btn-sm)] px-3 text-[length:var(--nx-fs-sm)]"
+              : "h-[44px] px-4 text-[15px]"
           )}
         >
           {busy === "again" ? "Starting…" : "Run again"}
@@ -216,7 +220,9 @@ export function RunDetail({
           onClick={() => open(openTo)}
           className={cn(
             "pill pill-primary",
-            bar ? "h-[26px] px-3 text-[12px]" : "h-[44px] px-4 text-[15px]"
+            bar
+              ? "h-[var(--nx-btn-sm)] px-3 text-[length:var(--nx-fs-sm)]"
+              : "h-[44px] px-4 text-[15px]"
           )}
         >
           {OPEN_LABEL[openTo.kind]}
@@ -302,7 +308,7 @@ export function RunDetail({
             Command
           </span>
           {/* Code stays in code letters */}
-          <pre className="bg-nx-b1 border-border nx-desk:text-[12px] overflow-x-auto rounded-[10px] border px-3 py-2 font-mono text-[13px] [overflow-wrap:anywhere] whitespace-pre-wrap">
+          <pre className="bg-nx-b1 border-border nx-desk:text-[length:var(--nx-fs-sm)] overflow-x-auto rounded-[10px] border px-3 py-2 font-mono text-[13px] [overflow-wrap:anywhere] whitespace-pre-wrap">
             {script.command}
           </pre>
           {script.exit && (
@@ -331,7 +337,7 @@ export function RunDetail({
             aria-hidden
             className="text-muted-foreground h-3.5 w-3.5 flex-none"
           />
-          <h1 className="min-w-0 truncate text-[14px] font-semibold">
+          <h1 className="min-w-0 truncate text-[0.875rem] font-semibold">
             {run.title}
           </h1>
           <RunMark state={run.state} className="flex-none" />

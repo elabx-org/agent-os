@@ -4,6 +4,7 @@
  */
 
 import type { WorkflowInfo } from "../../claude-workflows";
+import { clip, DETAIL_MAX, TITLE_MAX } from "../format";
 import type { RunState, RunView } from "../types";
 
 const STATE: Record<WorkflowInfo["status"], RunState> = {
@@ -19,9 +20,12 @@ export function phaseLine(
 ): string | null {
   if (!info.phase) return null;
   const at = info.phases.indexOf(info.phase);
-  return at >= 0
-    ? `Phase ${at + 1} of ${info.phases.length}: ${info.phase}`
-    : info.phase;
+  return clip(
+    at >= 0
+      ? `Phase ${at + 1} of ${info.phases.length}: ${info.phase}`
+      : info.phase,
+    DETAIL_MAX
+  );
 }
 
 export function workflowToRun(
@@ -40,7 +44,7 @@ export function workflowToRun(
     id: `workflow:${session.id}:${info.runId}`,
     source: "workflow",
     sourceId: info.runId,
-    title: info.name || "Workflow",
+    title: clip(info.name || "Workflow", TITLE_MAX),
     detail: phaseLine(info),
     state,
     startedAt,
@@ -52,7 +56,10 @@ export function workflowToRun(
     project: session.project_id
       ? { id: session.project_id, name: projectName ?? "Project" }
       : null,
-    startedBy: { sessionId: session.id, name: session.name || "A chat" },
+    startedBy: {
+      sessionId: session.id,
+      name: clip(session.name || "A chat", TITLE_MAX),
+    },
     actions: {
       open: { kind: "session", sessionId: session.id, machineId: null },
       // Nothing stops or restarts a workflow from outside its chat yet
