@@ -24,6 +24,7 @@ export const KEEP_FILES_MAX = 20_000;
 /** How deep a kept folder's folders may go */
 export const KEEP_DEPTH_MAX = 64;
 export const KEEP_MS = 14 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 /** Packing one folder may take this long */
 export const KEEP_PACK_MS = 10 * 60 * 1000;
 /** One range of a download over the link */
@@ -192,7 +193,8 @@ const isSize = (v: unknown): v is number =>
  */
 export function cleanKeptReport(
   value: unknown,
-  asked: readonly string[]
+  asked: readonly string[],
+  now = Date.now()
 ): KeptReport | null {
   const v = value as Partial<KeptReport> | null;
   if (!v || typeof v !== "object") return null;
@@ -241,8 +243,12 @@ export function cleanKeptReport(
   return {
     state: v.state as KeptReportState,
     items,
+    // Never later than this server would keep them from now: a machine's
+    // word can't push the date past what a date can hold
     expiresAt:
-      typeof at === "number" && Number.isFinite(at) && at > 0 ? at : null,
+      typeof at === "number" && Number.isFinite(at) && at > 0
+        ? Math.min(at, now + KEEP_MS + DAY_MS)
+        : null,
   };
 }
 

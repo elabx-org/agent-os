@@ -207,3 +207,20 @@ test("words", () => {
     "It is a link, and links aren't followed."
   );
 });
+
+test("a machine can't set the kept date past what this server would keep", () => {
+  const now = Date.UTC(2026, 11, 2);
+  const rep = cleanKeptReport(
+    {
+      state: "done",
+      items: [
+        { n: 0, path: "a.bin", kind: "file", size: 1, sha256: "a".repeat(64) },
+      ],
+      expiresAt: 1e300,
+    },
+    ["a.bin"],
+    now
+  )!;
+  assert.ok(rep.expiresAt! <= now + KEEP_MS + 24 * 60 * 60 * 1000);
+  assert.doesNotThrow(() => new Date(rep.expiresAt!).toISOString());
+});

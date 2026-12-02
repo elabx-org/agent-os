@@ -327,3 +327,47 @@ test("the sweep removes kept files past their time, and removal is at once", asy
   // Already gone: still fine
   assert.equal(await store.removeKept(b.id), true);
 });
+
+test("two runs ending together never pass the machine's cap between them", async () => {
+  const saved = { ...store.keepLimits };
+  try {
+    store.keepLimits.machine = (await store.keptTotal()) + 150;
+    const a = run(["a.bin"], (cwd) =>
+      fs.writeFileSync(path.join(cwd, "a.bin"), Buffer.alloc(100))
+    );
+    const b = run(["b.bin"], (cwd) =>
+      fs.writeFileSync(path.join(cwd, "b.bin"), Buffer.alloc(100))
+    );
+    const [ra, rb] = await Promise.all([
+      store.keepAfterEnd(a.row(), 2_000),
+      store.keepAfterEnd(b.row(), 2_000),
+    ]);
+    // The first keeps its file; the second sees it and is refused in words
+    assert.equal(why(ra, "a.bin"), undefined);
+    assert.equal(why(rb, "b.bin"), "machine_full");
+    assert.ok((await store.keptTotal()) <= store.keepLimits.machine);
+  } finally {
+    Object.assign(store.keepLimits, saved);
+  }
+});
+
+test("a FIFO is never waited on: named directly, or swapped in after the look", async () => {
+  const r = run(["pipe"], (cwd) =>
+    execFileSync("mkfifo", [path.join(cwd, "pipe")])
+  );
+  const out = await store.keepAfterEnd(r.row(), 2_000);
+  assert.equal(why(out, "pipe"), "not_file");
+
+  // Looked at as a regular file, then swapped for a FIFO before the open
+  const dir = fs.mkdtempSync(path.join(tmp, "swap-"));
+  const file = path.join(dir, "app.bin");
+  fs.writeFileSync(file, "x");
+  const stat = fs.lstatSync(file);
+  fs.unlinkSync(file);
+  execFileSync("mkfifo", [file]);
+  const kept = await Promise.race([
+    store.keepFile({ full: file, stat }, path.join(dir, "out.tmp"), 1e9),
+    new Promise((_, no) => setTimeout(() => no(new Error("it waited")), 3000)),
+  ]);
+  assert.deepEqual(kept, { ok: false, why: "link" });
+});

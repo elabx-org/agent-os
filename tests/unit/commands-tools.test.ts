@@ -62,3 +62,15 @@ test("run_command takes a keep list and the result says what was kept", () => {
   // Names and sizes only: never a hash, a ticket or the bytes
   assert.equal(/sha256|ticket|url/.test(out), false);
 });
+
+test("the kept note never prints a date it can't hold", () => {
+  const at = source.indexOf("function keptUntil");
+  const body = source.slice(at, source.indexOf("/** What it kept", at));
+  const keptUntil = new Function(`${body}; return keptUntil;`)() as (
+    v: unknown
+  ) => string;
+  assert.equal(keptUntil(Date.UTC(2026, 11, 16)), "until 2026-12-16");
+  for (const bad of [null, undefined, 0, 1e300, Number.NaN, "x"]) {
+    assert.equal(keptUntil(bad), "for 14 days", String(bad));
+  }
+});

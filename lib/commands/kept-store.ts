@@ -70,6 +70,12 @@ export interface KeptManifest {
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOFOLLOW = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW;
+/**
+ * A file to keep is opened without waiting: one swapped for a FIFO after it
+ * was looked at would otherwise hold the open (and a thread) until a writer
+ * came. What was opened is then checked on its descriptor
+ */
+const OPEN_TO_KEEP = NOFOLLOW | fs.constants.O_NONBLOCK;
 const STDERR_MAX = 4096;
 
 // The only place a tar comes from: never one in the run's own folder
@@ -198,7 +204,7 @@ type Kept =
   | { ok: false; why: KeepWhy };
 
 /** One file, copied exactly as big as it was when it was opened */
-async function keepFile(
+export async function keepFile(
   found: { full: string; stat: fs.Stats },
   out: string,
   room: number
@@ -206,7 +212,7 @@ async function keepFile(
   if (found.stat.nlink > 1) return { ok: false, why: "hardlink" };
   let handle: fsp.FileHandle;
   try {
-    handle = await fsp.open(found.full, NOFOLLOW);
+    handle = await fsp.open(found.full, OPEN_TO_KEEP);
   } catch (error) {
     return {
       ok: false,
@@ -436,6 +442,15 @@ function record(row: Pick<JobRow, "id" | "role">, kept: KeptRecord): void {
  * Sets aside what exists of a run's keep list, once it is over. Always
  * records what happened on the row, so it is never tried again
  */
+const queue = globalThis as { __agentosKeepQueue?: Promise<unknown> };
+
+function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+  const before = queue.__agentosKeepQueue ?? Promise.resolve();
+  const next = before.then(work, work);
+  queue.__agentosKeepQueue = next.catch(() => {});
+  return next;
+}
+
 export async function keepAfterEnd(
   row: JobRow,
   now = Date.now()
@@ -458,7 +473,9 @@ export async function keepAfterEnd(
   }
   let result: KeptRecord;
   try {
-    result = await keepNow(row.id, asked, endedAt);
+    // One at a time in this process: each sees what the one before it kept,
+    // so two runs ending together can't both fill the machine's room
+    result = await oneAtATime(() => keepNow(row.id, asked, endedAt));
   } catch (error) {
     console.error("[kept]", row.id, error);
     await fsp

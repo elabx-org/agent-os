@@ -1225,6 +1225,17 @@ function commandOut(data) {
   return out;
 }
 
+/** "until 2026-12-16", or "for 14 days" when the date isn't known */
+function keptUntil(at) {
+  const date =
+    typeof at === "number" && Number.isFinite(at) && at > 0
+      ? new Date(at)
+      : null;
+  return date && !Number.isNaN(date.getTime())
+    ? `until ${date.toISOString().slice(0, 10)}`
+    : "for 14 days";
+}
+
 /** What it kept, as plain facts (names and sizes only; never the files) */
 function keptOut(run) {
   const kept = run.kept;
@@ -1246,7 +1257,7 @@ function keptOut(run) {
     pending:
       "Its files are still being kept. The run page shows them when they are ready.",
     done: files.length
-      ? `The user can download these from the run page until ${new Date(kept.expiresAt).toISOString().slice(0, 10)}. They don't come back to your folder.`
+      ? `The user can download these from the run page ${keptUntil(kept.expiresAt)}. They don't come back to your folder.`
       : "Nothing was kept.",
     removed: "The user removed its kept files.",
     expired: "Its kept files were removed after 14 days.",
