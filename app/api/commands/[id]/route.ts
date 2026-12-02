@@ -8,7 +8,11 @@ import {
   stopCommandRun,
   waitForCommand,
 } from "@/lib/commands/hub";
-import { commandResultText, type CommandRun } from "@/lib/commands/types";
+import {
+  commandResultText,
+  waitSeconds,
+  type CommandRun,
+} from "@/lib/commands/types";
 
 export const dynamic = "force-dynamic";
 
@@ -20,8 +24,9 @@ const none = () =>
     { status: 404, headers: noStore }
   );
 
-// GET /api/commands/[id][?wait=seconds&tail=lines] - one run. With wait,
-// answers when it is over (and its output is all here), or after that long.
+// GET /api/commands/[id][?wait=seconds&tail=lines] - one run. With wait (25
+// at most), answers when it is over (and its output is all here), or after
+// that long.
 // With tail, the last lines of its output as plain text (at most 200). A
 // chat sees only runs it started
 export async function GET(request: Request, { params }: Context) {
@@ -29,7 +34,7 @@ export async function GET(request: Request, { params }: Context) {
   if ("no" in who) return who.no;
   const { id } = await params;
   const url = new URL(request.url);
-  const wait = Math.min(Number(url.searchParams.get("wait")) || 0, 1800);
+  const wait = waitSeconds(url.searchParams.get("wait"));
   const lines = Number(url.searchParams.get("tail")) || 0;
   const mine = (run: CommandRun | null): run is CommandRun =>
     !!run && ("user" in who || startedBy(run, who.session));

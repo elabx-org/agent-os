@@ -25,6 +25,13 @@ export const GRACE_MS = 10_000;
 export const SLOTS = 2;
 /** Open command runs one chat may have */
 export const OPEN_PER_CHAT = 10;
+/** The longest one ask waits for a run to end (GET /api/commands/<id>?wait) */
+export const WAIT_MAX_S = 25;
+/** The seconds an ask may wait: a whole number from 0 to WAIT_MAX_S */
+export function waitSeconds(value: unknown): number {
+  const n = Math.floor(Number(value));
+  return Number.isFinite(n) && n > 0 ? Math.min(n, WAIT_MAX_S) : 0;
+}
 /** A run waiting for a machine that stays off fails after this long */
 export const QUEUE_OFFLINE_MS = 60 * MINUTE;
 

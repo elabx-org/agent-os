@@ -58,6 +58,7 @@ import {
   QUEUE_OFFLINE_MS,
   SLOTS,
   TAIL_BYTES,
+  WAIT_MAX_S,
   clampLimitMinutes,
   cleanCommandReport,
   cleanCommandText,
@@ -494,7 +495,7 @@ export async function waitForCommand(
   id: string,
   ms: number
 ): Promise<CommandRun | null> {
-  const until = Date.now() + Math.min(Math.max(ms, 0), 30 * 60 * 1000);
+  const until = Date.now() + Math.min(Math.max(ms, 0), WAIT_MAX_S * 1000);
   // After it ends, its last output is waited for a moment more
   let overSince: number | null = null;
   for (;;) {

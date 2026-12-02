@@ -16,6 +16,7 @@ import {
   defaultTitle,
   endState,
   limitText,
+  waitSeconds,
   type CommandRun,
 } from "../../lib/commands/types";
 
@@ -290,4 +291,15 @@ test("endState maps why it ended to the state", () => {
   assert.equal(endState("error", null), "failed");
   assert.equal(endState("cancelled", null), "stopped");
   assert.equal(endState("switch_off", 0), "stopped");
+});
+
+test("a wait is 25 seconds at most", () => {
+  assert.equal(waitSeconds("1800"), 25);
+  assert.equal(waitSeconds("60"), 25);
+  assert.equal(waitSeconds("10"), 10);
+  assert.equal(waitSeconds("2.9"), 2);
+  assert.equal(waitSeconds(null), 0);
+  assert.equal(waitSeconds("-5"), 0);
+  assert.equal(waitSeconds("Infinity"), 0);
+  assert.equal(waitSeconds("abc"), 0);
 });
