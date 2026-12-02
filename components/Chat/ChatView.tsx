@@ -446,6 +446,7 @@ export function ChatView({
   const onTogglePin = marksOn ? togglePin : undefined;
   const { openedWith, findOpen, dismissed } = useSnapshot(attentionStore);
   const boundary = marksOn ? openedWith[markKey] : undefined;
+  const liveAsking = !!pending || !!attention.mark(markKey)?.asking;
   const recapClosed =
     boundary?.seenAt != null && dismissed[markKey] === boundary.seenAt;
   const marker = useMemo(() => {
@@ -459,7 +460,8 @@ export function ChatView({
       from,
       truncatedBefore: truncated && from === 0,
       status,
-      asking: boundary.asking,
+      // The live mark and the hook's own word, not only the snapshot
+      asking: boundary.asking || liveAsking,
       eventKind: boundary.eventKind,
     });
     return {
@@ -471,7 +473,17 @@ export function ChatView({
         />
       ),
     };
-  }, [boundary, state, rows, results, truncated, status, recapClosed, markKey]);
+  }, [
+    boundary,
+    state,
+    rows,
+    results,
+    truncated,
+    status,
+    liveAsking,
+    recapClosed,
+    markKey,
+  ]);
   const findHere = marksOn && active && findOpen === markKey;
   // Hold (or right-click) a block of Claude's reply to quote it, then type
   const quoteMenu = useQuoteMenu({

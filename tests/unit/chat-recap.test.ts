@@ -207,4 +207,91 @@ describe("recap", () => {
     assert.equal(workedText(100 * 60_000), "1 hour 40 minutes");
     assert.equal(workedText(120 * 60_000), "2 hours");
   });
+  test("a file edited more than once: every change counts", () => {
+    const items = [
+      user(0),
+      ...tool(1, "Edit", "/a.ts", { added: 100, removed: 50 }),
+      says(2, "first"),
+      user(3),
+      ...tool(4, "Edit", "/a.ts", { added: 1, removed: 1 }),
+      says(20),
+    ];
+    assert.ok(texts(recap(items, -1)).includes("Edited 1 file, +101 −51"));
+  });
+
+  test("a good edit then a failed one on the same file says both", () => {
+    const items = [
+      user(0),
+      ...tool(1, "Edit", "/a.ts", { added: 40, removed: 2 }),
+      says(2),
+      user(3),
+      ...tool(4, "Edit", "/a.ts", {
+        isError: true,
+        preview: "String not found",
+      }),
+      says(20),
+    ];
+    const lines = texts(recap(items, -1));
+    assert.ok(lines.includes("Edited 1 file, +40 −2"), lines.join(" | "));
+    assert.ok(lines.includes("1 edit failed"), lines.join(" | "));
+  });
+
+  test("a step with no result while waiting is never said as done", () => {
+    const items = [
+      user(0),
+      says(5, "Let me run it"),
+      ...tool(12, "Bash", "rm -rf build && npm run build", null),
+    ];
+    const lines = texts(recap(items, -1, { status: "waiting", asking: false }));
+    assert.ok(!lines.some((l) => l.startsWith("Done")), lines.join(" | "));
+    assert.equal(lines[lines.length - 1], "Now waiting for you");
+  });
+
+  test("a long wait inside a turn is not counted as work", () => {
+    const items = [
+      user(0),
+      ...tool(1, "Bash", "npm run deploy", { preview: "ok" }),
+      says(300, "Deployed"),
+    ];
+    assert.equal(recap(items, -1).show, false);
+    const two = [
+      user(0),
+      ...tool(1, "Bash", "npm run deploy", { preview: "ok" }),
+      says(300, "Deployed"),
+      user(301),
+      says(320),
+    ];
+    const first = texts(recap(two, -1))[0];
+    assert.equal(
+      first,
+      "Claude worked for about 20 minutes over 2 turns, not counting long waits"
+    );
+  });
+
+  test("a failed command the checks don't name is still said", () => {
+    const items = [
+      user(0),
+      ...tool(1, "Bash", "swift build --product Feather", {
+        isError: true,
+        preview: "error: No such module 'FeatherCore'\nExit code 1",
+      }),
+      says(25, "It failed"),
+    ];
+    const lines = texts(recap(items, -1));
+    const bad = lines.find((l) => l.includes("swift build"));
+    assert.ok(bad, lines.join(" | "));
+    assert.match(bad!, /failed/);
+    assert.match(bad!, /FeatherCore/);
+  });
+
+  test("a command that failed and then worked is not said as failed", () => {
+    const items = [
+      user(0),
+      ...tool(1, "Bash", "make all", { isError: true, preview: "boom" }),
+      ...tool(20, "Bash", "make all", { preview: "ok" }),
+      says(25),
+    ];
+    const lines = texts(recap(items, -1));
+    assert.ok(!lines.some((l) => /failed/.test(l)), lines.join(" | "));
+  });
 });

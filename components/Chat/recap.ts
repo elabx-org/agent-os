@@ -9,7 +9,12 @@
  * Pure (tests/unit/chat-recap.test.ts).
  */
 
-import { lineCalls, lineWords, type ResultWords } from "./result-words";
+import {
+  lineCalls,
+  lineWords,
+  type Call,
+  type ResultWords,
+} from "./result-words";
 import { toolLines, type ResultItem, type Row, type ToolLine } from "./rows";
 
 export type RecapTone = "ok" | "bad" | "info" | "wait";
@@ -46,14 +51,6 @@ export const RECAP_MIN_MS = 10 * 60 * 1000;
 
 const CHECKS = ["Tests", "Type check", "Lint", "Build"];
 
-function rowStart(row: Row): string | undefined {
-  return row.kind === "tools" ? row.tools[0]?.ts : row.ts;
-}
-
-function rowEnd(row: Row): string | undefined {
-  return row.kind === "tools" ? row.tools[row.tools.length - 1]?.ts : row.ts;
-}
-
 /** Runs of rows that each start at a message from the owner */
 export function splitTurns(rows: readonly Row[]): Row[][] {
   const turns: Row[][] = [];
@@ -64,10 +61,36 @@ export function splitTurns(rows: readonly Row[]): Row[][] {
   return turns;
 }
 
-function turnMs(turn: readonly Row[]): number {
-  const a = Date.parse(rowStart(turn[0]) ?? "");
-  const b = Date.parse(rowEnd(turn[turn.length - 1]) ?? "");
-  return Number.isFinite(a) && Number.isFinite(b) ? Math.max(0, b - a) : 0;
+/**
+ * A gap this long inside a turn is not counted as work: the transcript
+ * can't tell a long build from a wait for permission, so it says less
+ */
+export const RECAP_GAP_MS = 30 * 60 * 1000;
+
+/** Every time stamp in a turn, in order */
+function turnTimes(turn: readonly Row[]): number[] {
+  const out: number[] = [];
+  for (const row of turn) {
+    const stamps = row.kind === "tools" ? row.tools.map((t) => t.ts) : [row.ts];
+    for (const ts of stamps) {
+      const t = Date.parse(ts ?? "");
+      if (Number.isFinite(t)) out.push(t);
+    }
+  }
+  return out;
+}
+
+/** A turn's work: its span without the long gaps, and whether one was left out */
+function turnWork(turn: readonly Row[]): { ms: number; gap: boolean } {
+  const times = turnTimes(turn);
+  let ms = 0;
+  let gap = false;
+  for (let i = 1; i < times.length; i++) {
+    const d = Math.max(0, times[i] - times[i - 1]);
+    if (d > RECAP_GAP_MS) gap = true;
+    else ms += d;
+  }
+  return { ms, gap };
 }
 
 const plural = (n: number, one: string, many = `${one}s`) =>
@@ -86,6 +109,7 @@ export function workedText(ms: number): string {
 interface Said {
   line: ToolLine;
   words: ResultWords;
+  calls: readonly Call[];
 }
 
 /** Every tool line in the part, with the chat's words for it */
@@ -98,8 +122,10 @@ function saidLines(
     if (row.kind !== "tools") continue;
     const lines = toolLines(row.tools, results);
     const calls = lineCalls(row.tools, results, lines);
-    for (const line of lines)
-      out.push({ line, words: lineWords(line, calls.get(line.id) ?? []) });
+    for (const line of lines) {
+      const own = calls.get(line.id) ?? [];
+      out.push({ line, words: lineWords(line, own), calls: own });
+    }
   }
   return out;
 }
@@ -111,29 +137,44 @@ function sentence(words: ResultWords): string {
 const bare = (text: string) => text.replace(/[.\s]+$/, "");
 
 function editLines(said: readonly Said[]): RecapLine[] {
-  // How each file ended: the last line about it
-  const files = new Map<string, Said>();
+  // Every call that changed a file counts, however many times the file was
+  // edited; a failure counts only when no later edit of that file worked
+  const files = new Map<
+    string,
+    { edited: boolean; counted: boolean; failedLast: boolean }
+  >();
+  let added = 0;
+  let removed = 0;
   for (const s of said) {
     if (s.line.kind !== "edit") continue;
-    files.set(s.line.file, s);
-  }
-  const ok = [...files.values()].filter((s) => s.words.outcome === "ok");
-  const failed = [...files.values()].filter(
-    (s) => s.words.outcome === "failed"
-  );
-  const out: RecapLine[] = [];
-  if (ok.length) {
-    // Numbers only when every edited file's were counted
-    const counted = ok.every((s) => s.line.kind === "edit" && s.line.counted);
-    let added = 0;
-    let removed = 0;
-    for (const s of ok) {
-      if (s.line.kind !== "edit") continue;
-      added += s.line.added;
-      removed += s.line.removed;
+    const f = files.get(s.line.file) ?? {
+      edited: false,
+      counted: true,
+      failedLast: false,
+    };
+    files.set(s.line.file, f);
+    for (const c of s.calls) {
+      if (!c.result) continue;
+      if (c.result.isError) {
+        f.failedLast = true;
+        continue;
+      }
+      f.failedLast = false;
+      f.edited = true;
+      if (c.result.added === undefined) f.counted = false;
+      added += c.result.added ?? 0;
+      removed += c.result.removed ?? 0;
     }
+  }
+  const all = [...files.values()];
+  const edited = all.filter((f) => f.edited);
+  const failed = all.filter((f) => f.failedLast);
+  const out: RecapLine[] = [];
+  if (edited.length) {
+    // Numbers only when every change was counted
+    const counted = edited.every((f) => f.counted);
     out.push({
-      text: `Edited ${plural(ok.length, "file")}${counted ? `, +${added} −${removed}` : ""}`,
+      text: `Edited ${plural(edited.length, "file")}${counted ? `, +${added} −${removed}` : ""}`,
       tone: "ok",
     });
   }
@@ -143,6 +184,50 @@ function editLines(said: readonly Said[]): RecapLine[] {
       tone: "bad",
     });
   return out;
+}
+
+/** Which step a line is, so a later good run of it clears a failure */
+function stepKey(line: ToolLine): string | null {
+  switch (line.kind) {
+    case "tool":
+    case "agent":
+      return `${line.tool.name}:${line.tool.summary}`;
+    case "read":
+      return `read:${line.files.join("\n")}`;
+    case "search":
+      return `search:${line.patterns.join("\n")}`;
+    case "plan":
+      return "plan";
+    default:
+      return null;
+  }
+}
+
+/**
+ * Any other step that failed and was not run again with success: a build
+ * through a command the checks don't name, a tool, an agent. The card is
+ * never silent about a failure the chat shows.
+ */
+function otherFailures(said: readonly Said[]): RecapLine[] {
+  const last = new Map<string, Said>();
+  for (const s of said) {
+    const key = stepKey(s.line);
+    if (key) last.set(key, s);
+  }
+  const failed = [...last.values()].filter((s) => s.words.outcome === "failed");
+  if (!failed.length) return [];
+  const s = failed[failed.length - 1];
+  const head = bare(sentence(s.words));
+  const one = s.words.reason ? `${head}: ${bare(s.words.reason)}` : head;
+  return [
+    {
+      text:
+        failed.length === 1
+          ? one
+          : `${plural(failed.length, "step")} failed. The last: ${one}`,
+      tone: "bad",
+    },
+  ];
 }
 
 function checkLines(said: readonly Said[]): RecapLine[] {
@@ -179,14 +264,19 @@ function nowLine(
 ): RecapLine | null {
   const { status, asking, eventKind } = input;
   if (status === "running") return { text: "Still working", tone: "wait" };
+  const last = rows[rows.length - 1];
+  const tool =
+    last?.kind === "tools" ? last.tools[last.tools.length - 1] : undefined;
+  // A step with no result yet: it is waiting on the owner, never done
+  const open = !!tool && !results.has(tool.id);
+  if (open && tool?.name === "AskUserQuestion")
+    return { text: "Now waiting for your answer", tone: "wait" };
   if (asking && status === "waiting")
     return { text: "Now waiting for your permission", tone: "wait" };
-  const last = rows[rows.length - 1];
-  if (last?.kind === "tools") {
-    const tool = last.tools[last.tools.length - 1];
-    if (tool?.name === "AskUserQuestion" && !results.has(tool.id))
-      return { text: "Now waiting for your answer", tone: "wait" };
-  }
+  if (open)
+    return status === "waiting"
+      ? { text: "Now waiting for you", tone: "wait" }
+      : null;
   if (eventKind === "limited")
     return { text: "Stopped at a usage limit", tone: "bad" };
   if (status === "waiting" || status === "idle")
@@ -194,13 +284,18 @@ function nowLine(
   return null;
 }
 
+/** At most this many lines between the first and the last */
+const MIDDLE_MAX = 4;
+
 export function recapFor(input: RecapInput): Recap {
   const { rows, results, from } = input;
   const none: Recap = { show: false, lines: [], turns: 0, workedMs: 0 };
   if (from < 0 || from >= rows.length) return none;
   const part = rows.slice(from);
   const turns = splitTurns(part);
-  const workedMs = turns.reduce((sum, t) => sum + turnMs(t), 0);
+  const work = turns.map(turnWork);
+  const workedMs = work.reduce((sum, w) => sum + w.ms, 0);
+  const longWait = work.some((w) => w.gap);
   const now = nowLine(rows, results, input);
 
   if (input.truncatedBefore) {
@@ -219,18 +314,25 @@ export function recapFor(input: RecapInput): Recap {
   if (!show) return { ...none, turns: turns.length, workedMs };
 
   const said = saidLines(part, results);
-  const lines: RecapLine[] = [
-    {
-      text: `Claude worked for ${workedText(workedMs)}${turns.length > 1 ? ` over ${turns.length} turns` : ""}`,
-      tone: "info",
-    },
+  const middle = [
     ...editLines(said),
     ...checkLines(said),
+    ...otherFailures(said),
+  ];
+  // Too many: failures stay, the rest goes from the end
+  for (let i = middle.length - 1; middle.length > MIDDLE_MAX && i >= 0; i--)
+    if (middle[i].tone !== "bad") middle.splice(i, 1);
+  const lines: RecapLine[] = [
+    {
+      text: `Claude worked for ${longWait ? "about " : ""}${workedText(workedMs)}${turns.length > 1 ? ` over ${turns.length} turns` : ""}${longWait ? ", not counting long waits" : ""}`,
+      tone: "info",
+    },
+    ...middle.slice(0, MIDDLE_MAX),
   ];
   if (now) lines.push(now);
   return {
     show: true,
-    lines: lines.slice(0, 6),
+    lines,
     turns: turns.length,
     workedMs,
   };
