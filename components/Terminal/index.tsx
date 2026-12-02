@@ -151,6 +151,12 @@ interface TerminalProps {
   session?: Session;
   /** Told when the fold deck starts or stops: its state line replaces the strip */
   onDeck?: (on: boolean) => void;
+  /** Takes the keyboard when it becomes the view shown (default true; side
+      by side passes false so the chat's composer keeps it) */
+  takeFocus?: boolean;
+  /** Hides the touch composer (side by side: the chat's is the one place
+      to write); the key row still types into the terminal */
+  composerOff?: boolean;
 }
 
 export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
@@ -167,6 +173,8 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
       active = true,
       session,
       onDeck,
+      takeFocus = true,
+      composerOff = false,
     },
     ref
   ) {
@@ -598,7 +606,7 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
       localStorage.setItem("terminalToolbarVisible", String(next));
     };
 
-    const composerOn = showKeybar && composerEnabled;
+    const composerOn = showKeybar && composerEnabled && !composerOff;
     composerOnRef.current = composerOn;
 
     // A keyboard's keys go to the terminal as soon as it is the view shown:
@@ -607,10 +615,12 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
     // arrow keys. Not on touch, where focus brings the keyboard up, and
     // never out of a field or a dialog the person is in.
     const wasActiveRef = useRef(active);
+    const takeFocusRef = useRef(takeFocus);
+    takeFocusRef.current = takeFocus;
     useEffect(() => {
       const became = active && !wasActiveRef.current;
       wasActiveRef.current = active;
-      if (!became || showKeybar) return;
+      if (!became || showKeybar || !takeFocusRef.current) return;
       const frame = requestAnimationFrame(() => {
         const at = document.activeElement;
         const typing =
