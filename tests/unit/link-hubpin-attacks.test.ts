@@ -172,7 +172,16 @@ test("a relay that passes the handshake through can't add a request of its own",
   await approved(r);
   for (const pin of [
     NONE,
-    (): HubPin => ({ status: "pinned", publicKey: hubKey.publicKey }),
+    (): HubPin => ({
+      status: "pinned",
+      publicKey: hubKey.publicKey,
+      enforce: false,
+    }),
+    (): HubPin => ({
+      status: "pinned",
+      publicKey: hubKey.publicKey,
+      enforce: true,
+    }),
   ]) {
     const path = await relay(r.hubPort, {
       // After the hub's challenge and welcome: its own request
@@ -296,6 +305,7 @@ test("a 4403 close from something that never passed the challenge doesn't stop t
     () => ({
       status: "pinned",
       publicKey: generateMachineKey().publicKey,
+      enforce: true,
     })
   );
   m.client.start();
@@ -326,6 +336,7 @@ test("on a sealed link, a forged 4403 after the challenge doesn't stop the machi
   const m = await machine(path.hubUrl, r.key, () => ({
     status: "pinned",
     publicKey: hubKey.publicKey,
+    enforce: false,
   }));
   m.client.start();
   await m.until("linked");

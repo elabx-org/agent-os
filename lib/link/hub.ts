@@ -10,6 +10,7 @@ import type { Duplex } from "stream";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { CreditReceiver } from "./flow";
 import { proxyUser } from "../edge-trust";
+import { enforceFrom } from "./hub-identity";
 import {
   SEAL_OVERHEAD,
   linkSeal,
@@ -51,6 +52,7 @@ import {
   type HubFrame,
   type LinkNotice,
   type MachineFrame,
+  type PinStage,
   type TakenResult,
   type TakenSession,
   type UpAllowed,
@@ -134,9 +136,10 @@ export interface HubDeps {
   /**
    * This hub's identity key (lib/link/hub-identity.ts), signed with for a
    * machine that sends hubNonce; absent or null: sign nothing, like an
-   * older hub
+   * older hub. createdAt: when it was made, for when machines are asked
+   * to insist on it (lib/link/hub-identity.ts enforceFrom); absent: now
    */
-  hubKey?(): MachineKey | null;
+  hubKey?(): (MachineKey & { createdAt?: number }) | null;
 }
 
 interface PendingResponse {
@@ -185,6 +188,12 @@ interface Tunnel {
   ups: Map<number, UpPending>;
   /** The hub commit it said it won't go back to (shown only) */
   held: string | null;
+  /** This hub proved its key on this link, which is sealed */
+  sealed: boolean;
+  /** How the machine said it holds this hub's identity (sealed links only) */
+  pin: PinStage | null;
+  /** When this hub asks it to insist on its key; null unless sealed */
+  identityFrom: number | null;
 }
 
 export type MachinePresence = "online" | "offline" | "waiting";
@@ -406,6 +415,19 @@ export class LinkHub {
   }
 
   /**
+   * A connected machine's hold on this hub's identity: null when offline,
+   * stage null when it doesn't check it (an older machine, or not sealed).
+   * from: when this hub asks machines to insist on its key.
+   */
+  identityOf(
+    id: string
+  ): { stage: PinStage | null; from: number | null } | null {
+    const tunnel = this.tunnels.get(id);
+    if (!tunnel) return null;
+    return { stage: tunnel.pin, from: tunnel.identityFrom };
+  }
+
+  /**
    * The hub commit a connected machine said it won't go back to by itself
    * (it runs a newer one); null when it said nothing or is offline
    */
@@ -478,6 +500,18 @@ export class LinkHub {
     /** From the challenge on, when this hub proved itself (lib/link/seal.ts) */
     let seal: Seal | null = null;
     let sealedProof = "";
+    /** On a sealed link: from when the machine is asked to insist on the key */
+    let identityFrom: number | null = null;
+    /** Said inside the sealed welcome only (lib/link/hub-pin.ts) */
+    const identity = () =>
+      seal && identityFrom !== null
+        ? {
+            identity: {
+              enforce: Date.now() >= identityFrom,
+              from: identityFrom,
+            },
+          }
+        : {};
 
     const open = () => {
       if (!machine || stage === "open" || ws.readyState !== WebSocket.OPEN) {
@@ -496,6 +530,9 @@ export class LinkHub {
         caps: new Set(capsOf(hello?.caps)),
         ups: new Map(),
         held: null,
+        sealed: seal !== null,
+        pin: null,
+        identityFrom: seal ? identityFrom : null,
         alive: true,
         ping: setInterval(() => {
           if (!t.alive) return ws.terminate();
@@ -515,6 +552,7 @@ export class LinkHub {
         agentsRaw: machine.agents === 1 && machine.agents_raw === 1,
         caps: [CAP_UP, CAP_TAKE, CAP_AGENT_LIST, CAP_HELD],
         ...(t.caps.has(CAP_UP) ? { up: this.upAllowed(machine) } : {}),
+        ...identity(),
       });
       // Before anything else on this connection: a take-over still under
       // way stops if it can, then the machine learns what to pause
@@ -583,6 +621,7 @@ export class LinkHub {
         if (proof.seal) {
           // Everything after the challenge, either way
           seal = proof.seal;
+          identityFrom = proof.from ?? null;
           sealSocket(ws, proof.seal);
           sealedProof = sealedProofText(
             hubHost,
@@ -627,6 +666,7 @@ export class LinkHub {
           status: "pending",
           sha: this.deps.sha(),
           code: matchCode(machine.public_key),
+          ...identity(),
         });
       }
       // waiting: nothing to hear until the user approves
@@ -654,6 +694,7 @@ export class LinkHub {
   ): {
     fields: { hubKey?: string; hubSig?: string; linkKey?: string };
     seal?: Seal;
+    from?: number;
   } {
     const { hubNonce, key, linkKey } = hello;
     if (
@@ -682,6 +723,7 @@ export class LinkHub {
           linkKey: mine.publicKey,
         },
         seal: linkSeal("hub", mine, linkKey, `${text}\n${identity.publicKey}`),
+        from: enforceFrom(identity),
       };
     } catch (error) {
       console.error(
@@ -758,6 +800,15 @@ export class LinkHub {
     switch (frame.t) {
       case "pong":
         tunnel.alive = true;
+        return;
+      case "pin":
+        // Shown only, and only a sealed link's: an older one can't say it
+        if (tunnel.sealed) {
+          tunnel.pin =
+            frame.stage === "enforced" || frame.stage === "remembered"
+              ? frame.stage
+              : null;
+        }
         return;
       case "held":
         tunnel.held =

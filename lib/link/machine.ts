@@ -22,10 +22,16 @@ import {
 import {
   CAP_UP,
   type LinkNotice,
+  type PinStage,
   type TakenSession,
   type UpAllowed,
 } from "./protocol";
-import { hubRefusalText, readHubPin, writeHubPin } from "./hub-pin";
+import {
+  enforceHubPin,
+  hubRefusalText,
+  readHubPin,
+  writeHubPin,
+} from "./hub-pin";
 import { generateMachineKey, isPublicKey, type MachineKey } from "./keys";
 import { home, readSecret, writeSecret } from "./secrets";
 import { ownSha } from "./server";
@@ -153,13 +159,20 @@ export interface LinkStatusFile {
   updateTo: string | null;
   /** What the hub lets this machine ask (lib/link/up.ts) */
   up?: { supported: boolean; agents: boolean; backup: boolean };
+  /**
+   * How this machine holds the hub's identity (lib/link/hub-pin.ts):
+   * proven, the hub proved it on this connection; from, when the hub asks
+   * machines to insist on it. Absent: nothing pinned.
+   */
+  identity?: { stage: PinStage; proven: boolean; from: number | null };
   at: number;
 }
 
 function writeState(
   config: LinkConfig,
   state: LinkState,
-  up?: LinkStatusFile["up"]
+  up?: LinkStatusFile["up"],
+  identity?: LinkStatusFile["identity"]
 ): void {
   const hubSha = state.status === "linked" ? state.hubSha : null;
   const mine = ownSha();
@@ -169,6 +182,7 @@ function writeState(
     state,
     updateTo: hubSha && mine && hubSha !== mine ? hubSha : null,
     up,
+    identity,
     at: Date.now(),
   };
   try {
@@ -315,6 +329,11 @@ function onTaken(list: TakenSession[]) {
   return import("../backup/machine").then((m) => m.pauseTaken(list));
 }
 
+const identityState = (client: LinkClient): LinkStatusFile["identity"] =>
+  client.pinStage
+    ? { stage: client.pinStage, proven: client.hubProven, from: client.pinFrom }
+    : undefined;
+
 const upState = (client: LinkClient): LinkStatusFile["up"] => ({
   supported: client.hubCaps.has(CAP_UP),
   agents: client.upAllowed?.agents ?? false,
@@ -358,11 +377,20 @@ export function startMachineLink(localPort: number): LinkClient | null {
     onHubKey: (publicKey) => {
       writeHubPin(config.hubUrl, publicKey, "first-use");
       console.log(
-        "[link] remembered the hub's identity: from now on this machine only answers that hub"
+        "[link] remembered the hub's identity: from now on this machine refuses a hub that proves another"
       );
     },
+    onHubEnforce: (publicKey) => {
+      const changed = enforceHubPin(config.hubUrl, publicKey);
+      if (changed) {
+        console.log(
+          "[link] this machine now insists on the hub's identity: a hub that can't prove it is refused"
+        );
+      }
+      return changed;
+    },
     onUpAllowed: (up) => {
-      writeState(config, client.state, upState(client));
+      writeState(config, client.state, upState(client), identityState(client));
       if (up) {
         rememberHub({ hubName: up.hubName, name: up.name || null });
         // Asking is allowed from here on: what was carried on is told
@@ -380,7 +408,7 @@ export function startMachineLink(localPort: number): LinkClient | null {
       }
     },
     onState: (state) => {
-      writeState(config, state, upState(client));
+      writeState(config, state, upState(client), identityState(client));
       const since = hubSince();
       const linked = state.status === "linked";
       if (linked !== since.linked) {

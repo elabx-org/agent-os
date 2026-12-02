@@ -52,6 +52,7 @@ import {
   type Headers,
   type HubFrame,
   type LinkNotice,
+  type PinStage,
   type MachineFrame,
   type TakenResult,
   type TakenSession,
@@ -152,6 +153,12 @@ export interface LinkClientOptions {
   hubPin?: () => HubPin;
   /** Pin this key: a hub proved it, and nothing was pinned. May throw. */
   onHubKey?: (publicKey: string) => void;
+  /**
+   * The hub that just proved this pinned key, on the sealed link, asked
+   * this machine to insist on it from now on (lib/link/hub-pin.ts
+   * enforceHubPin). True when the pin is now enforced. May throw.
+   */
+  onHubEnforce?: (publicKey: string) => boolean;
 }
 
 const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000];
@@ -304,6 +311,13 @@ export class LinkClient {
    * (lib/link/seal.ts); false from an older hub
    */
   hubProven = false;
+  /**
+   * How this machine holds the hub's identity on this connection: null
+   * when it pinned none (lib/link/hub-pin.ts)
+   */
+  pinStage: PinStage | null = null;
+  /** From when the hub said it asks machines to insist on its key */
+  pinFrom: number | null = null;
   private ups = new Map<number, UpCall>();
   private upNext = 1;
 
@@ -542,7 +556,11 @@ export class LinkClient {
     let removed = false;
     const hubNonce = newNonce();
     const linkKey = newLinkKey();
+    /** The key the hub proved on this connection, and pinned */
+    let provenKey: string | null = null;
     this.hubProven = false;
+    this.pinStage = null;
+    this.pinFrom = null;
 
     const send = (frame: MachineFrame) => {
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(frame));
@@ -620,9 +638,16 @@ export class LinkClient {
           return;
         }
       }
+      let stage: PinStage | null =
+        pin.status === "pinned"
+          ? pin.enforce
+            ? "enforced"
+            : "remembered"
+          : null;
       if (check.pinNow) {
         try {
           this.options.onHubKey?.(check.pinNow);
+          if (this.options.onHubKey) stage = "remembered";
         } catch (error) {
           // Still the link it was before: pinning is tried again next time
           console.error(
@@ -633,6 +658,8 @@ export class LinkClient {
       }
       hubChecked = true;
       this.hubProven = check.proven;
+      this.pinStage = stage;
+      provenKey = check.proven && stage ? String(frame.hubKey) : null;
       // This proof and all that follows go sealed: only that hub reads them
       if (seal) sealSocket(ws, seal);
       send({
@@ -712,6 +739,11 @@ export class LinkClient {
           );
           this.upNext = 1;
           this.takenSeen = false;
+          // Only the hub that proved the pinned key, inside the sealed link
+          if (seal && provenKey) {
+            this.hubSaid(provenKey, frame.identity);
+            if (this.pinStage) send({ t: "pin", stage: this.pinStage });
+          }
           this.setUpAllowed(
             frame.status === "approved" ? upAllowedOf(frame.up) : null
           );
@@ -760,6 +792,8 @@ export class LinkClient {
       this.hubCaps = new Set();
       this.takenSeen = false;
       this.hubProven = false;
+      this.pinStage = null;
+      this.pinFrom = null;
       this.dropAll();
       if (this.upAllowed) this.setUpAllowed(null);
       if (this.stopped) return;
@@ -791,6 +825,27 @@ export class LinkClient {
     ws.on("error", () => {
       // "close" follows; nothing else to do
     });
+  }
+
+  /**
+   * What a proven hub said about its identity in its sealed welcome: from
+   * when it asks machines to insist on its key, and whether that is now
+   */
+  private hubSaid(publicKey: string, identity: unknown): void {
+    if (!identity || typeof identity !== "object") return;
+    const { enforce, from } = identity as { enforce?: unknown; from?: unknown };
+    this.pinFrom =
+      typeof from === "number" && Number.isFinite(from) ? from : null;
+    if (enforce !== true || this.pinStage !== "remembered") return;
+    try {
+      if (this.options.onHubEnforce?.(publicKey)) this.pinStage = "enforced";
+    } catch (error) {
+      // Still remembered: the hub asks again on the next connection
+      console.error(
+        "[link] couldn't save that this machine now insists on the hub's identity:",
+        (error as Error).message
+      );
+    }
   }
 
   /** Pauses what the hub continued, then says what it did */

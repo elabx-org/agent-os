@@ -103,8 +103,8 @@ async function setup(invite: string | undefined): Promise<void> {
   say(`This machine's code: ${matchCode(key.publicKey)}`);
   say(
     decoded.hubKey
-      ? "This machine will only answer that AgentOS (its identity came with the command)."
-      : "This machine will remember that AgentOS's identity the first time it connects."
+      ? "This machine knows that AgentOS's identity (it came with the command) and refuses any other."
+      : "This machine will remember that AgentOS's identity the first time it connects, and refuse any other."
   );
   await signIn();
 }

@@ -36,9 +36,11 @@ import { MACHINE_ID, rig } from "./link-rig";
 
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), "hubpin-"));
 const NONE: HubPin = { status: "none" };
-const pinned = (key: MachineKey): HubPin => ({
+/** Enforced unless said otherwise: hubpin's own behaviour */
+const pinned = (key: MachineKey, enforce = true): HubPin => ({
   status: "pinned",
   publicKey: key.publicKey,
+  enforce,
 });
 
 // --- The check itself ---
@@ -108,17 +110,29 @@ test("check: every pin against every kind of hub", () => {
     pinNow: null,
     linkKey: null,
   });
-  // Older hub (or one that hides its proof), a key pinned: refuse
+  // Older hub (or one that hides its proof), a key enforced: refuse
   assert.deepEqual(checkHub({ ...base, pin: pinned(hub), challenge: old }), {
     ok: false,
     reason: HUB_UNRECOGNISED,
   });
-  // Another hub's valid proof against the pin: refuse
-  const impostor = signed(other, mine, mac.publicKey);
+  // The same, a key only remembered: carry on, unsealed (a rollback)
   assert.deepEqual(
-    checkHub({ ...base, pin: pinned(hub), challenge: impostor }),
-    { ok: false, reason: HUB_UNRECOGNISED }
+    checkHub({ ...base, pin: pinned(hub, false), challenge: old }),
+    { ok: true, proven: false, pinNow: null, linkKey: null }
   );
+  // Remembered, its key proven: carry on, sealed
+  assert.deepEqual(
+    checkHub({ ...base, pin: pinned(hub, false), challenge: good }),
+    { ok: true, proven: true, pinNow: null, linkKey: good.linkKey }
+  );
+  // Another hub's valid proof against the pin: refuse, in either stage
+  const impostor = signed(other, mine, mac.publicKey);
+  for (const enforce of [true, false]) {
+    assert.deepEqual(
+      checkHub({ ...base, pin: pinned(hub, enforce), challenge: impostor }),
+      { ok: false, reason: HUB_UNRECOGNISED }
+    );
+  }
   // A pin that can't be read: refuse, even an otherwise good hub
   assert.deepEqual(
     checkHub({
@@ -142,7 +156,7 @@ test("check: a proof can't be replayed, relayed or bent", () => {
     machineKey: mac.publicKey,
     machineLinkKey: MACHINE_LINK,
   };
-  for (const pin of [NONE, pinned(hub)]) {
+  for (const pin of [NONE, pinned(hub, false), pinned(hub)]) {
     // Replayed from an earlier connection (another machine nonce)
     const replay = signed(hub, earlier, mac.publicKey);
     assert.equal(checkHub({ ...base, pin, challenge: replay }).ok, false);
@@ -206,14 +220,18 @@ test("pin file: saved private and whole, read back, cleared", () => {
   assert.deepEqual(readHubPin("https://hub.example", file), NONE);
   writeHubPin("https://hub.example", hub.publicKey, "invite", file);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-  assert.deepEqual(readHubPin("https://HUB.example/x", file), pinned(hub));
+  // An invite never makes it enforced: the hub says so when it proves it
+  assert.deepEqual(
+    readHubPin("https://HUB.example/x", file),
+    pinned(hub, false)
+  );
   assert.deepEqual(fs.readdirSync(dir), ["link-hub-pin.json"]);
   // A pin for another hub's address is no pin for this one
   assert.deepEqual(readHubPin("https://other.example", file), NONE);
   assert.throws(() =>
     writeHubPin("https://hub.example", "nope", "first-use", file)
   );
-  assert.deepEqual(readHubPin("https://hub.example", file), pinned(hub));
+  assert.deepEqual(readHubPin("https://hub.example", file), pinned(hub, false));
   clearHubPin(file);
   assert.deepEqual(readHubPin("https://hub.example", file), NONE);
   clearHubPin(file);
@@ -281,7 +299,7 @@ function pinStore(initial: HubPin = NONE) {
       hubPin: () => store.pin,
       onHubKey: (key: string) => {
         store.saved.push(key);
-        store.pin = { status: "pinned", publicKey: key };
+        store.pin = { status: "pinned", publicKey: key, enforce: false };
       },
     },
   };

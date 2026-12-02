@@ -195,7 +195,15 @@ export type MachineFrame =
    * The machine won't move back to this hub commit by itself (it runs a
    * newer one; lib/link/update-rules.ts); null: nothing held. Shown only.
    */
-  | { t: "held"; sha: string | null };
+  | { t: "held"; sha: string | null }
+  /**
+   * Sealed links only, after the welcome: how this machine holds the hub's
+   * identity (lib/link/hub-pin.ts). Shown only; older hubs ignore it.
+   */
+  | { t: "pin"; stage: PinStage };
+
+/** remembered: still answers a hub with no proof; enforced: never */
+export type PinStage = "remembered" | "enforced";
 
 export type LinkNotice = Omit<Extract<MachineFrame, { t: "notify" }>, "t">;
 
@@ -233,6 +241,12 @@ export type HubFrame =
       caps?: string[];
       /** Approved, to a machine that named CAP_UP: what it may ask */
       up?: UpAllowed;
+      /**
+       * On a sealed link only (the hub proved its key): whether the machine
+       * should now insist on that key, and from when the hub asks it to
+       * (lib/link/hub-identity.ts). A machine acts on it only when sealed.
+       */
+      identity?: { enforce: boolean; from: number };
     }
   /** That setting, when it changes on either side; raw: the second switch */
   | { t: "agents"; allowed: boolean; raw?: boolean }

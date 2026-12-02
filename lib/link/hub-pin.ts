@@ -3,11 +3,19 @@
  * machine's nonce with its identity key (lib/link/hub-identity.ts); the
  * machine pins that key in $AGENT_OS_HOME/link-hub-pin.json (mode 600),
  * from the link command when it carries one, or else the first time a hub
- * proves a key. Once pinned, a hub that can't prove that key is refused
- * before this machine answers anything. Only the owner re-pins, by linking
- * again (scripts/agentos-link.ts setup). A hub that proves its key also
- * seals the link for that connection (lib/link/seal.ts), so the proof
- * covers everything after it, not just the handshake.
+ * proves a key. Only the owner re-pins, by linking again
+ * (scripts/agentos-link.ts setup). A hub that proves its key also seals the
+ * link for that connection (lib/link/seal.ts), so the proof covers
+ * everything after it, not just the handshake.
+ *
+ * A pin has two stages. Remembered (enforce false): a hub proving another
+ * key, or a proof that doesn't verify, is refused, but a hub that offers no
+ * proof at all (a build from before hub identity, as after a rollback) is
+ * still answered, unsealed. Enforced: a hub that can't prove the pinned key
+ * is refused before this machine answers anything. Only the hub that just
+ * proved the pinned key moves a pin to enforced, inside the sealed part of
+ * the link (lib/link/client.ts, the welcome's identity); nothing but
+ * linking again moves it back.
  */
 
 import fs from "fs";
@@ -41,7 +49,7 @@ export type PinSource = "invite" | "first-use";
 
 export type HubPin =
   | { status: "none" }
-  | { status: "pinned"; publicKey: string }
+  | { status: "pinned"; publicKey: string; enforce: boolean }
   /** The file is there but can't be used: refused, never treated as none */
   | { status: "unreadable"; error: string };
 
@@ -51,6 +59,8 @@ interface PinFile {
   publicKey: string;
   from: PinSource;
   at: number;
+  /** Absent from older files: remembered */
+  enforce?: boolean;
 }
 
 const hostOf = (hubUrl: string) => new URL(hubUrl).host.toLowerCase();
@@ -76,13 +86,20 @@ export function readHubPin(hubUrl: string, file = hubPinPath()): HubPin {
     if (value.hubHost.toLowerCase() !== hostOf(hubUrl)) {
       return { status: "none" };
     }
-    return { status: "pinned", publicKey: value.publicKey };
+    return {
+      status: "pinned",
+      publicKey: value.publicKey,
+      enforce: value.enforce === true,
+    };
   } catch {
     return { status: "unreadable", error: "not a pin" };
   }
 }
 
-/** Saves the pin whole or not at all (written aside, then renamed) */
+/**
+ * Saves the pin whole or not at all (written aside, then renamed), as
+ * remembered: only enforceHubPin makes it enforced
+ */
 export function writeHubPin(
   hubUrl: string,
   publicKey: string,
@@ -90,13 +107,54 @@ export function writeHubPin(
   file = hubPinPath()
 ): void {
   if (!isPublicKey(publicKey)) throw new Error("not a hub key");
-  const value: PinFile = {
+  saveHubPin(file, {
     v: 1,
     hubHost: hostOf(hubUrl),
     publicKey,
     from,
     at: Date.now(),
-  };
+    enforce: false,
+  });
+}
+
+/**
+ * The hub that just proved `publicKey` on a sealed link asked this machine
+ * to insist on it: the pin becomes enforced. Only when the pin on disk is
+ * for that hub and that key; false when nothing changed. May throw.
+ */
+export function enforceHubPin(
+  hubUrl: string,
+  publicKey: string,
+  file = hubPinPath()
+): boolean {
+  let value: Partial<PinFile>;
+  try {
+    value = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<PinFile>;
+  } catch {
+    return false;
+  }
+  if (
+    !isPublicKey(value.publicKey) ||
+    !isPublicKey(publicKey) ||
+    typeof value.hubHost !== "string" ||
+    value.hubHost.toLowerCase() !== hostOf(hubUrl) ||
+    !sameKey(value.publicKey, publicKey) ||
+    value.enforce === true
+  ) {
+    return false;
+  }
+  saveHubPin(file, {
+    v: 1,
+    hubHost: value.hubHost,
+    publicKey: value.publicKey,
+    from: value.from === "invite" ? "invite" : "first-use",
+    at: typeof value.at === "number" ? value.at : Date.now(),
+    enforce: true,
+  });
+  return true;
+}
+
+function saveHubPin(file: string, value: PinFile): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.tmp`;
   try {
@@ -128,13 +186,15 @@ export type HubCheck =
 /**
  * Pure: whether to answer the hub that sent this challenge.
  *
- *   pin     hub proves          result
- *   none    nothing (older hub) carry on, pin nothing
- *   none    a key, validly      carry on, pin it
- *   pinned  the pinned key      carry on
- *   pinned  nothing / another   refuse
- *   any     a bad signature     refuse
- *   unreadable                  refuse
+ *   pin         hub proves          result
+ *   none        nothing (older hub) carry on unsealed, pin nothing
+ *   none        a key, validly      carry on, pin it (remembered)
+ *   pinned      the pinned key      carry on
+ *   remembered  nothing (older hub) carry on unsealed
+ *   enforced    nothing             refuse
+ *   pinned      another key         refuse
+ *   any         a bad signature     refuse
+ *   unreadable                      refuse
  */
 export function checkHub(input: {
   pin: HubPin;
@@ -159,7 +219,7 @@ export function checkHub(input: {
     challenge.hubSig !== undefined ||
     challenge.linkKey !== undefined;
   if (!claims) {
-    return pin.status === "pinned"
+    return pin.status === "pinned" && pin.enforce
       ? { ok: false, reason: HUB_UNRECOGNISED }
       : { ok: true, proven: false, pinNow: null, linkKey: null };
   }

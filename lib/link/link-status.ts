@@ -5,6 +5,7 @@
  */
 
 import { hubRefusalText } from "./hub-pin";
+import { identityText } from "./identity-text";
 import type { LinkStatusFile } from "./machine";
 
 /**
@@ -20,10 +21,19 @@ export function describeLink(
   switch (state.status) {
     case "linked": {
       const host = new URL(file.hubUrl).host;
-      if (!file.updateTo) return `Linked to ${host}`;
-      return heldBack === file.updateTo
-        ? `Linked to ${host} (it runs an older version of AgentOS; this machine stays on its own. To go back to it: agent-os link update ${file.updateTo} --allow-older)`
-        : `Linked to ${host} (updating to match it)`;
+      const linked = !file.updateTo
+        ? `Linked to ${host}`
+        : heldBack === file.updateTo
+          ? `Linked to ${host} (it runs an older version of AgentOS; this machine stays on its own. To go back to it: agent-os link update ${file.updateTo} --allow-older)`
+          : `Linked to ${host} (updating to match it)`;
+      const identity = file.identity
+        ? identityText(
+            file.identity.stage,
+            file.identity.proven === true,
+            file.identity.from
+          )
+        : null;
+      return identity ? `${linked}. ${identity}` : linked;
     }
     case "pending":
       return `Waiting for you to approve this machine in AgentOS (Settings, Machines). Code: ${state.code}`;
