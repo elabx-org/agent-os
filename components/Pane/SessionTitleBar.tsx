@@ -17,6 +17,7 @@ import {
   Unplug,
   Plus,
   SplitSquareHorizontal,
+  SquareSplitHorizontal,
   SplitSquareVertical,
   X,
   Settings,
@@ -145,6 +146,8 @@ interface SessionTitleBarProps {
   onSplitHorizontal?: () => void;
   onSplitVertical?: () => void;
   onClose?: () => void;
+  /** New look: chat and terminal side by side (the header's toggle, More) */
+  split?: { on: boolean; shown: boolean; onToggle: () => void };
 }
 
 // The buttons look 36px but take a 44pt touch
@@ -195,6 +198,7 @@ export function SessionTitleBar({
   onSplitHorizontal,
   onSplitVertical,
   onClose,
+  split,
 }: SessionTitleBarProps) {
   const native = useIsNative();
   const { statuses, railActive, railWidth, nativeKeyboard } =
@@ -535,6 +539,14 @@ export function SessionTitleBar({
             <DropdownMenuSeparator />
           </>
         )}
+        {/* The Mac window's toolbar holds the views, and the open Duo's
+            header has no room for the toggle: both reach it here */}
+        {split && session && (
+          <DropdownMenuItem onSelect={split.onToggle}>
+            <SquareSplitHorizontal className="h-4 w-4" />
+            {split.on ? "One view at a time" : "Chat and terminal side by side"}
+          </DropdownMenuItem>
+        )}
         {(agentCount > 0 || viewMode === "agents") && (
           <DropdownMenuItem
             onSelect={() =>
@@ -693,6 +705,7 @@ export function SessionTitleBar({
           onViewModeChange={onViewModeChange}
           dimmed={wide && !isFocused}
           preview={previewTab}
+          split={split}
           actions={
             <>
               {session && switchable && (

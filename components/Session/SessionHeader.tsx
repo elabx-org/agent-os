@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ChevronLeft, X } from "lucide-react";
+import { ChevronLeft, SquareSplitHorizontal, X } from "lucide-react";
 import type { Session } from "@/lib/db";
 import { cn } from "@/lib/utils";
 import {
@@ -279,11 +279,14 @@ export function ViewSeg<M extends string = PaneViewMode>({
   viewMode,
   onViewModeChange,
   views,
+  isPressed,
   className,
 }: {
   viewMode: M;
   onViewModeChange: (mode: M) => void;
   views: { mode: M; label: ReactNode }[];
+  /** Which segments read as pressed (default: the one in viewMode) */
+  isPressed?: (mode: M) => boolean;
   className?: string;
 }) {
   return (
@@ -296,7 +299,7 @@ export function ViewSeg<M extends string = PaneViewMode>({
         <button
           key={mode}
           type="button"
-          aria-pressed={viewMode === mode}
+          aria-pressed={isPressed ? isPressed(mode) : viewMode === mode}
           // A box keeps its focus, so the keyboard doesn't drop first
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onViewModeChange(mode)}
@@ -375,6 +378,7 @@ export function DesktopHeader({
   dimmed,
   agents,
   preview,
+  split,
   actions,
 }: {
   info: HeaderInfo;
@@ -394,6 +398,11 @@ export function DesktopHeader({
    * front while `shown`
    */
   preview?: { shown: boolean; onShow: () => void };
+  /**
+   * New look: chat and terminal side by side. `on` is the choice, `shown`
+   * whether the pane has room for it now (then both segments read pressed)
+   */
+  split?: { on: boolean; shown: boolean; onToggle: () => void };
   actions: ReactNode;
 }) {
   const { agentLive } = useSnapshot(mobileNavStore);
@@ -407,6 +416,10 @@ export function DesktopHeader({
       : viewMode;
   const pickTab = (mode: PaneViewMode | "preview") =>
     mode === "preview" ? preview?.onShow() : onViewModeChange(mode);
+  const bothShown = !!split?.shown && tab !== "preview";
+  const isPressed = bothShown
+    ? (mode: PaneViewMode | "preview") => mode === "chat" || mode === "terminal"
+    : undefined;
   return (
     <header
       // The new look's 46px top bar on the desktop (styles/next.css)
@@ -441,6 +454,7 @@ export function DesktopHeader({
       <ViewSeg<PaneViewMode | "preview">
         viewMode={preview?.shown ? "preview" : viewMode}
         onViewModeChange={pickTab}
+        isPressed={isPressed}
         className="bg-card mac-hide @min-[640px]/bar:hidden"
         views={CHAT_TERMINAL}
       />
@@ -448,6 +462,7 @@ export function DesktopHeader({
         // `workers` is the agents view too
         viewMode={tab}
         onViewModeChange={pickTab}
+        isPressed={isPressed}
         className="bg-card mac-hide @max-[640px]/bar:hidden"
         views={[
           ...CHAT_TERMINAL,
@@ -468,6 +483,22 @@ export function DesktopHeader({
           ...(preview ? [{ mode: "preview" as const, label: "Preview" }] : []),
         ]}
       />
+      {split && (
+        <button
+          type="button"
+          aria-pressed={split.on}
+          aria-label="Side by side"
+          title="Chat and terminal side by side"
+          onClick={split.onToggle}
+          className={cn(
+            "pill pill-sm mac-hide shrink-0",
+            split.on ? "pill-secondary text-primary" : "pill-secondary"
+          )}
+        >
+          <SquareSplitHorizontal aria-hidden className="h-4 w-4" />
+          <span>Side by side</span>
+        </button>
+      )}
       {actions}
     </header>
   );
