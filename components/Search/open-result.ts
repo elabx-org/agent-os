@@ -176,6 +176,11 @@ export function prependCommand(
 
 /** Pages of earlier history a jump may load before giving up */
 export const JUMP_MAX_PAGES = 10;
+/** A pinned message can be far up a long chat: more pages, more time */
+export const JUMP_DEEP_PAGES = 80;
+export const JUMP_DEEP_TTL_MS = 60_000;
+/** A deep jump with nothing above to load waits this long for the chat */
+export const JUMP_SETTLE_MS = 3_000;
 
 /**
  * useChatJump's next move: scroll to the item once it's there, load the
@@ -189,6 +194,8 @@ export function jumpVerdict({
   canLoad,
   loading,
   pages,
+  maxPages = JUMP_MAX_PAGES,
+  deep = false,
 }: {
   found: boolean;
   ageMs: number;
@@ -198,11 +205,19 @@ export function jumpVerdict({
   loading: boolean;
   /** Pages already loaded for this jump */
   pages: number;
-}): "scroll" | "load" | "wait" | "drop" {
-  if (ageMs > ttlMs) return "drop";
+  /** Pages it may load: JUMP_MAX_PAGES, or JUMP_DEEP_PAGES for a pin */
+  maxPages?: number;
+  /**
+   * A deep jump (a pinned message) says when the item can't be there:
+   * nothing above to load once the chat has settled
+   */
+  deep?: boolean;
+}): "scroll" | "load" | "wait" | "drop" | "missing" {
+  if (ageMs > ttlMs) return deep ? "missing" : "drop";
   if (found) return "scroll";
   if (loading) return "wait";
-  if (canLoad && pages < JUMP_MAX_PAGES) return "load";
+  if (canLoad && pages < maxPages) return "load";
+  if (deep && !canLoad && ageMs > JUMP_SETTLE_MS) return "missing";
   // The chat may still be loading its latest page: the TTL drops it
   return "wait";
 }

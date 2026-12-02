@@ -2,7 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useSnapshot } from "valtio";
-import { jumpVerdict } from "@/components/Search/open-result";
+import {
+  JUMP_DEEP_PAGES,
+  JUMP_DEEP_TTL_MS,
+  JUMP_MAX_PAGES,
+  jumpVerdict,
+} from "@/components/Search/open-result";
 import { clearJump, replyContextStore } from "./store";
 
 // A jump not taken by then (the item never loaded) is dropped
@@ -61,14 +66,31 @@ export function useChatJump(
     const verdict = jumpVerdict({
       found: !!el,
       ageMs: Date.now() - jump.at,
-      ttlMs: JUMP_TTL_MS,
+      ttlMs: jump.deep ? JUMP_DEEP_TTL_MS : JUMP_TTL_MS,
       canLoad: !!loadEarlier,
       loading: paging.current.loading,
       pages: paging.current.pages,
+      maxPages: jump.deep ? JUMP_DEEP_PAGES : JUMP_MAX_PAGES,
+      deep: jump.deep,
     });
     if (verdict === "drop") {
       clearJump();
       return;
+    }
+    if (verdict === "missing") {
+      // A pinned message gone (after /clear, say): the chat says so
+      replyContextStore.jumpMissed = {
+        sessionId: jump.sessionId,
+        itemId: jump.itemId,
+        at: Date.now(),
+      };
+      clearJump();
+      return;
+    }
+    if (verdict === "wait" && jump.deep && !loadEarlier) {
+      // Nothing above to load: look again once the chat has settled
+      const t = setTimeout(() => setLoads((n) => n + 1), 1000);
+      return () => clearTimeout(t);
     }
     if (verdict === "load" && loadEarlier) {
       const page = paging.current;
