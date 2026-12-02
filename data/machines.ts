@@ -46,6 +46,8 @@ export interface MachineView {
   hubIdentity?: "remembered" | "enforced" | null;
   /** From when this server asks it to insist on that identity */
   hubIdentityFrom?: number | null;
+  /** It checked this server's identity before and doesn't on this link */
+  hubIdentityLost?: boolean;
   /** Copies of its sessions are kept here (lib/backup) */
   backup?: boolean;
   copies?: number;

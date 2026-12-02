@@ -8,11 +8,30 @@ import { copySummary } from "@/lib/backup/views";
 export const dynamic = "force-dynamic";
 
 function identityOf(
-  identity: { stage: PinStage | null; from: number | null } | null
-): { hubIdentity: PinStage | null; hubIdentityFrom: number | null } {
+  identity: {
+    stage: PinStage | null;
+    from: number | null;
+    sealed: boolean;
+  } | null,
+  seen: number | null | undefined
+): {
+  hubIdentity: PinStage | null;
+  hubIdentityFrom: number | null;
+  hubIdentityLost: boolean;
+} {
   return identity?.stage
-    ? { hubIdentity: identity.stage, hubIdentityFrom: identity.from }
-    : { hubIdentity: null, hubIdentityFrom: null };
+    ? {
+        hubIdentity: identity.stage,
+        hubIdentityFrom: identity.from,
+        hubIdentityLost: false,
+      }
+    : {
+        hubIdentity: null,
+        hubIdentityFrom: null,
+        // Connected on a link this server didn't prove itself on, by a
+        // machine that checked it before (an older version, or interference)
+        hubIdentityLost: !!identity && !identity.sealed && seen != null,
+      };
 }
 
 // GET /api/machines - the machines linked to this AgentOS and whether each
@@ -55,7 +74,7 @@ export async function GET() {
         up: hub.hasCap(m.id, CAP_UP),
         // How it holds this server's identity (lib/link/hub-pin.ts): null
         // while offline or when it doesn't check it (an older version)
-        ...identityOf(hub.identityOf(m.id)),
+        ...identityOf(hub.identityOf(m.id), m.identity_seen),
         // Copies of its sessions kept here (lib/backup), and the switch
         ...copies[i],
       })),

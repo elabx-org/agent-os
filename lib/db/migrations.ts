@@ -834,6 +834,16 @@ const migrations: Migration[] = [
       `);
     }),
   },
+  {
+    id: 49,
+    name: "add_machines_identity_seen",
+    up: (db) => {
+      // When the machine last said, on a link this server proved itself on,
+      // that it holds this server's identity (lib/link/hub-pin.ts); ms.
+      // NULL: never. Shown only: a machine that did and now doesn't
+      addColumnIfMissing(db, "machines", "identity_seen", "INTEGER");
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

@@ -21,12 +21,15 @@ import {
   pinSoakMs,
 } from "../../lib/link/hub-identity";
 import {
+  HUB_PIN_UNREADABLE,
   HUB_UNRECOGNISED,
   enforceHubPin,
+  hubRefusalText,
+  hubsReason,
   readHubPin,
   writeHubPin,
 } from "../../lib/link/hub-pin";
-import { identityText } from "../../lib/link/identity-text";
+import { identityText, identityTextOnHub } from "../../lib/link/identity-text";
 import { generateMachineKey, newNonce, signProof } from "../../lib/link/keys";
 import { describeLink } from "../../lib/link/link-status";
 import { LINK_PATH, LINK_VERSION, proofText } from "../../lib/link/protocol";
@@ -182,7 +185,11 @@ test("old hub + new machine, nothing pinned: links as before, unsealed, pins not
   assert.equal(c.pinStage, null);
   assert.deepEqual(pin.read(), { status: "none" });
   assert.equal((await userFetch(r, "/api/sessions")).status, 200);
-  assert.deepEqual(r.hub.identityOf(MACHINE_ID), { stage: null, from: null });
+  assert.deepEqual(r.hub.identityOf(MACHINE_ID), {
+    stage: null,
+    from: null,
+    sealed: false,
+  });
   c.stop();
   await r.close();
 });
@@ -191,7 +198,10 @@ test("old hub + new machine, nothing pinned: links as before, unsealed, pins not
 
 test("new hub within its soak: remembered and sealed; a rollback still links; forward again seals again", async () => {
   const identity = hubIdentityMade(HOUR);
-  const r = await rig({ deps: { hubKey: () => identity } });
+  const seen: string[] = [];
+  const r = await rig({
+    deps: { hubKey: () => identity, onPinSeen: (id) => seen.push(id) },
+  });
   await approved(r);
   const pin = pinFile(`http://127.0.0.1:${r.hubPort}`);
 
@@ -212,7 +222,10 @@ test("new hub within its soak: remembered and sealed; a rollback still links; fo
   assert.deepEqual(r.hub.identityOf(MACHINE_ID), {
     stage: "remembered",
     from: identity.settledAt + PIN_SOAK_MS,
+    sealed: true,
   });
+  // The hub keeps that it once checked, to notice when it stops
+  assert.deepEqual(seen, [MACHINE_ID]);
   assert.equal((await userFetch(r, "/api/sessions")).status, 200);
   first.c.stop();
 
@@ -222,7 +235,11 @@ test("new hub within its soak: remembered and sealed; a rollback still links; fo
   assert.equal(back.c.hubProven, false);
   assert.equal(back.c.pinStage, "remembered");
   assert.equal((await userFetch(r, "/api/sessions")).status, 200);
-  assert.deepEqual(r.hub.identityOf(MACHINE_ID), { stage: null, from: null });
+  assert.deepEqual(r.hub.identityOf(MACHINE_ID), {
+    stage: null,
+    from: null,
+    sealed: false,
+  });
   back.c.stop();
 
   // And forward again: sealed again, the same pin
@@ -362,7 +379,11 @@ test("new hub + old machine (no hub nonce): links as before, unsealed; the short
   const { c } = await connect(r, { hubUrl: path_.hubUrl });
   assert.equal(c.hubProven, false);
   assert.equal(c.pinStage, null);
-  assert.deepEqual(r.hub.identityOf(MACHINE_ID), { stage: null, from: null });
+  assert.deepEqual(r.hub.identityOf(MACHINE_ID), {
+    stage: null,
+    from: null,
+    sealed: false,
+  });
 
   // The user's own call passes as it came
   assert.equal((await userFetch(r, "/api/sessions")).status, 200);
@@ -436,7 +457,11 @@ test("a pin frame on a link the hub didn't seal is ignored", async () => {
   assert.equal("identity" in welcome, false);
   ws.send(JSON.stringify({ t: "pin", stage: "enforced" }));
   await sleep(100);
-  assert.deepEqual(r.hub.identityOf(MACHINE_ID), { stage: null, from: null });
+  assert.deepEqual(r.hub.identityOf(MACHINE_ID), {
+    stage: null,
+    from: null,
+    sealed: false,
+  });
   ws.close();
   await r.close();
 });
@@ -782,4 +807,42 @@ test("status: says how this machine holds the hub's identity", () => {
     identityText("enforced", true, at),
     "Checks this hub's identity."
   );
+  // No proof looks the same for an older hub and for interference: say both
+  assert.match(
+    identityText("remembered", false, null) ?? "",
+    /isn't checked or encrypted\. The hub may be running an older AgentOS\. If it is up to date, something on the network/
+  );
+  // As the hub says it about a machine
+  assert.equal(
+    identityTextOnHub("enforced", at, false),
+    "Checks this server's identity."
+  );
+  assert.equal(
+    identityTextOnHub("remembered", at, false),
+    "Remembers this server's identity. It will insist on it from 5 Dec 2026."
+  );
+  assert.equal(identityTextOnHub(null, null, false), null);
+  assert.match(
+    identityTextOnHub(null, null, true) ?? "",
+    /^Linked without the identity check it used before/
+  );
+});
+
+test("a refusal from the hub is never read as this machine's own", () => {
+  // Anyone at the hub's address can send these before proving anything
+  assert.equal(hubsReason(HUB_UNRECOGNISED, false), "no reason given");
+  assert.equal(hubsReason(HUB_PIN_UNREADABLE, true), "no reason given");
+  assert.equal(hubsReason("removed", false), "removed (not confirmed)");
+  assert.equal(hubsReason("removed", true), "removed");
+  assert.equal(hubsReason(42, true), "no reason given");
+  assert.equal(
+    hubsReason("this machine isn't linked: add it from Settings", false),
+    "this machine isn't linked: add it from Settings"
+  );
+  assert.equal(hubsReason("a\u001b[31mb\nc", true), "a [31mb c");
+  assert.equal(hubsReason("x".repeat(500), true).length, 160);
+  for (const reason of [HUB_UNRECOGNISED, HUB_PIN_UNREADABLE]) {
+    const said = hubsReason(reason, false);
+    assert.equal(hubRefusalText(said), null);
+  }
 });

@@ -82,6 +82,7 @@ export function linkHub(): LinkHub {
     upRules: () => UP_RULES,
     serverName: store.serverName,
     setMachineCaps: store.setMachineCaps,
+    onPinSeen: store.setMachineIdentitySeen,
     beforeUp: (decision, machine) =>
       beforeUp(decision, machine, {
         hasCap: (id, cap) => shared.__agentosLinkHub?.hasCap(id, cap) ?? null,

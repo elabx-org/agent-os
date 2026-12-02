@@ -45,6 +45,26 @@ const REFUSAL_TEXT = new Map([
 export const hubRefusalText = (reason: string): string | null =>
   REFUSAL_TEXT.get(reason) ?? null;
 
+/**
+ * A refusal as the other end sent it, for the owner to read. Anyone who
+ * answers at the hub's address can send one before proving anything, so it
+ * is never one of this machine's own reasons (which say "Link it again",
+ * and linking again is what resets what this machine trusts), and "removed"
+ * only counts once the hub passed its challenge (checked).
+ */
+export function hubsReason(reason: unknown, checked: boolean): string {
+  const text =
+    typeof reason === "string"
+      ? reason
+          .replace(/[^\x20-\x7e]/g, " ")
+          .trim()
+          .slice(0, 160)
+      : "";
+  if (!text || REFUSAL_TEXT.has(text)) return "no reason given";
+  if (text === "removed" && !checked) return "removed (not confirmed)";
+  return text;
+}
+
 export type PinSource = "invite" | "first-use";
 
 export type HubPin =

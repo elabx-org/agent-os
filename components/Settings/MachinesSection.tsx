@@ -60,7 +60,7 @@ import { openCopies } from "@/stores/copiesSheet";
 import { useSnapshot } from "valtio";
 import { ABILITY_LABELS, type Abilities } from "@/lib/abilities-types";
 import { SetupWalk } from "@/components/Machines/SetupWalk";
-import { identityText } from "@/lib/link/identity-text";
+import { identityTextOnHub } from "@/lib/link/identity-text";
 import {
   closeSetupWalk,
   openSetupWalk,
@@ -693,9 +693,20 @@ function LinkedRow({
         }
       />
       <ActivityRow machine={machine} machineName={machineName} />
-      {online && machine.hubIdentity && (
-        <p className="text-muted-foreground row py-2 pl-[68px] text-[13px]">
-          {identityText(machine.hubIdentity, true, machine.hubIdentityFrom)}
+      {online && (machine.hubIdentity || machine.hubIdentityLost) && (
+        <p
+          className={cn(
+            "row py-2 pl-[68px] text-[13px]",
+            machine.hubIdentity
+              ? "text-muted-foreground"
+              : "text-amber-600 dark:text-amber-400"
+          )}
+        >
+          {identityTextOnHub(
+            machine.hubIdentity,
+            machine.hubIdentityFrom,
+            machine.hubIdentityLost === true
+          )}
         </p>
       )}
       {online && machine.aheadOfServer && <AheadRow name={machine.name} />}

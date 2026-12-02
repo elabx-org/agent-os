@@ -17,7 +17,7 @@ import {
   markAgent,
 } from "./agent-routes";
 import { CreditSender } from "./flow";
-import { HUB_UNRECOGNISED, checkHub, type HubPin } from "./hub-pin";
+import { HUB_UNRECOGNISED, checkHub, hubsReason, type HubPin } from "./hub-pin";
 import { OWN_PATH } from "./own-proof";
 import { newNonce, signProof, type MachineKey } from "./keys";
 import {
@@ -757,7 +757,8 @@ export class LinkClient {
               : { status: "pending", code: frame.code }
           );
         case "refused":
-          refused = frame.reason;
+          // The hub's words, never this machine's own (lib/link/hub-pin.ts)
+          refused = hubsReason(frame.reason, hubChecked);
           if (hubChecked && frame.reason === "removed") removed = true;
           return;
         case "ping":

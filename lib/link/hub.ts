@@ -113,6 +113,8 @@ export interface HubDeps {
   serverName(): string | null;
   /** What the machine said it can do in its hello */
   setMachineCaps(id: string, caps: string[]): void;
+  /** It said, on a sealed link, that it holds this hub's identity */
+  onPinSeen?(id: string): void;
   /** An upward request with an audit label was answered */
   onUp?(event: UpEvent): void;
   /** An approved machine's request was refused before it was asked */
@@ -422,10 +424,14 @@ export class LinkHub {
    */
   identityOf(
     id: string
-  ): { stage: PinStage | null; from: number | null } | null {
+  ): { stage: PinStage | null; from: number | null; sealed: boolean } | null {
     const tunnel = this.tunnels.get(id);
     if (!tunnel) return null;
-    return { stage: tunnel.pin, from: tunnel.identityFrom };
+    return {
+      stage: tunnel.pin,
+      from: tunnel.identityFrom,
+      sealed: tunnel.sealed,
+    };
   }
 
   /**
@@ -805,10 +811,18 @@ export class LinkHub {
       case "pin":
         // Shown only, and only a sealed link's: an older one can't say it
         if (tunnel.sealed) {
+          const before = tunnel.pin;
           tunnel.pin =
             frame.stage === "enforced" || frame.stage === "remembered"
               ? frame.stage
               : null;
+          if (tunnel.pin && !before) {
+            try {
+              this.deps.onPinSeen?.(tunnel.machineId);
+            } catch (error) {
+              console.error("[link] onPinSeen failed:", error);
+            }
+          }
         }
         return;
       case "held":
