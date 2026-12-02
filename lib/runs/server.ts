@@ -19,6 +19,7 @@ import { readProjectConfigSync } from "../project-config";
 import type { ScriptRun } from "../project-config-types";
 import { getAllProjects } from "../projects";
 import { reconcileRuns } from "../script-runs";
+import { serverNameOr } from "../server-name";
 import { locateTranscript } from "../transcript-locate";
 import {
   countRuns,
@@ -66,6 +67,12 @@ interface Context {
   projects: { id: string; name: string; working_directory: string }[];
 }
 
+/** The server's own name; unset, "This server" (it starts a column) */
+function hubName(): string {
+  const name = here().name;
+  return name === serverNameOr(null) ? "This server" : name;
+}
+
 function context(): Context {
   const projects = getAllProjects()
     .filter((p) => !p.is_uncategorized)
@@ -75,7 +82,7 @@ function context(): Context {
       working_directory: p.working_directory,
     }));
   return {
-    hub: { id: HUB_TARGET, name: here().name },
+    hub: { id: HUB_TARGET, name: hubName() },
     projectNames: new Map(projects.map((p) => [p.id, p.name])),
     projects,
   };

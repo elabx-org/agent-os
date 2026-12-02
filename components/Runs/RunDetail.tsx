@@ -129,6 +129,7 @@ export function RunDetail({
     const gone = !!data && !isPending;
     return (
       <div
+        data-runs-page
         className={cn("flex min-h-0 flex-1 flex-col", !bar && pagePad(mode))}
       >
         {bar ? (
@@ -293,7 +294,7 @@ export function RunDetail({
 
   if (bar)
     return (
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div data-runs-page className="flex min-h-0 flex-1 flex-col">
         <header className="border-border flex h-[var(--nx-topbar)] flex-none items-center gap-2.5 overflow-hidden border-b px-3.5">
           {backButton}
           <button
@@ -328,7 +329,7 @@ export function RunDetail({
     .filter(Boolean)
     .join(" · ");
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div data-runs-page className="flex min-h-0 flex-1 flex-col">
       <div
         className={cn(
           "flex min-h-0 flex-1 flex-col gap-5 overflow-x-hidden overflow-y-auto overscroll-contain pb-6",

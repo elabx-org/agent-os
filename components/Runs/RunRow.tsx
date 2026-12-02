@@ -3,6 +3,7 @@
 import { Laptop, MessageSquare, Server } from "lucide-react";
 import { HUB_TARGET } from "@/lib/machine-marker";
 import {
+  SOURCE_SHORT,
   SOURCE_WORD,
   durationText,
   runDuration,
@@ -53,7 +54,7 @@ export function RunRow({
     <span className="flex min-w-0 items-baseline gap-1.5">
       <span className="min-w-0 truncate font-medium">{run.title}</span>
       <span className="text-muted-foreground flex-none text-[0.85em] font-normal">
-        {SOURCE_WORD[run.source]}
+        {SOURCE_SHORT[run.source]}
       </span>
     </span>
   );

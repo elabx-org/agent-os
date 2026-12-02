@@ -184,6 +184,12 @@ export const SOURCE_WORD: Record<RunSource, string> = {
   agent: "Background agent",
 };
 
+/** The kind beside a title in the list, short */
+export const SOURCE_SHORT: Record<RunSource, string> = {
+  ...SOURCE_WORD,
+  agent: "Agent",
+};
+
 /** The source filter's words, plural */
 export const SOURCE_PLURAL: Record<RunSource, string> = {
   job: "Jobs",

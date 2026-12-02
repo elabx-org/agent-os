@@ -193,6 +193,7 @@ export function RunList() {
       counts={counts}
       onChange={(state) => setFilter({ ...filter, state })}
       compact={bar}
+      short={!wide}
     />
   );
   const menus = (
@@ -297,7 +298,7 @@ export function RunList() {
 
   if (bar)
     return (
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div data-runs-page className="flex min-h-0 flex-1 flex-col">
         <header className="border-border flex h-[var(--nx-topbar)] flex-none items-center gap-2.5 overflow-hidden border-b px-3.5">
           <h1 className="flex-none text-[14px] font-semibold">Runs</h1>
           <div className="ml-1.5 min-w-0 overflow-x-auto">{segments}</div>
@@ -313,6 +314,7 @@ export function RunList() {
 
   return (
     <div
+      data-runs-page
       className={cn(
         "flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain pb-[calc(1.5rem+env(safe-area-inset-bottom))]",
         pagePad(mode)
@@ -329,17 +331,20 @@ export function RunList() {
         </button>
       )}
       <header className="flex min-w-0 flex-none flex-col gap-3">
-        <div className="flex min-w-0 flex-col">
-          <h1 className="t-large">Runs</h1>
-          <p className="text-muted-foreground min-h-[20px] truncate text-[14px]">
-            {summary}
-          </p>
+        <div className="flex min-w-0 items-end gap-3">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <h1 className="t-large">Runs</h1>
+            <p className="text-muted-foreground min-h-[20px] truncate text-[14px]">
+              {summary}
+            </p>
+          </div>
+          {!wide && <div className="flex flex-none pb-0.5">{menus}</div>}
         </div>
         <div className="flex min-w-0 items-center gap-2">
           <div className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
             <div className="w-max">{segments}</div>
           </div>
-          {menus}
+          {wide && menus}
         </div>
       </header>
       {notes}

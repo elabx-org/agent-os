@@ -48,11 +48,14 @@ export function RunSegments({
   counts,
   onChange,
   compact,
+  short,
 }: {
   value: RunFilterState;
   counts: RunCounts | null;
   onChange: (state: RunFilterState) => void;
   compact: boolean;
+  /** "Waiting" for "Waiting for you", where room is short */
+  short?: boolean;
 }) {
   return (
     <div
@@ -67,10 +70,12 @@ export function RunSegments({
     >
       {SEGMENTS.map((s) => {
         const n = s.count && counts ? counts[s.count] : 0;
+        const label = short && s.id === "waiting" ? "Waiting" : s.label;
         return (
           <button
             key={s.id}
             type="button"
+            aria-label={n > 0 ? `${label}, ${n}` : label}
             aria-pressed={value === s.id}
             onClick={() => onChange(s.id)}
             className={cn(
@@ -78,7 +83,7 @@ export function RunSegments({
                 "text-nx-t2 aria-pressed:bg-nx-b4 aria-pressed:text-foreground h-6 rounded-[13px] px-3 text-[length:var(--nx-fs)] font-medium whitespace-nowrap"
             )}
           >
-            {s.label}
+            {label}
             {n > 0 && (
               <span className="text-muted-foreground ml-1.5 tabular-nums">
                 {n}

@@ -45,7 +45,9 @@ export function workflowToRun(
     state,
     startedAt,
     endedAt,
-    durationMs: endedAt !== null ? Math.max(0, endedAt - startedAt) : null,
+    // File times: a copied folder can end "before" it started; then unknown
+    durationMs:
+      endedAt !== null && endedAt >= startedAt ? endedAt - startedAt : null,
     machine: hub,
     project: session.project_id
       ? { id: session.project_id, name: projectName ?? "Project" }

@@ -226,6 +226,16 @@ test("a workflow run belongs to its chat", () => {
     workflowToRun(wf({ startedAt: "never" }), session, null, HUB),
     null
   );
+  // File times that end "before" they start: how long is unknown
+  assert.equal(
+    workflowToRun(
+      wf({ status: "done", updatedAt: "2026-12-02T09:00:00.000Z" }),
+      session,
+      null,
+      HUB
+    )!.durationMs,
+    null
+  );
   assert.equal(phaseLine({ phase: "Odd", phases: [] }), "Odd");
   assert.equal(phaseLine({ phase: null, phases: ["A"] }), null);
   assert.equal(
