@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { useSnapshot } from "valtio";
+import { placesStore } from "@/stores/places";
 import { Bot, ChevronRight, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useQuoteMenu } from "@/components/QuoteMenu";
@@ -307,6 +308,22 @@ export function ChatView({
     }
     shown.current = { first: items[0]?.id, height: top.scrollHeight };
   }, [items, rows, results, status, book, seam]);
+
+  // New look: a narrower or wider chat (side by side, the dock, the
+  // window) keeps the reader at the bottom when they were there
+  const { newLook } = useSnapshot(placesStore);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!newLook || book || !el) return;
+    let width = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      if (atBottom.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [newLook, book]);
 
   // The left page stays on its latest rows while they change size
   useEffect(() => {
