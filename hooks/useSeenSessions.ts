@@ -63,7 +63,7 @@ export function useSeenSessions(
   const newOpen = useSnapshot(newSurfaceStore).open;
   const home = useSnapshot(surfaceStore).home;
   const mode = useSnapshot(layoutStore).mode;
-  const { suppressSeen } = useSnapshot(attentionStore);
+  const { suppressSeen, openedWith } = useSnapshot(attentionStore);
   // Sessions that just came on screen, waiting for a fresh read of the
   // marks: key → when it came on screen
   const [waiting, setWaiting] = useState<Record<string, number>>({});
@@ -145,12 +145,13 @@ export function useSeenSessions(
     // Runs as reads land, with the read that landed
   }, [updatedAt, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Seen only once what was seen before is kept: never ahead of the read
   return useMemo(() => {
     if (!on) return undefined;
     return keys
-      .filter((k) => !suppressSeen.includes(k) && !(k in waiting))
+      .filter((k) => !suppressSeen.includes(k) && k in openedWith)
       .map((k) => splitMarkKey(k));
-  }, [on, keys, suppressSeen, waiting]);
+  }, [on, keys, suppressSeen, openedWith]);
 }
 
 /** The sessions the other drawn panes show (their active tabs) */
