@@ -319,6 +319,8 @@ export function cleanCommandReport(value: unknown): CommandReport | null {
     endReason: isEndReason(v.endReason) ? v.endReason : null,
     log: { size, dropped, cutAt, final: log.final === true },
     tail,
+    // Checked against what was asked where that is known (lib/commands/hub.ts)
+    ...(v.kept !== undefined ? { kept: v.kept } : {}),
   };
 }
 

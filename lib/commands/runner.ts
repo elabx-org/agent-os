@@ -25,6 +25,7 @@ import {
   startWrapper,
   wrapperAlive,
 } from "./exec";
+import { keepAfterEnd, sweepKept } from "./kept-store";
 import {
   CMD_ID,
   HERE,
@@ -56,6 +57,8 @@ const shared = globalThis as typeof globalThis & {
     working: boolean;
     /** When a run was first seen with nothing of it running and no end */
     silent: Map<string, number>;
+    /** Runs whose files to keep are being set aside now */
+    keeping: Set<string>;
   };
 };
 const state = () =>
@@ -64,6 +67,7 @@ const state = () =>
     starting: new Set(),
     working: false,
     silent: new Map(),
+    keeping: new Set(),
   });
 
 export const isStarting = (id: string) => state().starting.has(id);
@@ -86,16 +90,40 @@ export const logMetaOf = (row: Pick<JobRow, "log_meta">): CommandLogMeta =>
     final: false,
   };
 
-/** Going, or over with its end not yet recorded */
+/**
+ * Over, with files to keep and nothing recorded of them yet: once its end
+ * is recorded (or it never ran), they are set aside
+ */
+export const needsKeep = (row: JobRow): boolean =>
+  !!row.keep &&
+  !row.kept &&
+  isOver(row.state) &&
+  (!row.started_at || logMetaOf(row).final);
+
+/** Going, or over with its end (or its kept files) not yet recorded */
 function unfinished(now = Date.now()): JobRow[] {
   return ownRows(
     `(state IN ('sending', 'running') OR (state IN ('done', 'failed', 'stopped') AND (ended_at IS NULL OR ended_at > ?)))`,
     [now - UNFINISHED_MS]
   ).filter(
     (row) =>
-      !isOver(row.state) || (row.started_at !== null && !logMetaOf(row).final)
+      !isOver(row.state) ||
+      (row.started_at !== null && !logMetaOf(row).final) ||
+      needsKeep(row)
   );
 }
+
+/** Sets aside its files to keep, once, in the background */
+function keepFor(row: JobRow): void {
+  const s = state();
+  if (s.keeping.has(row.id) || s.starting.has(row.id)) return;
+  s.keeping.add(row.id);
+  void keepAfterEnd(row)
+    .catch((error) => console.error("[commands] keeping", row.id, error))
+    .finally(() => s.keeping.delete(row.id));
+}
+
+export const isKeeping = (id: string) => state().keeping.has(id);
 
 /** Where a run on this server ended ('sent' rows only: a machine's own 'run' rows don't say) */
 function endStage(given: JobRow): Partial<JobRow> {
@@ -256,6 +284,7 @@ function finishFrom(
 
 /** Looks at one run and moves it along */
 export function supervise(row: JobRow, now = Date.now()): void {
+  if (needsKeep(row)) return keepFor(row);
   if (row.state === "sending") return;
   if (!row.started_at) return;
   const st = readState(row.id);
@@ -414,6 +443,8 @@ export async function sweepRuns(now = Date.now()): Promise<void> {
     [now]
   )) {
     if (state().starting.has(row.id)) continue;
+    // Its files to keep are still to be set aside from its folder
+    if (keepPending(row, now)) continue;
     await removeJobFiles(row).catch((error) =>
       console.error("[commands] clearing", row.id, error)
     );
@@ -425,11 +456,39 @@ export async function sweepRuns(now = Date.now()): Promise<void> {
   )) {
     if (!state().starting.has(row.id)) fail(row, "Its code never arrived.");
   }
-  await sweepRunDirs();
+  // Never set aside within a day: it won't be now
+  for (const row of ownRows(
+    `keep IS NOT NULL AND kept IS NULL AND state IN ('done', 'failed', 'stopped') AND ended_at < ?`,
+    [now - UNFINISHED_MS]
+  )) {
+    if (state().keeping.has(row.id)) continue;
+    updateJob(row.id, row.role, {
+      kept: JSON.stringify({
+        state: "failed",
+        items: [],
+        expiresAt: null,
+        why: "slow",
+      }),
+    });
+  }
+  await sweepRunDirs(now);
+  await sweepKept(now, (id) => state().keeping.has(id)).catch((error) =>
+    console.error("[commands] kept files:", error)
+  );
 }
 
+/** Its kept files are still to be set aside (within a day of its end) */
+const keepPending = (
+  row: Pick<JobRow, "id" | "keep" | "kept" | "ended_at">,
+  now: number
+) =>
+  state().keeping.has(row.id) ||
+  (!!row.keep &&
+    !row.kept &&
+    (row.ended_at === null || row.ended_at > now - UNFINISHED_MS));
+
 /** Run folders whose row is gone, then the oldest ended ones over the space */
-export async function sweepRunDirs(): Promise<void> {
+export async function sweepRunDirs(now = Date.now()): Promise<void> {
   const root = runsRoot();
   if (!fs.existsSync(root)) return;
   const names = (await fsp.readdir(root).catch(() => [] as string[])).filter(
@@ -439,9 +498,12 @@ export async function sweepRunDirs(): Promise<void> {
     (
       getDb()
         .prepare(
-          `SELECT id, state, ended_at, log_meta FROM machine_jobs WHERE kind = 'command'`
+          `SELECT id, state, ended_at, log_meta, keep, kept FROM machine_jobs WHERE kind = 'command'`
         )
-        .all() as Pick<JobRow, "id" | "state" | "ended_at" | "log_meta">[]
+        .all() as Pick<
+        JobRow,
+        "id" | "state" | "ended_at" | "log_meta" | "keep" | "kept"
+      >[]
     ).map((r) => [r.id, r])
   );
   const sized: { id: string; bytes: number; endedAt: number }[] = [];
@@ -461,7 +523,12 @@ export async function sweepRunDirs(): Promise<void> {
           ?.size ?? 0;
     }
     total += bytes;
-    if (isOver(row.state) && logMetaOf(row).final && row.ended_at) {
+    if (
+      isOver(row.state) &&
+      logMetaOf(row).final &&
+      row.ended_at &&
+      !keepPending(row, now)
+    ) {
       sized.push({ id, bytes, endedAt: row.ended_at });
     }
   }
