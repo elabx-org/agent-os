@@ -139,10 +139,15 @@ function checkUser(req: Request, proofCookie: boolean): UserProof {
     return { ok: false, reason: "no_proof" };
   }
   // currentSession takes Node's request but only reads its cookie header
-  if (
-    authConfig() &&
-    !currentSession({ headers: { cookie: cookies ?? "" } } as IncomingMessage)
-  ) {
+  // (and the user agent, to name a device it adopts)
+  const session = () =>
+    currentSession({
+      headers: {
+        cookie: cookies ?? "",
+        "user-agent": headers.get("user-agent") ?? undefined,
+      },
+    } as IncomingMessage);
+  if (authConfig() && !session()) {
     return { ok: false, reason: "no_session" };
   }
   return { ok: true };

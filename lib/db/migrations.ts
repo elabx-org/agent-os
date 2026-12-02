@@ -812,6 +812,28 @@ const migrations: Migration[] = [
       addColumnIfMissing(db, "machines", "agents_raw", "INTEGER NOT NULL DEFAULT 0");
     },
   },
+  {
+    id: 48,
+    name: "add_signed_in_devices",
+    up: atomic((db) => {
+      // One row per sign-in (lib/devices.ts); the session cookie carries
+      // its id. Times in ms. ended_at: signed out, its cookie refused.
+      // legacy_hash: a cookie from before devices, adopted by its hash.
+      // Rows go once their cookie has expired.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS auth_devices (
+          id TEXT PRIMARY KEY,
+          sub TEXT NOT NULL,
+          label TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          last_seen_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL,
+          ended_at INTEGER,
+          legacy_hash TEXT UNIQUE
+        );
+      `);
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

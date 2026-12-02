@@ -11,6 +11,7 @@ export type SettingsSection =
   | "sessions"
   | "uploads"
   | "server"
+  | "devices"
   | "machines"
   | "labs";
 

@@ -31,6 +31,8 @@ import {
   handleAuthRoute,
   isAllowed,
   isSameOrigin,
+  sessionCookieUpdate,
+  watchDeviceSocket,
 } from "./lib/auth";
 
 const dev = process.env.NODE_ENV !== "production";
@@ -468,6 +470,9 @@ app.prepare().then(() => {
       // Headed to a linked machine: it answers, not this server
       if (linkRequest(req, res, url)) return;
       if (await proxyRequest(req, res, url, "path")) return;
+      // A cookie from before signed-in devices gets its device's id
+      const updated = sessionCookieUpdate(req);
+      if (updated) res.setHeader("Set-Cookie", updated);
       issueUserProof(req, res);
       await handle(req, res, parsedUrl);
     } catch (err) {
@@ -480,6 +485,8 @@ app.prepare().then(() => {
   const terminalWss = new WebSocketServer({ noServer: true });
 
   server.on("upgrade", (request, socket, head) => {
+    // Signing a device out closes its sockets (lib/devices.ts)
+    watchDeviceSocket(request, socket);
     if (proxyUpgrade(request, socket, head, "host")) return;
     // The sign-in check, the origin gate, the link and the terminal match
     // must all see the path routing sees: "/auth/../m/<id>/ws/terminal" is
