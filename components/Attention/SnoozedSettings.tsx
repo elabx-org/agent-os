@@ -114,7 +114,7 @@ function Snoozed() {
         <SettingRow
           as="div"
           label="This evening means"
-          hint="For Snooze until this evening"
+          hint="When a snooze until this evening ends"
         >
           <TimeSelect
             label="This evening means"
@@ -126,7 +126,7 @@ function Snoozed() {
         <SettingRow
           as="div"
           label="Tomorrow morning means"
-          hint="For Snooze until tomorrow morning"
+          hint="When a snooze until tomorrow morning ends"
         >
           <TimeSelect
             label="Tomorrow morning means"
