@@ -445,3 +445,47 @@ test("the switch off cancels what runs here", async () => {
     ]
   );
 });
+
+test("forgetting a machine stops its command runs first", async () => {
+  const M2 = "m_00000000000c";
+  const db = (await import("../../lib/db")).getDb();
+  db.prepare(
+    `INSERT INTO machines (id, name, public_key, status, created_at, agents, commands) VALUES (?, 'Spare Mac', 'k2', 'approved', 1, 1, 1)`
+  ).run(M2);
+  const { insertJob, jobRow } = await import("../../lib/jobs/store");
+  const id = "cmd_0000000f0001";
+  insertJob({
+    id,
+    role: "sent",
+    kind: "command",
+    machine_id: M2,
+    title: "long",
+    task: "",
+    command: "sleep 300",
+    state: "running",
+    via: "user" as never,
+  });
+  const hubLink = (
+    globalThis as unknown as Record<string, Record<string, unknown>>
+  ).__agentosLinkHub;
+  const order: string[] = [];
+  hubLink.remove = (mid: string) => {
+    order.push(`remove ${jobRow(id, "sent")!.state}`);
+    db.prepare(`DELETE FROM machines WHERE id = ?`).run(mid);
+    return true;
+  };
+  // Not a chat's to do
+  const chatTry = await machine.DELETE(
+    req(`/api/machines/${M2}`, await chat("claude-s1"), "DELETE"),
+    ctx(M2)
+  );
+  assert.equal(chatTry.status, 403);
+  assert.equal(jobRow(id, "sent")!.state, "running");
+  const res = await machine.DELETE(
+    req(`/api/machines/${M2}`, await owner(), "DELETE"),
+    ctx(M2)
+  );
+  assert.equal(res.status, 200);
+  assert.deepEqual(order, ["remove stopped"]);
+  assert.equal(jobRow(id, "sent")!.end_reason, "switch_off");
+});

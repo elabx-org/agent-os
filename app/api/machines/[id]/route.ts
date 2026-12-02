@@ -18,6 +18,9 @@ export const dynamic = "force-dynamic";
 
 type Context = { params: Promise<{ id: string }> };
 
+/** How long forgetting a machine waits for its command runs to be told to stop */
+const FORGET_WAIT_MS = 10_000;
+
 function refuse(request: Request): NextResponse | null {
   if (!machinesOn()) {
     return NextResponse.json(
@@ -75,7 +78,9 @@ export async function PATCH(request: Request, { params }: Context) {
     setMachineAgents(id, body.agents);
     linkHub().tellAgents(id);
     // Off takes commands with it
-    if (!body.agents) cancelled += await cancelCommandsOn(id, "switch_off");
+    if (!body.agents) {
+      cancelled += await cancelCommandsOn(id, "switch_off", { tell: false });
+    }
   }
   if (typeof body.agentsRaw === "boolean") {
     if (!setMachineAgentsRaw(id, body.agentsRaw)) {
@@ -100,7 +105,9 @@ export async function PATCH(request: Request, { params }: Context) {
       );
     }
     linkHub().tellAgents(id);
-    if (!body.commands) cancelled += await cancelCommandsOn(id, "switch_off");
+    if (!body.commands) {
+      cancelled += await cancelCommandsOn(id, "switch_off", { tell: false });
+    }
   }
   if (typeof body.usesHub === "boolean") {
     setMachineUsesHub(id, body.usesHub);
@@ -135,6 +142,14 @@ export async function DELETE(request: Request, { params }: Context) {
   const no = refuse(request);
   if (no) return no;
   const { id } = await params;
+  // Its command runs stop first, while it can still be told (a few seconds
+  // at most: one that doesn't answer is not waited for)
+  if (machineById(id)) {
+    await Promise.race([
+      cancelCommandsOn(id, "switch_off").catch(() => 0),
+      new Promise((resolve) => setTimeout(resolve, FORGET_WAIT_MS).unref()),
+    ]);
+  }
   if (!linkHub().remove(id)) {
     return NextResponse.json({ error: "No such machine" }, { status: 404 });
   }

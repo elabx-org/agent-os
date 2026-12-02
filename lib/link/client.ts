@@ -779,7 +779,12 @@ export class LinkClient {
         case "refused":
           // The hub's words, never this machine's own (lib/link/hub-pin.ts)
           refused = hubsReason(frame.reason, hubChecked);
-          if (hubChecked && frame.reason === "removed") removed = true;
+          if (hubChecked && frame.reason === "removed") {
+            removed = true;
+            // Removed by its proven hub: the command runs it asked for stop
+            // too (only a proven, sealed hub's word counts: setCommands)
+            if (seal) this.setCommands(false);
+          }
           return;
         case "ping":
           return send({ t: "pong" });

@@ -148,3 +148,27 @@ test("a machine can't turn commands on from its side", async () => {
     await r.close();
   }
 });
+
+test("removed by its proven hub: what runs stops; unsealed, nothing is believed", async () => {
+  for (const sealed of [true, false]) {
+    const r = await rig({ sealed });
+    let offs = 0;
+    try {
+      const c = await linkedWith(
+        r,
+        { agents: 1, commands: 1 },
+        { onCommandsOff: () => offs++ }
+      );
+      assert.equal(c.commands, sealed);
+      const before = offs;
+      r.hub.remove(MACHINE_ID);
+      await until(() => c.state.status !== "linked", "cut off");
+      await new Promise((res) => setTimeout(res, 100));
+      assert.equal(c.commands, false);
+      assert.equal(offs, sealed ? before + 1 : before, `sealed ${sealed}`);
+      c.stop();
+    } finally {
+      await r.close();
+    }
+  }
+});
