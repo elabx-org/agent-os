@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useSnapshot } from "valtio";
 import { toast } from "sonner";
 
@@ -47,6 +47,8 @@ import { useSessionLinks } from "@/hooks/useSessionLinks";
 import { useOtherMachinesNow } from "@/components/Machines/useOtherMachinesNow";
 import { othersNeedCount } from "@/lib/machine-now";
 import { usePresence } from "@/hooks/usePresence";
+import { otherPaneSessions, useSeenSessions } from "@/hooks/useSeenSessions";
+import { attentionKey, useAttention } from "@/data/attention";
 import { useFoldPosture } from "@/hooks/useFoldPosture";
 import { useViewShortcuts } from "@/hooks/useViewShortcuts";
 import { layoutStore, useLayoutModeSource } from "@/hooks/useLayoutMode";
@@ -596,7 +598,18 @@ function HomeContent() {
     updateSettings,
     requestPermission,
     permissionGranted,
+    setQuiet,
   } = useNotifications({ onSessionClick: handleNotificationClick });
+  // The owner's snoozes (the new look): no toast, sound or tab count for a
+  // snoozed session; one asking for permission passes over it
+  const attention = useAttention();
+  useEffect(() => {
+    setQuiet(
+      attention.available
+        ? (id, status) => attention.quiet(attentionKey(id), status)
+        : null
+    );
+  }, [attention, setQuiet]);
 
   // Session statuses
   const { sessionStatuses } = useSessionStatuses({
@@ -779,7 +792,14 @@ function HomeContent() {
     attachToSession(session);
     if (isMobile) setSidebarOpen(false);
   });
-  usePresence(focusedActiveTab?.sessionId ?? undefined);
+  // The new look: which sessions are on screen, so reading clears unread
+  // marks on every device (undefined while off: presence as before)
+  const otherPanes = useMemo(
+    () => otherPaneSessions(paneState, focusedPaneId),
+    [paneState, focusedPaneId]
+  );
+  const seen = useSeenSessions(focusedActiveTab?.sessionId, otherPanes);
+  usePresence(focusedActiveTab?.sessionId ?? undefined, seen);
 
   // Open beside the session on the web, unless Focus is on. On narrow
   // screens and the open iPhone Duo (where the home is a page that back

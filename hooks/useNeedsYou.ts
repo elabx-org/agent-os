@@ -11,6 +11,8 @@ import type { BackgroundAgent } from "@/lib/claude-background";
 import type { Session } from "@/lib/db";
 import { isLimitShown } from "@/lib/limits/types";
 import type { NotificationEntry } from "@/lib/push/history";
+import { attentionKey, useAttention } from "@/data/attention";
+import { placesStore } from "@/stores/places";
 
 export type { NotificationEntry };
 
@@ -28,8 +30,12 @@ export const notificationKeys = {
 const HISTORY_POLL_MS = 10000;
 const EMPTY_ITEMS: NotificationEntry[] = [];
 
+// The new look also lists what a snooze held back ("Not sent: snoozed")
+const historyUrl = () =>
+  placesStore.newLook ? "/api/notifications?quiet=1" : "/api/notifications";
+
 async function fetchHistory(): Promise<NotificationHistory> {
-  const res = await fetch("/api/notifications");
+  const res = await fetch(historyUrl());
   if (!res.ok) throw new Error("Failed to fetch notifications");
   return res.json();
 }
@@ -64,6 +70,8 @@ export function useNeedsYou(
 ): NeedsYou {
   const agents = useBackgroundAgents();
   const queryClient = useQueryClient();
+  // Snoozed sessions don't count (the new look); one asking for permission does
+  const attention = useAttention();
   const { data } = useQuery({
     queryKey: notificationKeys.all,
     queryFn: fetchHistory,
@@ -73,7 +81,7 @@ export function useNeedsYou(
 
   const { mutate } = useMutation({
     mutationFn: async (ids: string[] | "all") => {
-      const res = await fetch("/api/notifications", {
+      const res = await fetch(historyUrl(), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ read: ids }),
@@ -92,7 +100,7 @@ export function useNeedsYou(
   // Empty at once; the server's list (or, failing that, a refetch) follows
   const { mutate: clear } = useMutation({
     mutationFn: async () => {
-      const res = await fetchAsUser("/api/notifications", {
+      const res = await fetchAsUser(historyUrl(), {
         method: "DELETE",
       });
       const body = await res.json().catch(() => ({}));
@@ -124,10 +132,14 @@ export function useNeedsYou(
             !s.conductor_session_id &&
             statuses[s.id]?.status === "waiting" &&
             // A limited session is listed under Limited, not twice
-            !isLimitShown(s)
+            !isLimitShown(s) &&
+            !(
+              attention.available &&
+              attention.quiet(attentionKey(s.id), "waiting")
+            )
         )
         .sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
-    [sessions, statuses]
+    [sessions, statuses, attention]
   );
   const blocked = useMemo(
     () => agents.filter((a) => a.state === "blocked"),

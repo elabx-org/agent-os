@@ -234,6 +234,21 @@ describe("Now's rows from another machine", () => {
     );
   });
 
+  test("a session the owner snoozed leaves needs for snoozed", () => {
+    const quiet = otherMachinesNow(
+      [source],
+      Date.now(),
+      (tag, s) => tag.target === macTag.target && s.id === "waits"
+    );
+    assert.deepEqual(quiet.needs, []);
+    assert.deepEqual(
+      quiet.snoozed.map((r) => r.session.id),
+      ["waits"]
+    );
+    assert.equal(othersNeedCount(quiet), 0);
+    assert.deepEqual(now.snoozed, []);
+  });
+
   test("quiet projects: not busy, not Uncategorized, last used first", () => {
     assert.deepEqual(
       now.quiet.map((q) => q.project.id),

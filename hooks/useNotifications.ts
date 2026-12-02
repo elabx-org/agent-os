@@ -33,6 +33,9 @@ export interface NotifyTarget {
   setting?: keyof NotificationSettings["events"];
 }
 
+/** Whether a session's change is kept quiet: the owner snoozed it */
+export type QuietSession = (sessionId: string, status: string) => boolean;
+
 interface UseNotificationsOptions {
   onSessionClick?: (sessionId: string) => void;
 }
@@ -46,6 +49,12 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
   const waitingCount = useRef(0);
   // Track which sessions have been notified to prevent duplicates
   const notifiedSessions = useRef<Set<string>>(new Set());
+  // The new look's snooze: a quiet session's changes are noted, not told
+  // (app/page.tsx sets it); unset, everything is as before
+  const quietRef = useRef<QuietSession | null>(null);
+  const setQuiet = useCallback((test: QuietSession | null) => {
+    quietRef.current = test;
+  }, []);
 
   // Load settings on mount
   useEffect(() => {
@@ -159,9 +168,12 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
       sessions.forEach((session) => {
         const prevStatus = previousStates.current.get(session.id);
         const currentStatus = session.status;
+        // Snoozed: no toast, sound, browser notification or tab count. A
+        // session asking for permission is never quiet (passed over)
+        const quiet = quietRef.current?.(session.id, currentStatus) ?? false;
 
         // Track waiting count
-        if (currentStatus === "waiting") {
+        if (currentStatus === "waiting" && !quiet) {
           newWaitingCount++;
         }
 
@@ -186,12 +198,12 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
         if (currentStatus === "waiting" && prevStatus !== "waiting") {
           if (!notifiedSessions.current.has(notifyKey)) {
             notifiedSessions.current.add(notifyKey);
-            notify("waiting", session.id, session.name);
+            if (!quiet) notify("waiting", session.id, session.name);
           }
         } else if (currentStatus === "error" && prevStatus !== "error") {
           if (!notifiedSessions.current.has(notifyKey)) {
             notifiedSessions.current.add(notifyKey);
-            notify("error", session.id, session.name);
+            if (!quiet) notify("error", session.id, session.name);
           }
         } else if (
           currentStatus === "idle" &&
@@ -200,7 +212,7 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
           const completedKey = `${session.id}-completed`;
           if (!notifiedSessions.current.has(completedKey)) {
             notifiedSessions.current.add(completedKey);
-            notify("completed", session.id, session.name);
+            if (!quiet) notify("completed", session.id, session.name);
           }
         }
 
@@ -254,6 +266,7 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
     toggleEvent,
     notify,
     checkStateChanges,
+    setQuiet,
   };
 }
 
