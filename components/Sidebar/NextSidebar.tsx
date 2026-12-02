@@ -123,10 +123,66 @@ function rowState(
   return statuses[session.id]?.status === "running" ? "work" : "idle";
 }
 
+/** The state's word for a spoken name: a snoozed session waiting says so */
+function stateWord(state: RowState, mark: RowMark | null, status?: string) {
+  return mark?.snooze === "snoozed" && status === "waiting"
+    ? "waiting"
+    : STATE_WORD[state];
+}
+
+/** "Needs you", with the moon when it passed over a snooze */
+function NeedsChip({ mark }: { mark: RowMark | null }) {
+  const passed = mark?.snooze === "passed";
+  return (
+    <span
+      className={cn("nx-count hot", passed && "inline-flex items-center gap-1")}
+      title={passed ? PASSED_SHOWN : undefined}
+      data-nx={passed ? "snooze-passed" : undefined}
+    >
+      {passed && <SnoozeGlyph className="h-3 w-3 text-current" />}
+      Needs you
+    </span>
+  );
+}
+
+/**
+ * A snoozed row's end: the fewest words for when ("3 pm", "Thu 8 am"),
+ * "End" on hover or focus; the full words in its tooltip and spoken name
+ */
+function EndSnoozeChip({
+  mark,
+  title,
+  onEnd,
+}: {
+  mark: RowMark;
+  title: string;
+  onEnd: () => void;
+}) {
+  const when = mark.chip || "End";
+  return (
+    <button
+      type="button"
+      onClick={onEnd}
+      aria-label={`End snooze for ${title}, ${mark.long?.toLowerCase() ?? "snoozed"}`}
+      title={`${mark.long ?? "Snoozed"}. Select to end it`}
+      data-nx="end-snooze"
+      className="nx-count hover:bg-nx-b4 hover:text-foreground focus-visible:text-foreground flex-none rounded-md px-1.5 py-0.5"
+    >
+      <span className="group-focus-within/snz:hidden group-hover/snz:hidden">
+        {when}
+      </span>
+      <span className="hidden group-focus-within/snz:inline group-hover/snz:inline">
+        End
+      </span>
+    </button>
+  );
+}
+
 function SessionRow({
   session,
   title,
   state,
+  status,
   selected,
   onOpen,
   mark = null,
@@ -135,22 +191,19 @@ function SessionRow({
   session: Session;
   title: string;
   state: RowState;
+  /** The status poll's word, for a snoozed row's spoken name */
+  status?: string;
   selected: boolean;
   onOpen: () => void;
   /** The owner's marks (the new look); null draws the row as before */
   mark?: RowMark | null;
   onEndSnooze?: (key: string) => void;
 }) {
-  const label = `${title}, ${STATE_WORD[state]}${mark?.spoken ?? ""}`;
+  const label = `${title}, ${stateWord(state, mark, status)}${mark?.spoken ?? ""}`;
   const snoozed = mark?.snooze === "snoozed";
   const trailing =
     state === "needs" ? (
-      <span
-        className="nx-count hot"
-        title={mark?.snooze === "passed" ? PASSED_SHOWN : undefined}
-      >
-        Needs you
-      </span>
+      <NeedsChip mark={mark} />
     ) : state === "limited" ? (
       <span className="nx-count">Limited</span>
     ) : (
@@ -188,21 +241,11 @@ function SessionRow({
         >
           {body}
         </button>
-        <button
-          type="button"
-          onClick={() => onEndSnooze?.(mark.key)}
-          aria-label={`End snooze for ${title}, ${mark.long?.toLowerCase() ?? "snoozed"}`}
-          title="End snooze"
-          data-nx="end-snooze"
-          className="nx-count hover:bg-nx-b4 hover:text-foreground focus-visible:text-foreground flex-none rounded-md px-1.5 py-0.5"
-        >
-          <span className="group-focus-within/snz:hidden group-hover/snz:hidden">
-            {mark.short}
-          </span>
-          <span className="hidden group-focus-within/snz:inline group-hover/snz:inline">
-            End snooze
-          </span>
-        </button>
+        <EndSnoozeChip
+          mark={mark}
+          title={title}
+          onEnd={() => onEndSnooze?.(mark.key)}
+        />
       </div>
     );
   return (
@@ -548,6 +591,7 @@ export function NextSidebar({
       session={s}
       title={displayTitle(s, titles).title}
       state={rowState(s, sessionStatuses, waitingIds)}
+      status={sessionStatuses[s.id]?.status}
       selected={s.id === selectedId}
       onOpen={() => onOpenSession(s)}
       mark={marksFor(attentionKey(s.id), {
@@ -577,7 +621,7 @@ export function NextSidebar({
   const otherRow = (r: OtherRow, machine: string) => {
     const mark = r.markKey ? marksFor(r.markKey, { status: r.status }) : null;
     const snoozed = mark?.snooze === "snoozed";
-    const label = `${r.title}, ${STATE_WORD[r.state]}${mark?.spoken ?? ""}, on ${machine}`;
+    const label = `${r.title}, ${stateWord(r.state, mark, r.status ?? undefined)}${mark?.spoken ?? ""}, on ${machine}`;
     const body = (
       <>
         <span className="grid w-4 flex-none place-items-center">
@@ -614,21 +658,11 @@ export function NextSidebar({
           >
             {body}
           </button>
-          <button
-            type="button"
-            onClick={() => unsnooze(mark.key)}
-            aria-label={`End snooze for ${r.title}, ${mark.long?.toLowerCase() ?? "snoozed"}`}
-            title="End snooze"
-            data-nx="end-snooze"
-            className="nx-count hover:bg-nx-b4 hover:text-foreground focus-visible:text-foreground flex-none rounded-md px-1.5 py-0.5"
-          >
-            <span className="group-focus-within/snz:hidden group-hover/snz:hidden">
-              {mark.short}
-            </span>
-            <span className="hidden group-focus-within/snz:inline group-hover/snz:inline">
-              End snooze
-            </span>
-          </button>
+          <EndSnoozeChip
+            mark={mark}
+            title={r.title}
+            onEnd={() => unsnooze(mark.key)}
+          />
         </div>
       );
     return (
@@ -640,14 +674,7 @@ export function NextSidebar({
         className="nx-row flex-none"
       >
         {body}
-        {r.state === "needs" && (
-          <span
-            className="nx-count hot"
-            title={mark?.snooze === "passed" ? PASSED_SHOWN : undefined}
-          >
-            Needs you
-          </span>
-        )}
+        {r.state === "needs" && <NeedsChip mark={mark} />}
       </button>
     );
   };

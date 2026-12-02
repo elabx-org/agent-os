@@ -17,6 +17,7 @@ import {
 import {
   PASSED_SHOWN,
   PASSED_SPOKEN,
+  snoozeChip,
   snoozeLong,
   snoozeShort,
   type SnoozeState,
@@ -63,6 +64,8 @@ export interface RowMark {
   snooze: SnoozeState;
   /** "Until 3:00 pm" */
   short: string | null;
+  /** "3 pm", "Thu 8 am", "" until the owner ends it: for narrow rows */
+  chip: string | null;
   /** "Snoozed until 3:00 pm" */
   long: string | null;
   /** Added to the row's spoken name: ", unread: finished a turn" */
@@ -97,11 +100,12 @@ export function useRowMarks() {
       const short =
         mark && snooze !== "none" ? snoozeShort(mark, now, tz) : null;
       const long = mark && snooze !== "none" ? snoozeLong(mark, now, tz) : null;
+      const chip = mark && snooze !== "none" ? snoozeChip(mark, now, tz) : null;
       let spoken = "";
       if (unread && why) spoken += `, unread: ${why.toLowerCase()}`;
       if (snooze === "snoozed" && long) spoken += `, ${long.toLowerCase()}`;
       if (snooze === "passed") spoken += `, ${PASSED_SPOKEN}`;
-      return { key, unread, why, snooze, short, long, spoken };
+      return { key, unread, why, snooze, short, long, chip, spoken };
     },
     [attention, available, openedWith]
   );

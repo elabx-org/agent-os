@@ -4,6 +4,7 @@ import {
   clockText,
   snoozeChoices,
   snoozeEndText,
+  snoozeChip,
   zonedTime,
 } from "../../lib/attention/rules";
 
@@ -117,6 +118,17 @@ describe("snooze times in words", () => {
       snoozeEndText(Z("2026-12-02T15:00:00Z"), now, "Asia/Kolkata"),
       "8:30 pm"
     );
+  });
+  test("the narrow row's chip", () => {
+    const now = Z("2026-12-02T10:00:00Z");
+    const at = (iso: string) => ({ snoozeUntil: Z(iso) });
+    assert.equal(snoozeChip(at("2026-12-02T15:00:00Z"), now, "UTC"), "3 pm");
+    assert.equal(snoozeChip(at("2026-12-02T15:23:00Z"), now, "UTC"), "3:23 pm");
+    assert.equal(
+      snoozeChip(at("2026-12-03T08:00:00Z"), now, "UTC"),
+      "Thu 8 am"
+    );
+    assert.equal(snoozeChip({ snoozeUntil: null }, now, "UTC"), "");
   });
   test("zonedTime round-trips a London summer evening", () => {
     assert.equal(

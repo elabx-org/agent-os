@@ -270,6 +270,26 @@ export function snoozeEndText(until: number, now: number, tz: string): string {
   return `${end.weekday} ${end.d} ${MONTHS[end.mo - 1]}, ${time}`;
 }
 
+/**
+ * The fewest words for a narrow row, beside the moon: "3 pm", "3:20 pm",
+ * "Thu 8 am" on another day, nothing when it lasts until the owner ends it
+ * (the full words go in the row's spoken name and its tooltip)
+ */
+export function snoozeChip(
+  mark: Pick<MarkLike, "snoozeUntil">,
+  now: number,
+  tz: string
+): string {
+  if (mark.snoozeUntil == null) return "";
+  const zone = safeZone(tz);
+  const end = wallClock(mark.snoozeUntil, zone);
+  const today = wallClock(now, zone);
+  const time = clockText(end.h * 60 + end.mi).replace(":00 ", " ");
+  if (end.y === today.y && end.mo === today.mo && end.d === today.d)
+    return time;
+  return `${end.weekday} ${time}`;
+}
+
 /** "Until 3:00 pm" for a row's trailing text; "Until you end it" */
 export function snoozeShort(
   mark: Pick<MarkLike, "snoozeUntil">,
