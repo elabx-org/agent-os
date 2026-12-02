@@ -9,6 +9,7 @@ import type { PageProps } from "@/components/WorkspacePage/pages";
 import { useTabMachineId } from "@/data/machines";
 import { runCommandAgain } from "@/data/commands";
 import { RunPageError, runKeys, useRunAction, useRunPage } from "@/data/runs";
+import { lastSeenWhere } from "@/lib/runs/machine-workflows";
 import { useViewport } from "@/hooks/useViewport";
 import { switchMachine } from "@/lib/client/machine";
 import { HUB_TARGET } from "@/lib/machine-marker";
@@ -215,6 +216,9 @@ function AboutRun({
   );
 }
 
+/** A run shown as last read: its spinners stop, as nothing is known to go on */
+const STILL = "[&_*]:animate-none!";
+
 /**
  * One run, every kind: where it stands in words, its steps as a graph
  * (columns left to right on wide screens, a list on narrow ones), the
@@ -232,9 +236,21 @@ export function RunDetail({
 }) {
   const layout = useRunsLayout();
   const { bar, column, mode } = layout;
-  const { data, error, refetch } = useRunPage(runId);
-  const run = data?.run ?? null;
-  const now = useRunClock(!!run && isLive(run.state));
+  const { data, error, refetch, dataUpdatedAt } = useRunPage(runId);
+  // A linked machine's workflow that can't be read now: what is shown is
+  // as last read, and the page says why it isn't up to date
+  const stale =
+    data && error instanceof RunPageError && error.plain
+      ? (error.stale ?? error.message)
+      : null;
+  const shown = data?.run ?? null;
+  // ...and it stops claiming to go on: no running clock, "Last seen running"
+  const run =
+    shown && stale
+      ? { ...shown, where: lastSeenWhere(shown.where, isLive(shown.state)) }
+      : shown;
+  const clock = useRunClock(!!run && isLive(run.state) && !stale);
+  const now = stale ? Math.min(clock, dataUpdatedAt || clock) : clock;
   const act = useRunAction();
   const tab = useTabMachineId();
   const [busy, setBusy] = useState<"cancel" | "again" | null>(null);
@@ -453,21 +469,22 @@ export function RunDetail({
       closedDuo={mode === "duo-closed"}
     />
   );
-  // A linked machine's workflow that can't be read now: what is shown is
-  // from before, and the page says why it isn't up to date
-  const stale =
-    error instanceof RunPageError && error.plain ? error.message : null;
   const gone =
-    failure?.kind === "gone" || stale ? (
-      <p
-        data-run-stale={stale ? "" : undefined}
-        className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[13px]"
-      >
-        {stale
-          ? `Not up to date. ${stale}`
-          : "The chat that started it is no longer here."}
+    failure?.kind === "gone" ? (
+      <p className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[13px]">
+        The chat that started it is no longer here.
       </p>
     ) : null;
+  // Said at the top, under the title, where it is always on screen
+  const staleNote = stale ? (
+    <p
+      data-run-stale=""
+      role="status"
+      className="bg-nx-b1 border-border nx-desk:text-[length:var(--nx-fs-sm)] rounded-[10px] border px-3 py-2 text-[13px]"
+    >
+      <span className="font-medium">Not up to date.</span> {stale}
+    </p>
+  ) : null;
   const panel = (
     <StepPanel
       data={data}
@@ -501,7 +518,10 @@ export function RunDetail({
         tabIndex={-1}
         onKeyDown={onKeyDown}
         data-runs-page
-        className="flex min-h-0 flex-1 flex-col outline-none"
+        className={cn(
+          "flex min-h-0 flex-1 flex-col outline-none",
+          stale && STILL
+        )}
       >
         <header
           className={cn(
@@ -534,7 +554,8 @@ export function RunDetail({
           </div>
         </header>
         <div className="@container min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-          <div className="px-4 pt-2.5">
+          <div className="flex flex-col gap-2 px-4 pt-2.5">
+            {staleNote}
             <FactsLine
               run={run}
               now={now}
@@ -624,6 +645,7 @@ export function RunDetail({
       <div className="flex min-w-0">
         <WhereChip run={run} wrap />
       </div>
+      {staleNote}
       {extra && <p className="text-[14px]">{extra}</p>}
       {data.usual && live && run.state !== "queued" && (
         <p className="text-muted-foreground text-[14px]">
@@ -652,6 +674,7 @@ export function RunDetail({
     <TouchRun
       rootRef={root}
       onKeyDown={onKeyDown}
+      still={!!stale}
       mode={mode}
       header={header}
       graph={graphView}
@@ -676,6 +699,7 @@ export function RunDetail({
 function TouchRun({
   rootRef,
   onKeyDown,
+  still,
   mode,
   header,
   graph,
@@ -686,6 +710,8 @@ function TouchRun({
 }: {
   rootRef: React.RefObject<HTMLDivElement | null>;
   onKeyDown: (e: React.KeyboardEvent) => void;
+  /** As last read: nothing spins */
+  still: boolean;
   mode: ReturnType<typeof useRunsLayout>["mode"];
   header: React.ReactNode;
   graph: React.ReactNode;
@@ -704,7 +730,10 @@ function TouchRun({
       tabIndex={-1}
       onKeyDown={onKeyDown}
       data-runs-page
-      className="flex min-h-0 flex-1 flex-col outline-none"
+      className={cn(
+        "flex min-h-0 flex-1 flex-col outline-none",
+        still && STILL
+      )}
     >
       <div ref={spread} className="flex min-h-0 flex-1 flex-col">
         {pages ? (

@@ -408,34 +408,54 @@ export function machineNote(
   name: string
 ): string {
   const who = name.trim() || "A linked machine";
+  const on = name.trim() || "the linked machine";
   switch (state) {
     case "offline":
       return `${who} is offline, so its workflows aren't shown.`;
     case "older":
-      return `${who} needs a newer AgentOS to show its workflows here.`;
+      return `Update AgentOS on ${on} to see its workflows here.`;
     case "refused":
       return `${who} couldn't confirm it's you, so its workflows aren't shown. Reload the page to try again.`;
     case "error":
-      return `Couldn't read the workflows on ${who}.`;
+      return `Couldn't read the workflows on ${on}. The list tries again in a moment.`;
   }
 }
 
 /** The same for one run's page */
 export function machinePageNote(
   state: Exclude<MachineReadState, "ok">,
-  name: string
+  name: string,
+  /** The workflow as last read is still on screen */
+  shown = false
 ): string {
   const who = name.trim() || "That machine";
+  const on = name.trim() || "that machine";
   switch (state) {
     case "offline":
-      return `${who} is offline. This workflow shows again when it's back.`;
+      return shown
+        ? `${who} is offline. This updates again when it's back.`
+        : `${who} is offline. This workflow shows again when it's back.`;
     case "older":
-      return `${who} needs a newer AgentOS to open its workflows here.`;
+      return `Update AgentOS on ${on} to open its workflows here.`;
     case "refused":
       return `${who} couldn't confirm it's you. Reload the page to try again.`;
     case "error":
-      return `Couldn't read this workflow on ${who}.`;
+      return shown
+        ? `Couldn't read this workflow on ${on} just now. This updates again when it can be read.`
+        : `Couldn't read this workflow on ${on}. Try again in a moment.`;
   }
+}
+
+/**
+ * A machine's workflow that can't be read now, as last read: it no longer
+ * claims to be going on. A live run's "Running: ..." becomes "Last seen
+ * running: ...", so the page never shows a run as live that it can't see
+ */
+export function lastSeenWhere(where: string, live: boolean): string {
+  if (!live) return where;
+  return /^(Running|Waiting|Queued)\b/.test(where)
+    ? `Last seen ${where[0].toLowerCase()}${where.slice(1)}`
+    : `Last seen: ${where}`;
 }
 
 /**

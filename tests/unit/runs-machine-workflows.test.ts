@@ -14,6 +14,7 @@ import {
   checkMachineWorkflowPage,
   clipDetailForHub,
   machineNote,
+  lastSeenWhere,
   machinePageNote,
   machineRunId,
   mergeRuns,
@@ -374,7 +375,7 @@ test("how a machine answered, and the one line for each", () => {
   );
   assert.equal(
     machineNote("older", "Mac Studio"),
-    "Mac Studio needs a newer AgentOS to show its workflows here."
+    "Update AgentOS on Mac Studio to see its workflows here."
   );
   assert.equal(
     machineNote("refused", "Mac Studio"),
@@ -382,7 +383,7 @@ test("how a machine answered, and the one line for each", () => {
   );
   assert.equal(
     machineNote("error", "Mac Studio"),
-    "Couldn't read the workflows on Mac Studio."
+    "Couldn't read the workflows on Mac Studio. The list tries again in a moment."
   );
   assert.equal(
     machineNote("offline", "  "),
@@ -394,10 +395,29 @@ test("how a machine answered, and the one line for each", () => {
   );
   assert.equal(
     machinePageNote("older", "Mac Studio"),
-    "Mac Studio needs a newer AgentOS to open its workflows here."
+    "Update AgentOS on Mac Studio to open its workflows here."
+  );
+  assert.equal(
+    machineNote("older", " "),
+    "Update AgentOS on the linked machine to see its workflows here."
+  );
+  // The workflow as last read still on screen: it says it will update
+  assert.equal(
+    machinePageNote("offline", "Mac Studio", true),
+    "Mac Studio is offline. This updates again when it's back."
+  );
+  assert.equal(
+    machinePageNote("error", "Mac Studio", true),
+    "Couldn't read this workflow on Mac Studio just now. This updates again when it can be read."
   );
   for (const s of ["offline", "older", "refused", "error"] as const) {
-    assert.ok(!/—/.test(machineNote(s, "X") + machinePageNote(s, "X")));
+    assert.ok(
+      !/—/.test(
+        machineNote(s, "X") +
+          machinePageNote(s, "X") +
+          machinePageNote(s, "X", true)
+      )
+    );
   }
 });
 
@@ -475,4 +495,14 @@ test("an answer within the cap is read whole, as text", async () => {
   assert.equal(await readCapped(new Response(text), 1000), text);
   assert.equal(await readCapped(new Response(null), 1000), "");
   assert.equal(await readCapped(new Response("x".repeat(1001)), 1000), null);
+});
+
+test("a live workflow that can't be read now no longer reads as live", () => {
+  assert.equal(
+    lastSeenWhere("Running: Build, 1 of 3 phases done", true),
+    "Last seen running: Build, 1 of 3 phases done"
+  );
+  assert.equal(lastSeenWhere("Running", true), "Last seen running");
+  assert.equal(lastSeenWhere("Build", true), "Last seen: Build");
+  assert.equal(lastSeenWhere("Failed at Build", false), "Failed at Build");
 });

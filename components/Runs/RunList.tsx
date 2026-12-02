@@ -352,7 +352,7 @@ export function RunList({
         <p
           key={n.machineId}
           data-machine-note={n.machineId}
-          className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] flex-none text-[13px] [overflow-wrap:anywhere]"
+          className="text-muted-foreground nx-desk:px-2.5 nx-desk:text-[length:var(--nx-fs-sm)] flex-none px-1 text-[13px] [overflow-wrap:anywhere]"
         >
           {n.text}
         </p>

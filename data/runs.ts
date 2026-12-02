@@ -228,7 +228,9 @@ export class RunPageError extends Error {
     message: string,
     readonly status: number,
     /** The message is plain words for the page to show as they are */
-    readonly plain = false
+    readonly plain = false,
+    /** Plain words for when the run as last read is still on screen */
+    readonly stale: string | null = null
   ) {
     super(message);
   }
@@ -313,8 +315,14 @@ async function readMachineRunPage(
   if (!machine || machine.status !== "approved")
     throw new RunPageError("This run is no longer listed.", 404, true);
   const m = { id: machine.id, name: machine.name };
-  if (machine.presence !== "online")
-    throw new RunPageError(machinePageNote("offline", m.name), 503, true);
+  const unreadable = (state: Exclude<MachineReadState, "ok">) =>
+    new RunPageError(
+      machinePageNote(state, m.name),
+      503,
+      true,
+      machinePageNote(state, m.name, true)
+    );
+  if (machine.presence !== "online") throw unreadable("offline");
   const answer = await askMachine(m.id, {
     op: "page",
     sessionId: ref.sessionId,
@@ -326,11 +334,10 @@ async function readMachineRunPage(
       (answer.body as { error?: unknown } | null)?.error === "No such run"
     )
       throw new RunPageError("This run is no longer listed.", 404, true);
-    throw new RunPageError(machinePageNote(answer.state, m.name), 503, true);
+    throw unreadable(answer.state);
   }
   const page = checkMachineWorkflowPage(answer.body, ref, m, Date.now());
-  if (!page)
-    throw new RunPageError(machinePageNote("error", m.name), 503, true);
+  if (!page) throw unreadable("error");
   return page;
 }
 
@@ -361,7 +368,14 @@ export function useMachineWorkflows(
     on &&
     (!query.sources || query.sources.includes("workflow")) &&
     (!query.machine || query.machine.startsWith("m_"));
-  const { data: list } = useMachines(wants ? 15_000 : undefined);
+  const { data: list } = useMachines();
+  // Presence is kept fresh only while there is a machine to ask: with none
+  // linked, the list asks nothing more than it did before
+  useMachines(
+    wants && list?.enabled && list.machines.some((m) => m.status === "approved")
+      ? 15_000
+      : undefined
+  );
   const machines = useMemo(
     () =>
       wants && list?.enabled
