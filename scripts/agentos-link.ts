@@ -15,12 +15,8 @@ import { execFileSync, spawn } from "child_process";
 import fs from "fs";
 import os from "os";
 import { decodeInvite } from "../lib/link/hub-config";
-import {
-  clearHubPin,
-  hubPinPath,
-  hubRefusalText,
-  writeHubPin,
-} from "../lib/link/hub-pin";
+import { clearHubPin, hubPinPath, writeHubPin } from "../lib/link/hub-pin";
+import { describeLink, waitStep } from "../lib/link/link-status";
 import { matchCode } from "../lib/link/keys";
 import {
   keyAccount,
@@ -112,46 +108,18 @@ function readState(): LinkStatusFile | null {
   }
 }
 
-function describe(file: LinkStatusFile | null): string {
-  if (!file) return "Not connected yet";
-  const { state } = file;
-  switch (state.status) {
-    case "linked":
-      return `Linked to ${new URL(file.hubUrl).host}${file.updateTo ? " (updating to match it)" : ""}`;
-    case "pending":
-      return `Waiting for you to approve this machine in AgentOS (Settings, Machines). Code: ${state.code}`;
-    case "signin":
-      return "Sign-in needed: run  agent-os link signin";
-    case "refused":
-      if (state.reason === "removed") {
-        return "This machine was removed in AgentOS. Add it again from Settings, Machines.";
-      }
-      return (
-        hubRefusalText(state.reason) ??
-        `AgentOS turned this machine away: ${state.reason}`
-      );
-    case "offline":
-      return state.reason === "paused"
-        ? "Off: run  agent-os link on"
-        : "Can't reach AgentOS right now; trying again";
-    default:
-      return "Connecting";
-  }
-}
-
 async function wait(): Promise<void> {
-  const until = Date.now() + 15 * 60_000;
+  const since = Date.now();
+  const until = since + 15 * 60_000;
   let last = "";
   while (Date.now() < until) {
-    const file = readState();
-    const line = describe(file);
+    const { line, done } = waitStep(readState(), since);
     if (line !== last) {
       say(line);
       last = line;
     }
-    const status = file?.state.status;
-    if (status === "linked") return;
-    if (status === "refused" || status === "signin") process.exit(2);
+    if (done === "linked") return;
+    if (done === "failed") process.exit(2);
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   fail(
@@ -178,7 +146,7 @@ const run: Record<string, () => Promise<void> | void> = {
   setup: () => setup(argument),
   signin: signIn,
   wait,
-  status: () => say(describe(readState())),
+  status: () => say(describeLink(readState())),
   forget,
 };
 Promise.resolve(
