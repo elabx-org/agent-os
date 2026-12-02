@@ -18,6 +18,7 @@ import {
   sealSocket,
   type Seal,
 } from "./seal";
+import { CAP_SIM, type SimWord } from "./sim-word";
 import {
   isPublicKey,
   matchCode,
@@ -144,6 +145,8 @@ export interface HubDeps {
    * a settle window and a soak from now
    */
   hubKey?(): (MachineKey & { startedAt?: number; settledAt?: number }) | null;
+  /** The simulator's word for this machine (lib/sim/hub-word.ts) */
+  simFor?(machine: MachineRow): SimWord | null;
 }
 
 interface PendingResponse {
@@ -364,8 +367,16 @@ export class LinkHub {
       allowed: machine.agents === 1,
       raw: machine.agents === 1 && machine.agents_raw === 1,
       commands: machine.agents === 1 && machine.commands === 1,
+      ...(tunnel.sealed && tunnel.caps.has(CAP_SIM) && this.deps.simFor
+        ? { sim: this.deps.simFor(machine) }
+        : {}),
     };
     tunnel.ws.send(JSON.stringify(frame));
+  }
+
+  /** The same for every connected machine (Labs' iOS Simulator changed) */
+  tellAgentsAll(): void {
+    for (const id of this.tunnels.keys()) this.tellAgents(id);
   }
 
   /** What a machine may ask of this hub: its two switches and the names */
@@ -563,6 +574,9 @@ export class LinkHub {
         caps: [CAP_UP, CAP_TAKE, CAP_AGENT_LIST, CAP_HELD, CAP_COMMANDS],
         ...(t.caps.has(CAP_UP) ? { up: this.upAllowed(machine) } : {}),
         ...identity(),
+        ...(t.sealed && t.caps.has(CAP_SIM) && this.deps.simFor
+          ? { sim: this.deps.simFor(machine) }
+          : {}),
       });
       // Before anything else on this connection: a take-over still under
       // way stops if it can, then the machine learns what to pause

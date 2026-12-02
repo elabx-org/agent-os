@@ -27,6 +27,7 @@ import {
   sealSocket,
   type Seal,
 } from "./seal";
+import { CAP_SIM, parseSimWord, sameSimWord, type SimWord } from "./sim-word";
 import {
   BIN_BODY,
   BIN_UP,
@@ -147,6 +148,11 @@ export interface LinkClientOptions {
    * resolves to goes back as taken-ack (lib/backup/machine.ts pauseTaken)
    */
   onTaken?: (sessions: TakenSession[]) => Promise<TakenResult[]>;
+  /**
+   * The proven hub's word on the simulator here changed (lib/sim): null
+   * when there is none (an older or unproven hub, or the link dropped)
+   */
+  onSimWord?: (word: SimWord | null) => void;
   /**
    * The hub key this machine pinned (lib/link/hub-pin.ts), read at each
    * connection. Absent: never pinned, never pins.
@@ -307,6 +313,11 @@ export class LinkClient {
   agents: boolean | null = null;
   /** And whether they may also open a terminal and reach its files */
   agentsRaw = false;
+  /**
+   * The simulator here (lib/sim): only what a hub that proved its identity
+   * on this sealed link and named CAP_SIM said; null whenever unsure
+   */
+  sim: SimWord | null = null;
   /**
    * And whether its chats may run commands here without asking (lib/commands):
    * only from a hub that proved its identity on this sealed link and named
@@ -722,6 +733,8 @@ export class LinkClient {
       if (!hubChecked && frame.t !== "refused") return;
       switch (frame.t) {
         case "agents":
+          // The owner's own use: not tied to the agents switch
+          this.setSim(frame.sim, !!seal);
           this.agents = frame.allowed === true;
           // An older hub never says: no
           this.agentsRaw = frame.allowed === true && frame.raw === true;
@@ -751,6 +764,10 @@ export class LinkClient {
             frame.status === "approved" && Array.isArray(frame.caps)
               ? frame.caps.filter((c) => typeof c === "string")
               : []
+          );
+          this.setSim(
+            frame.status === "approved" ? frame.sim : undefined,
+            !!seal
           );
           this.setCommands(
             frame.status === "approved" &&
@@ -815,6 +832,7 @@ export class LinkClient {
       if (this.ws === ws) this.ws = null;
       this.agents = null;
       this.agentsRaw = false;
+      this.setSim(undefined, false);
       // Runs going on here carry on: only the hub's own word stops them
       this.commands = false;
       this.hubCaps = new Set();
@@ -869,6 +887,22 @@ export class LinkClient {
       } catch (error) {
         console.error("[link] stopping command runs:", error);
       }
+    }
+  }
+  /**
+   * The hub's word on the simulator here (lib/sim). Taken only on a sealed
+   * link from a hub that proved its identity and named CAP_SIM; anything
+   * else is no word at all, and forwarded simulator calls are refused
+   */
+  private setSim(raw: unknown, sealed: boolean): void {
+    const able = sealed && this.hubProven && this.hubCaps.has(CAP_SIM);
+    const next = able ? parseSimWord(raw) : null;
+    if (sameSimWord(next, this.sim)) return;
+    this.sim = next;
+    try {
+      this.options.onSimWord?.(next);
+    } catch (error) {
+      console.error("[link] the simulator word:", error);
     }
   }
 
