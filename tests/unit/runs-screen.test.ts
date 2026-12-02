@@ -15,6 +15,7 @@ import {
   footActions,
   isRunLink,
   panelTabs,
+  reportedText,
   stepLabel,
   stepMeta,
 } from "../../lib/runs/screen";
@@ -319,4 +320,15 @@ test("run links: each kind's own pattern, nothing else", () => {
     "command:cmd_0123456789ab\n",
   ])
     assert.equal(isRunLink(bad), false, String(bad));
+});
+
+test("reportedText: the reported text, unless a sentence says the same", () => {
+  const text = {
+    label: "What the job reported",
+    body: "Mac Studio never got this job.\n",
+  };
+  assert.equal(reportedText(["Mac Studio never got this job."], text), null);
+  assert.equal(reportedText(["It failed."], text), text);
+  assert.equal(reportedText([], { label: "x", body: "  " }), null);
+  assert.equal(reportedText(["a"], null), null);
 });

@@ -22,11 +22,11 @@ const untilText = (at: number) =>
     month: "short",
   });
 
-function fileMeta(item: KeptFileView, machine: string): string {
+/** Its size, and where it is while it is still kept */
+function fileMeta(item: KeptFileView, machine: string, kept: boolean): string {
   const size = sizeText(item.size);
-  return item.kind === "folder"
-    ? `Folder, packed as ${item.name} · ${size}`
-    : `${size} · on ${machine}`;
+  if (item.kind === "folder") return `Folder, packed as ${item.name} · ${size}`;
+  return kept ? `${size} · on ${machine}` : size;
 }
 
 /**
@@ -139,7 +139,10 @@ export function KeptFiles({
             return (
               <li
                 key={`f${item.n}`}
-                className="bg-nx-b1 border-border flex min-w-0 flex-col gap-2 rounded-[10px] border px-3 py-2.5 min-[520px]:flex-row min-[520px]:items-center"
+                className={cn(
+                  "bg-nx-b1 border-border flex min-w-0 flex-col gap-2 rounded-[10px] border px-3 py-2.5 min-[520px]:flex-row min-[520px]:items-center",
+                  !usable && kept.state !== "pending" && "opacity-70"
+                )}
               >
                 <div className="flex min-w-0 flex-1 items-start gap-2.5">
                   <Icon
@@ -151,7 +154,7 @@ export function KeptFiles({
                       {item.path}
                     </span>
                     <span className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[13px]">
-                      {fileMeta(item, m)}
+                      {fileMeta(item, m, usable)}
                     </span>
                     {item.changed && (
                       <span className="text-nx-warn nx-desk:text-[length:var(--nx-fs-sm)] text-[13px]">

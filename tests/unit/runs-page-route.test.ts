@@ -199,6 +199,7 @@ interface Page {
   usual: { ms: number; n: number } | null;
   session: { id: string; exists: boolean } | null;
   logKind: string | null;
+  jobChat?: { machineId: string; sessionId: string } | null;
   kept: { state: string } | null;
   error?: string;
 }

@@ -6,6 +6,7 @@ import { HUB_TARGET } from "@/lib/machine-marker";
 import { failureDraft } from "@/lib/runs/draft";
 import type { RunPageData } from "@/lib/runs/page";
 import { draftInput, failureChoice } from "@/lib/runs/screen";
+import { setSessionView } from "@/lib/session-views";
 import { putRunDraft } from "@/stores/runDraft";
 
 export type SendFailure =
@@ -44,6 +45,9 @@ export function sendFailure({
     kind: "send",
     send: () => {
       putRunDraft(session.id, failureDraft(input));
+      // The message box is in a Claude chat's chat view, not its terminal
+      if ((session.agent_type || "claude") === "claude")
+        setSessionView(session.id, "chat");
       openChat(session);
       toast.success(
         "The failure is in the chat's message box. Read it, then press send."

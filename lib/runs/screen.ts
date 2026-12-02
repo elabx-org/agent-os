@@ -160,3 +160,18 @@ const RUN_LINK =
 
 export const isRunLink = (id: string | null | undefined): id is string =>
   typeof id === "string" && id.length <= 300 && RUN_LINK.test(id);
+
+/**
+ * The text a step reported, unless a sentence above it already says the
+ * same thing (a job that failed before it ran reports its own error)
+ */
+export function reportedText(
+  sentences: string[],
+  text: { label: string; body: string } | null | undefined
+): { label: string; body: string } | null {
+  if (!text) return null;
+  const body = text.body.trim().replace(/\s+/g, " ");
+  if (!body) return null;
+  const same = sentences.some((s) => s.trim().replace(/\s+/g, " ") === body);
+  return same ? null : text;
+}

@@ -131,7 +131,7 @@ export function StepPanel({
     <section aria-label="Step" className="flex min-w-0 flex-col gap-3">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
         {step && (
-          <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div className="flex min-w-[min(100%,16rem)] flex-1 items-center gap-2">
             <StepIcon state={step.state} />
             <h2
               className="nx-desk:text-[length:var(--nx-fs)] min-w-0 truncate text-[16px] font-semibold"

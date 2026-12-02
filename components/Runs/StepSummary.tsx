@@ -5,7 +5,7 @@ import { commandSentence } from "@/lib/commands/screen-text";
 import { isLive } from "@/lib/runs/format";
 import { usualText } from "@/lib/runs/history";
 import type { RunPageData } from "@/lib/runs/page";
-import { agentEndText } from "@/lib/runs/screen";
+import { agentEndText, reportedText } from "@/lib/runs/screen";
 import type { RunStep } from "@/lib/runs/steps";
 import type { RunSummary, SummaryQuote } from "@/lib/runs/summary";
 import { cn } from "@/lib/utils";
@@ -29,6 +29,7 @@ function Said({
   sentences: string[];
   text?: { label: string; body: string } | null;
 }) {
+  const shown = reportedText(sentences, text);
   return (
     <>
       {sentences.map((s, i) => (
@@ -36,9 +37,9 @@ function Said({
           {s}
         </p>
       ))}
-      {text && (
+      {shown && (
         <div className="flex min-w-0 flex-col gap-1">
-          <span className={LABEL}>{text.label}</span>
+          <span className={LABEL}>{shown.label}</span>
           {/* Text it reported: shown as text, never followed */}
           <p
             className={cn(
@@ -46,7 +47,7 @@ function Said({
               SMALL
             )}
           >
-            {text.body}
+            {shown.body}
           </p>
         </div>
       )}
