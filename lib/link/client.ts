@@ -9,7 +9,8 @@ import http from "http";
 import { Readable } from "stream";
 import { WebSocket, type RawData } from "ws";
 import { CreditSender } from "./flow";
-import { signProof, type MachineKey } from "./keys";
+import { checkHub, type HubPin } from "./hub-pin";
+import { newNonce, signProof, type MachineKey } from "./keys";
 import {
   BIN_BODY,
   BIN_UP,
@@ -88,7 +89,10 @@ export type LinkState =
   /** Key accepted; the user hasn't approved this machine yet */
   | { status: "pending"; code: string }
   | { status: "linked"; machineId: string; hubSha: string | null }
-  /** The hub said no (not linked, removed, bad signature) */
+  /**
+   * The hub said no (not linked, removed, bad signature), or this machine
+   * refused the hub (lib/link/hub-pin.ts: hub_unrecognised, ...)
+   */
   | { status: "refused"; reason: string }
   /** The sign-in in front of the hub turned the connection away */
   | { status: "signin"; httpStatus: number }
@@ -121,6 +125,13 @@ export interface LinkClientOptions {
    * resolves to goes back as taken-ack (lib/backup/machine.ts pauseTaken)
    */
   onTaken?: (sessions: TakenSession[]) => Promise<TakenResult[]>;
+  /**
+   * The hub key this machine pinned (lib/link/hub-pin.ts), read at each
+   * connection. Absent: never pinned, never pins.
+   */
+  hubPin?: () => HubPin;
+  /** Pin this key: a hub proved it, and nothing was pinned. May throw. */
+  onHubKey?: (publicKey: string) => void;
 }
 
 const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000];
@@ -186,6 +197,8 @@ export class LinkClient {
   upAllowed: UpAllowed | null = null;
   /** The hub's "taken" list has come on this connection: copies may start */
   takenSeen = false;
+  /** The hub proved a key on this connection (false from an older hub) */
+  hubProven = false;
   private ups = new Map<number, UpCall>();
   private upNext = 1;
 
@@ -400,6 +413,12 @@ export class LinkClient {
     });
     this.ws = ws;
     let refused: string | null = null;
+    /** This machine refused the hub (lib/link/hub-pin.ts) */
+    let distrusted: string | null = null;
+    /** Nothing from the hub is acted on until its challenge passed */
+    let hubChecked = false;
+    const hubNonce = newNonce();
+    this.hubProven = false;
 
     const send = (frame: MachineFrame) => {
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(frame));
@@ -417,6 +436,7 @@ export class LinkClient {
         hubHost: this.hub.host,
         code: this.options.code,
         caps: [CAP_UP, CAP_TAKE, CAP_PEER, CAP_JOBS],
+        hubNonce,
       });
     });
 
@@ -427,20 +447,63 @@ export class LinkClient {
       ws.terminate();
     });
 
+    /** Whether to answer the hub that sent this challenge */
+    const challenge = (frame: Extract<HubFrame, { t: "challenge" }>) => {
+      let pin: HubPin;
+      try {
+        pin = this.options.hubPin?.() ?? { status: "none" };
+      } catch (error) {
+        pin = { status: "unreadable", error: (error as Error).message };
+      }
+      const check = checkHub({
+        pin,
+        challenge: frame,
+        hubHost: this.hub.host,
+        machineNonce: hubNonce,
+        machineKey: this.options.key.publicKey,
+      });
+      if (!check.ok) {
+        // Not a word back, and nothing it sends is acted on
+        distrusted = check.reason;
+        ws.terminate();
+        return;
+      }
+      if (check.pinNow) {
+        try {
+          this.options.onHubKey?.(check.pinNow);
+        } catch (error) {
+          // Still the link it was before: pinning is tried again next time
+          console.error(
+            "[link] couldn't remember the hub's identity; trying again on the next connection:",
+            (error as Error).message
+          );
+        }
+      }
+      hubChecked = true;
+      this.hubProven = check.proven;
+      send({
+        t: "proof",
+        sig: signProof(
+          this.options.key.privateKey,
+          proofText(this.hub.host, String(frame.nonce))
+        ),
+      });
+    };
+
     ws.on("message", (data, isBinary) => {
       this.heard();
-      if (isBinary) return this.fromHubBinary(bytes(data));
+      if (distrusted !== null) return;
+      if (isBinary) {
+        return hubChecked ? this.fromHubBinary(bytes(data)) : undefined;
+      }
       const frame = parseFrame<HubFrame>(text(data));
       if (!frame) return;
+      // Before the challenge only a refusal counts; one challenge per link
+      if (frame.t === "challenge") {
+        return hubChecked ? undefined : challenge(frame);
+      }
+      if (!hubChecked && frame.t !== "refused") return;
       switch (frame.t) {
-        case "challenge":
-          return send({
-            t: "proof",
-            sig: signProof(
-              this.options.key.privateKey,
-              proofText(this.hub.host, frame.nonce)
-            ),
-          });
         case "agents":
           this.agents = frame.allowed === true;
           return;
@@ -511,9 +574,15 @@ export class LinkClient {
       this.agents = null;
       this.hubCaps = new Set();
       this.takenSeen = false;
+      this.hubProven = false;
       this.dropAll();
       if (this.upAllowed) this.setUpAllowed(null);
       if (this.stopped) return;
+      if (distrusted !== null) {
+        // Loud, and tried again slowly: the real hub may be back next time
+        this.setState({ status: "refused", reason: distrusted });
+        return this.again(true);
+      }
       if (code === 4403) {
         // Removed on the hub: stop for good until it's added again
         this.stopped = true;

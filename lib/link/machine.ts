@@ -25,6 +25,7 @@ import {
   type TakenSession,
   type UpAllowed,
 } from "./protocol";
+import { hubRefusalText, readHubPin, writeHubPin } from "./hub-pin";
 import { generateMachineKey, isPublicKey, type MachineKey } from "./keys";
 import { home, readSecret, writeSecret } from "./secrets";
 import { ownSha } from "./server";
@@ -330,6 +331,14 @@ export function startMachineLink(localPort: number): LinkClient | null {
     userCookie: () => `${USER_PROOF_COOKIE}=${userSecret()}`,
     linkProof,
     onTaken,
+    // The hub's identity: checked before anything it asks is answered
+    hubPin: () => readHubPin(config.hubUrl),
+    onHubKey: (publicKey) => {
+      writeHubPin(config.hubUrl, publicKey, "first-use");
+      console.log(
+        "[link] remembered the hub's identity: from now on this machine only answers that hub"
+      );
+    },
     onUpAllowed: (up) => {
       writeState(config, client.state, upState(client));
       if (up) {
@@ -363,9 +372,17 @@ export function startMachineLink(localPort: number): LinkClient | null {
           .then((m) => m.onHubBack())
           .catch((error) => console.error("[link] hub back:", error));
       }
-      console.log(
-        `[link] ${state.status}${"reason" in state ? `: ${state.reason}` : ""}${state.status === "pending" ? ` (code ${state.code})` : ""}`
-      );
+      const refusal =
+        state.status === "refused" ? hubRefusalText(state.reason) : null;
+      if (refusal) {
+        console.error(
+          `[link] refused the hub at ${new URL(config.hubUrl).host}: ${refusal}`
+        );
+      } else {
+        console.log(
+          `[link] ${state.status}${"reason" in state ? `: ${state.reason}` : ""}${state.status === "pending" ? ` (code ${state.code})` : ""}`
+        );
+      }
       if (state.status === "linked" && state.hubSha) {
         const mine = ownSha();
         if (mine && mine !== state.hubSha) matchHub(state.hubSha);

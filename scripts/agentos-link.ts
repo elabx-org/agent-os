@@ -7,13 +7,20 @@
  *   signin           sign in again (the stored sign-in ran out)
  *   wait             show where the link stands until it's approved
  *   status           one line: where the link stands
- *   forget           remove the key, the sign-in and the link settings
+ *   forget           remove the key, the sign-in, the hub's pinned identity
+ *                    and the link settings
  */
 
 import { execFileSync, spawn } from "child_process";
 import fs from "fs";
 import os from "os";
 import { decodeInvite } from "../lib/link/hub-config";
+import {
+  clearHubPin,
+  hubPinPath,
+  hubRefusalText,
+  writeHubPin,
+} from "../lib/link/hub-pin";
 import { matchCode } from "../lib/link/keys";
 import {
   keyAccount,
@@ -74,6 +81,10 @@ async function setup(invite: string | undefined): Promise<void> {
       "That command is incomplete or out of date. Copy a fresh one from AgentOS: Settings, Machines, Add a Mac."
     );
   }
+  // Linking is how the owner says which hub to trust: it replaces any pin.
+  // First, so a pin that can't be saved leaves the old link as it was
+  if (decoded.hubKey) writeHubPin(decoded.hubUrl, decoded.hubKey, "invite");
+  else clearHubPin();
   writeLinkConfig({
     hubUrl: decoded.hubUrl,
     name: machineName(),
@@ -83,6 +94,11 @@ async function setup(invite: string | undefined): Promise<void> {
   const key = loadOrCreateKey(decoded.hubUrl);
   say(`Linking "${machineName()}" to ${new URL(decoded.hubUrl).host}`);
   say(`This machine's code: ${matchCode(key.publicKey)}`);
+  say(
+    decoded.hubKey
+      ? "This machine will only answer that AgentOS (its identity came with the command)."
+      : "This machine will remember that AgentOS's identity the first time it connects."
+  );
   await signIn();
 }
 
@@ -107,9 +123,13 @@ function describe(file: LinkStatusFile | null): string {
     case "signin":
       return "Sign-in needed: run  agent-os link signin";
     case "refused":
-      return state.reason === "removed"
-        ? "This machine was removed in AgentOS. Add it again from Settings, Machines."
-        : `AgentOS turned this machine away: ${state.reason}`;
+      if (state.reason === "removed") {
+        return "This machine was removed in AgentOS. Add it again from Settings, Machines.";
+      }
+      return (
+        hubRefusalText(state.reason) ??
+        `AgentOS turned this machine away: ${state.reason}`
+      );
     case "offline":
       return state.reason === "paused"
         ? "Off: run  agent-os link on"
@@ -145,10 +165,12 @@ function forget(): void {
     deleteSecret(keyAccount(config.hubUrl));
     forgetSignIn(config.hubUrl);
   }
-  for (const file of [linkConfigPath(), linkStatePath()]) {
+  for (const file of [linkConfigPath(), linkStatePath(), hubPinPath()]) {
     fs.rmSync(file, { force: true });
   }
-  say("This machine's key, sign-in and link settings are removed.");
+  say(
+    "This machine's key, sign-in, the hub's identity and link settings are removed."
+  );
 }
 
 const [command, argument] = process.argv.slice(2);
