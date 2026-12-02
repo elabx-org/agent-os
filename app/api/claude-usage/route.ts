@@ -6,5 +6,9 @@ import { getClaudeUsage } from "@/lib/claude-usage";
 export async function GET() {
   const result = await getClaudeUsage();
   if ("data" in result) return NextResponse.json(result.data);
-  return NextResponse.json({ error: result.error }, { status: result.status });
+  // signIn: "waiting" lets the UI say Claude Code has to renew its sign-in
+  return NextResponse.json(
+    { error: result.error, signIn: result.signIn },
+    { status: result.status }
+  );
 }
