@@ -283,6 +283,21 @@ test("a crash rejects what is waiting and is classed as a crash", async () => {
   assert.equal(exit.signal, "SIGKILL");
 });
 
+test("status callers share the one request in flight", async () => {
+  const h = await start("noread");
+  const a = h.status();
+  const b = h.status();
+  assert.equal(a, b);
+  a.catch(() => {});
+  const exit = await h.stop(100);
+  assert.equal(exit.kind, "normal");
+  await assert.rejects(a, /stopped/);
+  // A new call after the first one settled asks again.
+  const again = h.status();
+  again.catch(() => {});
+  assert.notEqual(again, a);
+});
+
 test("unreadable output ends the helper", async () => {
   const h = await start("garbage");
   const exit = await h.waitExit();
@@ -298,7 +313,7 @@ test("a helper that stops reading: moves coalesce, other messages queue up to a 
   assert.deepEqual(inputErrors, []);
   const results = await Promise.allSettled(
     Array.from({ length: 300 }, () =>
-      h.status().catch((e: unknown) => {
+      h.button("home").catch((e: unknown) => {
         throw e;
       })
     ).map((p) =>

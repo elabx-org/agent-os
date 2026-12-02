@@ -182,8 +182,16 @@ static void sample(void) {
 }
 
 // Runs on gCtlQ. The capture fields are added on gCapQ, which sends the
-// reply: gCtlQ never waits for gCapQ.
+// reply: gCtlQ never waits for gCapQ. One STATUS is answered at a time; one
+// that arrives meanwhile gets a small busy error, so a flood of them costs a
+// few bytes each instead of a dictionary and a block waiting on gCapQ.
+static _Atomic bool gStatusBusy;
+
 static void send_status(uint32_t id) {
+  if (atomic_exchange(&gStatusBusy, true)) {
+    out_error(id, SIM_E_BUSY, SIM_T_STATUS, "a status request is already being answered");
+    return;
+  }
   NSMutableDictionary *d = [NSMutableDictionary dictionary];
   double now = mono_ms(), cpu = cpu_ms(), bytes = (double)out_bytes_written();
   int oldest = gSampleN < SAMPLES ? 0 : gSampleI;
@@ -193,7 +201,10 @@ static void send_status(uint32_t id) {
   d[@"input"] = input_stats();
   d[@"bytesPerSecond"] = @(span > 0 ? (uint64_t)((bytes - gBytes[oldest]) * 1000.0 / span) : 0);
   d[@"cpuPercent"] = @(span > 0 ? round((cpu - gCpuMs[oldest]) / span * 1000.0) / 10.0 : 0);
-  cap_status(d, ^{ out_json(SIM_T_STATUS_OUT, id, d); });
+  cap_status(d, ^{
+    out_json(SIM_T_STATUS_OUT, id, d);
+    atomic_store(&gStatusBusy, false);
+  });
 }
 
 // ---------- the device poll (its own queue, results on gCtlQ) ----------

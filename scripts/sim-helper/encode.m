@@ -224,7 +224,9 @@ static void vt_out(void *ref, void *frameRef, OSStatus st, VTEncodeInfoFlags fla
       bool ok = true;
       for (size_t off = 0; off < len;) {
         if (len - off < 4) { ok = false; break; }
-        uint32_t nl = CFSwapInt32BigToHost(*(uint32_t *)(p + off));
+        uint32_t be;
+        memcpy(&be, p + off, 4);  // lengths sit at any offset: never read through a uint32_t pointer
+        uint32_t nl = CFSwapInt32BigToHost(be);
         if (nl == 0 || nl > len - off - 4) { ok = false; break; }
         [m appendBytes:sc length:4];
         [m appendBytes:p + off + 4 length:nl];

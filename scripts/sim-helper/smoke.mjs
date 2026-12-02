@@ -1218,6 +1218,82 @@ async function scenarioConfigFlood() {
   });
 }
 
+// 200,000 STATUS requests in one write. One is answered at a time and the
+// rest get a small busy error, so memory stays flat. Then the same flood with
+// nobody reading the output: the helper ends itself well before the queue can
+// grow without bound.
+async function scenarioStatusFlood() {
+  await openPage("/touch", 3000);
+  const N = 200000;
+  const flood = () => {
+    const parts = [];
+    for (let i = 0; i < N; i++) parts.push(W.encodeStatus(10 + i));
+    return Buffer.concat(parts);
+  };
+  const r = new Raw(helperArgs());
+  r.autoAck = true;
+  await r.wait((f) => f.type === W.SIM_T_HELLO);
+  r.send(W.encodeConfig(1, HALF));
+  await sleep(500);
+  const rss0 = await rss(r.p.pid);
+  const t0 = Date.now();
+  r.send(flood());
+  let peak = rss0;
+  const answered = () =>
+    r.frames.filter(
+      (f) =>
+        f.id >= 10 &&
+        (f.type === W.SIM_T_STATUS_OUT || f.type === W.SIM_T_ERROR)
+    ).length;
+  for (let i = 0; i < 40 && answered() < N; i++) {
+    await sleep(250);
+    peak = Math.max(peak, await rss(r.p.pid));
+  }
+  const ms = Date.now() - t0;
+  const statuses = r.frames.filter(
+    (f) => f.id >= 10 && f.type === W.SIM_T_STATUS_OUT
+  ).length;
+  const total = answered();
+  r.send(W.encodeStatus(5));
+  const after = await r.reply(5, 5000);
+  const t1 = Date.now();
+  r.p.stdin.end();
+  const ex = await Promise.race([r.exit, sleep(10000).then(() => null)]);
+  if (!ex) r.p.kill("SIGKILL");
+  result("status-flood", {
+    sent: N,
+    answered: total,
+    statuses,
+    busyErrors: total - statuses,
+    ms,
+    rssKB: [rss0, peak],
+    rssBounded: peak - rss0 < 100000,
+    statusAfter: after ? after.type === W.SIM_T_STATUS_OUT : "no answer in 5 s",
+    eofToExitMs: ex ? ex.at - t1 : "not ended in 10 s",
+    code: ex ? ex.code : null,
+  });
+
+  const q = new Raw(helperArgs());
+  await q.wait((f) => f.type === W.SIM_T_HELLO);
+  q.p.stdout.pause();
+  const t2 = Date.now();
+  q.send(flood());
+  q.send(flood());
+  let peak2 = 0;
+  let ex2 = null;
+  for (let i = 0; i < 80 && !ex2; i++) {
+    ex2 = await Promise.race([q.exit, sleep(500).then(() => null)]);
+    if (!ex2) peak2 = Math.max(peak2, await rss(q.p.pid));
+  }
+  if (!ex2) q.p.kill("SIGKILL");
+  result("status-flood-no-reader", {
+    endedAfterMs: ex2 ? ex2.at - t2 : "not ended in 40 s",
+    code: ex2 ? ex2.code : null,
+    peakRssKB: peak2,
+    rssBounded: peak2 < 200000,
+  });
+}
+
 // KEYFRAME about 5,000 times a second on a still page at 10 fps: at most one
 // forced key frame per 500 ms, and never past the fps cap.
 async function scenarioKeyFlood() {
@@ -1406,6 +1482,7 @@ const table = {
   eof: scenarioEof,
   shutdown: scenarioShutdown,
   configflood: scenarioConfigFlood,
+  statusflood: scenarioStatusFlood,
   keyflood: scenarioKeyFlood,
   textflood: scenarioTextFlood,
   deadfinger: scenarioDeadFinger,

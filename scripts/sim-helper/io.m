@@ -95,6 +95,7 @@ static _Atomic bool gPumpScheduled;
 static dispatch_source_t gWriteSrc;
 static bool gWriteSrcOn;  // only touched on gOutQ
 static _Atomic bool gOutClosed;
+static _Atomic bool gOutOverflow;  // past the hard bound: the helper is ending
 
 static void out_pump(void);
 
@@ -161,6 +162,7 @@ void out_frame(uint8_t type, uint8_t flags, uint32_t id, const void *head, size_
     LOGE("dropped an outgoing frame of type 0x%02x: %zu bytes is over the limit", type, blenAll);
     return;
   }
+  if (atomic_load(&gOutOverflow)) return;  // ending: nothing more is queued
   OutBuf *b = malloc(sizeof(OutBuf) + SIM_HEADER + blenAll);
   if (!b) return;
   b->next = NULL;
@@ -178,8 +180,16 @@ void out_frame(uint8_t type, uint8_t flags, uint32_t id, const void *head, size_
   if (gTail) gTail->next = b;
   else gHead = b;
   gTail = b;
-  atomic_fetch_add(&gQueued, b->len);
+  size_t q = atomic_fetch_add(&gQueued, b->len) + b->len;
   os_unfair_lock_unlock(&gOutLock);
+  // The once-a-second check ends the helper when the parent stops reading.
+  // A flood of small replies can outrun that check, so the queue also has a
+  // hard bound here: the limit plus one largest frame, then end at once.
+  if (q > (size_t)SIM_OUT_STALL_BYTES + SIM_MAX_OUT_BODY && !atomic_exchange(&gOutOverflow, true)) {
+    LOGE("the parent stopped reading: %zu bytes waiting", q);
+    dispatch_async(gCtlQ, ^{ helper_exit(SIM_EXIT_INTERNAL, "parent_stalled", @"The parent stopped reading the helper's output."); });
+    return;
+  }
   if (!atomic_exchange(&gPumpScheduled, true)) dispatch_async(gOutQ, ^{ out_pump(); });
 }
 

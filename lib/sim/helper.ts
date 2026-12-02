@@ -633,8 +633,19 @@ export class SimHelper extends EventEmitter {
     );
   }
 
+  private statusAsked: Promise<HelperStatus> | null = null;
+
+  /** The helper answers one status at a time: callers share the one in flight. */
   status(): Promise<HelperStatus> {
-    return this.request<HelperStatus>((id) => encodeStatus(id), "status");
+    if (this.statusAsked) return this.statusAsked;
+    const asked = this.request<HelperStatus>(
+      (id) => encodeStatus(id),
+      "status"
+    ).finally(() => {
+      if (this.statusAsked === asked) this.statusAsked = null;
+    });
+    this.statusAsked = asked;
+    return asked;
   }
 
   /** Fire and forget: errors come back as an "inputError" event. */
