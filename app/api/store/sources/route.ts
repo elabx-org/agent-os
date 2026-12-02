@@ -4,6 +4,7 @@ import { queries } from "@/lib/db/queries";
 import type { StoreSource } from "@/lib/db/types";
 import { syncSource } from "@/lib/store-sync";
 import { runInBackground } from "@/lib/async-operations";
+import { ownerOnly } from "@/lib/owner-only";
 
 export async function GET() {
   try {
@@ -17,7 +18,12 @@ export async function GET() {
   }
 }
 
+// POST /api/store/sources - Add a repository the skill store syncs from.
+// The user's alone (Claude settings, Store): it decides where skills and
+// agents come from
 export async function POST(request: NextRequest) {
+  const refused = ownerOnly(request);
+  if (refused) return refused;
   try {
     const body = await request.json();
     const { repo, type, label, branch } = body;
@@ -54,7 +60,10 @@ export async function POST(request: NextRequest) {
   }
 }
 
+// DELETE /api/store/sources?id= - Remove one. The user's alone
 export async function DELETE(request: NextRequest) {
+  const refused = ownerOnly(request);
+  if (refused) return refused;
   const id = request.nextUrl.searchParams.get("id");
   if (!id) {
     return NextResponse.json({ error: "id required" }, { status: 400 });

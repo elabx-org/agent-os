@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { execSync } from "child_process";
+import { execFileSync } from "child_process";
 import { existsSync } from "fs";
+import { ownerOnly } from "@/lib/owner-only";
 
 function getClaudePath(): string {
   const home = process.env.HOME || "/config";
@@ -15,8 +16,11 @@ function getClaudePath(): string {
   return "claude";
 }
 
-// POST /api/plugins/marketplace - Add a marketplace
+// POST /api/plugins/marketplace - Add a marketplace. The user's alone
+// (Claude settings, Plugins): it changes what code Claude can load
 export async function POST(request: NextRequest) {
+  const refused = ownerOnly(request);
+  if (refused) return refused;
   try {
     const { repo } = await request.json();
 
@@ -33,7 +37,7 @@ export async function POST(request: NextRequest) {
     }
 
     const claude = getClaudePath();
-    execSync(`${claude} plugin marketplace add ${repo}`, {
+    execFileSync(claude, ["plugin", "marketplace", "add", repo], {
       encoding: "utf-8",
       timeout: 30000,
       env: { ...process.env, HOME: process.env.HOME || "/config" },
@@ -47,8 +51,10 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// DELETE /api/plugins/marketplace - Remove a marketplace
+// DELETE /api/plugins/marketplace - Remove a marketplace. The user's alone
 export async function DELETE(request: NextRequest) {
+  const refused = ownerOnly(request);
+  if (refused) return refused;
   try {
     const { name } = await request.json();
 
@@ -57,7 +63,8 @@ export async function DELETE(request: NextRequest) {
     }
 
     const claude = getClaudePath();
-    execSync(`${claude} plugin marketplace remove ${name}`, {
+    // No shell: the name goes to claude as one argument, as given
+    execFileSync(claude, ["plugin", "marketplace", "remove", name], {
       encoding: "utf-8",
       timeout: 15000,
       env: { ...process.env, HOME: process.env.HOME || "/config" },
