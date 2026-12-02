@@ -411,7 +411,22 @@ const RUNNERS = [xctest, tap, jest, vitest, pytest, goTest, cargo];
 
 function testsFinding(r: TestResult, passedByCode: boolean): SummaryFinding[] {
   if (passedByCode) {
-    // The exit code said it passed: the counts are only reported, not judged
+    // The exit code said it passed: the counts are only reported, not
+    // judged. Failures the output counts are said as the output's own word,
+    // beside the code, so the two disagreeing is there to see
+    const said = r.failed ?? r.failures.length;
+    if (said > 0) {
+      const what =
+        r.total !== null
+          ? `${said} of ${r.total} tests failed`
+          : `${said} failed ${said === 1 ? "test" : "tests"}`;
+      return [
+        {
+          text: `The output reports ${what}, though it ended with code 0.`,
+          quotes: [quote(r.summary)],
+        },
+      ];
+    }
     return r.total !== null
       ? [
           {

@@ -408,7 +408,25 @@ bash: line 1: foo: command not found`;
     failed(out, { state: "done", exitCode: 0, endReason: "exit" })
   )!;
   assert.equal(s.headline, "Passed in 48s.");
-  for (const f of s.findings) assert.doesNotMatch(f.text, /failed|passed/i);
+  // Nothing passed from words; failures the output counts are reported as
+  // the output's word, beside the code it ended with
+  for (const f of s.findings) assert.doesNotMatch(f.text, /passed/i);
+  assert.deepEqual(
+    s.findings.map((f) => f.text),
+    ["The output reports 2 of 3 tests failed, though it ended with code 0."]
+  );
+  assert.equal(s.shape, "tests");
+  const clean = summarizeCommand(
+    failed("Tests:       3 passed, 3 total", {
+      state: "done",
+      exitCode: 0,
+      endReason: "exit",
+    })
+  )!;
+  assert.deepEqual(
+    clean.findings.map((f) => f.text),
+    ["The output reports 3 tests."]
+  );
   assert.notEqual(s.shape, "compile");
   assert.notEqual(s.shape, "not_found");
   assert.equal(s.next, null);

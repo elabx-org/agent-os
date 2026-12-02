@@ -168,7 +168,8 @@ export function footActions<T extends { id: string; tone?: string }>(
   let pool = [...buttons].sort(
     (a, b) => (FOOT_RANK[a.id] ?? 9) - (FOOT_RANK[b.id] ?? 9)
   );
-  if (pool.length > 2 && openInMeta) pool = pool.filter((b) => b.id !== "open");
+  // The meta line has the chat: "Open the chat" stays only when it is all there is
+  if (pool.length > 1 && openInMeta) pool = pool.filter((b) => b.id !== "open");
   return pool
     .slice(0, 2)
     .sort(

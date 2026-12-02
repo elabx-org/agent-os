@@ -323,14 +323,37 @@ test("the touch bar keeps two in one row, the primary last", () => {
     footActions(live, { openInMeta: true }).map((b) => b.id),
     ["cancel", "again"]
   );
-  // Two already: both stay, the primary last
+  // Two, one of them the chat the meta line already links: it gives way
   const passed = [
     { id: "open", tone: "primary" },
     { id: "again", tone: "secondary" },
   ];
   assert.deepEqual(
     footActions(passed, { openInMeta: true }).map((b) => b.id),
+    ["again"]
+  );
+  // A failed workflow: only "Send the failure" is left, one button, one row
+  assert.deepEqual(
+    footActions(
+      [
+        { id: "open", tone: "secondary" },
+        { id: "send", tone: "primary" },
+      ],
+      { openInMeta: true }
+    ).map((b) => b.id),
+    ["send"]
+  );
+  // Without the meta link both stay, the primary last
+  assert.deepEqual(
+    footActions(passed).map((b) => b.id),
     ["again", "open"]
+  );
+  // "Open the chat" alone stays
+  assert.deepEqual(
+    footActions([{ id: "open", tone: "primary" }], { openInMeta: true }).map(
+      (b) => b.id
+    ),
+    ["open"]
   );
   // No chat to link to: never more than two all the same
   assert.equal(footActions(live).length, 2);

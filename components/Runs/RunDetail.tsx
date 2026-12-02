@@ -552,7 +552,9 @@ export function RunDetail({
   // Touch: a header that wraps, the steps, the panel, then the rest; the
   // actions in a bar at the foot (at most two, in one row; "Open the chat"
   // is the meta line's "from <chat>" then)
-  const footButtons = footActions(buttons, { openInMeta: !!openChat });
+  const footButtons = footActions(buttons, {
+    openInMeta: !!openChat && !!run.startedBy,
+  });
   const header = (
     <header className="flex min-w-0 flex-none flex-col gap-2">
       <div className="flex min-w-0 items-start gap-1">

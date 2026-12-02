@@ -224,7 +224,7 @@ export function StepGraph({
         onClick={() => onPick(step.id)}
         onKeyDown={(e) => onKey(e, step)}
         className={cn(
-          "run-node focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
+          "run-node nx-desk:text-[length:var(--nx-fs)] focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
           layout === "row" && "nx-touch:min-h-[52px] nx-touch:text-[15px]"
         )}
       >
@@ -357,24 +357,28 @@ export function StepGraph({
                           <span className="run-step-rail relative grid place-items-center">
                             <StepIcon state={step.state} />
                           </span>
-                          <span
-                            className={cn(
-                              "min-w-0 flex-1 truncate",
-                              on && "font-medium",
-                              dim(step.state) && "text-muted-foreground"
-                            )}
-                          >
-                            {step.name}
-                          </span>
-                          <span
-                            className={cn(
-                              "max-w-[50%] flex-none truncate text-[13px]",
-                              step.state === "failed"
-                                ? "text-nx-bad"
-                                : "text-muted-foreground"
-                            )}
-                          >
-                            {stepMeta(step, now)}
+                          {/* The meta sits beside the name while both fit,
+                              and goes under it in full when they don't */}
+                          <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
+                            <span
+                              className={cn(
+                                "min-w-0 flex-[1_1_9rem] truncate",
+                                on && "font-medium",
+                                dim(step.state) && "text-muted-foreground"
+                              )}
+                            >
+                              {step.name}
+                            </span>
+                            <span
+                              className={cn(
+                                "max-w-full flex-none truncate text-[13px]",
+                                step.state === "failed"
+                                  ? "text-nx-bad"
+                                  : "text-muted-foreground"
+                              )}
+                            >
+                              {stepMeta(step, now)}
+                            </span>
                           </span>
                         </button>
                       </li>
