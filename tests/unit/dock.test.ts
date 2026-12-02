@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   DOCK_DEFAULT,
   DOCK_TABS,
-  changedCount,
+  changedFiles,
   dockShown,
   dockTabs,
   parseDock,
@@ -60,14 +60,14 @@ test("dockShown: room first, then the Mac inspector or the web choice", () => {
   );
 });
 
-test("changedCount: unique paths across staged, unstaged and new", () => {
-  assert.equal(changedCount(null), 0);
+test("changedFiles: unique paths across staged, unstaged and new", () => {
+  assert.equal(changedFiles(null).length, 0);
   assert.equal(
-    changedCount({
+    changedFiles({
       staged: [{ path: "a" }],
       unstaged: [{ path: "a" }, { path: "b" }],
       untracked: [{ path: "c" }],
-    }),
+    }).length,
     3
   );
 });

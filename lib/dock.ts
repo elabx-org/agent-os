@@ -79,20 +79,13 @@ export function dockShown(i: {
   return i.room && (i.mac ? i.inspector : i.open);
 }
 
-/** How many files the Changes tab lists, from a git status */
-export function changedCount(
-  status:
-    | {
-        staged?: { path: string }[];
-        unstaged?: { path: string }[];
-        untracked?: { path: string }[];
-      }
-    | null
-    | undefined
-): number {
-  if (!status) return 0;
-  const paths = new Set<string>();
+/** The files the Changes tab lists: a path staged and unstaged counts once */
+export function changedFiles<F extends { path: string }>(
+  status: { staged?: F[]; unstaged?: F[]; untracked?: F[] } | null | undefined
+): F[] {
+  if (!status) return [];
+  const byPath = new Map<string, F>();
   for (const list of [status.staged, status.unstaged, status.untracked])
-    for (const f of list ?? []) paths.add(f.path);
-  return paths.size;
+    for (const f of list ?? []) if (!byPath.has(f.path)) byPath.set(f.path, f);
+  return [...byPath.values()];
 }

@@ -1,0 +1,67 @@
+"use client";
+
+import type { ComponentType } from "react";
+import { ChevronRight } from "lucide-react";
+import type { Session } from "@/lib/db";
+import { changedFiles, type DockTabId } from "@/lib/dock";
+import { runNav } from "@/lib/nav-actions";
+import { useGitStatus } from "@/data/git/queries";
+import { FileRow, LiveActivity } from "@/components/Session/LiveActivity";
+
+/** What the Activity tab shows: Live activity without its heading */
+function ActivityTab({ session }: { session: Session }) {
+  return (
+    <LiveActivity
+      session={session}
+      variant="rail"
+      part="activity"
+      className="flex-1"
+    />
+  );
+}
+
+/** Every file changed in the session's folder, and the way to review them */
+function ChangesTab({ session }: { session: Session }) {
+  // The same query (and shared poll) the rail and the title bar use
+  const { data } = useGitStatus(session.working_directory ?? "");
+  const files = changedFiles(data);
+  return (
+    <div
+      data-nx-page=""
+      className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-[18px] py-4"
+    >
+      {files.length === 0 ? (
+        <p className="text-muted-foreground text-[13px]">No changes yet</p>
+      ) : (
+        <>
+          {files.map((file) => (
+            <FileRow key={file.path} file={file} fullPath />
+          ))}
+          <button
+            type="button"
+            onClick={() => runNav("git")}
+            className="nx-row text-foreground mt-2 justify-between"
+          >
+            Review changes
+            <ChevronRight
+              aria-hidden
+              className="text-muted-foreground h-4 w-4"
+            />
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Each dock tab's body. Exhaustive over DockTabId, so a tab added to
+ * lib/dock.ts needs its body here (Run, Simulator, Browser, Files come later)
+ */
+export const DOCK_BODIES: Record<
+  DockTabId,
+  ComponentType<{ session: Session }>
+> = {
+  activity: ActivityTab,
+  changes: ChangesTab,
+};
