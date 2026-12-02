@@ -317,3 +317,86 @@ test("text from any source is cut to a length, a script's exit kept", () => {
     "Unit tests"
   );
 });
+
+test("a command run: its result, its chat, and its actions", async () => {
+  const { commandToRun } = await import("../../lib/runs/sources/commands");
+  const base = {
+    id: "cmd_0123456789ab",
+    machineId: "m_000000000001",
+    machineName: "Mac Studio",
+    title: "",
+    command: "npm test\nnpm run lint",
+    state: "running" as const,
+    endReason: null,
+    exitCode: null,
+    step: null,
+    error: null,
+    via: "chat" as const,
+    sessionId: "s1",
+    sessionName: "Closed layout toolbar",
+    codeFrom: {
+      kind: "session" as const,
+      id: "s1",
+      name: "Closed layout toolbar",
+    },
+    projectId: "p1",
+    code: null,
+    limitMs: 30 * 60_000,
+    createdAt: 1_000,
+    startedAt: 2_000,
+    endedAt: null,
+    ahead: 0,
+    offline: false,
+    log: { size: 10, final: false, dropped: 0, cutAt: null, gone: false },
+  };
+  const names = new Map([["p1", "agent-os"]]);
+  const going = commandToRun(base, names, HUB, 62_000);
+  assert.equal(going.id, "command:cmd_0123456789ab");
+  assert.equal(going.source, "command");
+  assert.equal(going.state, "running");
+  assert.equal(going.title, "npm test");
+  assert.equal(going.detail, "Running on Mac Studio for 1m 0s");
+  assert.equal(going.startedBy?.sessionId, "s1");
+  assert.deepEqual(going.actions.cancel, {
+    method: "DELETE",
+    path: "/api/commands/cmd_0123456789ab",
+    asUser: true,
+    hub: true,
+  });
+  assert.equal(going.actions.again, null);
+  assert.equal(going.command?.command, "npm test\nnpm run lint");
+  const failed = commandToRun(
+    {
+      ...base,
+      state: "failed",
+      endReason: "exit",
+      exitCode: 2,
+      endedAt: 32_000,
+    },
+    names,
+    HUB
+  );
+  assert.equal(failed.state, "failed");
+  assert.equal(failed.detail, "Exited with code 2 after 30s");
+  assert.equal(failed.durationMs, 30_000);
+  assert.deepEqual(failed.actions.again?.body, { again: "cmd_0123456789ab" });
+  // The user's, on this server
+  const mine = commandToRun(
+    {
+      ...base,
+      via: "user",
+      sessionId: null,
+      sessionName: null,
+      machineId: "hub",
+      state: "stopped",
+      endReason: "cancelled",
+      endedAt: 3_000,
+    },
+    names,
+    HUB
+  );
+  assert.equal(mine.startedBy, null);
+  assert.deepEqual(mine.machine, HUB);
+  assert.equal(mine.state, "cancelled");
+  assert.deepEqual(mine.actions.open, { kind: "project", projectId: "p1" });
+});

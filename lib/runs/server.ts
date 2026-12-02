@@ -12,6 +12,8 @@ import { listWorkflows } from "../claude-workflows";
 import { getDb, type Session } from "../db";
 import { here } from "../backup/peer";
 import { jobsView } from "../jobs/hub";
+import { getFlag } from "../flags";
+import { listCommands, targetsOn } from "../commands/hub";
 import { isMachineMode } from "../link/machine";
 import { machinesOn } from "../link/server";
 import { HUB_TARGET } from "../machine-marker";
@@ -29,6 +31,7 @@ import {
   sqliteTime,
 } from "./format";
 import { agentToRun } from "./sources/agents";
+import { commandToRun } from "./sources/commands";
 import { jobToRun } from "./sources/jobs";
 import { scriptToRun } from "./sources/scripts";
 import { workflowToRun } from "./sources/workflows";
@@ -105,6 +108,15 @@ function jobRuns(ctx: Context, scope: RunScope): RunView[] | "off" {
   const session = "agentSession" in scope ? scope.agentSession : undefined;
   return jobsView({ limit: 200, session }).jobs.map((job) =>
     jobToRun(job, ctx.projectNames)
+  );
+}
+
+/** Command runs (lib/commands): this server's and linked machines' */
+function commandRuns(ctx: Context, scope: RunScope): RunView[] | "off" {
+  if (isMachineMode() || !getFlag("runs")) return "off";
+  const session = "agentSession" in scope ? scope.agentSession : undefined;
+  return listCommands({ session, limit: 200 }).map((run) =>
+    commandToRun(run, ctx.projectNames, ctx.hub)
   );
 }
 
@@ -253,6 +265,7 @@ async function readSources(
   if (!agent) await take("script", () => scriptRuns(ctx));
   await take("workflow", () => workflowRuns(ctx, scope));
   if (!agent) await take("agent", () => agentRuns(ctx));
+  await take("command", () => commandRuns(ctx, scope));
   return { runs: all, sources };
 }
 
@@ -304,5 +317,8 @@ export async function listRuns(
     counts: countRuns(scoped),
     sources: { ...sources },
     here: ctx.hub.name,
+    ...(sources.command === "off" || "agentSession" in scope
+      ? {}
+      : { commands: { targetsOn: targetsOn() } }),
   };
 }

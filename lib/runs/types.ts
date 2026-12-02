@@ -5,7 +5,13 @@
  * Pure: no imports.
  */
 
-export const RUN_SOURCES = ["job", "script", "workflow", "agent"] as const;
+export const RUN_SOURCES = [
+  "job",
+  "script",
+  "workflow",
+  "agent",
+  "command",
+] as const;
 export type RunSource = (typeof RUN_SOURCES)[number];
 
 export const RUN_STATES = [
@@ -39,8 +45,29 @@ export interface RunAction {
   hub: boolean;
 }
 
+/** A command run's own facts (lib/commands), for its detail */
+export interface CommandFacts {
+  command: string;
+  exitCode: number | null;
+  /** exit | timeout | cancelled | switch_off | signal | lost | error */
+  endReason: string | null;
+  /** One plain sentence on where it is or how it ended */
+  result: string;
+  log: {
+    size: number;
+    final: boolean;
+    dropped: number;
+    cutAt: number | null;
+    /** Cleared to save space */
+    gone: boolean;
+  };
+  limitMs: number;
+  /** Whose code it got */
+  codeFrom: { kind: "session" | "project"; id: string; name: string } | null;
+}
+
 export interface RunView {
-  /** 'job:<id>' | 'script:<sr_id>' | 'workflow:<sessionId>:<runId>' | 'agent:<id>' */
+  /** 'job:<id>' | 'script:<sr_id>' | 'workflow:<sessionId>:<runId>' | 'agent:<id>' | 'command:<id>' */
   id: string;
   source: RunSource;
   /** The raw id in its own system */
@@ -63,6 +90,8 @@ export interface RunView {
     cancel: RunAction | null;
     again: RunAction | null;
   };
+  /** Only for source "command" */
+  command?: CommandFacts;
 }
 
 export interface RunCounts {
@@ -83,6 +112,8 @@ export interface RunsResponse {
   sources: Record<RunSource, SourceStatus>;
   /** The hub's name */
   here: string;
+  /** Command runs: where the switch is on (the page offers Run a command then) */
+  commands?: { targetsOn: number };
 }
 
 export interface RunQuery {
