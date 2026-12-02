@@ -254,3 +254,44 @@ test("a machine learns and changes whether the hub's sessions may use it", async
   c.stop();
   await r.close();
 });
+
+test("a machine that stays ahead of the hub's version says so, and the hub shows it while it's connected", async () => {
+  const r = await rig();
+  const c = await r.linked();
+  const sha = "c".repeat(40);
+  assert.equal(r.hub.heldBack(MACHINE_ID), null);
+  assert.equal(c.tellHeld(sha), true);
+  const until = async (want: string | null) => {
+    for (let i = 0; i < 50 && r.hub.heldBack(MACHINE_ID) !== want; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.equal(r.hub.heldBack(MACHINE_ID), want);
+  };
+  await until(sha);
+  // Only a commit id is kept
+  assert.equal(c.tellHeld("not a commit"), true);
+  await until(null);
+  assert.equal(c.tellHeld(sha), true);
+  await until(sha);
+  assert.equal(c.tellHeld(null), true);
+  await until(null);
+  assert.equal(c.tellHeld(sha), true);
+  await until(sha);
+  // Gone with the connection
+  c.stop();
+  for (let i = 0; i < 50 && r.hub.presence(MACHINE_ID) === "online"; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(r.hub.heldBack(MACHINE_ID), null);
+  assert.equal(c.tellHeld(sha), false);
+  await r.close();
+});
+
+test("a machine doesn't send held to a hub that didn't ask for it", async () => {
+  const r = await rig();
+  const c = await r.linked();
+  c.hubCaps.delete("held1");
+  assert.equal(c.tellHeld("c".repeat(40)), false);
+  c.stop();
+  await r.close();
+});

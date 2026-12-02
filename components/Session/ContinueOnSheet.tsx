@@ -92,9 +92,11 @@ export function useTargets(from: string): Target[] {
         kind: "mac" as const,
         blocked: !isOnline(m)
           ? "Offline"
-          : m.sameVersion === false
-            ? "Updating to this server's version"
-            : null,
+          : m.aheadOfServer
+            ? "Runs a newer AgentOS than this server"
+            : m.sameVersion === false
+              ? "Updating to this server's version"
+              : null,
       }));
     if (from !== HUB_TARGET) {
       out.unshift({

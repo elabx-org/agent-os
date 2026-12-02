@@ -34,6 +34,9 @@ export async function GET() {
         createdAt: m.created_at,
         lastSeen: m.last_seen,
         sameVersion: !sha || !m.sha ? null : m.sha === sha,
+        // It runs a newer version and won't go back to this one by itself
+        // (lib/link/update-rules.ts); only while it's connected
+        aheadOfServer: !!sha && m.sha !== sha && hub.heldBack(m.id) === sha,
         // Sessions on this server may use it (the user's switch)
         agents: m.agents === 1,
         // Its sessions may use this server (the other switch)

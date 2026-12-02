@@ -14,6 +14,7 @@ import {
   BIN_BODY,
   BIN_UP,
   BIN_WS,
+  CAP_HELD,
   CAP_JOBS,
   CAP_PEER,
   HUB_PEER,
@@ -204,6 +205,18 @@ export class LinkClient {
     if (this.quiet) clearTimeout(this.quiet);
     this.ws?.close(1000);
     this.dropAll();
+  }
+
+  /**
+   * Tells the hub this machine stays on its own, newer version rather than
+   * go back to the hub's `sha`; false when the hub can't hear it
+   */
+  tellHeld(sha: string | null): boolean {
+    if (this.state.status !== "linked") return false;
+    if (!this.hubCaps.has(CAP_HELD)) return false;
+    if (this.ws?.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify({ t: "held", sha } as MachineFrame));
+    return true;
   }
 
   /** Tells the hub; false when there's no link to tell it over */

@@ -62,7 +62,9 @@ export function nameOf(machine: MachineRef): string {
   const mine = ownSha();
   if (row.sha && mine && row.sha !== mine) {
     throw new MoveNotPossible(
-      `${row.name} needs the same AgentOS version as this server first; it updates itself shortly after it connects`
+      linkHub().heldBack(machine) === mine
+        ? `${row.name} runs a newer AgentOS than this server and won't go back by itself: update this server first (Settings, Machines says more)`
+        : `${row.name} needs the same AgentOS version as this server first; it updates itself shortly after it connects`
     );
   }
   return row.name;
