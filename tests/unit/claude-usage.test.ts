@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createUsageClient } from "../../lib/claude-usage";
+import { createUsageClient, SIGN_IN_WAITING } from "../../lib/claude-usage";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agentos-usage-"));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -144,20 +144,102 @@ test("getClaudeUsage: an error isn't retried within 60s", async () => {
   assert.equal(calls.length, 2);
 });
 
-test("getClaudeUsage: a 401 refreshes the token and saves it", async () => {
-  const { client, replies, calls, credentialsPath } = setup();
-  replies.push(
-    status(401),
-    () => Response.json({ access_token: "tok-b", refresh_token: "ref-b" }),
-    ok
+test("getClaudeUsage: a 401 waits for Claude Code; never renews or writes", async () => {
+  const { client, replies, calls, clock, credentialsPath } = setup();
+  const before = fs.readFileSync(credentialsPath, "utf8");
+  replies.push(status(401));
+  assert.deepEqual(await client.get(), {
+    status: 503,
+    error: SIGN_IN_WAITING,
+    signIn: "waiting",
+  });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /oauth\/usage$/);
+
+  // A minute on, the same refused token isn't sent again
+  clock.t += 61_000;
+  const again = await client.get();
+  assert.ok(!("data" in again) && again.signIn === "waiting");
+  assert.equal(calls.length, 1);
+  assert.equal(fs.readFileSync(credentialsPath, "utf8"), before);
+
+  // Claude Code renews its sign-in: the new token is used
+  fs.writeFileSync(
+    credentialsPath,
+    JSON.stringify({
+      claudeAiOauth: {
+        accessToken: "tok-b",
+        refreshToken: "ref-b",
+        rateLimitTier: "default_claude_max_5x",
+      },
+    })
   );
-  assert.equal((await client.get()).status, 200);
-  assert.equal(calls.length, 3);
-  assert.match(calls[1].url, /oauth\/token/);
-  assert.equal(calls[2].auth, "Bearer tok-b");
-  const saved = JSON.parse(fs.readFileSync(credentialsPath, "utf8"));
-  assert.equal(saved.claudeAiOauth.accessToken, "tok-b");
-  assert.equal(saved.claudeAiOauth.refreshToken, "ref-b");
+  clock.t += 61_000;
+  replies.push(ok);
+  const fresh = await client.get();
+  assert.ok("data" in fresh && !fresh.data.stale && !fresh.data.signIn);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].auth, "Bearer tok-b");
+  assert.ok(calls.every((c) => !/oauth\/token/.test(c.url)));
+});
+
+test("getClaudeUsage: a refused token is tried again, read only, after 20 minutes", async () => {
+  const { client, replies, calls, clock, credentialsPath } = setup();
+  const before = fs.readFileSync(credentialsPath, "utf8");
+  replies.push(status(401));
+  await client.get();
+  assert.equal(calls.length, 1);
+
+  // Under 20 minutes: still waiting, nothing sent
+  clock.t += 19 * 60_000;
+  const waiting = await client.get();
+  assert.ok(!("data" in waiting) && waiting.signIn === "waiting");
+  assert.equal(calls.length, 1);
+
+  // A one-off refusal of a good token: asked again, and the meters come back
+  clock.t += 2 * 60_000;
+  replies.push(ok);
+  const fresh = await client.get();
+  assert.ok("data" in fresh && !fresh.data.stale && !fresh.data.signIn);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].auth, "Bearer tok-a");
+  assert.ok(calls.every((c) => /oauth\/usage$/.test(c.url)));
+  assert.equal(fs.readFileSync(credentialsPath, "utf8"), before);
+});
+
+test("getClaudeUsage: a token refused again waits another 20 minutes", async () => {
+  const { client, replies, calls, clock } = setup();
+  replies.push(status(401));
+  await client.get();
+  clock.t += 21 * 60_000;
+  replies.push(status(401));
+  const again = await client.get();
+  assert.ok(!("data" in again) && again.signIn === "waiting");
+  assert.equal(calls.length, 2);
+  clock.t += 19 * 60_000;
+  await client.get();
+  assert.equal(calls.length, 2);
+});
+
+test("getClaudeUsage: a 401 with figures shows them, stale, waiting", async () => {
+  const { client, replies, clock } = setup();
+  replies.push(ok, status(401));
+  await client.get();
+  clock.t += 61_000;
+  const result = await client.get();
+  assert.ok("data" in result);
+  assert.equal(result.data.stale, true);
+  assert.equal(result.data.signIn, "waiting");
+  assert.equal(result.data.five_hour.utilization, 42);
+});
+
+test("the usage client has no way to renew or write Claude's sign-in", () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, "../../lib/claude-usage.ts"),
+    "utf8"
+  );
+  assert.doesNotMatch(source, /refresh_token|oauth\/token|refreshToken/);
+  assert.doesNotMatch(source, /writeFileSync\(credentialsPath/);
 });
 
 test("getClaudeUsage: no credentials is a 404 without a request", async () => {

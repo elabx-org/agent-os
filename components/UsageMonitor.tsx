@@ -35,12 +35,65 @@ export interface UsageData {
   extra_usage: ExtraUsage;
   plan: string;
   error?: string;
+  /** Older figures, kept while new ones can't be had */
+  stale?: true;
+  /**
+   * Claude's sign-in has run out. AgentOS never renews it (that could sign
+   * Claude Code out); Claude Code does, the next time a Claude chat runs
+   */
+  signIn?: "waiting";
 }
+
+const NO_BLOCK: UsageBlock = { utilization: null, resets_at: null };
 
 async function fetchUsage(): Promise<UsageData> {
   const res = await fetch("/api/claude-usage");
-  if (!res.ok) throw new Error("Failed to fetch usage");
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    // No figures, but something to say: the meters hide on `error`
+    if (body?.signIn === "waiting") {
+      return {
+        five_hour: NO_BLOCK,
+        seven_day: NO_BLOCK,
+        seven_day_sonnet: null,
+        seven_day_opus: null,
+        extra_usage: {
+          is_enabled: false,
+          utilization: null,
+          used_credits: null,
+          monthly_limit: null,
+        },
+        plan: "",
+        error: String(body.error || "Waiting for sign-in"),
+        signIn: "waiting",
+      };
+    }
+    throw new Error("Failed to fetch usage");
+  }
   return res.json();
+}
+
+/** Settings → Usage: why Claude's figures are missing or old */
+export function ClaudeSignInNote() {
+  const { data } = useClaudeUsage();
+  if (data?.signIn !== "waiting") return null;
+  const figures = data.error
+    ? "there are no new usage figures"
+    : "these figures are old";
+  return (
+    <div className="space-y-1 px-1.5 py-1">
+      <p className="text-sm font-medium">
+        Waiting for Claude Code to renew its sign-in
+      </p>
+      <p className="text-muted-foreground text-xs">
+        Claude&apos;s sign-in has run out, so {figures}. AgentOS doesn&apos;t
+        renew it itself, because that can sign Claude Code out. Claude Code
+        renews it the next time a Claude chat runs, and usage shows again a
+        minute or so after that. If it doesn&apos;t, sign in to Claude Code
+        again.
+      </p>
+    </div>
+  );
 }
 
 function barColor(pct: number): string {
@@ -161,7 +214,7 @@ export function UsageMonitor({
 
   // Compute live countdowns for tooltip
   const tooltipText = useMemo(() => {
-    if (!data) return "";
+    if (!data || data.error) return "";
     const session = data.five_hour.utilization ?? 0;
     const weekly = data.seven_day.utilization ?? 0;
     const sessionReset = formatCountdown(data.five_hour.resets_at);

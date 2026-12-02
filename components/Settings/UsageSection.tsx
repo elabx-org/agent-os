@@ -1,6 +1,6 @@
 "use client";
 
-import { UsageMonitor } from "@/components/UsageMonitor";
+import { ClaudeSignInNote, UsageMonitor } from "@/components/UsageMonitor";
 import { MinimaxUsageMonitor } from "@/components/MinimaxUsageMonitor";
 import { SettingGroup } from "./SettingGroup";
 
@@ -10,6 +10,7 @@ export function UsageSection() {
     <SettingGroup className="divide-y-0">
       <div className="peer space-y-1 p-2 empty:hidden">
         <UsageMonitor />
+        <ClaudeSignInNote />
         <MinimaxUsageMonitor />
       </div>
       <p className="text-muted-foreground hidden px-3.5 py-3 text-sm peer-empty:block">

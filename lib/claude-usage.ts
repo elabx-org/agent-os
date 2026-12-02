@@ -5,6 +5,11 @@
  * copies), at least 60s between real requests, and one 429 backoff. The
  * last good answer is kept in $AGENT_OS_HOME/usage-cache.json, so a restart
  * or a 429 still has figures to show.
+ *
+ * Claude Code's sign-in is only ever read here, never renewed: redeeming its
+ * refresh token (or writing .credentials.json) can race Claude Code doing the
+ * same and sign it out. When the access token stops working, this waits for
+ * Claude Code to renew it, which it does the next time a Claude chat runs.
  */
 
 import fs from "fs";
@@ -34,15 +39,18 @@ export interface UsageResponse {
   plan: string;
   /** The last good figures, served during a 429 backoff or an error */
   stale?: true;
+  /** Claude's sign-in has run out: waiting for Claude Code to renew it */
+  signIn?: "waiting";
 }
 
 /** What GET /api/claude-usage answers, with its HTTP status */
 export type UsageResult =
   | { status: 200; data: UsageResponse }
-  | { status: number; error: string };
+  | { status: number; error: string; signIn?: "waiting" };
 
 const USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
-const TOKEN_URL = "https://console.anthropic.com/v1/oauth/token";
+/** The usage API refused the token: Claude Code has to renew its sign-in */
+export const SIGN_IN_WAITING = "Waiting for Claude Code to renew its sign-in";
 /** At least this long between real requests, whatever they answered */
 const MIN_INTERVAL = 60_000;
 // Anthropic limits this endpoint per account, and Claude Code's own /usage
@@ -50,6 +58,10 @@ const MIN_INTERVAL = 60_000;
 const BACKOFF = 5 * 60_000;
 // An hour old is still useful; older could show a window that has reset
 const STALE_MAX = 60 * 60_000;
+// A refused token is sent again (a read, never a renewal) after this long:
+// one refusal of a good token mustn't hide the meters until Claude Code next
+// renews. A token that changed is tried at once.
+const RETRY_REFUSED = 20 * 60_000;
 
 const TIER_MAP: Record<string, string> = {
   default_claude_pro: "Pro",
@@ -64,9 +76,9 @@ export interface UsageClientOptions {
   now?: () => number;
 }
 
+/** What is read from Claude's credentials; the refresh token never is */
 interface Credentials {
   accessToken: string;
-  refreshToken: string;
   rateLimitTier: string;
 }
 
@@ -93,7 +105,10 @@ export function createUsageClient(options: UsageClientOptions = {}) {
   let backoffUntil = 0;
   let lastAttempt = 0;
   /** What the last real request failed with, served until the next one */
-  let lastError: { error: string; status: number } | null = null;
+  let lastError: { error: string; status: number; signIn?: "waiting" } | null =
+    null;
+  /** The access token the usage API refused, and when: not sent again soon */
+  let refused: { token: string; at: number } | null = null;
   let inflight: Promise<UsageResult> | null = null;
 
   function readCache(): Cached | null {
@@ -116,10 +131,17 @@ export function createUsageClient(options: UsageClientOptions = {}) {
   }
 
   /** The last good figures, marked stale, or the error if there are none */
-  function lastGood(error: string, status: number): UsageResult {
+  function lastGood(
+    error: string,
+    status: number,
+    signIn?: "waiting"
+  ): UsageResult {
     if (cache && now() - cache.timestamp < STALE_MAX)
-      return { status: 200, data: { ...cache.data, stale: true } };
-    return { status, error };
+      return {
+        status: 200,
+        data: { ...cache.data, stale: true, ...(signIn && { signIn }) },
+      };
+    return signIn ? { status, error, signIn } : { status, error };
   }
 
   function readCredentials(): Credentials | null {
@@ -129,46 +151,8 @@ export function createUsageClient(options: UsageClientOptions = {}) {
       if (!oauth?.accessToken) return null;
       return {
         accessToken: oauth.accessToken,
-        refreshToken: oauth.refreshToken || "",
         rateLimitTier: oauth.rateLimitTier || "",
       };
-    } catch {
-      return null;
-    }
-  }
-
-  async function refreshToken(refreshTokenValue: string) {
-    try {
-      const res = await doFetch(TOKEN_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({
-          grant_type: "refresh_token",
-          refresh_token: refreshTokenValue,
-        }),
-      });
-      if (!res.ok) return null;
-      const data = await res.json();
-      const newToken = data.access_token;
-      if (!newToken) return null;
-
-      // Update credentials file with new token
-      try {
-        const creds = JSON.parse(fs.readFileSync(credentialsPath, "utf-8"));
-        if (creds.claudeAiOauth) {
-          creds.claudeAiOauth.accessToken = newToken;
-          if (data.refresh_token) {
-            creds.claudeAiOauth.refreshToken = data.refresh_token;
-          }
-          fs.writeFileSync(credentialsPath, JSON.stringify(creds, null, 2));
-        }
-      } catch {
-        // non-fatal: the token still works for this request
-      }
-      return newToken as string;
     } catch {
       return null;
     }
@@ -184,21 +168,28 @@ export function createUsageClient(options: UsageClientOptions = {}) {
     });
   }
 
-  function failed(error: string, status: number): UsageResult {
-    lastError = { error, status };
-    return lastGood(error, status);
+  function failed(
+    error: string,
+    status: number,
+    signIn?: "waiting"
+  ): UsageResult {
+    lastError = signIn ? { error, status, signIn } : { error, status };
+    return lastGood(error, status, signIn);
   }
+
+  /** The sign-in ran out; Claude Code renews it, not AgentOS */
+  const waiting = () => failed(SIGN_IN_WAITING, 503, "waiting");
 
   async function request(creds: Credentials): Promise<UsageResult> {
     lastAttempt = now();
     lastError = null;
     try {
-      let res = await fetchUsage(creds.accessToken);
+      const res = await fetchUsage(creds.accessToken);
 
-      // Token refresh on 401
-      if (res.status === 401 && creds.refreshToken) {
-        const newToken = await refreshToken(creds.refreshToken);
-        if (newToken) res = await fetchUsage(newToken);
+      // Expired or revoked: never renewed here (see the top of the file)
+      if (res.status === 401) {
+        refused = { token: creds.accessToken, at: now() };
+        return waiting();
       }
 
       if (!res.ok) {
@@ -245,7 +236,8 @@ export function createUsageClient(options: UsageClientOptions = {}) {
       if (inflight) return inflight;
       if (now() - lastAttempt < MIN_INTERVAL) {
         // Asked under a minute ago and it failed: the same answer again
-        if (lastError) return lastGood(lastError.error, lastError.status);
+        if (lastError)
+          return lastGood(lastError.error, lastError.status, lastError.signIn);
         if (cache) return { status: 200, data: cache.data };
       }
 
@@ -253,6 +245,13 @@ export function createUsageClient(options: UsageClientOptions = {}) {
       if (!creds) {
         return { status: 404, error: "No Claude credentials found" };
       }
+      // Still the token that was refused, lately: Claude Code hasn't renewed it
+      if (
+        refused &&
+        creds.accessToken === refused.token &&
+        now() - refused.at < RETRY_REFUSED
+      )
+        return waiting();
       inflight = request(creds).finally(() => {
         inflight = null;
       });

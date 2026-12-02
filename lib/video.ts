@@ -11,9 +11,14 @@
 
 import { spawn, execFileSync } from "child_process";
 import fs from "fs";
-import os from "os";
 import path from "path";
 import crypto from "crypto";
+import {
+  PRIVATE_DIR_MODE,
+  PRIVATE_FILE_MODE,
+  ensurePrivateDir,
+  tempUploadDir,
+} from "./private-files";
 
 export type Preset = "quick" | "balanced" | "detail";
 
@@ -55,11 +60,7 @@ export interface VideoJob {
 }
 
 // Uploads sit beside the pictures, so the image route can show the frames
-export const VIDEO_ROOT = path.join(
-  os.tmpdir(),
-  "agent-os-screenshots",
-  "video"
-);
+export const VIDEO_ROOT = path.join(tempUploadDir(), "video");
 
 const jobs: Map<string, VideoJob> = ((
   globalThis as Record<string, unknown>
@@ -103,7 +104,9 @@ export function createJob(name: string, size: number): VideoJob {
     dir: jobDir(id),
     frames: [],
   };
-  fs.mkdirSync(jobDir(id), { recursive: true });
+  // Each folder 0700, so other users can't read the video or its frames
+  for (const dir of [path.dirname(VIDEO_ROOT), VIDEO_ROOT, jobDir(id)])
+    ensurePrivateDir(dir);
   jobs.set(id, job);
   sweep();
   return job;
@@ -113,7 +116,11 @@ export function createJob(name: string, size: number): VideoJob {
 export function appendChunk(job: VideoJob, offset: number, data: Buffer) {
   if (offset > job.received) throw new Error("Chunk out of order");
   if (offset + data.length > MAX_BYTES) throw new Error("Video too large");
-  const fd = fs.openSync(sourceFile(job), offset === 0 ? "w" : "r+");
+  const fd = fs.openSync(
+    sourceFile(job),
+    offset === 0 ? "w" : "r+",
+    PRIVATE_FILE_MODE
+  );
   try {
     fs.writeSync(fd, data, 0, data.length, offset);
   } finally {
@@ -241,13 +248,15 @@ export async function extract(job: VideoJob, preset: Preset) {
         }
       );
       changes = [...log.matchAll(/pts_time:([\d.]+)/g)].map((m) => +m[1]);
-      fs.writeFileSync(changesFile, JSON.stringify(changes));
+      fs.writeFileSync(changesFile, JSON.stringify(changes), {
+        mode: PRIVATE_FILE_MODE,
+      });
     }
     const duration = job.duration ?? changes[changes.length - 1] ?? 0;
     if (duration > MAX_SECONDS + 1) throw new Error("Longer than 5 minutes");
     const moments = pickMoments(changes, duration, spec.maxFrames);
     fs.rmSync(out, { recursive: true, force: true });
-    fs.mkdirSync(out, { recursive: true });
+    fs.mkdirSync(out, { recursive: true, mode: PRIVATE_DIR_MODE });
     const edge = spec.longEdge;
     const scale = `scale='if(gt(iw,ih),min(iw,${edge}),-2)':'if(gt(iw,ih),-2,min(ih,${edge}))'`;
     const frames: Frame[] = [];
@@ -319,7 +328,7 @@ export function finalize(job: VideoJob, exclude: string[]) {
   if (!kept.length) throw new Error("No frames chosen");
   const dir = path.join(jobDir(job.id), "send");
   fs.rmSync(dir, { recursive: true, force: true });
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(dir, { recursive: true, mode: PRIVATE_DIR_MODE });
   for (const f of kept)
     fs.copyFileSync(path.join(from, f.name), path.join(dir, f.name));
   const d = Math.round(job.duration ?? 0);

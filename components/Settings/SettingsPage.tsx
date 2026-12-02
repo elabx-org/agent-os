@@ -522,7 +522,11 @@ function UsageCard({
           Claude usage
         </span>
         <span className="text-muted-foreground shrink-0 text-[14px]">
-          {usage ? usage.plan : "Not reported"}
+          {usage
+            ? usage.plan
+            : data?.signIn === "waiting"
+              ? "Waiting for sign-in"
+              : "Not reported"}
         </span>
       </span>
       {usage && (

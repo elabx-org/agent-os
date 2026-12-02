@@ -1,10 +1,7 @@
 // AgentOS session initialization
 // Writes an init script that shows the banner, configures tmux, then runs the agent
 
-import * as fs from "fs";
-import * as os from "os";
-import * as path from "path";
-import { cdLine } from "./init-script";
+import { cdLine, writeLaunchScript } from "./init-script";
 
 /**
  * Generate an init script that shows the AgentOS banner and configures tmux
@@ -53,9 +50,7 @@ ${cdLine(cwd)}exec ${agentCommand}
  */
 export function wrapWithBanner(agentCommand: string, cwd?: string): string {
   const scriptContent = generateInitScript(agentCommand, cwd);
-  const scriptPath = path.join(os.tmpdir(), `agent-os-init-${Date.now()}.sh`);
-
-  fs.writeFileSync(scriptPath, scriptContent, { mode: 0o755 });
+  const scriptPath = writeLaunchScript("init", scriptContent);
 
   // Return command that runs the script
   return `bash ${scriptPath}`;
