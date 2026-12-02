@@ -673,6 +673,19 @@ export function ToolRun({
           sessionId={sessionId}
           tool={line.tool}
           result={line.result}
+          fallback={
+            <div className="tools">
+              {calls ? (
+                <ResultLine
+                  line={line}
+                  calls={calls.get(line.id)}
+                  sessionId={sessionId}
+                />
+              ) : (
+                <Line line={line} />
+              )}
+            </div>
+          }
         />
       );
     const last = blocks[blocks.length - 1];

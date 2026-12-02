@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSnapshot } from "valtio";
 import { toast } from "sonner";
 import { confirmAction } from "@/components/ui/confirm";
@@ -8,7 +8,7 @@ import { RunLog } from "@/components/Runs/RunLog";
 import { RunMark } from "@/components/Runs/RunMark";
 import { durationCell } from "@/components/Runs/RunRow";
 import { useTabMachineId } from "@/data/machines";
-import { useRunAction, useRunPage, useRuns } from "@/data/runs";
+import { RunPageError, useRunAction, useRunPage, useRuns } from "@/data/runs";
 import { useViewport } from "@/hooks/useViewport";
 import type { ResultItem, ToolItem } from "./rows";
 import { isKeptFileView } from "@/lib/commands/keep";
@@ -53,20 +53,28 @@ export function useRunCards(): boolean {
   return runs && (!tab || tab === HUB_TARGET);
 }
 
+/** A call this long ago with no answer and no run found has none to show */
+const FIND_MS = 120_000;
+
 /**
  * A run_command call drawn as its run: its title, where it stands in the
  * same words as its page, how long it took, the usual time, its log on
  * asking, "Open the run" and Stop. It follows the run while it is on screen
- * and going, and stops asking once it is over or scrolled away
+ * and going, and stops asking once it is over or scrolled away. Until its
+ * run is found, and when it can't be (deleted after 14 days, another
+ * server's chat), the tool's own line is drawn as without Runs
  */
 export function RunCard({
   sessionId,
   tool,
   result,
+  fallback,
 }: {
   sessionId: string;
   tool: ToolItem;
   result?: ResultItem;
+  /** The call's own line, as the chat draws it without Runs */
+  fallback: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
@@ -136,10 +144,18 @@ export function RunCard({
   });
   const run: RunView | null = listed ?? page.data?.run ?? null;
   const live = run ? isLive(run.state) : true;
-  // Over and seen: nothing more to ask
+  // Not to be found: its answer names a run this server doesn't have, or
+  // it never answered and no run of it came
+  const gone =
+    !run &&
+    !!list.data &&
+    (knownId
+      ? page.error instanceof RunPageError && page.error.status === 404
+      : Date.now() - ts > FIND_MS);
+  // Over and seen, or not to be found: nothing more to ask
   useEffect(() => {
-    setAsking(!run || live);
-  }, [run, live]);
+    setAsking(!gone && (!run || live));
+  }, [run, live, gone]);
 
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -155,25 +171,8 @@ export function RunCard({
       : "h-[var(--nx-btn-sm)] px-3 text-[length:var(--nx-fs-sm)]"
   );
 
-  if (!run) {
-    const lost = !result && Date.now() - ts > 120_000 && !!list.data;
-    return (
-      <div
-        ref={box}
-        className="run-card flex min-w-0 items-center gap-2.5 px-3 py-2.5"
-      >
-        <RunMark state="queued" />
-        <div className="flex min-w-0 flex-col">
-          <span className="truncate text-[length:var(--nx-fs)] font-medium">
-            {`Command on ${tool.summary || "a machine"}`}
-          </span>
-          <span className="text-muted-foreground text-[length:var(--nx-fs-sm)]">
-            {lost ? "This run isn't listed" : "Starting"}
-          </span>
-        </div>
-      </div>
-    );
-  }
+  // Nothing found (yet): the tool's own line says what is known
+  if (!run) return <div ref={box}>{fallback}</div>;
 
   const facts = run.command;
   const usual = page.data?.usual ?? null;
