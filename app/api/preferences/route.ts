@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { queries } from "@/lib/db/queries";
-import { FLAG_SESSIONS_PREFERENCE_KEY, FLAGS_PREFERENCE_KEY, setFlagSessions, setFlags, type FlagSessions, type Flags } from "@/lib/flags";
+import { FLAG_SESSIONS_PREFERENCE_KEY, FLAGS_PREFERENCE_KEY, getFlag, setFlagSessions, setFlags, type FlagSessions, type Flags } from "@/lib/flags";
 import { requireUser } from "@/lib/user-proof";
 import { SNOOZE_TIMES_KEY } from "@/lib/attention/types";
 import { CLAUDE_MODELS_PREFERENCE_KEY } from "@/lib/claude-models";
 import { writeClaudeModels } from "@/lib/claude-models-store";
 import { SERVER_NAME_PREFERENCE_KEY, normalizeServerName } from "@/lib/server-name";
-import { linkHub, machinesOn } from "@/lib/link/server";
+import { linkHub, machinesOn, tellAllSnoozes } from "@/lib/link/server";
 import { DEFAULT_REPOS_DIR, REPOS_DIR_PREFERENCE_KEY, normalizeReposDir } from "@/lib/repos-dir";
 
 export async function GET(request: Request) {
@@ -43,7 +43,11 @@ export async function PUT(request: Request) {
         return NextResponse.json({ error: "user_only", reason: proof.reason }, { status: 403 });
       }
       try {
-        return NextResponse.json({ success: true, value: setFlags((value ?? {}) as Partial<Flags>) });
+        const before = getFlag("newLook");
+        const saved = setFlags((value ?? {}) as Partial<Flags>);
+        // The owner's snoozes count on linked machines only with the new look
+        if (getFlag("newLook") !== before) tellAllSnoozes();
+        return NextResponse.json({ success: true, value: saved });
       } catch (error) {
         return NextResponse.json({ error: (error as Error).message }, { status: 400 });
       }

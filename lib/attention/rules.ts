@@ -9,7 +9,9 @@
 import {
   DEFAULT_SNOOZE_TIMES,
   SEEN_MAX,
+  SNOOZE_MAX_MS,
   hhmmMinutes,
+  isMarkId,
   type AttentionMark,
   type SnoozeTimes,
 } from "./types";
@@ -98,6 +100,63 @@ export function snoozeHoldVerdict(input: {
   if (!input.flagOn) return false;
   if (!quietKind(input.kind, input.alwaysTell)) return false;
   return isSnoozed(input.mark, input.now);
+}
+
+/** The most snoozed sessions a hub's list may name */
+export const HUB_SNOOZES_MAX = 1000;
+
+/**
+ * A hub's list of this machine's snoozed sessions (lib/link/client.ts), as
+ * data: null when it isn't a list or is too long (the frame is ignored and
+ * what was there is kept); otherwise the good entries, a bad one dropped on
+ * its own, the last of a repeated session kept
+ */
+export function checkHubSnoozes(
+  value: unknown
+): { sessionId: string; ms: number | null }[] | null {
+  if (!Array.isArray(value) || value.length > HUB_SNOOZES_MAX) return null;
+  const out = new Map<string, number | null>();
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const { sessionId, ms } = entry as { sessionId?: unknown; ms?: unknown };
+    if (!isMarkId(sessionId)) continue;
+    const good =
+      ms === null ||
+      (typeof ms === "number" &&
+        Number.isInteger(ms) &&
+        ms >= 1 &&
+        ms <= SNOOZE_MAX_MS);
+    if (!good) continue;
+    out.delete(sessionId);
+    out.set(sessionId, ms as number | null);
+  }
+  return [...out].map(([sessionId, ms]) => ({ sessionId, ms }));
+}
+
+/**
+ * The line for snoozed sessions on machines that don't take snoozes from
+ * here: null when every one does (both sides named marks1)
+ */
+export function olderMachines(
+  snoozedOn: readonly string[],
+  machines: readonly { id: string; name: string; snoozeSync?: boolean }[]
+): string | null {
+  const names: string[] = [];
+  for (const id of new Set(snoozedOn)) {
+    const machine = machines.find((m) => m.id === id);
+    if (machine?.snoozeSync === true) continue;
+    const name = machine?.name.trim() || "another machine";
+    if (!names.includes(name)) names.push(name);
+  }
+  if (names.length === 0) return null;
+  if (names[0] === "another machine") names[0] = "Another machine";
+  const who =
+    names.length === 1
+      ? names[0]
+      : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return names.length === 1
+    ? `${who} may still show its own alerts for sessions snoozed here until its AgentOS is updated.`
+    : `${who} may still show their own alerts for sessions snoozed here until their AgentOS is updated.`;
 }
 
 // ── Time zones ─────────────────────────────────────────────────────────

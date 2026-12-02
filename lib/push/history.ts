@@ -34,6 +34,12 @@ export interface NotificationEntry {
    * the list leaves it out unless asked (the Mac app's own alerts read it)
    */
   quiet?: boolean;
+  /**
+   * Quiet only because the hub this machine links to snoozed the session
+   * (lib/attention/events.ts): the hub is still told, and the list leaves
+   * it out even with this machine's own new look off
+   */
+  heldByHub?: true;
 }
 
 interface HistoryFile {
@@ -83,8 +89,9 @@ export function recordNotification(
     ...entry,
   };
   // Stamps unread and asks the snooze (lib/attention/events.ts)
-  if (onRecorded({ ...full, alwaysTell, aboutRun }, full.at).quiet)
-    full.quiet = true;
+  const verdict = onRecorded({ ...full, alwaysTell, aboutRun }, full.at);
+  if (verdict.quiet) full.quiet = true;
+  if (verdict.quiet && verdict.heldByHub) full.heldByHub = true;
   try {
     const history = load();
     history.items = [full, ...history.items].slice(0, MAX_ITEMS);
@@ -111,14 +118,18 @@ export function setDelivered(id: string, delivered: SendReport): void {
 /**
  * Newest first. Entries a snooze quieted are left out unless `quiet`:
  * the Mac app's own alerts read this list and must stay silent for them.
- * With the new look off, everything is listed, as without snoozes
+ * With the new look off, everything is listed, as without snoozes, except
+ * what the hub's snooze held (heldByHub): the hub's flag governs that
  */
 export function listNotifications(
   opts: { since?: number; quiet?: boolean } = {}
 ) {
   const { items: all, lastSeen } = load();
   const since = opts.since ?? 0;
-  const items = opts.quiet || !flagOn() ? all : all.filter((i) => !i.quiet);
+  const on = opts.quiet ? false : flagOn();
+  const items = opts.quiet
+    ? all
+    : all.filter((i) => !(i.quiet && (on || i.heldByHub)));
   return {
     items: items.filter((i) => i.at > since),
     unread: items.filter((i) => !i.read).length,

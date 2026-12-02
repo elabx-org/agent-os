@@ -8,6 +8,7 @@
 import { isKeptFileView } from "../commands/keep";
 import type { FailureDraftInput } from "./draft";
 import { durationText } from "./format";
+import { parseMachineRunId } from "./machine-workflows";
 import type { RunPageData } from "./page";
 import {
   flatSteps,
@@ -144,6 +145,8 @@ export function failureChoice({
   )
     return null;
   if (!onHub) return null;
+  // A linked machine's workflow: its chat is there, not here
+  if (parseMachineRunId(run.id)) return null;
   if (!sessionIds.includes(run.startedBy.sessionId)) return "gone";
   if (data.session && !data.session.exists) return "gone";
   return "send";

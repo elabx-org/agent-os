@@ -856,6 +856,33 @@ export function workflowWhere(
   }
 }
 
+/** A workflow agent's own facts on the run page: its state, what it was asked, how it ended */
+export interface WorkflowStepDetail {
+  sentences: string[];
+  text: { label: string; body: string } | null;
+  prompt: string | null;
+}
+
+/** Each agent's facts, keyed by its step id in workflowGraph */
+export function workflowStepDetails(
+  d: Pick<WorkflowDetail, "agents">
+): Record<string, WorkflowStepDetail> {
+  const out: Record<string, WorkflowStepDetail> = {};
+  for (const a of d.agents) {
+    const words = stepStateWord(a.state);
+    out[`agent:${a.agentId}`] = {
+      sentences: a.model ? [`${words}.`, `Model: ${a.model}.`] : [`${words}.`],
+      text: a.error
+        ? { label: "Its error", body: a.error }
+        : a.result
+          ? { label: "What it returned", body: a.result }
+          : null,
+      prompt: a.prompt,
+    };
+  }
+  return out;
+}
+
 // ---- a project's script run, a background agent ----
 
 export interface SingleInput {

@@ -1,7 +1,10 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  HUB_SNOOZES_MAX,
+  checkHubSnoozes,
   isSnoozed,
+  olderMachines,
   isUnread,
   newPartStart,
   onScreenSessions,
@@ -217,5 +220,101 @@ describe("keys and input", () => {
     assert.equal(checkedTimes({ evening: "18:00", morning: "11:01" }), null);
     assert.equal(checkedTimes({ evening: "6pm", morning: "08:00" }), null);
     assert.equal(checkedTimes(null), null);
+  });
+});
+
+describe("a hub's snoozes, as the machine reads them", () => {
+  test("not a list, or too long: ignored whole", () => {
+    for (const bad of [null, undefined, "x", 3, {}, { list: [] }])
+      assert.equal(checkHubSnoozes(bad), null);
+    const long = Array.from({ length: HUB_SNOOZES_MAX + 1 }, (_, i) => ({
+      sessionId: `s${i}`,
+      ms: null,
+    }));
+    assert.equal(checkHubSnoozes(long), null);
+    assert.equal(checkHubSnoozes(long.slice(1))!.length, HUB_SNOOZES_MAX);
+  });
+
+  test("bad entries are dropped one by one", () => {
+    const max = 8 * 24 * 60 * 60 * 1000;
+    assert.deepEqual(
+      checkHubSnoozes([
+        { sessionId: "ok-1", ms: 1000 },
+        { sessionId: "ok-2", ms: null },
+        { sessionId: "../x", ms: 1000 },
+        { sessionId: "a".repeat(81), ms: 1000 },
+        { sessionId: 5, ms: 1000 },
+        { sessionId: "neg", ms: -1 },
+        { sessionId: "zero", ms: 0 },
+        { sessionId: "frac", ms: 1.5 },
+        { sessionId: "long", ms: max + 1 },
+        { sessionId: "nan", ms: NaN },
+        { sessionId: "str", ms: "1000" },
+        { sessionId: "missing" },
+        null,
+        "s",
+        [{ sessionId: "arr", ms: null }],
+        { sessionId: "edge", ms: max },
+      ]),
+      [
+        { sessionId: "ok-1", ms: 1000 },
+        { sessionId: "ok-2", ms: null },
+        { sessionId: "edge", ms: max },
+      ]
+    );
+  });
+
+  test("a session named twice keeps its last entry", () => {
+    assert.deepEqual(
+      checkHubSnoozes([
+        { sessionId: "a", ms: 1000 },
+        { sessionId: "b", ms: null },
+        { sessionId: "a", ms: null },
+      ]),
+      [
+        { sessionId: "b", ms: null },
+        { sessionId: "a", ms: null },
+      ]
+    );
+  });
+});
+
+describe("the Settings line for machines that don't take snoozes", () => {
+  const machines = [
+    { id: "m_000000000001", name: "Mac Studio", snoozeSync: true },
+    { id: "m_000000000002", name: "Old Mac", snoozeSync: false },
+    { id: "m_000000000003", name: "Laptop" },
+  ];
+
+  test("none when every snoozed machine takes them", () => {
+    assert.equal(olderMachines([], machines), null);
+    assert.equal(
+      olderMachines(["m_000000000001", "m_000000000001"], machines),
+      null
+    );
+  });
+
+  test("names an older machine", () => {
+    assert.equal(
+      olderMachines(["m_000000000001", "m_000000000002"], machines),
+      "Old Mac may still show its own alerts for sessions snoozed here until its AgentOS is updated."
+    );
+  });
+
+  test("an unknown machine alone", () => {
+    assert.match(
+      olderMachines(["m_00000000000f"], machines)!,
+      /^Another machine may still show its own alerts/
+    );
+  });
+
+  test("joins several with and; an unknown one is another machine", () => {
+    assert.equal(
+      olderMachines(
+        ["m_000000000002", "m_000000000003", "m_00000000000f"],
+        machines
+      ),
+      "Old Mac, Laptop and another machine may still show their own alerts for sessions snoozed here until their AgentOS is updated."
+    );
   });
 });

@@ -12,7 +12,8 @@ import { getFlag } from "../flags";
 import { hasUserCookie, requireUser } from "../user-proof";
 import { LinkHub } from "./hub";
 import { hubIdentity } from "./hub-identity";
-import { receiveNotice } from "./notices";
+import { receiveAnswered, receiveNotice } from "./notices";
+import { snoozesToTell } from "../attention/events";
 import { LINK_PATH, LINK_RELAY_HEADER } from "./protocol";
 import * as store from "./store";
 import { BASE_UP_RULES } from "./up";
@@ -76,6 +77,11 @@ export function linkHub(): LinkHub {
     ...store,
     sha: ownSha,
     onNotice: receiveNotice,
+    // The owner's marks (CAP_MARKS): only with the new look on
+    onAnswered: (machine, sessionId) => {
+      receiveAnswered(machine, sessionId);
+    },
+    snoozesFor: (machine) => snoozesToTell(machine.id),
     // The same port lib/link/move.ts asks on
     localPort: () => Number(process.env.PORT || "3011"),
     linkProof,
@@ -99,6 +105,30 @@ export function linkHub(): LinkHub {
 }
 
 export const machinesOn = () => getFlag("machines");
+
+/**
+ * The owner snoozed, changed or ended a snooze of this machine's session
+ * (app/api/attention): the machine hears its whole list soon after
+ */
+export function tellMachineSnoozes(machineId: string): void {
+  if (!MACHINE_ID.test(machineId)) return;
+  try {
+    if (!machinesOn()) return;
+    linkHub().tellSnoozes(machineId);
+  } catch (error) {
+    console.error("[link] telling a machine its snoozes:", error);
+  }
+}
+
+/** The new look was switched: every machine hears its list (empty when off) */
+export function tellAllSnoozes(): void {
+  try {
+    if (!machinesOn()) return;
+    linkHub().tellSnoozesAll();
+  } catch (error) {
+    console.error("[link] telling machines their snoozes:", error);
+  }
+}
 
 /** Which machine a tab is looking at: sent by our pages on every call */
 export const MACHINE_HEADER = "x-agentos-machine";

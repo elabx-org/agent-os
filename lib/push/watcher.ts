@@ -11,8 +11,10 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import {
   onEdge,
+  onPrompt,
   startSessionWatch,
   wantWatch,
+  type PromptEvent,
   type WatchEdge,
 } from "../session-watch";
 import { getDb, queries, type Project, type Session } from "../db";
@@ -20,12 +22,15 @@ import { parsePermissionPrompt } from "../permission-prompt";
 import { findTranscript, readTranscript } from "../claude-transcript";
 import {
   backgroundAgentConversation,
+  backgroundAgentPromptKey,
   cachedBackgroundAgents,
   type BackgroundAgent,
 } from "../claude-background";
+import { agentOnce } from "./agent-once";
+import { HubAsked } from "./hub-asked";
 import { isWatching, readPushConfig } from "./config";
 import { sendPush, type PushMessage } from "./send";
-import { notifyHub } from "../link/machine";
+import { notifyHub, tellHubAnswered } from "../link/machine";
 import { recordNotification, setDelivered } from "./history";
 import { tickersDisabled } from "../flags";
 import { isEnded } from "../settle-types";
@@ -137,17 +142,46 @@ export function edgeKind(
 
 async function onWatchEdge(edge: WatchEdge): Promise<void> {
   // Back at work: a prompt it had up was answered (the owner's marks)
-  if (edge.to === "running") onRunning(edge.sessionId);
+  if (edge.to === "running") answered(edge.sessionId);
   if (edge.to !== "waiting") return;
+  // The poll's own read says whether a prompt is up: no second capture
+  const kind = edgeKind(edge, edge.promptUp === true);
+  if (!kind) return;
+  await tell(edge.tmuxName, edge.sessionId, kind);
+}
+
+/** Words for it, then the history, then a push unless the owner is looking */
+async function tell(
+  tmuxName: string,
+  sessionId: string,
+  kind: "needsYou" | "finished"
+): Promise<void> {
   const config = readPushConfig();
   const channels = config.ntfy.enabled || config.apns.enabled;
-  const kind = edgeKind(edge, (await prompt(edge.tmuxName)) !== null);
-  if (!kind) return;
-  const msg = await message(edge.tmuxName, edge.sessionId, kind);
+  const msg = await message(tmuxName, sessionId, kind);
   if (!msg) return;
-
   // The history keeps it even when nothing is sent
-  announce(msg, channels && config.events[kind] && !isWatching(edge.sessionId));
+  announce(msg, channels && config.events[kind] && !isWatching(sessionId));
+}
+
+/**
+ * A prompt that came up with no edge to waiting before it (the session was
+ * already waiting, or worked between two reads) is announced here, once;
+ * one that went away was answered
+ */
+async function onPromptEvent(event: PromptEvent): Promise<void> {
+  if (event.kind === "gone") answered(event.sessionId);
+  else await tell(event.tmuxName, event.sessionId, "needsYou");
+}
+
+/** The sessions whose "needs you" went to the hub (on a linked machine) */
+const askedHub = new HubAsked();
+
+/** Its prompt was answered: no longer asking, here and on the hub */
+function answered(sessionId: string): void {
+  onRunning(sessionId);
+  // Once per "needs you" the hub was told of, and only then
+  if (askedHub.answered(sessionId)) tellHubAnswered(sessionId);
 }
 
 /** Records the event, then sends it when `push` */
@@ -161,11 +195,15 @@ function announce(msg: Event, push: boolean) {
     agentId,
     projectName,
   });
-  // Snoozed (lib/attention/events.ts): recorded, nothing sent, the hub not told
-  if (entry.quiet) return;
+  // Snoozed here (lib/attention/events.ts): recorded, nothing sent, the hub
+  // not told. Snoozed by the hub: still told, so it stamps unread as before
+  if (entry.quiet && !entry.heldByHub) return;
   // A linked machine has no phone of its own: the hub notifies
-  if (notifyHub({ kind, title, body, sessionId, agentId, projectName })) return;
-  if (!push) return;
+  if (notifyHub({ kind, title, body, sessionId, agentId, projectName })) {
+    askedHub.told(kind, sessionId);
+    return;
+  }
+  if (!push || entry.quiet) return;
   sendPush(msg).then((report) => {
     console.log(`[push] ${title}:`, JSON.stringify(report));
     setDelivered(entry.id, report);
@@ -174,6 +212,8 @@ function announce(msg: Event, push: boolean) {
 
 /** Background agents by id: the state last seen */
 const agentStates = new Map<string, string>();
+/** Background agents by id: the request last announced (lib/push/agent-once) */
+const agentAnnounced = new Map<string, string>();
 let agentsLearned = false;
 
 /** The deepest project folder holding the agent, else its folder's name */
@@ -243,12 +283,24 @@ async function pollAgents(): Promise<void> {
     if (!agent.state || agent.state === "unknown") continue;
     const before = agentStates.get(agent.id);
     agentStates.set(agent.id, agent.state);
-    // The first list after a restart only learns; a new agent counts from
-    // where it was first seen
-    if (!agentsLearned || before === agent.state) continue;
+    // Only a blocked agent's conversation is read, and only when it changed
+    const key =
+      agent.state === "blocked" ? backgroundAgentPromptKey(agent) : null;
+    const once = agentOnce(
+      agent.state,
+      // The first list after a restart only learns
+      agentsLearned ? before : "blocked",
+      key,
+      agentAnnounced.get(agent.id)
+    );
+    if (once.next === undefined) agentAnnounced.delete(agent.id);
+    else agentAnnounced.set(agent.id, once.next);
+    // A new agent counts from where it was first seen
+    if (!agentsLearned) continue;
+    if (before === agent.state && !once.announce) continue;
 
     const projectName = agentProject(agent);
-    if (agent.state === "blocked") {
+    if (once.announce) {
       const msg: Event = {
         kind: "agentNeedsYou",
         agentId: agent.id,
@@ -275,6 +327,9 @@ async function pollAgents(): Promise<void> {
   for (const id of agentStates.keys()) {
     if (!seen.has(id)) agentStates.delete(id);
   }
+  for (const id of agentAnnounced.keys()) {
+    if (!seen.has(id)) agentAnnounced.delete(id);
+  }
 }
 
 /** Runs `fn` every `ms`, skipping a beat while the last run is still going */
@@ -298,6 +353,11 @@ export function startPushWatcher(): void {
   // The sessions come from the one shared poll (lib/session-watch.ts)
   onEdge((edge) => {
     onWatchEdge(edge).catch((error) => console.error("[push] watcher:", error));
+  });
+  onPrompt((event) => {
+    onPromptEvent(event).catch((error) =>
+      console.error("[push] watcher:", error)
+    );
   });
   wantWatch(() => true);
   startSessionWatch();

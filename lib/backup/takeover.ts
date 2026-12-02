@@ -22,6 +22,7 @@ import type Database from "better-sqlite3";
 import { getDb, queries, type Session } from "../db";
 import { machineCaps, type MachineRow } from "../link/store";
 import { CAP_TAKE } from "../link/protocol";
+import { carryAfterMove } from "../attention/events";
 import {
   cancelMoveIn,
   importMove,
@@ -388,6 +389,8 @@ async function runTake(run: Running, row: BackupRow, deps: TakeDeps) {
       `UPDATE machine_backups SET state = 'taken', taken_at = ?
        WHERE machine_id = ? AND session_id = ? AND take_id = ?`
     ).run(Date.now(), row.machine_id, row.session_id, takeId);
+    // It goes on here under the same id: the owner's note and pins follow
+    carryAfterMove(row.machine_id, "hub", row.session_id);
     job.step = "done";
     await deps.dropConversation(row).catch(() => {});
     await deps.unpin(row, takeId).catch(() => {});

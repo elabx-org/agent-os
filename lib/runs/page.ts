@@ -49,7 +49,9 @@ import {
   stepDuration,
   stepStateWord,
   workflowGraph,
+  workflowStepDetails,
   type RunGraph,
+  type WorkflowDetail,
 } from "./steps";
 import {
   summarizeCommand,
@@ -475,11 +477,18 @@ async function agentPage(id: string): Promise<RunPageData | null> {
 
 // ---- a workflow ----
 
-async function workflowPage(
+/** A workflow run of a session here, read in full; null when there is none */
+export async function workflowParts(
   sessionId: string,
   runId: string,
   now: number
-): Promise<RunPageData | null> {
+): Promise<{
+  session: Session;
+  run: RunView;
+  detail: WorkflowDetail;
+  graph: RunGraph;
+} | null> {
+  if (!SESSION_ID.test(sessionId) || !WORKFLOW_RUN_ID.test(runId)) return null;
   const session = sessionRow(sessionId);
   if (!session) return null;
   const file = await transcriptOf(session);
@@ -500,22 +509,22 @@ async function workflowPage(
   if (!detail) return null;
   const graph = workflowGraph(detail, session.id, now);
   run.where = graph.where;
+  return { session, run, detail, graph };
+}
+
+async function workflowPage(
+  sessionId: string,
+  runId: string,
+  now: number
+): Promise<RunPageData | null> {
+  const parts = await workflowParts(sessionId, runId, now);
+  if (!parts) return null;
+  const { run, detail, graph } = parts;
   const page = empty(run, graph);
   page.notes = detail.notes;
   page.logKind = detail.notes ? "notes" : null;
   page.session = sessionOf(run);
-  for (const a of detail.agents) {
-    const words = stepStateWord(a.state);
-    page.steps[`agent:${a.agentId}`] = {
-      sentences: a.model ? [`${words}.`, `Model: ${a.model}.`] : [`${words}.`],
-      text: a.error
-        ? { label: "Its error", body: a.error }
-        : a.result
-          ? { label: "What it returned", body: a.result }
-          : null,
-      prompt: a.prompt,
-    };
-  }
+  page.steps = workflowStepDetails(detail);
   // Earlier runs of the same workflow, as far as the list's read holds them
   if (detail.name) {
     const list = await listRuns(
