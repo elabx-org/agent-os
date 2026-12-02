@@ -22,6 +22,7 @@ import {
 } from "../../lib/link/hub-identity";
 import {
   HUB_PIN_UNREADABLE,
+  HUB_UNPROVEN,
   HUB_UNRECOGNISED,
   enforceHubPin,
   hubRefusalText,
@@ -284,7 +285,7 @@ test("new hub past its soak: the machine insists; then a hub with no proof, or a
   const back = await connect(r, pin.options, "refused");
   assert.deepEqual(back.state, {
     status: "refused",
-    reason: HUB_UNRECOGNISED,
+    reason: HUB_UNPROVEN,
   });
   assert.equal(r.hub.presence(MACHINE_ID), "offline");
   back.c.stop();
@@ -841,7 +842,12 @@ test("a refusal from the hub is never read as this machine's own", () => {
   );
   assert.equal(hubsReason("a\u001b[31mb\nc", true), "a [31mb c");
   assert.equal(hubsReason("x".repeat(500), true).length, 160);
-  for (const reason of [HUB_UNRECOGNISED, HUB_PIN_UNREADABLE]) {
+  assert.equal(hubsReason(HUB_UNPROVEN, false), "no reason given");
+  assert.match(
+    hubRefusalText(HUB_UNPROVEN) ?? "",
+    /update the hub and this machine links again by itself/
+  );
+  for (const reason of [HUB_UNRECOGNISED, HUB_PIN_UNREADABLE, HUB_UNPROVEN]) {
     const said = hubsReason(reason, false);
     assert.equal(hubRefusalText(said), null);
   }

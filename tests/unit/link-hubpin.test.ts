@@ -10,6 +10,7 @@ import { decodeInvite, encodeInvite } from "../../lib/link/hub-config";
 import { loadHubIdentity } from "../../lib/link/hub-identity";
 import {
   HUB_PIN_UNREADABLE,
+  HUB_UNPROVEN,
   HUB_UNRECOGNISED,
   checkHub,
   clearHubPin,
@@ -113,7 +114,7 @@ test("check: every pin against every kind of hub", () => {
   // Older hub (or one that hides its proof), a key enforced: refuse
   assert.deepEqual(checkHub({ ...base, pin: pinned(hub), challenge: old }), {
     ok: false,
-    reason: HUB_UNRECOGNISED,
+    reason: HUB_UNPROVEN,
   });
   // The same, a key only remembered: carry on, unsealed (a rollback)
   assert.deepEqual(
@@ -419,7 +420,7 @@ test("older hub + updated machine with a pin: refused", async () => {
   const c = r.client(undefined, r.key, options);
   c.start();
   const state = await r.until("refused");
-  assert.deepEqual(state, { status: "refused", reason: HUB_UNRECOGNISED });
+  assert.deepEqual(state, { status: "refused", reason: HUB_UNPROVEN });
   assert.equal(r.hub.presence(MACHINE_ID), "offline");
   c.stop();
   await r.close();

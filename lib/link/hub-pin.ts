@@ -29,11 +29,19 @@ export const hubPinPath = () => path.join(home(), "link-hub-pin.json");
 /** The reasons a machine refuses its hub, as LinkState "refused" reasons */
 export const HUB_UNRECOGNISED = "hub_unrecognised";
 export const HUB_PIN_UNREADABLE = "hub_pin_unreadable";
+/** It insists on the hub's key and the hub offered no proof at all */
+export const HUB_UNPROVEN = "hub_unproven";
 
 const REFUSAL_TEXT = new Map([
   [
     HUB_UNRECOGNISED,
     "This machine no longer recognises the hub. Link it again.",
+  ],
+  [
+    // What a hub gone back to a version from before hub identity looks
+    // like. Linking again would only make this machine forget the key
+    HUB_UNPROVEN,
+    "The hub didn't prove its identity, so this machine won't link to it. This happens when the hub goes back to an older AgentOS: update the hub and this machine links again by itself. If the hub is up to date, something on the network between them is interfering.",
   ],
   [
     HUB_PIN_UNREADABLE,
@@ -240,7 +248,7 @@ export function checkHub(input: {
     challenge.linkKey !== undefined;
   if (!claims) {
     return pin.status === "pinned" && pin.enforce
-      ? { ok: false, reason: HUB_UNRECOGNISED }
+      ? { ok: false, reason: HUB_UNPROVEN }
       : { ok: true, proven: false, pinNow: null, linkKey: null };
   }
   const valid =
