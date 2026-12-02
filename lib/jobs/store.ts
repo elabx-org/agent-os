@@ -51,6 +51,18 @@ export interface JobRow {
   limit_ms: number | null;
   /** JSON CommandLogMeta (lib/commands/types.ts) */
   log_meta: string | null;
+  /** JSON string[]: what a command run keeps when it ends (migration 60) */
+  keep?: string | null;
+  /** JSON KeptReport: what it kept, as its machine says */
+  kept?: string | null;
+  /** When its code set off (ms) */
+  sent_at?: number | null;
+  /** When its machine began to set it up (ms) */
+  setup_at?: number | null;
+  /** queue | send | setup | run: where it ended */
+  end_stage?: string | null;
+  /** When its end was told to the user */
+  notified_at?: number | null;
 }
 
 export const newJobId = () => `job_${randomBytes(6).toString("hex")}`;
@@ -75,8 +87,8 @@ export function insertJob(
   db.prepare(
     `INSERT INTO machine_jobs
        (id, role, machine_id, origin_session, origin_name, project_id, title,
-        task, state, step, repo, folder, cache, code, via, created_at        , kind, command, code_from, limit_ms)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        task, state, step, repo, folder, cache, code, via, created_at        , kind, command, code_from, limit_ms, keep)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     row.id,
     row.role,
@@ -97,7 +109,8 @@ export function insertJob(
     row.kind ?? "agent",
     row.command ?? null,
     row.code_from ?? null,
-    row.limit_ms ?? null
+    row.limit_ms ?? null,
+    row.keep ?? null
   );
 }
 
@@ -119,6 +132,10 @@ const COLUMNS = new Set([
   "exit_code",
   "end_reason",
   "log_meta",
+  "kept",
+  "sent_at",
+  "setup_at",
+  "end_stage",
 ]);
 
 /** Sets the named columns; only while the row is in one of `whileIn` if given */
