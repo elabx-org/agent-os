@@ -189,9 +189,11 @@ const PREVIEW: Record<
     line: "#D1D1D6",
     border: "rgba(0,0,0,.08)",
   },
-  dark: { background: "#000", line: "#2C2C30" },
+  // The new look's grey ground (styles/next.css), else black
+  dark: { background: "var(--nx-preview-dark, #000)", line: "#2C2C30" },
   system: {
-    background: "linear-gradient(90deg,#F2F2F7 50%,#000 50%)",
+    background:
+      "linear-gradient(90deg,#F2F2F7 50%,var(--nx-preview-dark, #000) 50%)",
     line: "#8E8E93",
   },
 };

@@ -441,7 +441,7 @@ export function BackgroundAgents({
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between">
-        <h2 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+        <h2 className="text-muted-foreground nx-desk:px-2.5 nx-desk:text-[length:var(--nx-fs-sm)] nx-desk:tracking-normal nx-desk:normal-case text-xs font-semibold tracking-wide uppercase">
           {title}
           {agents.length ? ` · ${agents.length}` : ""}
         </h2>

@@ -41,7 +41,10 @@ export function PickSession({ sessions, onPick, onShell }: PickSessionProps) {
   if (!shown) return null;
 
   return (
-    <div className="bg-background absolute inset-0 z-20 flex flex-col items-center overflow-y-auto px-4 py-8">
+    <div
+      data-nx-page
+      className="bg-background absolute inset-0 z-20 flex flex-col items-center overflow-y-auto px-4 py-8"
+    >
       <div className="flex w-full max-w-md flex-col gap-4">
         <div className="flex flex-col gap-1">
           <h2 className="t-title">Pick a session</h2>

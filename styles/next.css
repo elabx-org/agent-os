@@ -204,6 +204,11 @@ html[data-look="next"][data-density="desk"] [data-nx-list] .row:focus-visible {
   outline-offset: -2px;
 }
 
+/* Settings, Display: the Dark tile shows the grey ground, not black */
+html[data-look="next"] {
+  --nx-preview-dark: #1e1e23;
+}
+
 /* ---- Shell parts the new look restyles by attribute (data-nx) ---- */
 
 /* A session's title bar on the desktop: the 46px top bar */
@@ -270,6 +275,100 @@ html[data-look="next"][data-density="desk"] [data-nx="row"] {
   color: var(--nx-warn);
 }
 
+/* ---- Whole pages at the desk sizes: workspace pages, Settings and the empty
+   pane (data-nx-page). Layered, so a component's own utilities (and its
+   nx-desk: ones) still win; the :where() keeps the scope weightless, so
+   these only outrank the same class in modern.css by coming later ---- */
+@layer components {
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page]) .t-large {
+    font-size: 1.375rem;
+    letter-spacing: -0.01em;
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page]) .t-title {
+    font-size: 1.0625rem;
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page]) .t-head {
+    font-size: 0.875rem;
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page]) .t-sec {
+    font-size: var(--nx-fs);
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page])
+    .group-card {
+    border-radius: var(--nx-card-radius);
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page]) .row {
+    min-height: 2.5rem;
+    font-size: var(--nx-fs);
+    padding: 6px 12px;
+    gap: 10px;
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page]) .pill {
+    height: var(--nx-btn);
+    padding: 0 12px;
+    gap: 6px;
+    border-radius: 15px;
+    font-size: var(--nx-fs);
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page]) .pill-sm {
+    height: var(--nx-btn-sm);
+    padding: 0 10px;
+    border-radius: 13px;
+    font-size: var(--nx-fs-sm);
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page]) .seg {
+    padding: 2px;
+    border-radius: 16px;
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page])
+    .seg
+    > button {
+    height: 1.625rem;
+    padding: 0 10px;
+    border-radius: 13px;
+    font-size: var(--nx-fs);
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page]) .chip {
+    height: var(--nx-btn-sm);
+    padding: 0 10px;
+    font-size: var(--nx-fs-sm);
+  }
+}
+/* The pages' fixed touch text to the desk scale. In the utilities layer
+   after Tailwind's own, so it beats the plain px class it names and loses
+   to an nx-desk: one */
+@layer utilities {
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page])
+    :is(
+      .text-\[14px\],
+      .text-\[14\.5px\],
+      .text-\[15px\],
+      .text-\[16px\],
+      .text-\[17px\],
+      .text-sm,
+      .text-base
+    ) {
+    font-size: var(--nx-fs);
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page])
+    .row:is(.min-h-12, .min-h-\[56px\]) {
+    min-height: 2.5rem;
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page])
+    :is(.text-\[12\.5px\], .text-\[13px\]) {
+    font-size: var(--nx-fs-sm);
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page])
+    [data-nx="t"] {
+    font-size: var(--nx-fs);
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page])
+    [data-nx="sub"] {
+    margin-top: 0;
+    font-size: var(--nx-fs-sm);
+  }
+}
+
 /* Now as a page on the desktop (data-nx-list): flat compact rows, no cards */
 html[data-look="next"][data-density="desk"] [data-nx-list] .group-card {
   background: transparent;
@@ -307,6 +406,38 @@ html[data-look="next"][data-density="desk"] [data-nx-list] .t-sec {
 }
 
 /* The session's view switch in the 46px bar */
+/* The session's title bar: its controls at the desk sizes, and room kept for
+   the title (a crowded bar folds "Open beside" to its icon first) */
+html[data-look="next"][data-density="desk"]
+  [data-nx="titlebar"]
+  :is(button.h-9, .pill-sm, .chip) {
+  height: var(--nx-btn);
+  min-height: 0;
+}
+html[data-look="next"][data-density="desk"] [data-nx="titlebar"] button.w-9 {
+  width: var(--nx-btn);
+}
+html[data-look="next"][data-density="desk"]
+  [data-nx="titlebar"]
+  :is(.pill-sm, .chip) {
+  font-size: var(--nx-fs);
+  padding-inline: 10px;
+  gap: 6px;
+}
+html[data-look="next"][data-density="desk"]
+  [data-nx="titlebar"]
+  > div:has(> [data-nx="title"]) {
+  min-width: 9rem;
+}
+@container bar (max-width: 1100px) {
+  html[data-look="next"][data-density="desk"]
+    [data-nx="titlebar"]
+    .pill-sm
+    > span {
+    display: none;
+  }
+}
+
 html[data-look="next"][data-density="desk"] [data-nx="titlebar"] .seg > button {
   height: 28px;
   padding: 0 11px;

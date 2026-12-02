@@ -63,6 +63,8 @@ export function WorkspacePage({
     <div
       ref={ref}
       tabIndex={-1}
+      // The new look's desktop sizes for the whole page (styles/next.css)
+      data-nx-page
       className={cn(
         "bg-background relative flex h-full min-h-0 flex-col outline-none",
         className

@@ -214,7 +214,9 @@ function MachineFoot() {
   const { data } = useMachines();
   const linked = data?.machines.filter((m) => m.status === "approved") ?? [];
   const server = serverNameOr(data?.serverName, "This server");
-  const name = here ?? server;
+  // useHereName says "this server" for use inside a sentence; here it stands
+  // alone as a label
+  const name = id ? (here ?? "Another machine") : server;
   const Glyph = id ? Laptop : Server;
   const label = (
     <>
@@ -537,6 +539,13 @@ export function NextSidebar({
               }
             />
             {shown.map(row)}
+            {/* An empty project says so, so the next row isn't read as its own */}
+            {shown.length === 0 && (
+              <div className="nx-row text-nx-t3 pointer-events-none flex-none">
+                <span className="w-4 flex-none" />
+                <span className="min-w-0 flex-1 truncate">No sessions</span>
+              </div>
+            )}
             {more > 0 && (
               <MoreRow
                 onClick={() =>

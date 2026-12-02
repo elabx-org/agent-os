@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { haptic } from "@/lib/haptics";
 import { mobileNavStore } from "@/stores/mobileNav";
+import { cn } from "@/lib/utils";
 
 interface ConfirmRequest {
   title: string;
@@ -21,6 +22,10 @@ interface ConfirmRequest {
   cancelLabel?: string;
   destructive?: boolean;
 }
+
+/** Its buttons: touch height, sm:'s 36px, the new look's compact desktop */
+const DESK_BUTTON =
+  "h-11 sm:h-9 nx-desk:h-[var(--nx-btn)] nx-desk:px-3 nx-desk:text-[length:var(--nx-fs)]";
 
 const store = proxy<{ request: ConfirmRequest | null }>({ request: null });
 let resolveRequest: ((ok: boolean) => void) | null = null;
@@ -59,22 +64,29 @@ export function ConfirmHost() {
         }
       >
         <DialogHeader>
-          <DialogTitle>{request?.title}</DialogTitle>
-          <DialogDescription className={request?.message ? "" : "sr-only"}>
+          <DialogTitle className="nx-desk:text-[0.9375rem]">
+            {request?.title}
+          </DialogTitle>
+          <DialogDescription
+            className={cn(
+              "nx-desk:text-[length:var(--nx-fs)]",
+              !request?.message && "sr-only"
+            )}
+          >
             {request?.message ?? request?.title}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button
             variant="secondary"
-            className="h-11 sm:h-9"
+            className={DESK_BUTTON}
             onClick={() => finish(false)}
           >
             {request?.cancelLabel ?? "Cancel"}
           </Button>
           <Button
             variant={request?.destructive ? "destructive" : "default"}
-            className="h-11 sm:h-9"
+            className={DESK_BUTTON}
             onClick={() => {
               if (request?.destructive) haptic("warning");
               finish(true);

@@ -380,6 +380,8 @@ function SettingsLayer(props: NotificationsSectionProps) {
         aria-modal={columnNav && !nativeColumn ? undefined : true}
         aria-label="Settings"
         tabIndex={-1}
+        // The new look's desktop sizes for the whole page (styles/next.css)
+        data-nx-page
         style={{ ...layerStyle, ...gutters(columnNav ? 8 : 20) }}
         className={cn(
           layer,
@@ -421,6 +423,7 @@ function SettingsLayer(props: NotificationsSectionProps) {
       aria-modal="true"
       aria-label="Settings"
       tabIndex={-1}
+      data-nx-page
       style={{ ...layerStyle, ...gutters(20) }}
       className={layer}
     >
