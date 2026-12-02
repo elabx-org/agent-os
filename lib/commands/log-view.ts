@@ -10,6 +10,11 @@ import { LogParser, lineText, type LogLine } from "./log-text";
 
 /** The most lines drawn at once; earlier ones wait behind a button */
 export const WINDOW_LINES = 5000;
+/**
+ * Lines drawn at most however far back the person reads: past it, the
+ * latest ones leave the page (one button brings the end back)
+ */
+export const DRAWN_MAX = 2 * WINDOW_LINES;
 /** A line longer than this shows its start and a button for the rest */
 export const LINE_SHOW = 2000;
 /** How much of the end a first look reads, and each earlier step */
@@ -61,6 +66,11 @@ export class LogView {
   private cutAt: number | null;
   /** Lines drawn: the window grows when earlier lines are asked for */
   shown = WINDOW_LINES;
+  /**
+   * Where the drawn lines stop (a line index), when the person has read so
+   * far back that the latest ones left the page; null: at the end
+   */
+  private stop: number | null = null;
   /** Changes on every change, for a page to redraw by */
   version = 0;
 
@@ -85,12 +95,40 @@ export class LogView {
   /** Bytes just before what is held: everything is read again from there */
   prepend(bytes: Uint8Array, at: number): boolean {
     if (at + bytes.length !== this.start || bytes.length === 0) return false;
+    const before = this.lines().length;
     this.chunks.unshift(bytes);
     this.start = at;
     const kept = this.shown;
     this.reread();
-    // What was drawn stays drawn, with the new lines above it
-    this.shown = kept + WINDOW_LINES;
+    // The lines already held keep their place counted from the end
+    const added = this.lines().length - before;
+    if (this.stop !== null) this.stop += added;
+    this.widen(kept);
+    return true;
+  }
+
+  /**
+   * The window takes in the lines above it: what was drawn stays drawn,
+   * unless that is more than DRAWN_MAX; then the latest ones leave
+   */
+  private widen(kept: number): void {
+    const next = kept + WINDOW_LINES;
+    if (next <= DRAWN_MAX) {
+      this.shown = next;
+    } else {
+      const end = this.stop ?? this.lines().length;
+      this.stop = Math.max(0, end - (next - DRAWN_MAX));
+      this.shown = DRAWN_MAX;
+    }
+    this.version++;
+  }
+
+  /** Back to the end, with a window of its usual size */
+  toEnd(): boolean {
+    if (this.stop === null && this.shown === WINDOW_LINES) return false;
+    this.stop = null;
+    this.shown = WINDOW_LINES;
+    this.version++;
     return true;
   }
 
@@ -142,18 +180,26 @@ export class LogView {
       : all;
   }
 
-  /** The lines to draw and how many held lines are above them */
-  window(): { lines: LogLine[]; above: number } {
+  /**
+   * The lines to draw, how many held lines are above them, and how many
+   * below (latest ones that left the page while reading far back)
+   */
+  window(): { lines: LogLine[]; above: number; below: number } {
     const all = this.lines();
-    const above = Math.max(0, all.length - this.shown);
-    return { lines: all.slice(above), above };
+    const end = Math.min(this.stop ?? all.length, all.length);
+    const above = Math.max(0, end - this.shown);
+    return {
+      lines: all.slice(above, end),
+      above,
+      below: all.length - end,
+    };
   }
 
   /** More of what is held is drawn; false when all of it already is */
   showMore(): boolean {
-    if (this.lines().length <= this.shown) return false;
-    this.shown += WINDOW_LINES;
-    this.version++;
+    const { above } = this.window();
+    if (above <= 0) return false;
+    this.widen(this.shown);
     return true;
   }
 

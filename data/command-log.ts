@@ -33,6 +33,8 @@ export interface CommandLog {
   loadingEarlier: boolean;
   earlier: () => Promise<void>;
   retry: () => void;
+  /** The view changed in place (back to its end): draw it again */
+  redraw: () => void;
 }
 
 export function useCommandLog(
@@ -147,6 +149,11 @@ export function useCommandLog(
     }
   }, [id]);
 
+  const redraw = useCallback(() => {
+    const view = viewRef.current;
+    if (view) setVersion(view.version);
+  }, []);
+
   const retry = useCallback(() => {
     setStatus((s) => (s === "error" ? "loading" : s));
     setKick((k) => k + 1);
@@ -161,5 +168,6 @@ export function useCommandLog(
     loadingEarlier,
     earlier,
     retry,
+    redraw,
   };
 }

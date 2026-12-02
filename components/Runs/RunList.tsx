@@ -195,19 +195,27 @@ export function RunList({
   // Run a command: only where the switch is on somewhere (lib/commands)
   const [sheet, setSheet] = useState(false);
   const canCommand = (data?.commands?.targetsOn ?? 0) > 0;
+  // "Commands" is a kind to filter by once one can run, or one is listed
+  const hiddenKinds: RunSource[] =
+    canCommand || runs.some((r) => r.source === "command") ? [] : ["command"];
   const commandButton = canCommand && (
     <button
       type="button"
       onClick={() => setSheet(true)}
+      aria-label="Run a command"
+      title="Run a command"
       className={cn(
         "pill pill-secondary flex flex-none items-center gap-1.5 whitespace-nowrap",
         bar
-          ? "h-[var(--nx-btn-sm)] px-3 text-[length:var(--nx-fs-sm)]"
+          ? // Where the bar is short, its words give way to the filters
+            "h-[var(--nx-btn-sm)] px-2 text-[length:var(--nx-fs-sm)] min-[1200px]:px-3"
           : "h-[44px] px-4 text-[15px]"
       )}
     >
       <SquareTerminal aria-hidden className="h-4 w-4 flex-none" />
-      Run a command
+      <span className={cn(bar && "hidden min-[1200px]:inline")}>
+        Run a command
+      </span>
     </button>
   );
   const commandSheet = canCommand && (
@@ -234,6 +242,7 @@ export function RunList({
       onChange={setFilter}
       compact={bar}
       touch={isTouch || !wide}
+      hidden={hiddenKinds}
     />
   );
 

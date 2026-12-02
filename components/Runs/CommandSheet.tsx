@@ -103,6 +103,8 @@ function CommandForm({
           : "";
   const codeValue = code ?? fallbackCode;
   const problem = formProblem({ target, code: codeValue, command });
+  // Said under the command once there is one: a greyed Start says nothing
+  const shownProblem = command.length > 0 ? problem : null;
   const anyReady = targets.some(canPick);
 
   const start = async () => {
@@ -231,8 +233,8 @@ function CommandForm({
           <div className="bg-nx-b1 flex flex-col items-start gap-2 rounded-xl px-3 py-3">
             <p className="text-[14px]">
               No machine can run a command right now. Commands need the switch
-              &quot;Let chats run commands there without asking&quot; for that
-              machine, and the machine has to be online.
+              &quot;Let sessions here run commands there by themselves&quot; for
+              that machine, and the machine has to be online.
             </p>
             <button
               type="button"
@@ -307,11 +309,23 @@ function CommandForm({
           autoCorrect="off"
           autoComplete="off"
           spellCheck={false}
+          aria-invalid={shownProblem ? true : undefined}
+          aria-describedby={shownProblem ? "command-problem" : undefined}
           className={cn(
             "bg-nx-b1 border-border focus-visible:ring-ring nx-desk:rounded-[8px] field-sizing-content max-h-[calc(8lh+1rem)] min-h-[calc(3lh+1rem)] w-full min-w-0 resize-none rounded-xl border px-3 py-2 font-mono [overflow-wrap:anywhere] whitespace-pre-wrap focus-visible:ring-2 focus-visible:outline-none",
             isTouch ? "text-[16px]" : "text-[13px]"
           )}
         />
+        {/* Why Start can't go yet, once something is typed */}
+        {shownProblem && (
+          <span
+            id="command-problem"
+            role="status"
+            className="text-nx-warn nx-desk:text-[length:var(--nx-fs-sm)] text-[13px]"
+          >
+            {shownProblem}
+          </span>
+        )}
       </label>
 
       <fieldset className="flex min-w-0 flex-col gap-1.5">

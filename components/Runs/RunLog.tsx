@@ -126,6 +126,7 @@ export function RunLog({
   id,
   live,
   size,
+  dropped,
   held,
   gone,
   touch,
@@ -133,10 +134,15 @@ export function RunLog({
 }: {
   /** The cmd_ id */
   id: string;
-  /** Still going: open at first, and it follows */
+  /**
+   * Output can come now (it is being set up or runs, and its machine is
+   * there): open at first, and it follows
+   */
   live: boolean;
   /** Bytes the hub has, from the run's facts */
   size: number;
+  /** Bytes cut from its middle */
+  dropped: number;
   /** Its newest output is held back past the kept start (shown apart) */
   held: boolean;
   gone: boolean;
@@ -144,7 +150,9 @@ export function RunLog({
   /** A short screen (the closed Duo): a shorter block */
   short: boolean;
 }) {
-  const [open, setOpen] = useState(live);
+  // Open while output can come, until the person says otherwise
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const open = chosen ?? live;
   const [paused, setPaused] = useState(false);
   const log = useCommandLog(id, {
     open: open && !gone,
@@ -164,26 +172,37 @@ export function RunLog({
 
   const view = log.view;
   const win = useMemo(
-    () => (view ? view.window() : { lines: [], above: 0 }),
+    () => (view ? view.window() : { lines: [], above: 0, below: 0 }),
     // The view changes in place; its version says when
     [view, log.version]
   );
   const following = live && !paused && !log.done;
+  /** The box has been shown at its end once since the log opened */
+  const landed = useRef(false);
 
   useLayoutEffect(() => {
     const el = box.current;
-    if (!el) return;
+    if (!el) {
+      landed.current = false;
+      return;
+    }
     if (keep.current !== null) {
       el.scrollTop = el.scrollHeight - keep.current;
       keep.current = null;
-    } else if (following) {
+    } else if (following || (!landed.current && win.lines.length > 0)) {
+      // The log is read from its end: that is where it opens, ended or not
       el.scrollTop = el.scrollHeight;
     }
+    if (win.lines.length > 0) landed.current = true;
   }, [win, following]);
 
   const toEnd = () => {
-    const el = box.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    // The latest lines back on the page, when reading far back took them off
+    if (view?.toEnd()) log.redraw();
+    requestAnimationFrame(() => {
+      const el = box.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    });
     if (live) setPaused(false);
   };
   const onScroll = () => {
@@ -222,6 +241,13 @@ export function RunLog({
 
   const shownSize = Math.max(size, log.size);
   const hasLines = win.lines.length > 0;
+  const sizeText = gone
+    ? "removed"
+    : shownSize > 0
+      ? dropped > 0
+        ? `${bytesText(shownSize)}, ${bytesText(dropped)} cut from the middle`
+        : bytesText(shownSize)
+      : "empty";
   const more = !!view && (win.above > 0 || view.earlier);
 
   let body: ReactNode;
@@ -287,6 +313,20 @@ export function RunLog({
               {log.done ? "It printed nothing." : "No output yet."}
             </p>
           )}
+          {win.below > 0 && (
+            <div className="mt-2 font-sans">
+              <button
+                type="button"
+                onClick={toEnd}
+                className={cn(
+                  TOOL,
+                  "bg-white/10 text-[#e6e6e6] hover:bg-white/15"
+                )}
+              >
+                {`Show later output (${win.below.toLocaleString("en-GB")} more lines)`}
+              </button>
+            </div>
+          )}
         </Dark>
         {log.status === "error" && <LogError retry={log.retry} />}
         {live && held && latestLines && (
@@ -322,7 +362,7 @@ export function RunLog({
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setChosen(!open)}
         className={cn(
           "focus-visible:ring-ring -mx-1 flex items-center gap-1.5 self-start rounded-md px-1 text-left focus-visible:ring-2 focus-visible:outline-none",
           touch ? "min-h-[44px]" : "min-h-[30px]"
@@ -337,7 +377,7 @@ export function RunLog({
           Log
         </span>
         <span className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[14px]">
-          {gone ? "removed" : shownSize > 0 ? bytesText(shownSize) : "empty"}
+          {sizeText}
         </span>
         {live && (
           <span className="text-nx-run bg-nx-run-bg rounded-full px-2 text-[12px] font-semibold">

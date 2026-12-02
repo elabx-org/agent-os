@@ -9,7 +9,7 @@ import { setCommandsHere, setMachineCommands } from "@/data/commands";
 import { placesStore } from "@/stores/places";
 
 /** "Commands are off for Mac Studio. 1 running command was cancelled." */
-function offToast(name: string, cancelled: number) {
+export function commandsOffToast(name: string, cancelled: number) {
   if (cancelled <= 0) return;
   toast.success(
     `Commands are off for ${name}. ${
@@ -61,7 +61,7 @@ function Row({
 }
 
 /**
- * "Let chats run commands there without asking", for a linked machine
+ * "Let sessions here run commands there by themselves", for a linked machine
  * (Labs' Runs on only). It needs "Let sessions on this server use it";
  * it can always be turned off, and off cancels what runs there
  */
@@ -91,8 +91,8 @@ export function MachineCommandsRow({
     // Turning it off needs no asking
     if (next) {
       const ok = await confirmAction({
-        title: `Let chats run commands on ${name}?`,
-        message: `Any chat on this server will be able to run a command on ${name} without asking you first, such as a build or a test. Whatever a chat decides to run, runs there as your user, in a throwaway copy of the chat's code, and can do anything you can do on ${name}. Each run shows in Runs, where you can cancel it. You can turn this off at any time; runs still going are cancelled.`,
+        title: `Let sessions run commands on ${name}?`,
+        message: `Any session on this server will be able to run a command on ${name} without asking you first, such as a build or a test. Whatever a session decides to run, runs there as your user, in a throwaway copy of its code, and can do anything you can do on ${name}. Each run shows in Runs, where you can cancel it. You can turn this off at any time; runs still going are cancelled.`,
         confirmLabel: "Allow",
         cancelLabel: "Not now",
       });
@@ -101,7 +101,7 @@ export function MachineCommandsRow({
     setSaving(true);
     try {
       const done = await setMachineCommands(id, next);
-      if (!next) offToast(name, done.cancelled ?? 0);
+      if (!next) commandsOffToast(name, done.cancelled ?? 0);
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "That didn't work. Try again."
@@ -114,13 +114,13 @@ export function MachineCommandsRow({
   return (
     <Row
       id={`machine-commands-${id}`}
-      title="Let chats run commands there without asking"
+      title="Let sessions here run commands there by themselves"
       detail={
         !agents
-          ? `Needs "Let sessions on this server use it". When on, a chat here can run a command on ${name} in a copy of its code without asking you first.`
+          ? `Needs "Let sessions on this server use it". When on, a session here can run a command on ${name} in a copy of its code without asking you first.`
           : on
-            ? `On: a chat on this server can run a command on ${name} in a copy of its code without asking you first. It runs as your user there. Each one shows in Runs, where you can cancel it.`
-            : `Off: chats can't run commands on ${name} by themselves. Jobs work as before.`
+            ? `On: a session on this server can run a command on ${name} in a copy of its code without asking you first. It runs as your user there. Each one shows in Runs, where you can cancel it.`
+            : `Off: sessions here can't run commands on ${name} by themselves. Jobs work as before.`
       }
       note={
         on && online && ready === false
@@ -152,9 +152,9 @@ export function HereCommandsRow({
   const flip = async (next: boolean) => {
     if (next) {
       const ok = await confirmAction({
-        title: "Let chats run commands on this server?",
+        title: "Let sessions run commands on this server?",
         message:
-          "Any chat here will be able to run a command on this server without asking you first, such as a build or a test. Whatever a chat decides to run, runs as your user, in a throwaway copy of the chat's code, and can do anything you can do here. Each run shows in Runs, where you can cancel it. You can turn this off at any time; runs still going are cancelled.",
+          "Any session here will be able to run a command on this server without asking you first, such as a build or a test. Whatever a session decides to run, runs as your user, in a throwaway copy of its code, and can do anything you can do here. That includes changing AgentOS's own settings, such as what sessions may do on your linked machines. Each run shows in Runs, where you can cancel it. You can turn this off at any time; runs still going are cancelled.",
         confirmLabel: "Allow",
         cancelLabel: "Not now",
       });
@@ -163,7 +163,7 @@ export function HereCommandsRow({
     setSaving(true);
     try {
       const done = await setCommandsHere(next);
-      if (!next) offToast(name, done.cancelled ?? 0);
+      if (!next) commandsOffToast(name, done.cancelled ?? 0);
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "That didn't work. Try again."
@@ -176,11 +176,11 @@ export function HereCommandsRow({
   return (
     <Row
       id="here-commands"
-      title="Let chats run commands on this server without asking"
+      title="Let sessions run commands on this server by themselves"
       detail={
         on
-          ? "On: a chat can run a command on this server in a copy of its code without asking you first. It runs as your user. Each one shows in Runs, where you can cancel it."
-          : "Off: chats here ask you before they run anything on this server."
+          ? "On: a session here can run a command on this server in a copy of its code without asking you first. It runs as your user and can change AgentOS's own settings. Each one shows in Runs, where you can cancel it."
+          : "Off: sessions can't start command runs on this server. Sessions themselves work as before."
       }
       checked={on}
       disabled={saving}

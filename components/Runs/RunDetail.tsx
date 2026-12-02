@@ -131,7 +131,7 @@ export function RunDetail({
       const ok = await confirmAction({
         title: run?.command ? "Cancel this command?" : "Cancel this run?",
         message: run?.command
-          ? "It stops now, with everything it started. Its output so far is kept."
+          ? "It stops now, with everything in its process group. Anything it started apart from that, such as a daemon or a simulator, keeps running. Its output so far is kept."
           : run?.actions.again
             ? "It stops now. You can run it again later."
             : "It stops now.",
@@ -377,8 +377,13 @@ export function RunDetail({
   const log = facts && (
     <RunLog
       id={run.sourceId}
-      live={isLive(run.state)}
+      // Output can come only once it is set up or runs, and its machine is there
+      live={
+        (facts.state === "running" || facts.state === "sending") &&
+        !facts.offline
+      }
       size={facts.log.size}
+      dropped={facts.log.dropped}
       held={facts.log.held}
       gone={facts.log.gone}
       touch={!bar && isTouch}

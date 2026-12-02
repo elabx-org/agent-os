@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { lineText, type LogLine } from "../../lib/commands/log-text";
 import {
+  DRAWN_MAX,
   LogView,
   WINDOW_LINES,
   bytesText,
@@ -89,6 +90,55 @@ test("only a window of the last lines is drawn; showing more widens it", () => {
   assert.equal(view.window().lines.length, n);
   assert.equal(view.window().above, 0);
   assert.equal(view.showMore(), false);
+});
+
+test("reading far back never draws more than DRAWN_MAX lines; the end comes back", () => {
+  const n = 4 * WINDOW_LINES;
+  const view = new LogView(0);
+  view.append(
+    enc(Array.from({ length: n }, (_, i) => `l${i}`).join("\n") + "\n"),
+    0
+  );
+  view.showMore();
+  view.showMore();
+  view.showMore();
+  const w = view.window();
+  assert.equal(w.lines.length, DRAWN_MAX);
+  // The latest left the page; what was asked for is drawn
+  assert.equal(lineText(w.lines[0]), "l0");
+  assert.equal(w.above, 0);
+  assert.equal(w.below, n - DRAWN_MAX);
+  assert.equal(view.showMore(), false);
+  assert.equal(view.toEnd(), true);
+  const back = view.window();
+  assert.equal(back.below, 0);
+  assert.equal(back.lines.length, WINDOW_LINES);
+  assert.equal(lineText(back.lines[back.lines.length - 1]), `l${n - 1}`);
+});
+
+test("earlier bytes put above: the drawn lines stay capped, keeping what was read", () => {
+  const lines = (from: number, to: number) =>
+    Array.from({ length: to - from }, (_, i) => `l${from + i}`).join("\n") +
+    "\n";
+  const all = enc(lines(0, 4 * WINDOW_LINES));
+  // The last quarter first, as a first look reads it
+  const cut =
+    all.length - enc(lines(3 * WINDOW_LINES, 4 * WINDOW_LINES)).length;
+  const view = new LogView(cut);
+  view.append(all.subarray(cut), cut);
+  view.finish();
+  let start = cut;
+  for (let step = 0; step < 3; step++) {
+    const from =
+      all.length -
+      enc(lines((2 - step) * WINDOW_LINES, 4 * WINDOW_LINES)).length;
+    assert.equal(view.prepend(all.subarray(from, start), from), true);
+    start = from;
+    assert.ok(view.window().lines.length <= DRAWN_MAX);
+  }
+  const w = view.window();
+  assert.equal(lineText(w.lines[0]), "l0");
+  assert.equal(w.lines.length + w.below, 4 * WINDOW_LINES);
 });
 
 test("the cut learnt at the end shows as a cut, not as text", () => {

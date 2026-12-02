@@ -34,7 +34,11 @@ import { activityLine, activitySummary } from "./machine-activity";
 import { fetchAsUser, refusalText, reprove } from "@/lib/client/user-fetch";
 import { JobModeRow } from "@/components/Jobs/JobModeRow";
 import { AbilitiesRow } from "./AbilitiesRow";
-import { HereCommandsRow, MachineCommandsRow } from "./CommandsRow";
+import {
+  HereCommandsRow,
+  MachineCommandsRow,
+  commandsOffToast,
+} from "./CommandsRow";
 import { fetchOn, switchMachine } from "@/lib/client/machine";
 import {
   HUB_TARGET,
@@ -399,6 +403,13 @@ function LinkedRow({
     if (!res.ok) {
       toast.error(refusalText(await res.json().catch(() => ({}))));
       return;
+    }
+    // Sessions off takes command runs with it: what it cancelled is said
+    if ("agents" in change && !change.agents) {
+      const done = (await res.json().catch(() => ({}))) as {
+        cancelled?: number;
+      };
+      commandsOffToast(machine.name, done.cancelled ?? 0);
     }
     onChange();
   };
