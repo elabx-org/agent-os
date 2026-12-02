@@ -183,8 +183,13 @@ export function issueUserProof(
   res: ServerResponse
 ): void {
   if (!isUserNavigation(req)) return;
-  // A page on someone else's name that reached this server (DNS rebinding)
-  if (edgeTrustOf(req, !!authConfig()) === "foreign_host") return;
+  // Only to whoever may use this server: this machine by its own name, an
+  // open server, or someone signed in. Never to a page on someone else's
+  // name (DNS rebinding), and never to an anonymous caller fetching a
+  // public path (the proof lets a browser past a machine's "agents off")
+  const trust = edgeTrustOf(req, !!authConfig());
+  if (trust === "foreign_host") return;
+  if (trust === "sign_in" && !currentSession(req)) return;
   if (isSecret(readCookies(req.headers.cookie, USER_PROOF_COOKIE))) return;
   const https = isHttps(req);
   // No Max-Age: the secret only lives as long as this server process

@@ -8,6 +8,7 @@
 import http from "http";
 import { Readable } from "stream";
 import { WebSocket, type RawData } from "ws";
+import { LINK_LOCAL_HEADER, linkLocalMark } from "../edge-trust";
 import { CreditSender } from "./flow";
 import { signProof, type MachineKey } from "./keys";
 import {
@@ -575,6 +576,9 @@ export class LinkClient {
       out[key] = value;
     }
     out.host = this.hub.host;
+    // Tells this machine's server the call came down the link, not from a
+    // page that pointed the hub's name at 127.0.0.1 (lib/edge-trust.ts)
+    out[LINK_LOCAL_HEADER] = linkLocalMark();
     if (user) out.cookie = this.options.userCookie();
     if (own && this.options.linkProof) {
       out[LINK_PROOF_HEADER] = this.options.linkProof();

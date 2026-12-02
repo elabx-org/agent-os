@@ -21,16 +21,20 @@ for (const key of [
 }
 writeFileSync(
   path.join(process.env.AGENT_OS_HOME, "link.json"),
-  JSON.stringify({ hubUrl: "https://Hub.Example.com", name: "Mac" })
+  JSON.stringify({ hubUrl: "http://Hub.Local:3011", name: "Mac" })
 );
 
 import {
+  canonicalPath,
   edgeTrust,
   hostnameOf,
   isLoopbackAddress,
   isLoopbackBind,
   isLoopbackName,
   isOwnHost,
+  LINK_LOCAL_HEADER,
+  linkLocalMark,
+  linkMarked,
   parseHostList,
   parseTrustedProxies,
   proxyUser,
@@ -39,6 +43,10 @@ import {
 } from "../../lib/edge-trust";
 import { deny, isAllowed, isSameOrigin } from "../../lib/auth";
 import { issueUserProof, USER_PROOF_COOKIE } from "../../lib/user-proof";
+import { upstreamRequestHeaders } from "../../lib/port-proxy-headers";
+
+/** What this machine's link client adds to a call from the hub */
+const link = () => ({ [LINK_LOCAL_HEADER]: linkLocalMark() });
 
 function req(
   address: string,
@@ -142,6 +150,91 @@ describe("edgeTrust (pure)", () => {
     // Only reachable beyond loopback with the rig escape
     assert.equal(t("10.0.0.2", { host: "10.0.0.1:3011" }), "open");
   });
+
+  test("a linked machine: the hub's exact name, and only with the link mark", () => {
+    const t = (host: string, linkMarked: boolean) =>
+      edgeTrust({
+        signIn: false,
+        address: "127.0.0.1",
+        headers: { host },
+        extraHosts: [],
+        hubHost: "hub.local:3011",
+        linkMarked,
+      });
+    assert.equal(t("hub.local:3011", true), "loopback");
+    assert.equal(t("HUB.local:3011", true), "loopback");
+    // Someone pointed the hub's LAN name at 127.0.0.1: no mark
+    assert.equal(t("hub.local:3011", false), "foreign_host");
+    // Another port on that name is never the link's
+    assert.equal(t("hub.local:39211", true), "foreign_host");
+    assert.equal(t("hub.local", true), "foreign_host");
+  });
+});
+
+describe("the link mark", () => {
+  test("only this boot's mark counts", () => {
+    assert.ok(linkMarked(link()));
+    assert.ok(!linkMarked({}));
+    assert.ok(!linkMarked({ [LINK_LOCAL_HEADER]: "0".repeat(64) }));
+    assert.ok(!linkMarked({ [LINK_LOCAL_HEADER]: "short" }));
+  });
+
+  test("never passed on to an app through the port proxy", () => {
+    const out = upstreamRequestHeaders(
+      [
+        "Host",
+        "localhost:3011",
+        "X-AgentOS-Link-Local",
+        linkLocalMark(),
+        "X-AgentOS-Link-Proof",
+        "p",
+        "Accept",
+        "*/*",
+      ],
+      {
+        port: 5173,
+        mode: "proxy",
+        prefix: "/proxy/5173",
+        publicHost: "agent.example.com",
+        proto: "https",
+        clientAddress: "127.0.0.1",
+        strippedCookies: [],
+      }
+    );
+    assert.equal(out["x-agentos-link-local"], undefined);
+    assert.equal(out["x-agentos-link-proof"], undefined);
+    assert.equal(out["accept"], "*/*");
+  });
+});
+
+describe("canonicalPath", () => {
+  test("plain paths pass as they are", () => {
+    assert.equal(canonicalPath("/"), "/");
+    assert.equal(canonicalPath(""), "/");
+    assert.equal(canonicalPath(undefined), "/");
+    assert.equal(canonicalPath("/ws/terminal?sessionId=a"), "/ws/terminal");
+    assert.equal(canonicalPath("/api/x?next=/a/../b"), "/api/x");
+    assert.equal(
+      canonicalPath("/m/m_0123456789ab/api/x"),
+      "/m/m_0123456789ab/api/x"
+    );
+    assert.equal(canonicalPath("/a%2Fb"), "/a%2Fb");
+  });
+
+  test("a path that climbs out of a public prefix is refused", () => {
+    for (const raw of [
+      "/auth/../m/m_0123456789ab/ws/terminal",
+      "/_next/static/%2e%2e/%2e%2e/ws/terminal?machine=m_0123456789ab",
+      "/_next/static/%2E%2E/%2E%2E/api/sessions",
+      "/auth/./../ws/terminal",
+      "/auth\\..\\ws/terminal",
+      "//evil.example/m/m_0123456789ab/ws/terminal",
+      "http://evil.example/ws/terminal",
+      "*",
+    ]) {
+      assert.equal(canonicalPath(raw), null, raw);
+    }
+  });
 });
 
 describe("server checks with sign-in off", () => {
@@ -151,7 +244,24 @@ describe("server checks with sign-in off", () => {
     );
     assert.ok(isAllowed(req("127.0.0.1", { host: "127.0.0.1:39211" }), "/"));
     assert.ok(
-      isAllowed(req("127.0.0.1", { host: "hub.example.com" }), "/api/sessions")
+      isAllowed(
+        req("127.0.0.1", { host: "hub.local:3011", ...link() }),
+        "/api/sessions"
+      )
+    );
+  });
+
+  test("isAllowed: the hub's name without the link mark is someone else", () => {
+    assert.equal(
+      isAllowed(req("127.0.0.1", { host: "hub.local:3011" }), "/api/sessions"),
+      false
+    );
+    assert.equal(
+      isAllowed(
+        req("127.0.0.1", { host: "hub.local:39211", ...link() }),
+        "/api/sessions"
+      ),
+      false
     );
   });
 
@@ -197,9 +307,36 @@ describe("server checks with sign-in off", () => {
     assert.ok(
       isSameOrigin(
         req("127.0.0.1", {
-          host: "hub.example.com",
-          origin: "https://hub.example.com",
+          host: "hub.local:3011",
+          origin: "http://hub.local:3011",
         })
+      )
+    );
+  });
+
+  test("isSameOrigin: a test AgentOS opened through the hub's port proxy", () => {
+    // What upstreamRequestHeaders sends for a subdomain-mode socket
+    const viaProxy = {
+      host: "localhost:3012",
+      origin: "http://localhost:3012",
+      "x-forwarded-host": "3012.agent.example.com",
+      "x-forwarded-for": "203.0.113.9",
+    };
+    assert.ok(isSameOrigin(req("127.0.0.1", viaProxy)));
+    // Through a front door without the port proxy, as before
+    assert.ok(
+      isSameOrigin(
+        req("172.18.0.5", {
+          host: "agentos:3011",
+          origin: "https://agent.example.com",
+          "x-forwarded-host": "agent.example.com",
+        })
+      )
+    );
+    // Neither name: refused
+    assert.ok(
+      !isSameOrigin(
+        req("127.0.0.1", { ...viaProxy, origin: "https://evil.example" })
       )
     );
   });
@@ -254,6 +391,8 @@ describe("startDecision", () => {
       if (!result.start) {
         assert.match(result.message, /won't start/);
         assert.match(result.message, /AGENTOS_BIND=127\.0\.0\.1/);
+        // The way out for a server a front door or private network guards
+        assert.match(result.message, /AGENTOS_INSECURE_NO_SIGNIN=1/);
         assert.equal(result.message.split("\n").length, 1);
       }
     }

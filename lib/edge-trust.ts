@@ -11,21 +11,27 @@
  *
  *   localhost, 127.0.0.1, [::1]   any port: how tools, the MCP server, the
  *                                 watchdog and the Mac app's page reach it
- *   the hub's host                a linked machine only: requests the hub
+ *   the hub's host, exactly       a linked machine only, and only with
+ *                                 this boot's link mark: requests the hub
  *                                 sends down the link carry the hub's name
- *                                 (lib/link/client.ts localHeaders)
+ *                                 and the mark (lib/link/client.ts
+ *                                 localHeaders). The name alone isn't
+ *                                 enough: a LAN or mDNS hub name can be
+ *                                 pointed at 127.0.0.1 by someone else
  *   AGENTOS_HOSTS=a,b             more names, for a server with no sign-in
  *                                 that a proxy on the same machine reaches
  *
  * Settings (environment):
  *   AGENTOS_HOSTS=a,b                 more names this server answers to
- *   AGENTOS_INSECURE_NO_SIGNIN=1      start on the network with no sign-in
- *                                     (test rigs only)
+ *   AGENTOS_INSECURE_NO_SIGNIN=1      start on the network with no sign-in:
+ *                                     a front door signs people in, a
+ *                                     private network, or a test rig
  *   AGENTOS_TRUSTED_PROXIES=ip,cidr   only these addresses may say who
  *                                     signed in (Remote-User); unset keeps
  *                                     believing any caller
  */
 
+import { randomBytes, timingSafeEqual } from "crypto";
 import fs from "fs";
 import net from "net";
 import path from "path";
@@ -97,8 +103,12 @@ export interface EdgeInput {
   signIn: boolean;
   address: string | null | undefined;
   headers: Headers;
-  /** Names besides the loopback ones (ownExtraHosts()) */
+  /** Names besides the loopback ones (AGENTOS_HOSTS), any port */
   extraHosts: readonly string[];
+  /** A linked machine: its hub's host with port, exactly as link.json has it */
+  hubHost?: string | null;
+  /** The request carries this boot's link mark (linkMarked()) */
+  linkMarked?: boolean;
   /** Host was already matched as one of ours (a port-proxy port host) */
   hostVerified?: boolean;
 }
@@ -106,9 +116,15 @@ export interface EdgeInput {
 /** Pure: how far a request is trusted before any cookie is looked at */
 export function edgeTrust(input: EdgeInput): EdgeTrust {
   const loopback = isLoopbackAddress(input.address);
+  const host = first(input.headers["host"]);
   const ownHost =
     input.hostVerified ||
-    isOwnHost(first(input.headers["host"]), input.extraHosts);
+    isOwnHost(host, input.extraHosts) ||
+    // Down the link from the hub: its exact name, and the mark only this
+    // process's link client adds
+    (!!input.linkMarked &&
+      !!input.hubHost &&
+      host?.toLowerCase() === input.hubHost);
   if (input.signIn) {
     return loopback && ownHost && !cameThroughProxy(input.headers)
       ? "loopback"
@@ -120,13 +136,42 @@ export function edgeTrust(input: EdgeInput): EdgeTrust {
   return "open";
 }
 
+// --- The link client's mark ---
+
+/** Set by this process's link client on every call it makes to this server */
+export const LINK_LOCAL_HEADER = "x-agentos-link-local";
+
+// server.ts and the Next route bundles are separate module graphs in one
+// process: the mark lives on globalThis so both see the same one
+const shared = globalThis as typeof globalThis & {
+  __agentosLinkLocalMark?: string;
+};
+
+/** The per-boot mark (random, never on disk, never sent off this machine) */
+export function linkLocalMark(): string {
+  shared.__agentosLinkLocalMark ??= randomBytes(32).toString("hex");
+  return shared.__agentosLinkLocalMark;
+}
+
+/** The request carries this boot's link mark */
+export function linkMarked(headers: Headers): boolean {
+  const given = first(headers[LINK_LOCAL_HEADER]);
+  if (!given) return false;
+  const expected = Buffer.from(linkLocalMark());
+  const value = Buffer.from(given);
+  return value.length === expected.length && timingSafeEqual(value, expected);
+}
+
 // --- The server's own names ---
 
 let hubHostCache: { at: number; host: string | null } | null = null;
 const HUB_HOST_TTL_MS = 5_000;
 
-/** A linked machine's hub name (link.json), cached for a few seconds */
-function linkedHubHost(): string | null {
+/**
+ * A linked machine's hub host with its port, as the link client sends it
+ * (link.json), cached for a few seconds
+ */
+export function linkedHubHost(): string | null {
   const now = Date.now();
   if (hubHostCache && now - hubHostCache.at < HUB_HOST_TTL_MS) {
     return hubHostCache.host;
@@ -137,7 +182,7 @@ function linkedHubHost(): string | null {
       fs.readFileSync(path.join(home(), "link.json"), "utf8")
     ) as { hubUrl?: unknown };
     if (typeof config.hubUrl === "string") {
-      host = hostnameOf(new URL(config.hubUrl).host) || null;
+      host = new URL(config.hubUrl).host.toLowerCase() || null;
     }
   } catch {
     // Not a linked machine
@@ -161,10 +206,9 @@ export function parseHostList(value: string | undefined): string[] {
     .filter(Boolean);
 }
 
-/** This server's names besides the loopback ones */
+/** This server's names besides the loopback ones (AGENTOS_HOSTS) */
 export function ownExtraHosts(): string[] {
-  const hub = linkedHubHost();
-  return [...(hub ? [hub] : []), ...parseHostList(process.env.AGENTOS_HOSTS)];
+  return parseHostList(process.env.AGENTOS_HOSTS);
 }
 
 /** How far this request is trusted at the edge (see edgeTrust) */
@@ -178,12 +222,42 @@ export function edgeTrustOf(
     address: req.socket?.remoteAddress,
     headers: req.headers,
     extraHosts: ownExtraHosts(),
+    hubHost: linkedHubHost(),
+    linkMarked: linkMarked(req.headers),
     hostVerified: options.hostVerified,
   });
 }
 
 export const FOREIGN_HOST_MESSAGE =
   "AgentOS doesn't answer to this address. Open it as http://localhost or http://127.0.0.1 on this machine, or add the name to AGENTOS_HOSTS.";
+
+// --- The path every check sees ---
+
+/**
+ * Pure: the request's path, exactly as routing will see it, or null when
+ * the raw path isn't already in that form. Node hands server.ts the raw
+ * path ("/auth/../m/x"), while URL routing climbs the dot segments
+ * ("/m/x"): a path that starts on a public prefix and then climbs out must
+ * not pass the sign-in check as public and be routed as private. Browsers,
+ * fetch and curl always send the plain form, so only a hand-made request
+ * gets null.
+ */
+export function canonicalPath(
+  rawUrl: string | null | undefined
+): string | null {
+  const raw = rawUrl || "/";
+  // Origin-form only: "//x/..." would be read as another host's address
+  if (!raw.startsWith("/") || raw.startsWith("//")) return null;
+  const end = raw.search(/[?#]/);
+  const path = end === -1 ? raw : raw.slice(0, end);
+  let routed: string;
+  try {
+    routed = new URL(raw, "http://agentos.invalid").pathname;
+  } catch {
+    return null;
+  }
+  return routed === path ? path : null;
+}
 
 // --- Starting up ---
 
@@ -227,7 +301,7 @@ export function startDecision(input: {
   }
   return {
     start: false,
-    message: `> AgentOS won't start: it would listen on ${where} with no sign-in, so anyone who can reach it could run commands here. Set up sign-in (auth.json or the OIDC_* settings), or set AGENTOS_BIND=127.0.0.1 to keep it on this machine only.`,
+    message: `> AgentOS won't start: it would listen on ${where} with no sign-in, so anyone who can reach it could run commands here. Set up sign-in (auth.json or the OIDC_* settings), or set AGENTOS_BIND=127.0.0.1 to keep it on this machine only. If something in front of it already signs people in, or only a private network you trust can reach it, set AGENTOS_INSECURE_NO_SIGNIN=1.`,
   };
 }
 

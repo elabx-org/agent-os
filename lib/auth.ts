@@ -206,8 +206,15 @@ export function isSameOrigin(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
   if (!origin) return true;
   try {
-    const host = req.headers["x-forwarded-host"] ?? req.headers.host;
-    return new URL(origin).host === host;
+    const originHost = new URL(origin).host;
+    // Either name the request carries: the front door's (X-Forwarded-Host)
+    // or the one it reached (Host). AgentOS's port proxy sends the app's
+    // own localhost Origin and Host with the public X-Forwarded-Host. A
+    // rebinding page names itself in both, and isAllowed refuses that Host.
+    const names = [req.headers["x-forwarded-host"], req.headers.host]
+      .map((v) => (Array.isArray(v) ? v[0] : v)?.split(",")[0].trim().toLowerCase())
+      .filter(Boolean);
+    return names.includes(originHost);
   } catch {
     return false;
   }

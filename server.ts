@@ -24,7 +24,7 @@ import {
 } from "./lib/pty-foreground";
 import { isDarwin, terminalForeground } from "./lib/proc-darwin";
 import { typedLine } from "./lib/typed-line";
-import { startDecision } from "./lib/edge-trust";
+import { canonicalPath, startDecision } from "./lib/edge-trust";
 import {
   authConfig,
   deny,
@@ -453,6 +453,12 @@ app.prepare().then(() => {
       const parsedUrl = parse(req.url!, true);
       const url = new URL(req.url!, "http://localhost");
       if (await proxyRequest(req, res, url, "host")) return;
+      // Every check below and the routing must see the same path
+      if (canonicalPath(req.url) === null) {
+        res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("Bad request path");
+        return;
+      }
       if (applyOriginGate(req, res)) return;
       if (await handleAuthRoute(req, res, url)) return;
       if (!isAllowed(req, url.pathname)) {
@@ -475,12 +481,20 @@ app.prepare().then(() => {
 
   server.on("upgrade", (request, socket, head) => {
     if (proxyUpgrade(request, socket, head, "host")) return;
-    const parsed = parse(request.url || "", true);
+    // The sign-in check, the origin gate, the link and the terminal match
+    // must all see the path routing sees: "/auth/../m/<id>/ws/terminal" is
+    // refused, not checked as public and then forwarded to a machine
+    const pathname = canonicalPath(request.url);
+    if (pathname === null) {
+      socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
     if (proxyUpgrade(request, socket, head, "path")) return;
     // A linked machine dialing in proves itself with its own key, not a cookie
-    if (linkDialIn(request, socket, head, parsed.pathname || "")) return;
+    if (linkDialIn(request, socket, head, pathname)) return;
     // A terminal runs commands: signed in, and only from our own pages
-    if (!isAllowed(request, parsed.pathname || "/") || !isSameOrigin(request) || originGateRefusesUpgrade(request)) {
+    if (!isAllowed(request, pathname) || !isSameOrigin(request) || originGateRefusesUpgrade(request)) {
       socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return;
@@ -489,7 +503,7 @@ app.prepare().then(() => {
     // A socket headed to a linked machine
     if (linkUpgrade(request, socket, head)) return;
 
-    if (parsed.pathname === "/ws/terminal") {
+    if (pathname === "/ws/terminal") {
       terminalWss.handleUpgrade(request, socket, head, (ws) => {
         // Pass query params through emit
         terminalWss.emit("connection", ws, request);
