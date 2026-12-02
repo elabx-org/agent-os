@@ -8,11 +8,17 @@ import { userOnly } from "@/lib/permission-guard";
 import { requireUser } from "@/lib/user-proof";
 
 // GET /api/notifications?since=<ms> - what needed you or happened lately,
-// newest first, with the unread count
+// newest first, with the unread count. ?quiet=1 also lists what a snooze
+// held back (the new look's Needs you); without it they are left out, so
+// the Mac app's own alerts stay silent for a snoozed session
 export async function GET(request: NextRequest) {
-  const since = Number(new URL(request.url).searchParams.get("since"));
+  const params = new URL(request.url).searchParams;
+  const since = Number(params.get("since"));
   return NextResponse.json(
-    listNotifications({ since: Number.isFinite(since) ? since : undefined })
+    listNotifications({
+      since: Number.isFinite(since) ? since : undefined,
+      quiet: params.get("quiet") === "1",
+    })
   );
 }
 
