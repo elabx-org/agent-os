@@ -189,6 +189,21 @@ export function readState(id: string): RunState | null {
   };
 }
 
+/**
+ * ps as AgentOS reads it (macOS): words in one fixed language, so a start
+ * time reads the same each time, and lines never cut (with no terminal, as
+ * under launchd, macOS cuts them at 80 columns; lib/proc-darwin.ts)
+ */
+function ps(format: string, pid: number): string | null {
+  return (
+    execFileSync("ps", ["-ww", "-o", format, "-p", String(pid)], {
+      encoding: "utf8",
+      timeout: 5000,
+      env: { ...process.env, LC_ALL: "C" },
+    }).trim() || null
+  );
+}
+
 /** When a process started, to tell it from a later one with its pid */
 export function processStart(pid: number): string | null {
   try {
@@ -196,12 +211,7 @@ export function processStart(pid: number): string | null {
       const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
       return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? null;
     }
-    return (
-      execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
-        encoding: "utf8",
-        timeout: 5000,
-      }).trim() || null
-    );
+    return ps("lstart=", pid);
   } catch {
     return null;
   }
@@ -216,12 +226,7 @@ function commandLine(pid: number): string | null {
         .split("\0")
         .join(" ");
     }
-    return (
-      execFileSync("ps", ["-o", "args=", "-p", String(pid)], {
-        encoding: "utf8",
-        timeout: 5000,
-      }).trim() || null
-    );
+    return ps("args=", pid);
   } catch {
     return null;
   }

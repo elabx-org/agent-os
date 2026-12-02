@@ -58,10 +58,12 @@ function processStart(pid) {
       // Fields after the name, which can hold spaces: starttime is field 22
       return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? null;
     }
+    // The same words as AgentOS reads them (lib/commands/exec.ts)
     return (
-      execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
+      execFileSync("ps", ["-ww", "-o", "lstart=", "-p", String(pid)], {
         encoding: "utf8",
         timeout: 5000,
+        env: { ...process.env, LC_ALL: "C" },
       }).trim() || null
     );
   } catch {

@@ -302,7 +302,10 @@ test("after a restart: finished, still running, lost, and cut off in set-up", as
     store.jobRow(cut, "run")!.error ?? "",
     /restarted while it was being set up/
   );
+  // Not at first sight: its end may be being written just then
   await runner.superviseAll();
+  assert.equal(store.jobRow(lost, "run")!.state, "running");
+  await runner.superviseAll(Date.now() + runner.LOST_AFTER_MS + 1);
   assert.equal(store.jobRow(lost, "run")!.state, "failed");
   assert.equal(store.jobRow(lost, "run")!.end_reason, "lost");
   assert.equal(store.jobRow(running, "run")!.state, "running");
@@ -317,6 +320,113 @@ test("after a restart: finished, still running, lost, and cut off in set-up", as
     ).bytes.toString(),
     "late\n"
   );
+});
+
+test("on macOS: a wrapper read with a cut command line is still alive, and a run that ended while its group drained is done", async () => {
+  allow(true, true);
+  // macOS ps with no terminal (launchd) cuts its lines at 80 columns unless
+  // asked not to with -ww; a stand-in that does just that
+  const bin = path.join(tmp, "macps");
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(
+    path.join(bin, "ps"),
+    `#!/bin/bash
+wide=0; pid=""; fmt=""
+while [ $# -gt 0 ]; do case "$1" in -ww) wide=1; shift;; -p) pid=$2; shift 2;; -o) fmt=$2; shift 2;; *) shift;; esac; done
+[ -d /proc/$pid ] || exit 1
+case "$fmt" in
+  args=) line=$(tr '\\0' ' ' < /proc/$pid/cmdline); [ $wide = 1 ] && echo "$line" || echo "\${line:0:79}" ;;
+  lstart=) awk '{print $22}' /proc/$pid/stat ;;
+esac
+`,
+    { mode: 0o755 }
+  );
+  const id = await prepared("(sleep 3) & echo built");
+  m.startCommand(id);
+  await until(
+    () => store.jobRow(id, "run")!.state,
+    (s) => s === "running"
+  );
+  // The shell has ended; what it left holds the output a little longer
+  await new Promise((r) => setTimeout(r, 800));
+  const st = exec.readState(id)!;
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const PATH = process.env.PATH;
+  Object.defineProperty(process, "platform", { value: "darwin" });
+  process.env.PATH = `${bin}:${PATH}`;
+  try {
+    assert.ok(fs.readFileSync(`/proc/${st.wrapperPid}/cmdline`).length > 80);
+    assert.equal(exec.wrapperAlive(id, st), true);
+    const r = await m.commandReport(id);
+    assert.equal(r?.state, "running");
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    process.env.PATH = PATH;
+  }
+  const done = await until(
+    () => reportOf(id),
+    (x) => !!x?.log.final
+  );
+  assert.equal(done!.state, "done");
+  assert.equal(done!.exitCode, 0);
+});
+
+test("a run an older build ended while its wrapper ran: the wrapper's end wins, and a cancel still stops it", async () => {
+  allow(true, true);
+  // An older build's sweep took the row for a job and failed it
+  const ended = await prepared("sleep 1; echo fine");
+  m.startCommand(ended);
+  await until(
+    () => store.jobRow(ended, "run")!.state,
+    (s) => s === "running"
+  );
+  store.updateJob(ended, "run", {
+    state: "failed",
+    error: "Its session on this machine was removed.",
+    ended_at: Date.now(),
+    log_meta: null,
+  });
+  const r = await until(
+    () => reportOf(ended),
+    (x) => !!x?.log.final
+  );
+  assert.equal(r!.state, "done");
+  assert.equal(r!.exitCode, 0);
+  assert.equal(r!.error, null);
+  // The same, still running: a cancel reaches it all the same
+  const going = await prepared("sleep 30");
+  m.startCommand(going);
+  const st = await until(
+    () => exec.readState(going),
+    (s) => !!s?.pgid
+  );
+  store.updateJob(going, "run", {
+    state: "failed",
+    ended_at: Date.now(),
+    log_meta: null,
+  });
+  assert.equal(await m.stopCommand(going, "cancelled"), true);
+  await until(
+    () => exec.readState(going),
+    (s) => !!s?.final
+  );
+  assert.equal(exec.groupAlive(st!.pgid), false);
+});
+
+test("a cancel that comes just after it ended records how it ended", async () => {
+  allow(true, true);
+  const id = await prepared("echo quick");
+  m.startCommand(id);
+  await until(
+    () => exec.readState(id),
+    (s) => !!s?.final
+  );
+  // Its row still says running: the supervisor hasn't looked yet
+  assert.equal(store.jobRow(id, "run")!.state, "running");
+  await m.stopCommand(id, "cancelled");
+  const row = store.jobRow(id, "run")!;
+  assert.equal(row.state, "done");
+  assert.equal(row.end_reason, "exit");
 });
 
 test("commands never count as jobs", async () => {

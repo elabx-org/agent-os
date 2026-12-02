@@ -41,6 +41,12 @@ const BACKSTOP_MS = 60_000;
 const NO_STATE_MS = 30_000;
 /** Runs whose end is still to be recorded are followed this long after it */
 const UNFINISHED_MS = 24 * 60 * 60 * 1000;
+/**
+ * Nothing of a run seen running and no end written: only this long after
+ * that is it lost. Its wrapper may be writing its end just then (it waits
+ * for what the command left running, a few seconds)
+ */
+export const LOST_AFTER_MS = 15_000;
 
 const shared = globalThis as typeof globalThis & {
   __agentosCommandRunner?: {
@@ -48,6 +54,8 @@ const shared = globalThis as typeof globalThis & {
     /** Runs being set up right now */
     starting: Set<string>;
     working: boolean;
+    /** When a run was first seen with nothing of it running and no end */
+    silent: Map<string, number>;
   };
 };
 const state = () =>
@@ -55,6 +63,7 @@ const state = () =>
     timer: null,
     starting: new Set(),
     working: false,
+    silent: new Map(),
   });
 
 export const isStarting = (id: string) => state().starting.has(id);
@@ -180,11 +189,17 @@ async function setUp(row: JobRow, options: StartOptions): Promise<void> {
   if (!began) await cancelRun(row.id, "cancelled");
 }
 
-/** Records how it ended, from the wrapper's final state */
+/**
+ * Records how it ended, from the wrapper's final state. Also over a row
+ * ended without it (an older build's sweep): the wrapper's word is the truth
+ */
 function finishFrom(
   row: JobRow,
   st: NonNullable<ReturnType<typeof readState>>
 ) {
+  // Its end is recorded already
+  if (isOver(row.state) && logMetaOf(row).final) return;
+  state().silent.delete(row.id);
   const now = Date.now();
   const stopped = row.state === "stopped";
   const reason: EndReason = stopped
@@ -199,10 +214,15 @@ function finishFrom(
       step: null,
       exit_code: st.exitCode,
       end_reason: reason,
-      error: reason === "error" ? (st.error ?? "It couldn't start") : row.error,
-      ended_at: row.ended_at ?? now,
+      error:
+        reason === "error"
+          ? (st.error ?? "It couldn't start")
+          : stopped
+            ? row.error
+            : null,
+      ended_at: stopped ? (row.ended_at ?? now) : (st.endedAt ?? now),
       remove_at:
-        row.remove_at ??
+        (stopped ? row.remove_at : null) ??
         now + (next === "done" ? KEEP_DONE_MS : KEEP_FAILED_MS),
       log_meta: JSON.stringify({
         dropped: st.dropped,
@@ -210,7 +230,7 @@ function finishFrom(
         final: true,
       } satisfies CommandLogMeta),
     },
-    ["sending", "running", "stopped"]
+    ["sending", "running", "stopped", "failed", "done"]
   );
 }
 
@@ -234,6 +254,12 @@ export function supervise(row: JobRow, now = Date.now()): void {
     return;
   }
   if (!st && now - row.started_at < NO_STATE_MS) return;
+  // Seen so once: its end may be being written; lost only if it stays so
+  const silent = state().silent;
+  const since = silent.get(row.id) ?? now;
+  silent.set(row.id, since);
+  if (now - since < LOST_AFTER_MS) return;
+  silent.delete(row.id);
   // Nothing of it runs and it never said how it ended
   const meta = logMetaOf(row);
   if (row.state === "stopped") {
@@ -298,9 +324,27 @@ export function ensureSupervisor(): void {
 
 /** Stops a run here: the wrapper stops the whole group */
 export async function stopRun(
-  row: JobRow,
+  given: JobRow,
   reason: "cancelled" | "switch_off"
 ): Promise<JobRow | null> {
+  let row = given;
+  // One that has just ended is recorded as it ended, not as cancelled
+  if (!isOver(row.state) && row.started_at) {
+    try {
+      supervise(row);
+    } catch (error) {
+      console.error("[commands] stop", row.id, error);
+    }
+    row = rowOf(row) ?? row;
+  }
+  if (isOver(row.state) && row.started_at) {
+    // Ended here without its wrapper's word (an older build's sweep) while
+    // the wrapper still runs: what it runs stops all the same
+    const st = readState(row.id);
+    if (st && !st.final && wrapperAlive(row.id, st)) {
+      await cancelRun(row.id, reason);
+    }
+  }
   if (!isOver(row.state)) {
     const now = Date.now();
     updateJob(
