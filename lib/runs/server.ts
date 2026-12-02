@@ -76,7 +76,7 @@ interface Read {
   sources: Record<RunSource, SourceStatus>;
 }
 
-interface Context {
+export interface Context {
   hub: { id: string; name: string };
   projectNames: Map<string, string>;
   projects: { id: string; name: string; working_directory: string }[];
@@ -88,7 +88,7 @@ function hubName(): string {
   return name === serverNameOr(null) ? "This server" : name;
 }
 
-function context(): Context {
+export function context(): Context {
   const projects = getAllProjects()
     .filter((p) => !p.is_uncategorized)
     .map((p) => ({
@@ -157,7 +157,7 @@ async function scriptRuns(ctx: Context): Promise<RunView[]> {
   );
 }
 
-async function transcriptOf(session: Session): Promise<string | null> {
+export async function transcriptOf(session: Session): Promise<string | null> {
   const cache = (shared.__agentosRunTranscripts ??= new Map());
   const hit = cache.get(session.id);
   if (hit && Date.now() - hit.at < TRANSCRIPT_TTL_MS) return hit.file;
