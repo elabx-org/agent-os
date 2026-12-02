@@ -8,6 +8,8 @@ import { layoutStore } from "@/hooks/useLayoutMode";
 import { densityFor } from "@/lib/density-class";
 import { NEW_LOOK_STORAGE_KEY } from "@/lib/look";
 import { placesStore } from "@/stores/places";
+import { loadSplit } from "@/stores/split";
+import { loadDock } from "@/stores/dock";
 
 /**
  * Mirrors Labs' New look and Runs into placesStore (for nav and the iOS
@@ -30,6 +32,8 @@ export function useLookFlags() {
   useLayoutEffect(() => {
     if (document.documentElement.getAttribute("data-look") === "next") {
       placesStore.newLook = true;
+      loadSplit();
+      loadDock();
     }
   }, []);
 
@@ -51,6 +55,9 @@ export function useLookFlags() {
       return;
     }
     root.setAttribute("data-look", "next");
+    // Per-device layout choices, read only once New look is on
+    loadSplit();
+    loadDock();
     try {
       localStorage.setItem(NEW_LOOK_STORAGE_KEY, "1");
     } catch {}

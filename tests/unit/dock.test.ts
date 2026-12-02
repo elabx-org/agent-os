@@ -1,0 +1,73 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  DOCK_DEFAULT,
+  DOCK_TABS,
+  changedCount,
+  dockShown,
+  dockTabs,
+  parseDock,
+  pickDockTab,
+} from "../../lib/dock";
+
+const ids = (tabs: { id: string }[]) => tabs.map((t) => t.id).join(" ");
+
+test("DOCK_TABS: Activity then Changes, sentence case, unique, nothing else yet", () => {
+  assert.equal(ids([...DOCK_TABS]), "activity changes");
+  assert.equal(new Set(DOCK_TABS.map((t) => t.id)).size, DOCK_TABS.length);
+  for (const t of DOCK_TABS) {
+    assert.equal(t.label[0], t.label[0].toUpperCase());
+    assert.equal(t.label.slice(1), t.label.slice(1).toLowerCase());
+  }
+});
+
+test("dockTabs: Changes needs a folder", () => {
+  assert.equal(ids(dockTabs({ folder: true })), "activity changes");
+  assert.equal(ids(dockTabs({ folder: false })), "activity");
+});
+
+test("pickDockTab: the saved tab when offered, else the first", () => {
+  const all = dockTabs({ folder: true });
+  const noFolder = dockTabs({ folder: false });
+  assert.equal(pickDockTab("changes", all), "changes");
+  assert.equal(pickDockTab("changes", noFolder), "activity");
+  assert.equal(pickDockTab(null, all), "activity");
+  assert.equal(pickDockTab("run", all), "activity");
+});
+
+test("parseDock: tolerant", () => {
+  assert.deepEqual(parseDock(null), DOCK_DEFAULT);
+  assert.deepEqual(parseDock("nope"), DOCK_DEFAULT);
+  assert.deepEqual(parseDock('{"open":false,"tab":"changes"}'), {
+    open: false,
+    tab: "changes",
+  });
+  assert.deepEqual(parseDock('{"open":1,"tab":"simulator"}'), {
+    open: true,
+    tab: null,
+  });
+});
+
+test("dockShown: room first, then the Mac inspector or the web choice", () => {
+  const room = { room: true, mac: false, inspector: false, open: true };
+  assert.equal(dockShown(room), true);
+  assert.equal(dockShown({ ...room, open: false }), false);
+  assert.equal(dockShown({ ...room, room: false }), false);
+  assert.equal(dockShown({ ...room, mac: true, inspector: false }), false);
+  assert.equal(
+    dockShown({ ...room, mac: true, inspector: true, open: false }),
+    true
+  );
+});
+
+test("changedCount: unique paths across staged, unstaged and new", () => {
+  assert.equal(changedCount(null), 0);
+  assert.equal(
+    changedCount({
+      staged: [{ path: "a" }],
+      unstaged: [{ path: "a" }, { path: "b" }],
+      untracked: [{ path: "c" }],
+    }),
+    3
+  );
+});
