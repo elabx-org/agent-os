@@ -11,6 +11,8 @@
 #import <objc/runtime.h>
 #include <dlfcn.h>
 #include <malloc/malloc.h>
+#include <setjmp.h>
+#include <signal.h>
 
 static NSString *gDevDir;
 static id gDevice;
@@ -62,11 +64,47 @@ static bool shape_key(void) {
 static bool shape_touch(void) {
   MouseFn f = (MouseFn)dlsym(RTLD_DEFAULT, "IndigoHIDMessageForMouseNSEvent");
   if (!f) return false;
+#if defined(SIMHELPER_TEST_FAULT) && SIMHELPER_TEST_FAULT == 1
+  f = (MouseFn)(uintptr_t)8;  // Mac-side test builds only: a call that crashes
+#endif
   CGPoint p = {0.25, 0.75};
   void *m = f(&p, NULL, 0x32, 1, 0, 1.0, 1.0);
   if (!m) return false;
   bool ok = malloc_size(m) >= 384 && u32at(m, 0x6C) == 0x32;
   free(m);
+  return ok;
+}
+
+// The three message functions are called through fixed C types. On an
+// Xcode where one of them changed, the call can crash: each shape check runs
+// with a guard that turns a crash into "missing" instead. The helper then
+// only reports unsupported and exits, so nothing runs on in a damaged state.
+static sigjmp_buf gShapeJmp;
+static volatile sig_atomic_t gShapeGuarded;
+
+static void shape_fault(int sig) {
+  if (gShapeGuarded) siglongjmp(gShapeJmp, sig);
+  signal(sig, SIG_DFL);
+  raise(sig);
+}
+
+static bool guarded(bool (*fn)(void), bool *crashed) {
+  static const int sigs[] = {SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE};
+  struct sigaction sa, old[5];
+  memset(&sa, 0, sizeof sa);
+  sa.sa_handler = shape_fault;
+  sigemptyset(&sa.sa_mask);
+  for (int i = 0; i < 5; i++) sigaction(sigs[i], &sa, &old[i]);
+  volatile bool ok = false;
+  if (sigsetjmp(gShapeJmp, 1) == 0) {
+    gShapeGuarded = 1;
+    ok = fn();
+  } else {
+    *crashed = true;
+    ok = false;
+  }
+  gShapeGuarded = 0;
+  for (int i = 0; i < 5; i++) sigaction(sigs[i], &old[i], NULL);
   return ok;
 }
 
@@ -131,6 +169,17 @@ bool dev_selfcheck(NSString *developerDir, NSMutableArray<NSString *> *missing, 
     if (!rend || !protocol_has(rend, "registerCallbackWithUUID:damageRectanglesCallback:") ||
         !protocol_has(rend, "unregisterDamageRectanglesCallbackWithUUID:"))
       [missing addObject:@"the screen's change callback"];
+    // The screen list: SimDevice -io gives a SimDeviceIOProtocol whose
+    // -ioPorts are SimDeviceIOPortInterface, each with a -descriptor.
+    Protocol *io = NSProtocolFromString(@"SimDeviceIOProtocol");
+    Protocol *port = NSProtocolFromString(@"SimDeviceIOPortInterface");
+    if (!io || !protocol_has(io, "ioPorts") || !port || !protocol_has(port, "descriptor"))
+      [missing addObject:@"the screen list"];
+    // Which screen is the main one; without it the largest is taken.
+    Protocol *pd = NSProtocolFromString(@"SimDeviceIOPortDescriptorInterface");
+    Protocol *ds = NSProtocolFromString(@"SimDisplayDescriptorState");
+    if (!pd || !protocol_has(pd, "state") || !ds || !protocol_has(ds, "displayClass"))
+      LOGW("the screen descriptor's state isn't there; the largest screen is used");
     if (!has_method(@"_TtC12SimulatorKit24SimDeviceLegacyHIDClient", "initWithDevice:error:") ||
         !has_method(@"_TtC12SimulatorKit24SimDeviceLegacyHIDClient", "sendWithMessage:freeWhenDone:completionQueue:completion:"))
       [missing addObject:@"the touch connection"];
@@ -138,12 +187,14 @@ bool dev_selfcheck(NSString *developerDir, NSMutableArray<NSString *> *missing, 
     LOGE("self-check raised %s", e.reason.UTF8String);
     [missing addObject:@"the simulator classes"];
   }
-  if (!dlsym(RTLD_DEFAULT, "IndigoHIDMessageForMouseNSEvent") || !shape_touch())
+  bool crashed = false;
+  if (!dlsym(RTLD_DEFAULT, "IndigoHIDMessageForMouseNSEvent") || !guarded(shape_touch, &crashed))
     [missing addObject:@"the touch message format"];
-  if (!dlsym(RTLD_DEFAULT, "IndigoHIDMessageForButton") || !shape_button())
+  if (!crashed && (!dlsym(RTLD_DEFAULT, "IndigoHIDMessageForButton") || !guarded(shape_button, &crashed)))
     [missing addObject:@"the button message format"];
-  if (!dlsym(RTLD_DEFAULT, "IndigoHIDMessageForKeyboardArbitrary") || !shape_key())
+  if (!crashed && (!dlsym(RTLD_DEFAULT, "IndigoHIDMessageForKeyboardArbitrary") || !guarded(shape_key, &crashed)))
     [missing addObject:@"the key message format"];
+  if (crashed) LOGE("a message format check crashed");
   if (missing.count) return false;
 
   for (size_t i = 0; i < sizeof SHAPES / sizeof SHAPES[0]; i++) {
@@ -208,23 +259,48 @@ NSString *dev_state(void) {
   }
 }
 
+static bool is_surface(id o) { return o && CFGetTypeID((__bridge CFTypeRef)o) == IOSurfaceGetTypeID(); }
+
+#if defined(SIMHELPER_TEST_FAULT) && SIMHELPER_TEST_FAULT == 2
+#define IO_PORTS "ioPortsRenamedForTest"  // Mac-side test builds only: a renamed selector
+#else
+#define IO_PORTS "ioPorts"
+#endif
+
+// 0 when a screen was found. A screen list that doesn't answer the way the
+// self-check expects is "unsupported" (this Xcode changed it), never "no
+// screen" or "shut down".
 int dev_find_screen(const char **reason, NSString **missing) {
   @try {
     Protocol *pr = NSProtocolFromString(@"SimDisplayIOSurfaceRenderable");
     id best = nil;
     size_t bestArea = 0;
     bool bestMain = false;
-    for (id port in msg0(msg0(gDevice, "io"), "ioPorts")) {
+    id io = msg0(gDevice, "io");
+    id ports = msg0(io, IO_PORTS);
+    if (ports && ![ports conformsToProtocol:@protocol(NSFastEnumeration)]) {
+      *reason = "unsupported";
+      *missing = @"the screen list";
+      return SIM_EXIT_UNSUPPORTED;
+    }
+    for (id port in ports) {
+      if (![port respondsToSelector:SEL_("descriptor")]) continue;
       id desc = msg0(port, "descriptor");
       if (!desc || ![desc conformsToProtocol:pr]) continue;
       // Only the plain framebuffer: a descriptor that has only the masked
       // surface is skipped.
+      if (![desc respondsToSelector:SEL_("framebufferSurface")]) continue;
       id surf = msg0(desc, "framebufferSurface");
       if (!surf) continue;
+      if (!is_surface(surf)) {
+        *reason = "unsupported";
+        *missing = @"the screen surface";
+        return SIM_EXIT_UNSUPPORTED;
+      }
       IOSurfaceRef s = (__bridge IOSurfaceRef)surf;
       size_t area = IOSurfaceGetWidth(s) * IOSurfaceGetHeight(s);
       bool isMain = false;
-      id st = msg0(desc, "state");
+      id st = [desc respondsToSelector:SEL_("state")] ? msg0(desc, "state") : nil;
       if (st && [st respondsToSelector:SEL_("displayClass")])
         isMain = ((unsigned short (*)(id, SEL))objc_msgSend)(st, SEL_("displayClass")) == 0;
       if (!best || (isMain && !bestMain) || (isMain == bestMain && area > bestArea)) {
@@ -251,8 +327,9 @@ int dev_find_screen(const char **reason, NSString **missing) {
     return 0;
   } @catch (NSException *e) {
     LOGE("screen lookup raised %s", e.reason.UTF8String);
-    *reason = "no_screen";
-    return SIM_EXIT_DEVICE;
+    *reason = "unsupported";
+    *missing = @"the screen list";
+    return SIM_EXIT_UNSUPPORTED;
   }
 }
 
@@ -260,6 +337,10 @@ IOSurfaceRef dev_copy_surface(void) {
   @try {
     id s = msg0(gScreen, "framebufferSurface");
     if (!s) return NULL;
+    if (!is_surface(s)) {
+      LOGE("the screen's framebuffer isn't a surface");
+      return NULL;
+    }
     return (IOSurfaceRef)CFRetain((__bridge CFTypeRef)s);
   } @catch (NSException *e) {
     LOGE("reading the screen raised %s", e.reason.UTF8String);

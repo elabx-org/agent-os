@@ -13,6 +13,8 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/file.h>
+#include <sys/stat.h>
+#include <math.h>
 #include <sys/resource.h>
 #include <unistd.h>
 #include <limits.h>
@@ -37,18 +39,26 @@ void helper_exit(int code, const char *reason, NSString *text) {
   _exit(code);
 }
 
-static void start_failed(const char *reason, NSArray *missing, XcodeInfo *x, NSString *text, int code)
+static void start_failed_pid(const char *reason, NSArray *missing, XcodeInfo *x, NSString *text, int code, int holderPid)
     __attribute__((noreturn));
-static void start_failed(const char *reason, NSArray *missing, XcodeInfo *x, NSString *text, int code) {
+static void start_failed_pid(const char *reason, NSArray *missing, XcodeInfo *x, NSString *text, int code, int holderPid) {
   LOGW("start failed: %s: %s", reason, text.UTF8String);
-  out_json_now(SIM_T_START_FAILED, @{
+  NSMutableDictionary *d = [@{
     @"proto" : @SIM_PROTO,
     @"reason" : @(reason),
     @"missing" : missing ?: @[],
     @"xcode" : x && x->build ? @{@"version" : x->version, @"build" : x->build} : (id)NSNull.null,
     @"text" : text
-  });
+  } mutableCopy];
+  if (holderPid > 0) d[@"holderPid"] = @(holderPid);
+  out_json_now(SIM_T_START_FAILED, d);
   exit(code);
+}
+
+static void start_failed(const char *reason, NSArray *missing, XcodeInfo *x, NSString *text, int code)
+    __attribute__((noreturn));
+static void start_failed(const char *reason, NSArray *missing, XcodeInfo *x, NSString *text, int code) {
+  start_failed_pid(reason, missing, x, text, code, 0);
 }
 
 // ---------- arguments ----------
@@ -81,17 +91,74 @@ static bool valid_devdir(const char *s) {
 }
 
 // ---------- the device lock ----------
+//
+// <per-user temp dir>/agentos-simhelper-<UDID>.lock, held with flock for the
+// helper's life. Its first 32 bytes are a record: "SIMH", u32 version 1,
+// i32 pid, u32 finger down, f64 x, f64 y (all little-endian on Apple
+// Silicon and Intel alike). Anything of the same user can write that file,
+// so every field read back is checked, and the pid is only shown to people.
+
+#define LOCK_MAGIC "SIMH"
+#define LOCK_REC 32
+static int gLockFd = -1;
+
+static bool lock_read(uint8_t rec[LOCK_REC]) {
+  if (gLockFd < 0) return false;
+  return pread(gLockFd, rec, LOCK_REC, 0) == LOCK_REC && memcmp(rec, LOCK_MAGIC, 4) == 0 && rd32(rec + 4) == 1;
+}
+
+bool lock_read_finger(double *x, double *y) {
+  uint8_t rec[LOCK_REC];
+  if (!lock_read(rec) || rd32(rec + 12) != 1) return false;
+  double fx, fy;
+  memcpy(&fx, rec + 16, 8);
+  memcpy(&fy, rec + 24, 8);
+  if (!isfinite(fx) || !isfinite(fy) || fx < 0 || fx > 1 || fy < 0 || fy > 1) return false;
+  *x = fx;
+  *y = fy;
+  return true;
+}
+
+void lock_write_finger(bool down, double x, double y) {
+  if (gLockFd < 0) return;
+  uint8_t f[20];
+  wr32(f, down ? 1 : 0);
+  memcpy(f + 4, &x, 8);
+  memcpy(f + 12, &y, 8);
+  if (pwrite(gLockFd, f, sizeof f, 12) != (ssize_t)sizeof f) LOGW("couldn't record the finger in the lock file");
+}
 
 static void take_lock(const char *udid) {
   char tmp[PATH_MAX], path[PATH_MAX];
   size_t n = confstr(_CS_DARWIN_USER_TEMP_DIR, tmp, sizeof tmp);
   if (n == 0 || n > sizeof tmp) start_failed("busy", nil, NULL, @"The helper couldn't find its lock folder.", SIM_EXIT_BUSY);
   snprintf(path, sizeof path, "%s%sagentos-simhelper-%s.lock", tmp, ends_with(tmp, "/") ? "" : "/", udid);
-  int fd = open(path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
+  int fd = open(path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);
   if (fd < 0) start_failed("busy", nil, NULL, @"The helper couldn't open its device lock.", SIM_EXIT_BUSY);
-  if (flock(fd, LOCK_EX | LOCK_NB) != 0)
-    start_failed("busy", nil, NULL, @"Another helper is already streaming this simulator.", SIM_EXIT_BUSY);
+  struct stat st;
+  if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != getuid())
+    start_failed("busy", nil, NULL, @"The helper's device lock isn't a plain file of this user.", SIM_EXIT_BUSY);
+  if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+    gLockFd = fd;
+    uint8_t rec[LOCK_REC];
+    int pid = lock_read(rec) ? (int)rd32(rec + 8) : 0;
+    gLockFd = -1;
+    if (pid <= 1) pid = 0;
+    start_failed_pid("busy", nil, NULL,
+                     pid ? [NSString stringWithFormat:@"Something else on this Mac is using this simulator (process %d).", pid]
+                         : @"Something else on this Mac is using this simulator.",
+                     SIM_EXIT_BUSY, pid);
+  }
   // fd stays open: the lock is held until the process ends.
+  gLockFd = fd;
+  uint8_t rec[LOCK_REC];
+  bool had = lock_read(rec);
+  uint8_t head[12];
+  memcpy(head, LOCK_MAGIC, 4);
+  wr32(head + 4, 1);
+  wr32(head + 8, (uint32_t)getpid());
+  if (pwrite(fd, head, sizeof head, 0) != (ssize_t)sizeof head) LOGW("couldn't write the lock record");
+  if (!had) lock_write_finger(false, 0, 0);
 }
 
 // ---------- status ----------
@@ -114,9 +181,10 @@ static void sample(void) {
   if (gSampleN < SAMPLES) gSampleN++;
 }
 
+// Runs on gCtlQ. The capture fields are added on gCapQ, which sends the
+// reply: gCtlQ never waits for gCapQ.
 static void send_status(uint32_t id) {
   NSMutableDictionary *d = [NSMutableDictionary dictionary];
-  cap_status(d);
   double now = mono_ms(), cpu = cpu_ms(), bytes = (double)out_bytes_written();
   int oldest = gSampleN < SAMPLES ? 0 : gSampleI;
   double span = gSampleN ? (now - gCpuAt[oldest]) : 0;
@@ -125,7 +193,7 @@ static void send_status(uint32_t id) {
   d[@"input"] = input_stats();
   d[@"bytesPerSecond"] = @(span > 0 ? (uint64_t)((bytes - gBytes[oldest]) * 1000.0 / span) : 0);
   d[@"cpuPercent"] = @(span > 0 ? round((cpu - gCpuMs[oldest]) / span * 1000.0) / 10.0 : 0);
-  out_json(SIM_T_STATUS_OUT, id, d);
+  cap_status(d, ^{ out_json(SIM_T_STATUS_OUT, id, d); });
 }
 
 // ---------- the device poll (its own queue, results on gCtlQ) ----------
@@ -169,13 +237,34 @@ void device_poll_now(void) {
   dispatch_async(gCtlQ, ^{ poll_device(); });
 }
 
+// gCtlQ's heartbeat, read by the watchdog on its own queue.
+static _Atomic double gCtlBeat;
+
 static void every_second(void) {
-  if (getppid() == 1) helper_exit(SIM_EXIT_OK, "stdin_closed", @"The parent is gone.");
+  atomic_store(&gCtlBeat, mono_ms());
   poll_device();
   out_check_stall();
   input_tick();
   cap_poll();
   sample();
+}
+
+// ---------- the watchdog (its own queue) ----------
+//
+// Nothing else runs on this queue, so a parent that is gone, or a gCtlQ
+// that stopped turning (which would also stop it reading stdin), still ends
+// the helper.
+
+#define CTL_STUCK_MS 10000
+static dispatch_queue_t gLifeQ;
+
+static void watchdog(void) {
+  if (getppid() == 1) helper_exit(SIM_EXIT_OK, "stdin_closed", @"The parent is gone.");
+  double beat = atomic_load(&gCtlBeat);
+  if (beat > 0 && mono_ms() - beat > CTL_STUCK_MS) {
+    LOGE("the control queue hasn't turned for %.0f ms", mono_ms() - beat);
+    helper_exit(SIM_EXIT_INTERNAL, "internal", @"The helper stopped responding.");
+  }
 }
 
 // ---------- messages (gCtlQ) ----------
@@ -429,6 +518,13 @@ int main(int argc, char **argv) {
     dispatch_source_set_timer(t, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), NSEC_PER_SEC, 100 * NSEC_PER_MSEC);
     dispatch_source_set_event_handler(t, ^{ every_second(); });
     dispatch_resume(t);
+    atomic_store(&gCtlBeat, mono_ms());
+    static dispatch_source_t w;
+    gLifeQ = dispatch_queue_create("simhelper.life", DISPATCH_QUEUE_SERIAL);
+    w = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, gLifeQ);
+    dispatch_source_set_timer(w, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), NSEC_PER_SEC, 100 * NSEC_PER_MSEC);
+    dispatch_source_set_event_handler(w, ^{ watchdog(); });
+    dispatch_resume(w);
     LOGI("ready: %s", [deviceInfo isKindOfClass:NSDictionary.class] ? [deviceInfo[@"name"] UTF8String] : "?");
   }
   // The main run loop serves the main queue too, and anything in the
