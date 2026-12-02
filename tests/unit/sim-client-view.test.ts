@@ -269,6 +269,12 @@ test("chipFor: Live, Still picture, Starting, Reconnecting only after a second, 
     }).label,
     "Live"
   );
+  // Nothing live yet: a quick reconnect is still Connecting
+  assert.equal(
+    chipFor({ status: "reconnecting", showReconnecting: false, state: null })
+      .label,
+    "Connecting"
+  );
   assert.equal(
     chipFor({
       status: "reconnecting",

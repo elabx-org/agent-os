@@ -748,6 +748,17 @@ html[data-look="next"] [data-nx="dock-tab"] [data-nx="count"] {
 html[data-look="next"][data-density="touch"] [data-nx="dock-tab"] {
   min-height: 38px;
 }
+/* Four tabs (Labs' Simulator) still fit the 300px bar beside its button */
+html[data-look="next"]
+  [data-nx="dock-bar"]:has([data-nx="dock-tab"]:nth-child(4))
+  [data-nx="dock-tab"] {
+  padding: 0 7px;
+  gap: 4px;
+}
+html[data-look="next"]
+  [data-nx="dock-bar"]:has([data-nx="dock-tab"]:nth-child(4)) {
+  padding-left: 6px;
+}
 /* A narrow chat side keeps the composer's hint on one line */
 html[data-look="next"] [data-nx="split-chat"] textarea::placeholder {
   white-space: nowrap;

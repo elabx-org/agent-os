@@ -432,3 +432,26 @@ test("chooseDecodePath: H.264 only in a secure page whose decoder takes it", asy
       h264Max: 0,
     });
 });
+
+test("the page's viewer id is one the machine takes", async () => {
+  const { makeViewerId } = await import("../../lib/sim/client/live");
+  const { parseViewerMsg } = await import("../../lib/sim/protocol");
+  for (let i = 0; i < 20; i++) {
+    const viewer = makeViewerId();
+    const hello = parseViewerMsg(
+      JSON.stringify({
+        t: "hello",
+        v: 1,
+        viewer,
+        codecs: ["jpeg"],
+        h264Max: 0,
+        screen: { w: 1400, h: 900, dpr: 1 },
+        client: "desktop",
+        pref: "auto",
+        net: "unknown",
+        visible: true,
+      })
+    );
+    assert.ok(hello, viewer);
+  }
+});

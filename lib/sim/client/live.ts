@@ -27,22 +27,23 @@ export interface LiveContext {
   onBroken: () => void;
 }
 
-/** One id per page load, the same on every reconnect */
-const VIEWER_ID = (() => {
-  const bytes = new Uint8Array(12);
+/** A viewer id: 24 random letters and digits (the machine takes 16 to 32) */
+export function makeViewerId(): string {
+  const bytes = new Uint8Array(24);
   try {
     crypto.getRandomValues(bytes);
   } catch {
     for (let i = 0; i < bytes.length; i++)
       bytes[i] = Math.floor(Math.random() * 256);
   }
-  return (
-    Array.from(
-      bytes,
-      (b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]
-    ).join("") + "v1"
-  );
-})();
+  return Array.from(
+    bytes,
+    (b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]
+  ).join("");
+}
+
+/** One id per page load, the same on every reconnect */
+const VIEWER_ID = makeViewerId();
 
 export class LivePicture {
   readonly conn: SimConnection;

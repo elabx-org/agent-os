@@ -271,7 +271,9 @@ export function chipFor(
   if (c.status === "reconnecting")
     return c.showReconnecting
       ? { label: "Reconnecting", tone: "warn" }
-      : { label: "Live", tone: "ok" };
+      : c.state?.live
+        ? { label: "Live", tone: "ok" }
+        : { label: "Connecting", tone: "q" };
   const s = c.state;
   if (!s) return { label: "Connecting", tone: "q" };
   if (s.mode === "starting") return { label: "Starting", tone: "run" };
