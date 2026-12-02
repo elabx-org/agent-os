@@ -43,7 +43,7 @@ import {
   type MachineRow,
 } from "../link/store";
 import { parseStartedBy } from "../session-started-by";
-import { isCommandStage } from "../runs/steps";
+import { isCommandStage, stageOf, type CommandStage } from "../runs/steps";
 import { readTailSnapshot, runPaths, runsRoot } from "./exec";
 import { keptView, parseKept, parseKeep } from "./keep";
 import { codeFolder, startHere } from "./local";
@@ -408,6 +408,20 @@ export function runCommandAgain(id: string): CommandRun {
 const finalMeta = (row: JobRow, extra: Partial<CommandLogMeta> = {}) =>
   JSON.stringify({ ...logMetaOf(row), final: true, ...extra });
 
+/** The stage a run is at right now (for where it ended) */
+export function stageNow(row: JobRow): CommandStage {
+  return (
+    stageOf({
+      state: row.state,
+      setupAt: row.setup_at ?? null,
+      step: row.step,
+      startedAt: row.started_at,
+      endStage: isCommandStage(row.end_stage) ? row.end_stage : null,
+      machineId: row.machine_id,
+    }) ?? "send"
+  );
+}
+
 /** Ends a run that never got to run, with what to say */
 function failRow(
   row: JobRow,
@@ -424,6 +438,7 @@ function failRow(
       end_reason: reason,
       ended_at: Date.now(),
       log_meta: finalMeta(row),
+      end_stage: stageNow(row),
     },
     ["queued", "sending"]
   );
@@ -439,6 +454,7 @@ function stopQueued(row: JobRow, reason: "cancelled" | "switch_off"): boolean {
       end_reason: reason,
       ended_at: Date.now(),
       log_meta: finalMeta(row),
+      end_stage: "queue",
     },
     ["queued"]
   );
@@ -494,6 +510,7 @@ export async function stopCommandRun(
       ended_at: Date.now(),
       // 1: its machine still has to be told
       remove_at: 1,
+      end_stage: stageNow(now),
     },
     ["sending", "running"]
   );
@@ -682,7 +699,11 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
     const began = updateJob(
       id,
       "sent",
-      { state: "sending", step: `Copying the code to ${machine.name}` },
+      {
+        state: "sending",
+        step: `Copying the code to ${machine.name}`,
+        sent_at: Date.now(),
+      },
       ["queued"]
     );
     if (!began) return;
@@ -715,9 +736,12 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
     await shipCode(call, id, top, packed.refs, have, machine.name);
     wanted();
     await call.json("POST", `/${id}/start`, {});
-    updateJob(id, "sent", { step: `${SETTING_UP}${machine.name}` }, [
-      "sending",
-    ]);
+    updateJob(
+      id,
+      "sent",
+      { step: `${SETTING_UP}${machine.name}`, setup_at: Date.now() },
+      ["sending"]
+    );
   } catch (error) {
     const now = jobRow(id, "sent");
     if (now?.state === "sending") {
@@ -894,6 +918,7 @@ async function followOne(row: JobRow): Promise<void> {
         end_reason: "timeout",
         ended_at: now,
         remove_at: 1,
+        end_stage: "run",
       },
       ["running"]
     );
@@ -925,14 +950,17 @@ async function followOne(row: JobRow): Promise<void> {
   const now = Date.now();
   if (!isOver(row.state)) {
     if (isOver(report.state) && final) {
+      const startedAt = row.started_at ?? (report.startedAt ? now : null);
       Object.assign(fields, {
         state: report.state,
         step: null,
         exit_code: report.exitCode,
         end_reason: report.endReason,
         error: report.error,
-        started_at: row.started_at ?? (report.startedAt ? now : null),
+        started_at: startedAt,
         ended_at: now,
+        // Over before it ran there: it ended being set up
+        end_stage: startedAt ? "run" : "setup",
       });
     } else if (report.state === "running" || isOver(report.state)) {
       Object.assign(fields, {
@@ -1156,6 +1184,7 @@ export async function startCommands(): Promise<void> {
         end_reason: "error",
         ended_at: Date.now(),
         log_meta: finalMeta(row),
+        end_stage: "send",
         // The machine is told to drop what it got
         remove_at: 1,
       },

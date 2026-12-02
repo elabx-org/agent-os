@@ -97,12 +97,27 @@ function unfinished(now = Date.now()): JobRow[] {
   );
 }
 
+/** Where a run on this server ended ('sent' rows only: a machine's own 'run' rows don't say) */
+function endStage(given: JobRow): Partial<JobRow> {
+  if (given.role !== "sent") return {};
+  const row = rowOf(given) ?? given;
+  return {
+    end_stage:
+      row.started_at || given.started_at
+        ? "run"
+        : row.setup_at
+          ? "setup"
+          : "send",
+  };
+}
+
 function fail(row: JobRow, error: string, reason: EndReason = "error"): void {
   const now = Date.now();
   updateJob(
     row.id,
     row.role,
     {
+      ...endStage(row),
       state: "failed",
       step: null,
       error: error.slice(0, 500),
@@ -165,6 +180,10 @@ async function setUp(row: JobRow, options: StartOptions): Promise<void> {
   }
   const kept = options.kept ? await options.kept() : parseJson<Kept>(row.code);
   if (!kept) throw new Error("The run arrived incomplete");
+  // On this server: its code is ready, its copy is set up next
+  if (row.role === "sent") {
+    updateJob(row.id, row.role, { setup_at: Date.now() }, ["sending"]);
+  }
   if (rowOf(row)?.state !== "sending") return;
   const fresh = rowOf(row) ?? row;
   const { cwd, cache } = await makeWorkFolder(fresh, kept, { strip: false });
@@ -210,6 +229,7 @@ function finishFrom(
     row.id,
     row.role,
     {
+      ...endStage(row),
       state: next,
       step: null,
       exit_code: st.exitCode,
@@ -351,6 +371,7 @@ export async function stopRun(
       row.id,
       row.role,
       {
+        ...endStage(row),
         state: "stopped",
         step: null,
         end_reason: reason,

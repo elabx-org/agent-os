@@ -571,6 +571,10 @@ test("a run on this server itself, with the chat's unsaved files", async () => {
   assert.equal(done.exitCode, 3);
   assert.equal(done.endReason, "exit");
   assert.equal(done.log.final, true);
+  // Its stages, on this server too
+  assert.ok(done.sentAt && done.setupAt && done.startedAt);
+  assert.ok(done.sentAt <= done.setupAt && done.setupAt <= done.startedAt);
+  assert.equal(done.endStage, "run");
   const out = fs.readFileSync(logs.logPath(run.id), "utf8");
   assert.match(out, /^unsaved\n/);
   // Its own copy, never the chat's folder
@@ -601,6 +605,7 @@ test("a run on this server itself, with the chat's unsaved files", async () => {
   );
   assert.equal(off.state, "stopped");
   assert.equal(off.endReason, "switch_off");
+  assert.equal(off.endStage, "run");
   assert.throws(() => start("echo", "this server"), refused(409));
 });
 
@@ -843,4 +848,57 @@ test("the user's page hears refusals in words meant for them", async () => {
   db.prepare(`UPDATE machines SET agents = 1, commands = 1 WHERE id = ?`).run(
     MAC
   );
+});
+
+test("each stage's time is kept, and where a run ended", async () => {
+  // Clear what earlier tests left going on this machine
+  for (const row of store.jobsIn(
+    "sent",
+    ["queued", "sending", "running"],
+    undefined,
+    "command"
+  )) {
+    await hub.stopCommandRun(row.id);
+  }
+  const a = start("stages one");
+  const b = start("stages two");
+  const c = start("stages three");
+  await until(
+    () => [a, b].map((r) => runs.get(r.id)?.state),
+    (s) => s.every((x) => x === "running")
+  );
+  await until(
+    async () => (await hub.tick(), hub.commandView(a.id)!),
+    (r) => r.state === "running"
+  );
+  const row = store.jobRow(a.id, "sent")!;
+  assert.ok(row.sent_at && row.sent_at >= row.created_at);
+  assert.ok(row.setup_at && row.setup_at >= row.sent_at);
+  assert.ok(row.started_at && row.started_at >= row.setup_at);
+  assert.equal(row.end_stage, null);
+  const view = hub.commandView(a.id)!;
+  assert.equal(view.sentAt, row.sent_at);
+  assert.equal(view.setupAt, row.setup_at);
+
+  // A queued one cancelled ended in the queue
+  await hub.stopCommandRun(c.id);
+  assert.equal(store.jobRow(c.id, "sent")!.end_stage, "queue");
+  assert.equal(hub.commandView(c.id)!.endStage, "queue");
+
+  // One that ran to its end ended running
+  const ra = runs.get(a.id)!;
+  ra.log = Buffer.from("ok\n");
+  ra.state = "done";
+  ra.exitCode = 0;
+  ra.endReason = "exit";
+  ra.final = true;
+  await until(
+    async () => (await hub.tick(), hub.commandView(a.id)!),
+    (r) => r.state === "done"
+  );
+  assert.equal(store.jobRow(a.id, "sent")!.end_stage, "run");
+
+  // One cancelled while it ran there ended running
+  await hub.stopCommandRun(b.id);
+  assert.equal(store.jobRow(b.id, "sent")!.end_stage, "run");
 });
