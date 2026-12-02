@@ -143,6 +143,13 @@
 #define SIM_INPUT_PER_SECOND 240
 #define SIM_INPUT_BURST 60
 #define SIM_HID_QUEUE_MAX 256
+// Queued input work (text, swipes, holds) is capped at this many ms.
+#define SIM_INPUT_QUEUE_MS_MAX 20000
+// CONFIG messages are applied at most this often; the newest wins.
+#define SIM_CONFIG_MIN_MS 100
+// A key event takes about this long to deliver (measured on Xcode 27.2):
+// the first estimate of queued typing time, refined as keys are sent.
+#define SIM_KEY_EVENT_MS 21
 #define SIM_STILL_PER_SECOND 4
 #define SIM_KEYFRAME_MIN_MS 500
 #define SIM_DRAG_SPACING_MS 17

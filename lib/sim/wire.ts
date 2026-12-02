@@ -150,6 +150,9 @@ export const SIM_MOD_COMMAND = 8;
 export const SIM_INPUT_PER_SECOND = 240;
 export const SIM_INPUT_BURST = 60;
 export const SIM_HID_QUEUE_MAX = 256;
+export const SIM_INPUT_QUEUE_MS_MAX = 20000;
+export const SIM_CONFIG_MIN_MS = 100;
+export const SIM_KEY_EVENT_MS = 21;
 export const SIM_STILL_PER_SECOND = 4;
 export const SIM_KEYFRAME_MIN_MS = 500;
 export const SIM_DRAG_SPACING_MS = 17;
@@ -189,7 +192,9 @@ export interface WireFrame {
 }
 
 export interface WireError {
-  code: "bad_length";
+  /** bad_length: a length that can't be framed. bad_header: flags or the
+   * reserved bytes aren't 0, which the protocol never sends. */
+  code: "bad_length" | "bad_header";
   len: number;
 }
 
@@ -198,7 +203,8 @@ export interface WireError {
 /**
  * Splits a byte stream into frames. Partial frames are kept across pushes.
  * A length below 8 or above 8 + maxBody can't be resynchronised: the reader
- * records the error and every later push returns nothing.
+ * records the error and every later push returns nothing. So does a frame
+ * whose flags or reserved bytes aren't 0: neither side ever sends one.
  */
 export class FrameReader {
   private buf = new Uint8Array(0);
@@ -235,6 +241,12 @@ export class FrameReader {
         return out;
       }
       if (this.used - off < 4 + len) break;
+      if (view.getUint8(off + 5) !== 0 || view.getUint16(off + 6, true) !== 0) {
+        this.err = { code: "bad_header", len };
+        this.buf = new Uint8Array(0);
+        this.used = 0;
+        return out;
+      }
       out.push({
         type: view.getUint8(off + 4),
         flags: view.getUint8(off + 5),
@@ -792,12 +804,19 @@ export function parseStartFailed(v: unknown): StartFailed | null {
   if (text === null) return null;
   const xcode = v.xcode === null ? null : xcodeOf(v.xcode);
   if (v.xcode !== null && !xcode) return null;
+  const holderPid =
+    v.holderPid === undefined || v.holderPid === null
+      ? null
+      : isInt(v.holderPid, 2, 0x7fffffff)
+        ? v.holderPid
+        : null;
   return {
     proto: v.proto,
     reason: v.reason as StartFailed["reason"],
     missing,
     xcode,
     text,
+    holderPid,
   };
 }
 

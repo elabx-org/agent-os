@@ -64,6 +64,11 @@ void in_start(FrameHandler handler);
 // Releases input, sends ENDED, flushes and exits. Never returns.
 void helper_exit(int code, const char *reason, NSString *text) __attribute__((noreturn));
 void device_poll_now(void);
+// The device lock file also records the holder's pid and whether its finger
+// is down (and where), so a helper that starts after one that died can lift
+// a finger the dead one left down. Only the lock file is written.
+bool lock_read_finger(double *x, double *y);
+void lock_write_finger(bool down, double x, double y);
 
 // ---- device.m ----
 typedef struct {
@@ -107,7 +112,8 @@ void cap_configure(SimConfig c, uint32_t id);
 void cap_keyframe(uint32_t id);
 void cap_ack(int stream, uint32_t seq);
 void cap_still(uint32_t id, int format, int quality, int longSide);
-void cap_status(NSMutableDictionary *d);
+// Fills d on gCapQ, then calls done there. Never blocks the caller.
+void cap_status(NSMutableDictionary *d, void (^done)(void));
 void cap_poll(void);
 bool cap_no_surface(void);
 void cap_tick_soon(void);

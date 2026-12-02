@@ -11,6 +11,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <ImageIO/ImageIO.h>
 #import <VideoToolbox/VideoToolbox.h>
+#include <os/lock.h>
 
 // ---------- state (gCapQ only) ----------
 
@@ -52,6 +53,7 @@ static uint32_t V_countWin, V_countFps;
 static int V_refineLeft;
 static bool V_refineScheduled;
 static double V_lastForcedMs = -1e9;
+static bool V_keyPending;  // a forced key frame waiting for the 500 ms limit
 static bool V_failed;  // no H.264 encoder works
 
 // JPEG stream
@@ -190,9 +192,17 @@ static void vt_out(void *ref, void *frameRef, OSStatus st, VTEncodeInfoFlags fla
   if (st == noErr && sb && !(flags & kVTEncodeInfo_FrameDropped) && CMSampleBufferDataIsReady(sb)) {
     CMBlockBufferRef bb = CMSampleBufferGetDataBuffer(sb);
     CMFormatDescriptionRef fd = CMSampleBufferGetFormatDescription(sb);
-    size_t len = 0;
+    size_t len = 0, atOff = 0;
     char *p = NULL;
-    if (bb && fd && CMBlockBufferGetDataPointer(bb, 0, NULL, &len, &p) == kCMBlockBufferNoErr && p) {
+    NSMutableData *copy = nil;
+    // The pointer is only good for the first contiguous piece (atOff bytes);
+    // a buffer in pieces is copied out whole first.
+    if (bb && CMBlockBufferGetDataPointer(bb, 0, &atOff, &len, &p) == kCMBlockBufferNoErr && p && atOff < len) {
+      copy = [NSMutableData dataWithLength:len];
+      if (CMBlockBufferCopyDataBytes(bb, 0, len, copy.mutableBytes) == kCMBlockBufferNoErr) p = copy.mutableBytes;
+      else p = NULL;
+    }
+    if (bb && fd && p && len) {
       CFArrayRef att = CMSampleBufferGetSampleAttachmentsArray(sb, false);
       key = !(att && CFArrayGetCount(att) &&
               CFDictionaryContainsKey(CFArrayGetValueAtIndex(att, 0), kCMSampleAttachmentKey_NotSync));
@@ -441,7 +451,7 @@ static void v_tick(void) {
   }
   double now = mono_ms(), iv = 1000.0 / C.maxFps;
   (void)iv;
-  if (!V_wantKey && now < V_nextDue - 2.0) {
+  if (!V_keyForced && now < V_nextDue - 2.0) {
     if (seed != V_countFps) {
       st_skippedFps++;
       V_countFps = seed;
@@ -724,64 +734,122 @@ static void streams_off(void) {
 
 // ---------- requests ----------
 
-void cap_configure(SimConfig c, uint32_t id) {
-  dispatch_async(gCapQ, ^{
-    SimConfig old = C;
-    bool had = C_have;
-    C = c;
-    C_have = true;
-    if (!S_surf) s_refresh();
-    if (c.h264 || c.jpeg) streams_on();
-    if (c.h264) {
-      int w = 0, h = 0;
-      if (S_surf) scaled(S_w, S_h, c.maxLongSide, &w, &h);
-      if (!V_s || !had || w != V_w || h != V_h || c.encoder != V_choice) {
-        v_build();
-      } else {
-        if (c.bitrate != old.bitrate || c.maxFps != old.maxFps || c.keyIntervalS != old.keyIntervalS) v_set_rates();
-        if (c.forceKey) {
-          V_wantKey = true;
-          V_keyForced = true;
-        }
-      }
-      if (V_failed) {
-        C.h264 = false;
-        out_error(id, SIM_E_NOT_SUPPORTED, SIM_T_CONFIG, "no H.264 encoder works on this Mac");
-        tick_all();
-        return;
-      }
-    } else if (V_s) {
-      v_teardown();
-    }
-    if (c.jpeg) {
-      int w = 0, h = 0;
-      if (S_surf) scaled(S_w, S_h, c.jpegLongSide, &w, &h);
-      if (!J_pool || w != J_w || h != J_h) j_build();
+// A forced key frame (KEYFRAME, or CONFIG's forceKey) at most once per
+// SIM_KEYFRAME_MIN_MS. Requests in between share one pending key that goes
+// out when the limit allows. Returns whether this request was coalesced.
+// gCapQ only.
+static void key_force_now(void) {
+  V_lastForcedMs = mono_ms();
+  V_keyPending = false;
+  V_wantKey = true;
+  V_keyForced = true;
+  J_force = true;
+  tick_all();
+}
+
+static bool key_request(void) {
+  double now = mono_ms();
+  if (now - V_lastForcedMs >= SIM_KEYFRAME_MIN_MS && !V_keyPending) {
+    key_force_now();
+    return false;
+  }
+  if (!V_keyPending) {
+    V_keyPending = true;
+    double wait = V_lastForcedMs + SIM_KEYFRAME_MIN_MS - now;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((wait > 0 ? wait : 0) * 1e6)), gCapQ, ^{
+      if (V_keyPending) key_force_now();
+    });
+  }
+  return true;
+}
+
+// Applies one CONFIG (gCapQ).
+static void apply_config(SimConfig c, uint32_t id) {
+  SimConfig old = C;
+  bool had = C_have;
+  C = c;
+  C_have = true;
+  if (!S_surf) s_refresh();
+  if (c.h264 || c.jpeg) streams_on();
+  if (c.h264) {
+    int w = 0, h = 0;
+    if (S_surf) scaled(S_w, S_h, c.maxLongSide, &w, &h);
+    if (!V_s || !had || w != V_w || h != V_h || c.encoder != V_choice) {
+      v_build();
     } else {
-      j_teardown();
+      if (c.bitrate != old.bitrate || c.maxFps != old.maxFps || c.keyIntervalS != old.keyIntervalS) v_set_rates();
+      if (c.forceKey) key_request();
     }
-    if (!c.h264 && !c.jpeg) streams_off();
-    out_ok(id, nil);
-    tick_all();
+    if (V_failed) {
+      C.h264 = false;
+      out_error(id, SIM_E_NOT_SUPPORTED, SIM_T_CONFIG, "no H.264 encoder works on this Mac");
+      tick_all();
+      return;
+    }
+  } else if (V_s) {
+    v_teardown();
+  }
+  if (c.jpeg) {
+    int w = 0, h = 0;
+    if (S_surf) scaled(S_w, S_h, c.jpegLongSide, &w, &h);
+    if (!J_pool || w != J_w || h != J_h) j_build();
+  } else {
+    j_teardown();
+  }
+  if (!c.h264 && !c.jpeg) streams_off();
+  out_ok(id, nil);
+  tick_all();
+}
+
+// CONFIGs are coalesced: the newest waiting one is applied, at most once
+// per SIM_CONFIG_MIN_MS, and one it replaced gets OK {"coalesced":true}
+// at once. A flood of CONFIGs therefore never queues work on gCapQ.
+static os_unfair_lock gCfgLock = OS_UNFAIR_LOCK_INIT;
+static bool gCfgWaiting, gCfgScheduled;
+static SimConfig gCfgNext;
+static uint32_t gCfgNextId;
+static double gCfgLastMs = -1e9;  // gCapQ
+
+static void config_apply_due(void) {
+  os_unfair_lock_lock(&gCfgLock);
+  SimConfig c = gCfgNext;
+  uint32_t id = gCfgNextId;
+  bool have = gCfgWaiting;
+  gCfgWaiting = false;
+  gCfgScheduled = false;
+  os_unfair_lock_unlock(&gCfgLock);
+  if (!have) return;
+  gCfgLastMs = mono_ms();
+  apply_config(c, id);
+}
+
+void cap_configure(SimConfig c, uint32_t id) {
+  // gCtlQ
+  os_unfair_lock_lock(&gCfgLock);
+  uint32_t replaced = gCfgWaiting ? gCfgNextId : 0;
+  if (gCfgWaiting && gCfgNext.forceKey) c.forceKey = true;  // a wanted key isn't lost
+  gCfgNext = c;
+  gCfgNextId = id;
+  gCfgWaiting = true;
+  bool schedule = !gCfgScheduled;
+  gCfgScheduled = true;
+  os_unfair_lock_unlock(&gCfgLock);
+  if (replaced) out_ok(replaced, @{@"coalesced" : @YES});
+  if (!schedule) return;
+  dispatch_async(gCapQ, ^{
+    double wait = gCfgLastMs + SIM_CONFIG_MIN_MS - mono_ms();
+    if (wait <= 0) {
+      config_apply_due();
+      return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait * 1e6)), gCapQ, ^{ config_apply_due(); });
   });
 }
 
 void cap_keyframe(uint32_t id) {
   dispatch_async(gCapQ, ^{
-    double now = mono_ms();
-    if (now - V_lastForcedMs < SIM_KEYFRAME_MIN_MS) {
-      V_wantKey = true;
-      J_force = true;
-      out_ok(id, @{@"coalesced" : @YES});
-      tick_all();
-      return;
-    }
-    V_lastForcedMs = now;
-    V_wantKey = true;
-    V_keyForced = true;
-    J_force = true;
-    out_ok(id, nil);
-    tick_all();
+    if (key_request()) out_ok(id, @{@"coalesced" : @YES});
+    else out_ok(id, nil);
   });
 }
 
@@ -892,8 +960,8 @@ static double ring_max(const double *r) {
 
 static double round2(double v) { return round(v * 100) / 100; }
 
-void cap_status(NSMutableDictionary *d) {
-  dispatch_sync(gCapQ, ^{
+void cap_status(NSMutableDictionary *d, void (^done)(void)) {
+  dispatch_async(gCapQ, ^{
     d[@"framesRead"] = @(st_framesRead);
     d[@"encoded"] = @(st_encoded);
     d[@"skippedWindow"] = @(st_skippedWindow);
@@ -913,6 +981,7 @@ void cap_status(NSMutableDictionary *d) {
     d[@"surface"] = S_surf ? @{@"width" : @(S_w), @"height" : @(S_h), @"seed" : @(IOSurfaceGetSeed(S_surf))} : (id)NSNull.null;
     d[@"stream"] = V_s ? @{@"width" : @(V_w), @"height" : @(V_h), @"codec" : V_codec ?: @""} : (id)NSNull.null;
     d[@"badAcks"] = @(st_badAcks);
+    done();
   });
 }
 
