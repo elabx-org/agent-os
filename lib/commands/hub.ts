@@ -14,6 +14,7 @@ import fsp from "fs/promises";
 import { randomBytes } from "crypto";
 import { here } from "../backup/peer";
 import { getDb, queries, type Project, type Session } from "../db";
+import { getFlag } from "../flags";
 import {
   bundlePath,
   caller,
@@ -316,6 +317,8 @@ function codeFrom(input: NewCommand, chat: Session | null): CodeFrom {
 
 export function createCommand(input: NewCommand): CommandRun {
   if (isMachineMode()) throw new CommandRefused(COMMAND_REFUSALS.not_here, 409);
+  // Runs is off: as if this weren't here (lib/commands/guard.ts)
+  if (!getFlag("runs")) throw new CommandRefused("not_found", 404);
   let chat: Session | null = null;
   if (input.chat !== undefined) {
     chat = getSession(input.chat);
@@ -729,7 +732,7 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
 
 /** Starts waiting runs where there is room */
 function pump(now = Date.now()): void {
-  if (isMachineMode()) return;
+  if (isMachineMode() || !getFlag("runs")) return;
   const s = state();
   const busy = new Map<string, number>();
   for (const row of commandRows(["sending", "running"])) {
@@ -994,6 +997,21 @@ function busy(): boolean {
 }
 
 /**
+ * Runs turned off in Labs: nothing waits and nothing goes on, as when a
+ * machine's own switch goes off. The pages that could stop a run are gone
+ * with the flag, so this side stops them; their machines are told by
+ * follow()
+ */
+async function stopAllWhenOff(): Promise<void> {
+  if (getFlag("runs")) return;
+  for (const row of commandRows(["queued", "sending", "running"])) {
+    await stopCommandRun(row.id, undefined, "switch_off", {
+      tell: false,
+    }).catch((error) => console.error("[commands] runs off:", error));
+  }
+}
+
+/**
  * One round: follow, then start what can start. Waits for a round already
  * going, then makes its own, so what was just asked is seen
  */
@@ -1009,6 +1027,7 @@ export async function tick(): Promise<void> {
 async function round(): Promise<void> {
   const s = state();
   try {
+    await stopAllWhenOff();
     await follow();
     pump();
     if (Date.now() - s.swept > LOG_SWEEP_MS) await sweepCommandLogs();

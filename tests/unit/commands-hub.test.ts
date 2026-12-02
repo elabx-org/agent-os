@@ -768,6 +768,50 @@ test("a switch going off doesn't wait on the machine; the ticker tells it", asyn
   assert.equal(store.jobRow(run.id, "sent")!.remove_at, null);
 });
 
+test("Runs turned off: what waits never starts, and what runs is stopped", async () => {
+  const { setFlags } = await import("../../lib/flags");
+  const a = start("a");
+  const b = start("b");
+  await until(
+    () => [a, b].map((r) => runs.get(r.id)?.state),
+    (s) => s.every((x) => x === "running")
+  );
+  const q = start("queued");
+  setFlags({ runs: false });
+  try {
+    await hub.tick();
+    // The one waiting was never sent
+    assert.ok(!runs.has(q.id));
+    for (const r of [a, b, q]) {
+      const v = hub.commandView(r.id)!;
+      assert.equal(v.state, "stopped");
+      assert.equal(v.endReason, "switch_off");
+    }
+    // The machine is told, with no one left to ask for it
+    await until(
+      async () => (
+        await hub.tick(),
+        [a, b].map((r) => runs.get(r.id)!.endReason)
+      ),
+      (s) => s.every((x) => x === "switch_off")
+    );
+    // One a slot would have freed for still doesn't go
+    for (const r of [a, b]) runs.get(r.id)!.final = true;
+    await hub.tick();
+    await hub.tick();
+    assert.ok(!runs.has(q.id));
+    // Nothing new is taken while it is off
+    assert.throws(() => start("later"), refused(404));
+    assert.equal(
+      store.jobsIn("sent", ["queued", "sending", "running"], db, "command")
+        .length,
+      0
+    );
+  } finally {
+    setFlags({ runs: true });
+  }
+});
+
 test("the user's page hears refusals in words meant for them", async () => {
   const { COMMAND_REFUSALS } = await import("../../lib/commands/types");
   db.prepare(`UPDATE machines SET commands = 0 WHERE id = ?`).run(MAC);
