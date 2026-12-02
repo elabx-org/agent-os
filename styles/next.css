@@ -1,0 +1,446 @@
+/* =============================================================================
+   AGENTOS NEXT: the new look (Labs' New look)
+
+   Everything that changes the page is scoped under html[data-look="next"],
+   set before paint by NEXT_BOOT_SCRIPT (lib/look.ts) and kept by
+   hooks/useLookFlags.ts. With the flag off the attribute is absent and
+   nothing here matches, apart from the --nx-* fallbacks on :root, which
+   paint nothing until something reads them.
+
+   - Colours: a dark grey ground with layered greys and hairlines (the kit's
+     b0..b4 and ln), black only in the terminal (lib/terminal-themes.ts is
+     untouched); light mode the matching light greys. The existing theme
+     variables are reassigned, so every component follows without a change.
+   - Density: html[data-density="desk"] (a fine pointer on the desktop
+     layout, lib/density-class.ts) gets the compact sizes: 13px text, 30px
+     rows, 8px radii, a 46px top bar, a 224px sidebar. "touch" keeps the
+     touch sizes. Sizes are rem-based, so Display's text size scales them.
+   - A custom device background (lib/background.ts) writes inline
+     variables, which still win: the person's own choice.
+
+   Unlayered on purpose (as mac.css): the reassigned variables beat the
+   layered theme. Never restyle an existing class here unscoped; components
+   opt in with nx:, nx-desk:, nx-touch: utilities or data-nx attributes.
+   ============================================================================= */
+
+/* ---- Fallbacks: the same names over the current theme, for pages that
+   read the tokens with the new look off (Runs) ---- */
+:root {
+  --nx-b0: hsl(var(--background));
+  --nx-b1: hsl(var(--page));
+  --nx-b2: hsl(var(--card));
+  --nx-b3: hsl(var(--secondary));
+  --nx-b4: hsl(var(--accent));
+  --nx-ln: hsl(var(--border));
+  --nx-t2: hsl(var(--foreground) / 0.8);
+  --nx-t3: hsl(var(--muted-foreground));
+  --nx-ac2: hsl(var(--primary));
+  --nx-acbg: hsl(var(--primary) / 0.12);
+
+  /* Status: a shape and a colour, never the colour alone */
+  --nx-ok: #047857;
+  --nx-ok-bg: rgba(4, 120, 87, 0.1);
+  --nx-run: #2563eb;
+  --nx-run-bg: rgba(37, 99, 235, 0.1);
+  --nx-warn: #b45309;
+  --nx-warn-bg: rgba(180, 83, 9, 0.12);
+  --nx-bad: #dc2626;
+  --nx-bad-bg: rgba(220, 38, 38, 0.1);
+  --nx-q: hsl(var(--muted-foreground));
+
+  /* Sizes (touch until the desk density says otherwise) */
+  --nx-fs: 1rem;
+  --nx-fs-sm: 0.875rem;
+  --nx-fs-xs: 0.75rem;
+  --nx-row: 2.75rem;
+  --nx-row-radius: 16px;
+  --nx-card-radius: 16px;
+  --nx-topbar: 56px;
+  --nx-sidebar: 224px;
+  --nx-btn: max(38px, 2.5rem);
+  --nx-btn-sm: 30px;
+  --nx-gap: 12px;
+}
+.dark {
+  --nx-ok: #34d399;
+  --nx-ok-bg: rgba(52, 211, 153, 0.13);
+  --nx-run: #60a5fa;
+  --nx-run-bg: rgba(96, 165, 250, 0.14);
+  --nx-warn: #fbbf24;
+  --nx-warn-bg: rgba(251, 191, 36, 0.13);
+  --nx-bad: #f87171;
+  --nx-bad-bg: rgba(248, 113, 113, 0.13);
+}
+
+/* ---- Dark: the kit's greys ---- */
+html[data-look="next"].dark {
+  --nx-b0: #1e1e23;
+  --nx-b1: #18181c;
+  --nx-b2: #26262c;
+  --nx-b3: #2f2f36;
+  --nx-b4: #3b3b44;
+  --nx-ln: #34343c;
+  --nx-t2: #b2b2bc;
+  /* The kit's #84848f, lifted to pass 4.5:1 on b2 */
+  --nx-t3: #8f8f9a;
+  --nx-acbg: hsl(var(--primary) / 0.18);
+
+  --background: 240 8% 13%; /* b0 #1e1e23 */
+  --page: 240 8% 13%;
+  --foreground: 240 10% 96%; /* #f4f4f6 */
+  --card: 240 7% 16%; /* b2 #26262c */
+  --card-foreground: 240 10% 96%;
+  --popover: 240 7% 16%; /* b2, with its hairline and shadow */
+  --popover-foreground: 240 10% 96%;
+  --secondary: 240 7% 20%; /* b3 #2f2f36 */
+  --secondary-foreground: 240 10% 96%;
+  --muted: 240 7% 20%;
+  --muted-foreground: 240 4% 58%; /* t3 #8f8f9a */
+  --accent: 240 7% 25%; /* b4 #3b3b44: hover and selected */
+  --accent-foreground: 240 10% 96%;
+  --border: 240 7% 22%; /* ln #34343c */
+  --input: 240 7% 22%;
+  --sidebar-background: 240 8% 10%; /* b1 #18181c */
+  --sidebar-foreground: 240 7% 72%; /* t2 */
+  --sidebar-accent: 240 7% 20%;
+  --sidebar-accent-foreground: 240 10% 96%;
+  --sidebar-border: 240 7% 22%;
+  --hair: #34343c;
+  --sheet: #18181c;
+  --sheet-fill: #26262c;
+  --block: #18181c;
+  --diff-bg: #18181c;
+  --code-bg: #18181c;
+  --glass-bg: rgba(38, 38, 44, 0.72);
+  --mac-ground: #1e1e23;
+}
+
+/* ---- Light: the matching light greys ---- */
+html[data-look="next"].light {
+  --nx-b0: #f6f6f8;
+  --nx-b1: #ececf0;
+  --nx-b2: #ffffff;
+  --nx-b3: #e6e6eb;
+  --nx-b4: #d9d9e0;
+  --nx-ln: #dedee4;
+  --nx-t2: #4a4a55;
+  /* Darker than the kit's to pass 4.5:1 on b1 */
+  --nx-t3: #64646e;
+  --nx-ac2: hsl(var(--primary));
+  --nx-acbg: hsl(var(--primary) / 0.1);
+
+  --background: 240 13% 97%; /* b0 #f6f6f8 */
+  --page: 240 13% 97%;
+  --foreground: 240 6% 10%; /* #18181b */
+  --card: 0 0% 100%; /* b2 */
+  --card-foreground: 240 6% 10%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 240 6% 10%;
+  --secondary: 240 11% 91%; /* b3 #e6e6eb */
+  --secondary-foreground: 240 6% 10%;
+  --muted: 240 11% 91%;
+  --muted-foreground: 240 5% 41%; /* t3 #64646e */
+  --accent: 240 10% 86%; /* b4 #d9d9e0 */
+  --accent-foreground: 240 6% 10%;
+  --border: 240 10% 88%; /* ln #dedee4 */
+  --input: 240 10% 88%;
+  --sidebar-background: 240 12% 93%; /* b1 #ececf0 */
+  --sidebar-foreground: 240 7% 31%; /* t2 */
+  --sidebar-accent: 240 11% 91%;
+  --sidebar-accent-foreground: 240 6% 10%;
+  --sidebar-border: 240 10% 88%;
+  --hair: #dedee4;
+  --sheet: #ffffff;
+  --sheet-fill: #f6f6f8;
+  --block: #ffffff;
+  --diff-bg: #f6f6f8;
+  --code-bg: #ffffff;
+  --mac-ground: #e4e4ea;
+}
+
+/* ---- Accent text on an accent tint (dark; light uses the accent itself) ---- */
+html[data-look="next"].dark {
+  --nx-ac2: #b9a5ff;
+}
+html[data-look="next"].dark[data-accent="blue"] {
+  --nx-ac2: #93b4f5;
+}
+html[data-look="next"].dark[data-accent="orange"] {
+  --nx-ac2: #fdba8c;
+}
+html[data-look="next"].dark[data-accent="green"] {
+  --nx-ac2: #6ee7b7;
+}
+html[data-look="next"].dark[data-accent="graphite"] {
+  --nx-ac2: #c4c4cc;
+}
+
+/* ---- Desk density: a fine pointer on the desktop layout ---- */
+html[data-look="next"][data-density="desk"] {
+  --nx-fs: 0.8125rem; /* 13px at the desktop's 16 */
+  --nx-fs-sm: 0.75rem;
+  --nx-fs-xs: 0.6875rem;
+  --nx-row: 1.875rem; /* 30px */
+  --nx-row-radius: 8px;
+  --nx-card-radius: 10px;
+  --nx-topbar: 46px;
+  --nx-btn: 1.875rem; /* 30px at 16 */
+  --nx-btn-sm: 1.625rem; /* 26px */
+  --nx-gap: 8px;
+}
+
+/* Keyboard focus is always visible on the desktop (a text field shows its
+   caret, so it keeps its own look) */
+html[data-look="next"][data-density="desk"]
+  :focus-visible:not([tabindex="-1"]):not(input):not(textarea):not(
+    [contenteditable]
+  ) {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: 1px;
+}
+/* Rows inside a scroller: drawn inside, so the edge doesn't clip it */
+html[data-look="next"][data-density="desk"] .nx-row:focus-visible,
+html[data-look="next"][data-density="desk"] [data-nx-list] .row:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Settings, Display: the Dark tile shows the grey ground, not black */
+html[data-look="next"] {
+  --nx-preview-dark: #1e1e23;
+}
+
+/* ---- Shell parts the new look restyles by attribute (data-nx) ---- */
+
+/* A session's title bar on the desktop: the 46px top bar */
+html[data-look="next"][data-density="desk"] [data-nx="titlebar"] {
+  min-height: var(--nx-topbar);
+  height: var(--nx-topbar);
+}
+html[data-look="next"][data-density="desk"] [data-nx="titlebar"] h1,
+html[data-look="next"][data-density="desk"]
+  [data-nx="titlebar"]
+  [data-nx="title"] {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+/* Flat 30px rows on the desktop (Now, All sessions) */
+html[data-look="next"][data-density="desk"] [data-nx="row"] {
+  min-height: var(--nx-row);
+  border-radius: var(--nx-row-radius);
+  font-size: var(--nx-fs);
+}
+
+/* The new sidebar's rows (components/Sidebar/NextSidebar.tsx) */
+.nx-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: var(--nx-row);
+  padding: 0 8px;
+  border-radius: var(--nx-row-radius);
+  font-size: var(--nx-fs);
+  font-weight: 500;
+  color: var(--nx-t2);
+  min-width: 0;
+  width: 100%;
+  text-align: left;
+}
+.nx-row:hover {
+  background: color-mix(in srgb, var(--nx-b3) 70%, transparent);
+  color: hsl(var(--foreground));
+}
+.nx-row[aria-current] {
+  background: var(--nx-b3);
+  color: hsl(var(--foreground));
+}
+.nx-label {
+  padding: 14px 8px 5px;
+  font-size: var(--nx-fs-xs);
+  font-weight: 600;
+  color: var(--nx-t3);
+}
+.nx-count {
+  margin-left: auto;
+  flex: none;
+  font-size: var(--nx-fs-xs);
+  font-weight: 500;
+  color: var(--nx-t3);
+  font-variant-numeric: tabular-nums;
+}
+.nx-count.hot {
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: var(--nx-warn-bg);
+  color: var(--nx-warn);
+}
+
+/* ---- Whole pages at the desk sizes: workspace pages, Settings and the empty
+   pane (data-nx-page). Layered, so a component's own utilities (and its
+   nx-desk: ones) still win; the :where() keeps the scope weightless, so
+   these only outrank the same class in modern.css by coming later ---- */
+@layer components {
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page]) .t-large {
+    font-size: 1.375rem;
+    letter-spacing: -0.01em;
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page]) .t-title {
+    font-size: 1.0625rem;
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page]) .t-head {
+    font-size: 0.875rem;
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page]) .t-sec {
+    font-size: var(--nx-fs);
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page])
+    .group-card {
+    border-radius: var(--nx-card-radius);
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page]) .row {
+    min-height: 2.5rem;
+    font-size: var(--nx-fs);
+    padding: 6px 12px;
+    gap: 10px;
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page]) .pill {
+    height: var(--nx-btn);
+    padding: 0 12px;
+    gap: 6px;
+    border-radius: 15px;
+    font-size: var(--nx-fs);
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page]) .pill-sm {
+    height: var(--nx-btn-sm);
+    padding: 0 10px;
+    border-radius: 13px;
+    font-size: var(--nx-fs-sm);
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page]) .seg {
+    padding: 2px;
+    border-radius: 16px;
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page])
+    .seg
+    > button {
+    height: 1.625rem;
+    padding: 0 10px;
+    border-radius: 13px;
+    font-size: var(--nx-fs);
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page]) .chip {
+    height: var(--nx-btn-sm);
+    padding: 0 10px;
+    font-size: var(--nx-fs-sm);
+  }
+}
+/* The pages' fixed touch text to the desk scale. In the utilities layer
+   after Tailwind's own, so it beats the plain px class it names and loses
+   to an nx-desk: one */
+@layer utilities {
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page])
+    :is(
+      .text-\[14px\],
+      .text-\[14\.5px\],
+      .text-\[15px\],
+      .text-\[16px\],
+      .text-\[17px\],
+      .text-sm,
+      .text-base
+    ) {
+    font-size: var(--nx-fs);
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page])
+    .row:is(.min-h-12, .min-h-\[56px\]) {
+    min-height: 2.5rem;
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page])
+    :is(.text-\[12\.5px\], .text-\[13px\]) {
+    font-size: var(--nx-fs-sm);
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page])
+    [data-nx="t"] {
+    font-size: var(--nx-fs);
+  }
+  :where(html[data-look="next"][data-density="desk"] [data-nx-page])
+    [data-nx="sub"] {
+    margin-top: 0;
+    font-size: var(--nx-fs-sm);
+  }
+}
+
+/* Now as a page on the desktop (data-nx-list): flat compact rows, no cards */
+html[data-look="next"][data-density="desk"] [data-nx-list] .group-card {
+  background: transparent;
+  border-radius: 0;
+}
+html[data-look="next"][data-density="desk"]
+  [data-nx-list]
+  .group-card
+  .row
+  + .row {
+  border-top: 0;
+}
+html[data-look="next"][data-density="desk"] [data-nx-list] .row {
+  min-height: 2.5rem;
+  padding: 5px 10px;
+  gap: 10px;
+  border-radius: var(--nx-row-radius);
+}
+html[data-look="next"][data-density="desk"] [data-nx-list] .row.sel {
+  background: var(--nx-b2);
+}
+html[data-look="next"][data-density="desk"] [data-nx-list] [data-nx="t"] {
+  font-size: var(--nx-fs);
+}
+html[data-look="next"][data-density="desk"] [data-nx-list] [data-nx="sub"] {
+  margin-top: 0;
+  font-size: var(--nx-fs-sm);
+}
+html[data-look="next"][data-density="desk"] [data-nx-list] [data-nx="end"] {
+  font-size: var(--nx-fs-xs);
+}
+html[data-look="next"][data-density="desk"] [data-nx-list] .t-sec {
+  font-size: var(--nx-fs-sm);
+  padding: 0 10px;
+}
+
+/* The session's view switch in the 46px bar */
+/* The session's title bar: its controls at the desk sizes, and room kept for
+   the title (a crowded bar folds "Open beside" to its icon first) */
+html[data-look="next"][data-density="desk"]
+  [data-nx="titlebar"]
+  :is(button.h-9, .pill-sm, .chip) {
+  height: var(--nx-btn);
+  min-height: 0;
+}
+html[data-look="next"][data-density="desk"] [data-nx="titlebar"] button.w-9 {
+  width: var(--nx-btn);
+}
+html[data-look="next"][data-density="desk"]
+  [data-nx="titlebar"]
+  :is(.pill-sm, .chip) {
+  font-size: var(--nx-fs);
+  padding-inline: 10px;
+  gap: 6px;
+}
+html[data-look="next"][data-density="desk"]
+  [data-nx="titlebar"]
+  > div:has(> [data-nx="title"]) {
+  min-width: 9rem;
+}
+@container bar (max-width: 1100px) {
+  html[data-look="next"][data-density="desk"]
+    [data-nx="titlebar"]
+    .pill-sm
+    > span {
+    display: none;
+  }
+}
+
+html[data-look="next"][data-density="desk"] [data-nx="titlebar"] .seg > button {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 14px;
+  font-size: var(--nx-fs);
+}

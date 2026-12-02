@@ -21,7 +21,7 @@ import type { SearchResponse } from "../../lib/search/types";
 import type { Session } from "../../lib/db";
 import type { SearchRequest } from "../../stores/searchActions";
 
-const message: SearchResult = {
+const message: Extract<SearchResult, { kind: "message" }> = {
   kind: "message",
   hit: {
     sessionId: "s2",

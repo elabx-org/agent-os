@@ -27,7 +27,7 @@ export function SectionTitle({
         <button
           type="button"
           onClick={action.onClick}
-          className="relative ml-auto shrink-0 text-sm font-medium text-violet-700 after:absolute after:-inset-x-2 after:-inset-y-3.5 after:content-[''] active:opacity-70 dark:text-violet-300"
+          className="nx:text-nx-ac2 nx:dark:text-nx-ac2 relative ml-auto shrink-0 text-sm font-medium text-violet-700 after:absolute after:-inset-x-2 after:-inset-y-3.5 after:content-[''] active:opacity-70 dark:text-violet-300"
         >
           {action.label}
         </button>

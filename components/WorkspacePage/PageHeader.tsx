@@ -60,13 +60,15 @@ export function PageHeader({
           </button>
         )}
         <div className="flex min-w-0 items-end justify-between gap-3">
-          <h1 className="t-large min-w-0 [overflow-wrap:anywhere]">{title}</h1>
+          <h1 className="t-large nx-desk:text-[22px] min-w-0 [overflow-wrap:anywhere]">
+            {title}
+          </h1>
           {actions && (
             <div className="flex shrink-0 items-center gap-2">{actions}</div>
           )}
         </div>
         {subtitle && (
-          <div className="text-muted-foreground mt-1.5 flex min-w-0 items-center gap-2 text-[14px]">
+          <div className="text-muted-foreground nx-desk:text-[length:var(--nx-fs)] mt-1.5 flex min-w-0 items-center gap-2 text-[14px]">
             {subtitle}
           </div>
         )}
@@ -76,7 +78,7 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        "fold-controls border-border flex min-h-[50px] shrink-0 items-center gap-2.5 border-b px-3 pt-2 pb-2",
+        "fold-controls border-border nx-desk:h-[var(--nx-topbar)] nx-desk:min-h-0 nx-desk:py-0 flex min-h-[50px] shrink-0 items-center gap-2.5 border-b px-3 pt-2 pb-2",
         className
       )}
     >
@@ -89,9 +91,11 @@ export function PageHeader({
         <ChevronLeft className="h-5 w-5" />
       </button>
       <div className="min-w-0 flex-1">
-        <h1 className="truncate text-[15px] font-semibold">{title}</h1>
+        <h1 className="nx-desk:text-[14px] truncate text-[15px] font-semibold">
+          {title}
+        </h1>
         {subtitle && (
-          <p className="text-muted-foreground truncate font-mono text-[11px]">
+          <p className="text-muted-foreground nx:font-sans nx:text-[length:var(--nx-fs-xs)] truncate font-mono text-[11px]">
             {subtitle}
           </p>
         )}

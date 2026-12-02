@@ -125,6 +125,8 @@ export function LiveActivity({
 
   return (
     <div
+      // The rail beside a desktop session takes the new look's desk sizes
+      data-nx-page={rail ? "" : undefined}
       className={cn(
         "flex min-h-0 flex-col overflow-y-auto",
         rail ? "gap-[18px] px-[18px] py-5" : "gap-3.5 px-4 pb-4",

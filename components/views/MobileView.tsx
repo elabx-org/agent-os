@@ -16,12 +16,14 @@ import { mobileNavStore } from "@/stores/mobileNav";
 import { ControlColumn } from "@/components/ControlColumn";
 import { LiveSheet } from "@/components/ControlColumn/LiveSheet";
 import { useRunningFlag } from "@/hooks/useRunningFlag";
+import { useLookFlags } from "@/hooks/useLookFlags";
 import { useSideRail } from "@/hooks/useSideRail";
 import { useLayoutMode } from "@/hooks/useLayoutMode";
 import { isNative, nativeCaps } from "@/lib/native-bridge";
 import { dropHome, setHome, surfaceStore } from "@/stores/surface";
 import { runNav } from "@/lib/nav-actions";
 import { runningStore } from "@/stores/running";
+import { placesStore } from "@/stores/places";
 import { loadDuoPreview } from "@/stores/duoPreview";
 import { cn } from "@/lib/utils";
 import { WorkspacePage } from "@/components/WorkspacePage";
@@ -89,9 +91,11 @@ export function MobileView(props: ViewProps) {
   const pageOpen = !!page;
   const { behind } = useSnapshot(surfaceStore);
   const { enabled: running } = useSnapshot(runningStore);
+  const { runs } = useSnapshot(placesStore);
   // Needs you is a page here, over the home like the others
   useNeedsYouPage(true);
   useRunningFlag();
+  useLookFlags();
 
   // A page covers the pane too
   useEffect(() => {
@@ -209,6 +213,8 @@ export function MobileView(props: ViewProps) {
             onRunning={
               bar === "tabs" && running ? () => runNav("running") : undefined
             }
+            // Labs' Runs, the same way
+            onRuns={bar === "tabs" && runs ? () => runNav("runs") : undefined}
             projectsView={projectList}
           />
         </div>

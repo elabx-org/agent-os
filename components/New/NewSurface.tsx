@@ -240,7 +240,7 @@ export function NewSurface({
             {form.runAs === "background" ? "Background agent" : "New session"}
           </DialogTitle>
           {!isTouch && (
-            <kbd className="border-border text-muted-foreground rounded border px-1 font-mono text-[11px]">
+            <kbd className="border-border text-muted-foreground nx:font-sans rounded border px-1 font-mono text-[11px]">
               esc
             </kbd>
           )}

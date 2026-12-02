@@ -12,6 +12,7 @@ import type {
   SearchResponse,
   SearchSessionHit,
 } from "@/lib/search/types";
+import { matchPlaces, type Place } from "@/lib/places";
 import type { SearchResult } from "./types";
 
 /** The filters Tab cycles through ("tab Filter: All") */
@@ -98,6 +99,8 @@ export function recentSessionHits(
 
 /** The palette's sections, in display order */
 export interface PaletteSections {
+  /** "Go to": the places a query names (Labs' New look or Runs only) */
+  places: SearchResult[];
   sessions: SearchResult[];
   messages: SearchResult[];
   /** Turn actions on the current session ("Actions · <session>") */
@@ -108,6 +111,7 @@ export interface PaletteSections {
 }
 
 export const EMPTY_SECTIONS: PaletteSections = {
+  places: [],
   sessions: [],
   messages: [],
   actions: [],
@@ -124,6 +128,7 @@ export function paletteSections(
   const show = (kind: PaletteFilter) => filter === "all" || filter === kind;
   const commands = filter === "all" ? data.commands : [];
   return {
+    places: [],
     sessions: show("sessions")
       ? data.sessions.map((hit) => ({ kind: "session", hit }))
       : [],
@@ -143,10 +148,14 @@ export function paletteSections(
   };
 }
 
-/** Every row in display order: what ↑/↓ move over and ↵ opens */
+/**
+ * Every row in display order: what ↑/↓ move over and ↵ opens. "Go to" comes
+ * after the sessions, so ↵ on a query still opens the top session as before
+ */
 export function paletteRows(sections: PaletteSections): SearchResult[] {
   return [
     ...sections.sessions,
+    ...sections.places,
     ...sections.messages,
     ...sections.actions,
     ...sections.files,
@@ -165,7 +174,26 @@ export function resultKey(result: SearchResult): string {
       return `f:${result.hit.root}:${result.hit.path}`;
     case "command":
       return `c:${result.hit.id}`;
+    case "place":
+      return `place:${result.placeId}`;
   }
+}
+
+/**
+ * "Go to" rows for a query: the places it names, only while Labs' New look
+ * or Runs is on (off, Find is as before) and only for a query
+ */
+export function placeResults(
+  query: string,
+  places: readonly Place[],
+  on: boolean
+): SearchResult[] {
+  if (!on || !query.trim()) return [];
+  return matchPlaces(query, places).map((p) => ({
+    kind: "place",
+    placeId: p.id,
+    label: p.label,
+  }));
 }
 
 /** ↑/↓ within the rows, stopping at either end */

@@ -1,0 +1,100 @@
+/**
+ * Runs (Labs' Runs): one read model over what already runs. Jobs sent to
+ * machines, project script runs, Workflow-tool runs and background agents
+ * each map to a RunView (lib/runs/sources/*); nothing is copied or stored.
+ * Pure: no imports.
+ */
+
+export const RUN_SOURCES = ["job", "script", "workflow", "agent"] as const;
+export type RunSource = (typeof RUN_SOURCES)[number];
+
+export const RUN_STATES = [
+  "queued",
+  "running",
+  "waiting",
+  "passed",
+  "failed",
+  "cancelled",
+] as const;
+export type RunState = (typeof RUN_STATES)[number];
+
+/** The list's segments: "running" holds queued runs too */
+export type RunFilterState = "all" | "running" | "failed" | "waiting";
+
+/** What "Open" opens */
+export type RunOpen =
+  | { kind: "session"; sessionId: string; machineId: string | null }
+  | { kind: "project"; projectId: string }
+  | { kind: "agent"; agentId: string };
+
+/** An action, as the existing endpoint takes it */
+export interface RunAction {
+  method: "POST" | "DELETE";
+  /** e.g. /api/jobs/job_abc123def456 */
+  path: string;
+  body?: Record<string, unknown>;
+  /** Sent with the user's proof (fetchAsUser, reprove on a refusal) */
+  asUser: true;
+  /** true: on the hub (fetchOn(HUB_TARGET)); false: this tab's machine */
+  hub: boolean;
+}
+
+export interface RunView {
+  /** 'job:<id>' | 'script:<sr_id>' | 'workflow:<sessionId>:<runId>' | 'agent:<id>' */
+  id: string;
+  source: RunSource;
+  /** The raw id in its own system */
+  sourceId: string;
+  title: string;
+  /** One short plain line: the step or question, the command, the phase */
+  detail: string | null;
+  state: RunState;
+  /** Epoch ms */
+  startedAt: number;
+  endedAt: number | null;
+  /** Over: endedAt - startedAt; going: null (the page ticks now - startedAt) */
+  durationMs: number | null;
+  machine: { id: string; name: string };
+  project: { id: string; name: string } | null;
+  /** null: not from a chat */
+  startedBy: { sessionId: string; name: string } | null;
+  actions: {
+    open: RunOpen | null;
+    cancel: RunAction | null;
+    again: RunAction | null;
+  };
+}
+
+export interface RunCounts {
+  all: number;
+  running: number;
+  failed: number;
+  waiting: number;
+}
+
+export type SourceStatus = "ok" | "off" | "error";
+
+export interface RunsResponse {
+  runs: RunView[];
+  /** An opaque cursor for `before` */
+  next: string | null;
+  /** Over the filtered set before paging, ignoring the state filter */
+  counts: RunCounts;
+  sources: Record<RunSource, SourceStatus>;
+  /** The hub's name */
+  here: string;
+}
+
+export interface RunQuery {
+  state: RunFilterState;
+  /** null: every source */
+  sources: RunSource[] | null;
+  project: string | null;
+  machine: string | null;
+  session: string | null;
+  /** 1..200, 50 by default */
+  limit: number;
+  before: { at: number; id: string } | null;
+  /** Right after an action: read the sources now, not a read kept a moment ago */
+  fresh?: boolean;
+}

@@ -1,0 +1,30 @@
+/**
+ * Opening a place (lib/places.ts). With Labs' New look on the desktop shell
+ * a place with a page opens it beside the sidebar (Now included); anywhere
+ * else it goes the way the column's item does (runNav)
+ */
+
+import { layoutStore } from "@/hooks/useLayoutMode";
+import { deskShell } from "@/lib/density-class";
+import { isNative } from "@/lib/native-bridge";
+import { runNav } from "@/lib/nav-actions";
+import type { Place } from "@/lib/places";
+import { placesStore } from "@/stores/places";
+import { openPage, workspacePageStore } from "@/stores/workspacePage";
+import { closeSettings } from "@/stores/settingsPage";
+
+export function openPlace(place: Place): void {
+  const shell = deskShell({
+    newLook: placesStore.newLook,
+    mode: layoutStore.mode,
+    native: isNative(),
+  });
+  if (!shell || !place.page) return runNav(place.nav);
+  // Runs stays behind its flag, as its nav route does
+  if (place.needs === "runs" && !placesStore.runs) return;
+  closeSettings();
+  // Already there (the list, not a run's detail): nothing to push
+  const page = workspacePageStore.page;
+  if (page?.kind === place.page && !("runId" in page && page.runId)) return;
+  openPage({ kind: place.page } as Parameters<typeof openPage>[0]);
+}

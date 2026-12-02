@@ -9,6 +9,8 @@ import { mobileNavActions } from "@/stores/mobileNav";
 import { openScripts } from "@/stores/scriptsSheet";
 import { requestSearchAction } from "@/stores/searchActions";
 import { setOrigin } from "@/stores/back";
+import { placeById } from "@/lib/places";
+import { openPlace } from "@/lib/places-open";
 import { openSteps, type OpenStep } from "./open-result";
 import type {
   OpenResultOptions,
@@ -88,6 +90,8 @@ export function useOpenSearchResult(
           return openScripts(step.projectId, props.currentSessionId);
         case "request":
           return requestSearchAction(step.request);
+        case "place":
+          return openPlace(placeById(step.placeId));
       }
     };
     // Back from what it opens reopens Find, on the same query

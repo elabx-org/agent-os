@@ -23,6 +23,7 @@ import { layoutStore } from "../../hooks/useLayoutMode";
 import { backStore } from "../../stores/back";
 import { runningStore } from "../../stores/running";
 import { macHostStore } from "../../stores/macHost";
+import { placesStore } from "../../stores/places";
 
 /** Every handler replaced by one that notes its name */
 function spyHandlers() {
@@ -733,5 +734,22 @@ test("preview: over the views on the desktop, the Running page's elsewhere", () 
     kind: "running",
     sessionId: "s1",
   });
+  reset();
+});
+
+test("runs: nothing while Labs' Runs is off, its page when on", () => {
+  reset();
+  placesStore.runs = false;
+  runNav("runs");
+  assert.equal(workspacePageStore.page, null);
+  placesStore.runs = true;
+  runNav("runs");
+  assert.deepEqual(workspacePageStore.page, { kind: "runs" });
+  assert.equal(backTarget().label, "Back to Now");
+  // A run's detail goes back to the list
+  workspacePageStore.previous = { kind: "runs" };
+  workspacePageStore.page = { kind: "runs", runId: "job:1" };
+  assert.equal(backTarget().label, "Back to Runs");
+  placesStore.runs = false;
   reset();
 });

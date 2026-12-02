@@ -4,6 +4,8 @@ import {
   ACCENT_STORAGE_KEY,
   DEFAULT_LOOK,
   LOOK_BOOT_SCRIPT,
+  NEW_LOOK_STORAGE_KEY,
+  NEXT_BOOT_SCRIPT,
   legacyThemeToLook,
   parseLook,
   type Accent,
@@ -260,5 +262,77 @@ describe("LOOK_BOOT_SCRIPT", () => {
     const blocked = boot({ theme: "light" }, { storageThrows: true });
     assert.deepEqual(blocked.classes, ["dark"]);
     assert.equal(blocked.accent, "purple");
+  });
+});
+
+/** Runs NEXT_BOOT_SCRIPT against a fake page: what it set on <html> */
+function bootNext(
+  stored: Record<string, string>,
+  {
+    width = 1400,
+    coarse = false,
+    native = false,
+  }: { width?: number; coarse?: boolean; native?: boolean } = {}
+) {
+  const attrs = new Map<string, string>();
+  const g = globalThis as Record<string, unknown>;
+  const keys = [
+    "document",
+    "localStorage",
+    "window",
+    "innerWidth",
+    "matchMedia",
+  ] as const;
+  const saved = Object.fromEntries(keys.map((k) => [k, g[k]]));
+  g.localStorage = { getItem: (k: string) => stored[k] ?? null };
+  g.document = {
+    documentElement: {
+      setAttribute: (k: string, v: string) => attrs.set(k, v),
+    },
+  };
+  g.innerWidth = width;
+  // Only "(pointer: coarse)" may decide, as densityFor does
+  g.matchMedia = (q: string) => ({
+    matches: q === "(pointer: coarse)" ? coarse : false,
+  });
+  g.window = native ? { agentosNative: {} } : {};
+  try {
+    new Function(NEXT_BOOT_SCRIPT)();
+  } finally {
+    Object.assign(g, saved);
+  }
+  return Object.fromEntries(attrs);
+}
+
+describe("NEXT_BOOT_SCRIPT", () => {
+  test("without the key (the flag never on here) it sets nothing", () => {
+    assert.deepEqual(bootNext({}), {});
+    assert.deepEqual(bootNext({ [NEW_LOOK_STORAGE_KEY]: "0" }), {});
+  });
+
+  test("with it: the new look, desk for a wide window without a coarse pointer", () => {
+    const on = { [NEW_LOOK_STORAGE_KEY]: "1" };
+    assert.deepEqual(bootNext(on), {
+      "data-look": "next",
+      "data-density": "desk",
+    });
+    assert.equal(bootNext(on, { width: 390 })["data-density"], "touch");
+    assert.equal(bootNext(on, { coarse: true })["data-density"], "touch");
+    assert.equal(bootNext(on, { native: true })["data-density"], "touch");
+  });
+
+  test("storage that throws leaves the page alone", () => {
+    const g = globalThis as Record<string, unknown>;
+    const saved = g.localStorage;
+    g.localStorage = {
+      getItem: () => {
+        throw new Error("denied");
+      },
+    };
+    try {
+      assert.doesNotThrow(() => new Function(NEXT_BOOT_SCRIPT)());
+    } finally {
+      g.localStorage = saved;
+    }
   });
 });

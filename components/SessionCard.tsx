@@ -542,7 +542,7 @@ export function SessionCard({
             <Hash className="mr-2 h-3 w-3 shrink-0" />
             <span className="flex min-w-0 flex-col">
               <span>Copy Claude session ID</span>
-              <span className="text-muted-foreground truncate font-mono text-[11px]">
+              <span className="text-muted-foreground nx:font-sans truncate font-mono text-[11px]">
                 {session.claude_session_id}
               </span>
             </span>

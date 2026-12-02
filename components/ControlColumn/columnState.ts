@@ -23,6 +23,8 @@ import { focusStore } from "@/stores/focus";
 import { settingsPageStore } from "@/stores/settingsPage";
 import { workspacePageStore } from "@/stores/workspacePage";
 import { runningStore } from "@/stores/running";
+import { placesStore } from "@/stores/places";
+import { placeSlots } from "@/lib/places";
 import { sessionActionsStore } from "@/stores/sessionActions";
 import { backStore } from "@/stores/back";
 import { backTarget } from "@/lib/nav-actions";
@@ -58,6 +60,8 @@ interface ColumnSources {
   projectSettings: boolean;
   backLabel: string;
   settingsFrom: "needs" | null;
+  /** Labs' Runs is on: Runs can be a slot, and More offers it */
+  runs: boolean;
 }
 
 function contextFrom(s: ColumnSources): ColumnContext {
@@ -85,6 +89,7 @@ function contextFrom(s: ColumnSources): ColumnContext {
     order: s.order,
     backLabel: s.backLabel,
     settingsFrom: s.settingsFrom ?? undefined,
+    ...(s.runs && { extraSlots: placeSlots({ runs: s.runs }) }),
   };
 }
 
@@ -127,6 +132,7 @@ export function useColumn(
   const { page } = useSnapshot(workspacePageStore);
   const surface = useSurface();
   const { order } = useSnapshot(columnOrderStore);
+  const { runs } = useSnapshot(placesStore);
   const ctx = contextFrom({
     homeOpen: nav.homeOpen,
     newOpen,
@@ -152,6 +158,7 @@ export function useColumn(
     projectSettings: page?.kind === "projectSettings",
     backLabel,
     settingsFrom: returnTo,
+    runs,
   });
   return { surface, mode, items: columnFor(surface, mode, ctx) };
 }
@@ -203,6 +210,7 @@ export function nativeColumn(): {
       projectSettings: workspacePageStore.page?.kind === "projectSettings",
       backLabel: backTarget().label,
       settingsFrom: settingsPageStore.returnTo,
+      runs: placesStore.runs,
     })
   );
   const kind = columnKindFor(surface, mode);
@@ -242,6 +250,7 @@ export function nativeColumn(): {
         shown: items.map((it) => it.id),
         running: runningStore.enabled,
         runners: runningStore.runners,
+        runs: placesStore.runs,
         preview: runningStore.previewPort !== null,
         wide: WIDE.includes(mode),
         session: {

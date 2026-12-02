@@ -156,7 +156,7 @@ export function AllSessionsPage({ view, onOpenSession }: PageProps<"all">) {
             >
               {label}
               {count > 0 && (
-                <span className="text-muted-foreground ml-1.5 font-mono text-[12px]">
+                <span className="text-muted-foreground nx:font-sans ml-1.5 font-mono text-[12px] tabular-nums">
                   {count}
                 </span>
               )}

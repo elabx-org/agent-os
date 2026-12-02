@@ -19,6 +19,8 @@ export const FLAG_NAMES = [
   "running",
   "claudeFullscreen",
   "machines",
+  "newLook",
+  "runs",
 ] as const;
 
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -62,6 +64,11 @@ export const FLAG_DEFAULTS: Flags = {
   // Linked machines (lib/link): another AgentOS, e.g. on a Mac, that dials
   // out to this one. Off: nothing can link and no request leaves this server
   machines: false,
+  // AgentOS Next: grey surfaces, the compact desktop and its sidebar
+  newLook: false,
+  // AgentOS Next: every run (jobs, scripts, workflows, background agents)
+  // on one page
+  runs: false,
 };
 
 export const FLAGS_PREFERENCE_KEY = "flags";
@@ -157,6 +164,14 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   machines: {
     label: "Linked machines",
     hint: "Run sessions on another computer, such as a Mac, from here. Adds Machines to Settings",
+  },
+  newLook: {
+    label: "New look",
+    hint: "Grey surfaces, a compact desktop with a new sidebar, and normal text instead of code text in lists. Turn it off to go back to the old look",
+  },
+  runs: {
+    label: "Runs",
+    hint: "One page for the work AgentOS runs for you: jobs sent to machines, project scripts, workflows and background agents",
   },
 };
 

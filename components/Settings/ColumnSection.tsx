@@ -31,8 +31,8 @@ import { Segmented } from "@/components/Terminal/ToolbarSettings";
 import { columnIcon } from "@/components/ControlColumn/icons";
 import { useColumnOrder } from "@/hooks/useColumnOrder";
 import {
-  COLUMN_CHOICES,
   COLUMN_DEFAULTS,
+  columnChoices,
   savedOrder,
   slotLabel,
   type ColumnKind,
@@ -40,6 +40,9 @@ import {
   type ColumnSlot,
 } from "@/lib/column-spec";
 import { haptic } from "@/lib/haptics";
+import { useSnapshot } from "valtio";
+import { placeSlots } from "@/lib/places";
+import { placesStore } from "@/stores/places";
 import { gestures } from "@/lib/gestures";
 import { cn } from "@/lib/utils";
 import { SettingGroup } from "./SettingGroup";
@@ -67,9 +70,12 @@ const LAST_ICON: Record<ColumnKind, string> = {
 export function ColumnSection() {
   const { order, save } = useColumnOrder();
   const [kind, setKind] = useState<ColumnKind>("session");
-  const own = savedOrder(kind, order);
+  // Labs' Runs adds Runs to what a column can hold
+  const { runs } = useSnapshot(placesStore);
+  const extra = placeSlots({ runs });
+  const own = savedOrder(kind, order, extra);
   const slots = own ?? COLUMN_DEFAULTS[kind];
-  const pool = COLUMN_CHOICES[kind].filter((s) => !slots.includes(s));
+  const pool = columnChoices(kind, extra).filter((s) => !slots.includes(s));
   const pinned = PINNED[kind];
 
   const set = (next: ColumnSlot[]) =>
