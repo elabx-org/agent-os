@@ -34,6 +34,7 @@ import {
   BIN_WS,
   CAP_COMMANDS,
   CAP_HELD,
+  CAP_MARKS,
   CAP_TAKE,
   CAP_AGENT_LIST,
   CAP_UP,
@@ -52,6 +53,7 @@ import {
   sealedProofText,
   responseHeadersFromLink,
   type HubFrame,
+  type HubSnooze,
   type LinkNotice,
   type MachineFrame,
   type PinStage,
@@ -105,6 +107,13 @@ export interface HubDeps {
   sha(): string | null;
   /** An approved, connected machine has something to tell the user */
   onNotice?(machine: MachineRow, notice: LinkNotice): void;
+  /**
+   * An approved machine on a sealed link that named CAP_MARKS said a
+   * session it reported as needing you went back to work (unchecked id)
+   */
+  onAnswered?(machine: MachineRow, sessionId: unknown): void;
+  /** Every session of this machine the owner snoozed here (CAP_MARKS) */
+  snoozesFor?(machine: MachineRow): HubSnooze[];
   /** This server's own port, where a machine's upward requests are asked */
   localPort(): number;
   /** The per-boot proof added to AgentOS's own upward calls (lib/link/up-guard.ts) */
@@ -430,6 +439,47 @@ export class LinkHub {
     }
   }
 
+  /** Coalescing timers for tellSnoozes, by machine */
+  private snoozeTimers = new Map<string, NodeJS.Timeout>();
+
+  /**
+   * The owner's snoozes of a machine's sessions changed: sends it the whole
+   * list once a burst (End all) has settled. Nothing runs when idle
+   */
+  tellSnoozes(id: string, waitMs = 250): void {
+    if (this.snoozeTimers.has(id)) return;
+    const timer = setTimeout(() => {
+      this.snoozeTimers.delete(id);
+      const tunnel = this.tunnels.get(id);
+      const machine = this.deps.machineById(id);
+      if (!tunnel || machine?.status !== "approved") return;
+      this.sendSnoozes(tunnel, machine);
+    }, waitMs);
+    timer.unref?.();
+    this.snoozeTimers.set(id, timer);
+  }
+
+  /** The same for every connected machine (the new look switched) */
+  tellSnoozesAll(waitMs = 250): void {
+    for (const id of this.tunnels.keys()) this.tellSnoozes(id, waitMs);
+  }
+
+  /** Only on a sealed link, to a machine that named CAP_MARKS */
+  private sendSnoozes(tunnel: Tunnel, machine: MachineRow): void {
+    if (!tunnel.sealed || !tunnel.caps.has(CAP_MARKS)) return;
+    let list: HubSnooze[] = [];
+    try {
+      list = this.deps.snoozesFor?.(machine) ?? [];
+    } catch (error) {
+      console.error("[link] snoozesFor failed:", error);
+      return;
+    }
+    const frame: HubFrame = { t: "snoozes", list };
+    if (tunnel.ws.readyState === WebSocket.OPEN) {
+      tunnel.ws.send(JSON.stringify(frame));
+    }
+  }
+
   /**
    * A connected machine's hold on this hub's identity: null when offline,
    * stage null when it doesn't check it (an older machine, or not sealed).
@@ -571,7 +621,14 @@ export class LinkHub {
         agents: machine.agents === 1,
         agentsRaw: machine.agents === 1 && machine.agents_raw === 1,
         commands: machine.agents === 1 && machine.commands === 1,
-        caps: [CAP_UP, CAP_TAKE, CAP_AGENT_LIST, CAP_HELD, CAP_COMMANDS],
+        caps: [
+          CAP_UP,
+          CAP_TAKE,
+          CAP_AGENT_LIST,
+          CAP_HELD,
+          CAP_COMMANDS,
+          CAP_MARKS,
+        ],
         ...(t.caps.has(CAP_UP) ? { up: this.upAllowed(machine) } : {}),
         ...identity(),
         ...(t.sealed && t.caps.has(CAP_SIM) && this.deps.simFor
@@ -586,6 +643,8 @@ export class LinkHub {
         console.error("[link] onMachineBack failed:", error);
       }
       if (t.caps.has(CAP_TAKE)) this.sendTaken(t, machine);
+      // A machine that was offline catches up on the owner's snoozes
+      this.sendSnoozes(t, machine);
     };
 
     ws.on("message", (raw, rawBinary) => {
@@ -854,6 +913,19 @@ export class LinkHub {
         const machine = this.deps.machineById(tunnel.machineId);
         if (machine?.status === "approved") {
           this.deps.onNotice?.(machine, notice);
+        }
+        return;
+      }
+      case "answered": {
+        // Only a sealed link whose machine named the capability; the
+        // session is cleared under this tunnel's machine id alone
+        if (!tunnel.sealed || !tunnel.caps.has(CAP_MARKS)) return;
+        const machine = this.deps.machineById(tunnel.machineId);
+        if (machine?.status !== "approved") return;
+        try {
+          this.deps.onAnswered?.(machine, frame.sessionId);
+        } catch (error) {
+          console.error("[link] onAnswered failed:", error);
         }
         return;
       }

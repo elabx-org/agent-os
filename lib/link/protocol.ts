@@ -94,6 +94,13 @@ export const CAP_HELD = "held1";
  * says in its welcome and agents frames whether its chats may (`commands`)
  */
 export const CAP_COMMANDS = "cmd1";
+/**
+ * The owner's marks across the link (lib/attention), on sealed links only:
+ * a machine says when a session it reported as needing you went back to
+ * work ("answered"), and a hub tells a machine which of its sessions the
+ * owner snoozed ("snoozes")
+ */
+export const CAP_MARKS = "marks1";
 
 /** agent: a session's tool call; system: AgentOS itself (copies) */
 export type UpKind = "agent" | "system";
@@ -205,7 +212,13 @@ export type MachineFrame =
    * Sealed links only, after the welcome: how this machine holds the hub's
    * identity (lib/link/hub-pin.ts). Shown only; older hubs ignore it.
    */
-  | { t: "pin"; stage: PinStage };
+  | { t: "pin"; stage: PinStage }
+  /**
+   * Sealed links, both sides named CAP_MARKS: a session this machine said
+   * needs you went back to work, or its prompt went. The hub only clears
+   * "asking" for that session under this machine's own id
+   */
+  | { t: "answered"; sessionId: string };
 
 /** remembered: still answers a hub with no proof; enforced: never */
 export type PinStage = "remembered" | "enforced";
@@ -320,7 +333,18 @@ export type HubFrame =
    * Every session the hub continued from this machine's copies: sent
    * right after welcome (even empty) and again on change
    */
-  | { t: "taken"; sessions: TakenSession[] };
+  | { t: "taken"; sessions: TakenSession[] }
+  /**
+   * Sealed links, both sides named CAP_MARKS: every session of this machine
+   * the owner snoozed on the hub, whole each time (after welcome and on any
+   * change). ms: time left; null: until the owner ends it
+   */
+  | { t: "snoozes"; list: HubSnooze[] };
+
+export interface HubSnooze {
+  sessionId: string;
+  ms: number | null;
+}
 
 /** Binary frame kinds: a body chunk of a request/response, a binary socket message */
 export const BIN_BODY = 1;

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, CirclePlay, SquareTerminal } from "lucide-react";
 import { ShimmeringLoader } from "@/components/ui/skeleton";
-import { RunsError, useRuns } from "@/data/runs";
+import { RunsError, useMachineWorkflows, useRuns } from "@/data/runs";
 import { useViewport } from "@/hooks/useViewport";
 import { reprove } from "@/lib/client/user-fetch";
 import { runNav } from "@/lib/nav-actions";
@@ -13,7 +13,8 @@ import {
   groupRuns,
   isLive,
 } from "@/lib/runs/format";
-import type { RunSource, RunView } from "@/lib/runs/types";
+import { mergeRuns } from "@/lib/runs/machine-workflows";
+import type { RunCounts, RunSource, RunView } from "@/lib/runs/types";
 import { cn } from "@/lib/utils";
 import { setMacPageDetail } from "@/stores/macHost";
 import { openSettings } from "@/stores/settingsPage";
@@ -132,6 +133,13 @@ function Skeleton({ flat }: { flat: boolean }) {
   );
 }
 
+const addCounts = (a: RunCounts, b: RunCounts): RunCounts => ({
+  all: a.all + b.all,
+  running: a.running + b.running,
+  failed: a.failed + b.failed,
+  waiting: a.waiting + b.waiting,
+});
+
 /** Every run, newest first, by project; a run opens its detail here */
 export function RunList({
   defaultSession = null,
@@ -159,9 +167,14 @@ export function RunList({
   };
   const { data, error, isPending, isError, refetch, isPlaceholderData } =
     useRuns(query);
-  const runs = useMemo(() => data?.runs ?? [], [data]);
+  // Linked machines' workflows, read by this page through its own relay
+  const machine = useMachineWorkflows(query);
+  const runs = useMemo(
+    () => mergeRuns(data?.runs ?? [], machine.runs, !!data?.next),
+    [data, machine.runs]
+  );
   const now = useRunClock(runs.some((r) => isLive(r.state)));
-  const counts = data?.counts ?? null;
+  const counts = data?.counts ? addCounts(data.counts, machine.counts) : null;
   const summary = counts ? countsLine(counts) : "";
 
   // The Mac window's toolbar says the same under its title
@@ -335,6 +348,15 @@ export function RunList({
           Some runs could not be read ({failedSources.join(", ")}).
         </p>
       )}
+      {machine.notes.map((n) => (
+        <p
+          key={n.machineId}
+          data-machine-note={n.machineId}
+          className="text-muted-foreground nx-desk:px-2.5 nx-desk:text-[length:var(--nx-fs-sm)] flex-none px-1 text-[13px] [overflow-wrap:anywhere]"
+        >
+          {n.text}
+        </p>
+      ))}
     </>
   );
 

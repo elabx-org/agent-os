@@ -30,6 +30,7 @@ import {
   isMarkId,
 } from "@/lib/attention/types";
 import { forgetSeen } from "@/lib/push/config";
+import { tellMachineSnoozes } from "@/lib/link/server";
 
 // The owner's marks on sessions (lib/attention): unread, snooze, pins.
 // Only the owner's own page: a session's agent can't mark itself read,
@@ -103,7 +104,10 @@ export async function POST(request: Request) {
         !present.every(isMarkId)
       )
         return bad("Bad list");
-      return json({ removed: prune(machine, present as string[]) });
+      const removed = prune(machine, present as string[]);
+      // A forgotten session's snooze ends on that machine too
+      if (removed > 0) tellMachineSnoozes(machine);
+      return json({ removed });
     }
 
     const key = sessionKey(body.machine, body.id);
@@ -132,10 +136,13 @@ export async function POST(request: Request) {
           until = Math.round(body.until);
         else return bad("Bad snooze end");
         snooze(machine, id, until, now);
+        // A machine's session: that machine goes quiet too (CAP_MARKS)
+        tellMachineSnoozes(machine);
         break;
       }
       case "unsnooze":
         unsnooze(machine, id, now);
+        tellMachineSnoozes(machine);
         break;
       case "pin":
       case "unpin":

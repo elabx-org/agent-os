@@ -215,25 +215,76 @@ export async function backgroundAgentLogs(id: string): Promise<string> {
 
 const MAX_CONVERSATION_ITEMS = 40;
 
-/** The latest of its conversation, or null before it has written one */
-export function backgroundAgentConversation(
-  agent: BackgroundAgent
-): ChatItem[] | null {
+/** Where its conversation is written, or null before it has written one */
+function agentTranscript(agent: BackgroundAgent): string | null {
   if (!/^[0-9a-f-]{36}$/.test(agent.sessionId)) return null;
   const projects = path.join(
     process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"),
     "projects"
   );
   const name = `${agent.sessionId}.jsonl`;
-  let file = path.join(projects, agent.cwd.replace(/[^a-zA-Z0-9]/g, "-"), name);
+  const file = path.join(
+    projects,
+    agent.cwd.replace(/[^a-zA-Z0-9]/g, "-"),
+    name
+  );
+  if (fs.existsSync(file)) return file;
   // Agents in a worktree of their own write under that folder instead
-  if (!fs.existsSync(file)) {
-    const dir = fs
-      .readdirSync(projects)
-      .find((d) => fs.existsSync(path.join(projects, d, name)));
-    if (!dir) return null;
-    file = path.join(projects, dir, name);
+  const dir = fs
+    .readdirSync(projects)
+    .find((d) => fs.existsSync(path.join(projects, d, name)));
+  return dir ? path.join(projects, dir, name) : null;
+}
+
+/** Per agent: the transcript's size and time when last read, and its key */
+const promptKeys = new Map<
+  string,
+  { file: string; mtimeMs: number; size: number; key: string | null }
+>();
+
+/**
+ * Which request a blocked agent is waiting on: the id of the last tool call
+ * in its conversation. Read again only when the file changed; null when
+ * there is nothing to read
+ */
+export function backgroundAgentPromptKey(
+  agent: BackgroundAgent
+): string | null {
+  try {
+    const memo = promptKeys.get(agent.id);
+    const file = memo?.file ?? agentTranscript(agent);
+    if (!file) return null;
+    const stat = fs.statSync(file);
+    if (memo && memo.mtimeMs === stat.mtimeMs && memo.size === stat.size)
+      return memo.key;
+    const items = backgroundAgentConversation(agent, file) ?? [];
+    let key: string | null = null;
+    for (let i = items.length - 1; i >= 0 && key === null; i--) {
+      const item = items[i];
+      if (item.kind === "tool" && item.id) key = item.id;
+    }
+    // Only the agents still around are kept
+    if (promptKeys.size > 200) promptKeys.clear();
+    promptKeys.set(agent.id, {
+      file,
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      key,
+    });
+    return key;
+  } catch {
+    promptKeys.delete(agent.id);
+    return null;
   }
+}
+
+/** The latest of its conversation, or null before it has written one */
+export function backgroundAgentConversation(
+  agent: BackgroundAgent,
+  known?: string
+): ChatItem[] | null {
+  const file = known ?? agentTranscript(agent);
+  if (!file) return null;
   const { items } = readTranscript(file, agent.sessionId, agent.cwd);
   return items
     .filter((item) => item.kind !== "result")

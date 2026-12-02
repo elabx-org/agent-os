@@ -66,6 +66,8 @@ export interface MachineView {
   commands?: boolean;
   /** Its AgentOS can run commands (caps cmd1); null while offline */
   commandsReady?: boolean | null;
+  /** Its AgentOS honours snoozes set here (caps marks1, from its last hello) */
+  snoozeSync?: boolean;
 }
 
 export interface MachinesResponse {

@@ -24,6 +24,7 @@ import { HUB_MARKER, MACHINE_HEADER, linkHub, ownSha } from "./server";
 import { serverNameOr } from "../server-name";
 import { machineById, serverName } from "./store";
 import { dropOtherCopies, noteMove } from "../backup/store";
+import { carryAfterMove } from "../attention/events";
 
 const POLL_MS = 1000;
 /** A first clone of a large repository can take a while */
@@ -342,6 +343,9 @@ async function run(job: MoveJob, headers: Record<string, string>) {
     );
   }
   job.result = outcome.result;
+  // The owner's note and pins on the hub follow it (a move out of the hub
+  // carries them in the hub's own move-out finish route)
+  if (from !== HUB_MARKER) carryAfterMove(from, to, id);
   // It runs there now: the copy here says where it went
   let marked = false;
   for (let attempt = 0; attempt < 4 && !marked; attempt++) {

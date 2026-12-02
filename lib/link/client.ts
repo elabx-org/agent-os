@@ -36,6 +36,7 @@ import {
   CAP_HELD,
   CAP_COMMANDS,
   CAP_JOBS,
+  CAP_MARKS,
   CAP_PEER,
   HUB_PEER,
   LINK_MACHINE_HEADER,
@@ -172,6 +173,13 @@ export interface LinkClientOptions {
    * Not called when the link merely drops.
    */
   onCommandsOff?: () => void;
+  /**
+   * The owner's snoozes of this machine's sessions, as its proven hub keeps
+   * them (unchecked: lib/attention/rules.ts checkHubSnoozes). An empty list
+   * from a hub that can't keep them current (older, unproven, or removed
+   * this machine). Kept when the link merely drops
+   */
+  onHubSnoozes?: (list: unknown) => void;
 }
 
 const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000];
@@ -326,6 +334,11 @@ export class LinkClient {
   commands = false;
   /** What the hub said it can do in its welcome; empty on an older hub */
   hubCaps = new Set<string>();
+  /**
+   * The hub hears "answered" (lib/attention): it proved its identity on
+   * this sealed link and named CAP_MARKS. False whenever unsure
+   */
+  marks = false;
   /** What the hub lets this machine ask; null when unknown */
   upAllowed: UpAllowed | null = null;
   /** The hub's "taken" list has come on this connection: copies may start */
@@ -379,6 +392,17 @@ export class LinkClient {
     if (this.state.status !== "linked") return false;
     if (this.ws?.readyState !== WebSocket.OPEN) return false;
     this.ws.send(JSON.stringify({ t: "notify", ...notice } as MachineFrame));
+    return true;
+  }
+
+  /**
+   * A session this machine told the hub needs you went back to work; false
+   * when the hub can't hear it (older, unproven, no link)
+   */
+  answered(sessionId: string): boolean {
+    if (this.state.status !== "linked" || !this.marks) return false;
+    if (this.ws?.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify({ t: "answered", sessionId } as MachineFrame));
     return true;
   }
 
@@ -601,7 +625,7 @@ export class LinkClient {
         sha: this.options.sha,
         hubHost: this.hub.host,
         code: this.options.code,
-        caps: [CAP_UP, CAP_TAKE, CAP_PEER, CAP_JOBS, CAP_COMMANDS],
+        caps: [CAP_UP, CAP_TAKE, CAP_PEER, CAP_JOBS, CAP_COMMANDS, CAP_MARKS],
         hubNonce,
         linkKey: linkKey.publicKey,
       });
@@ -750,6 +774,18 @@ export class LinkClient {
           return this.fromHubUp(frame);
         case "taken":
           return this.taken(ws, frame.sessions);
+        case "snoozes":
+          // Only the hub that proved its identity on this sealed link, once
+          // it welcomed this machine and named the capability
+          if (
+            seal &&
+            this.marks &&
+            this.state.status === "linked" &&
+            this.hubProven &&
+            this.hubCaps.has(CAP_MARKS)
+          )
+            this.hubSnoozes(frame.list);
+          return;
         case "welcome":
           this.attempt = 0;
           this.agents =
@@ -774,6 +810,13 @@ export class LinkClient {
               frame.agents === true &&
               frame.commands === true
           );
+          this.marks =
+            frame.status === "approved" &&
+            seal !== null &&
+            this.hubProven &&
+            this.hubCaps.has(CAP_MARKS);
+          // A hub that can't keep the list current leaves none behind
+          if (frame.status === "approved" && !this.marks) this.hubSnoozes([]);
           this.upNext = 1;
           this.takenSeen = false;
           // Only the hub that proved the pinned key, inside the sealed link
@@ -801,6 +844,8 @@ export class LinkClient {
             // Removed by its proven hub: the command runs it asked for stop
             // too (only a proven, sealed hub's word counts: setCommands)
             if (seal) this.setCommands(false);
+            // And the owner's snoozes it gave end with it
+            if (seal && this.hubProven) this.hubSnoozes([]);
           }
           return;
         case "ping":
@@ -836,6 +881,8 @@ export class LinkClient {
       // Runs going on here carry on: only the hub's own word stops them
       this.commands = false;
       this.hubCaps = new Set();
+      // The hub's snoozes stay: each lapses by itself at its time
+      this.marks = false;
       this.takenSeen = false;
       this.hubProven = false;
       this.pinStage = null;
@@ -871,6 +918,14 @@ export class LinkClient {
     ws.on("error", () => {
       // "close" follows; nothing else to do
     });
+  }
+
+  private hubSnoozes(list: unknown): void {
+    try {
+      this.options.onHubSnoozes?.(list);
+    } catch (error) {
+      console.error("[link] the hub's snoozes:", error);
+    }
   }
 
   /**

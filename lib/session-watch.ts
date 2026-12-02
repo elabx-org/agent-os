@@ -7,7 +7,11 @@
 
 import { exec } from "child_process";
 import { promisify } from "util";
-import { statusDetector, type SessionStatus } from "./status-detector";
+import {
+  statusDetector,
+  type SessionStatus,
+  type StatusRead,
+} from "./status-detector";
 import {
   getManagedSessionPattern,
   getSessionIdFromName,
@@ -29,6 +33,21 @@ export interface WatchEdge {
   /** How long it ran before this edge, 0 when it wasn't running */
   workedMs: number;
   at: number;
+  /** The read that made this edge had a permission prompt up */
+  promptUp?: boolean;
+}
+
+/**
+ * A permission prompt's own life, apart from the status: "up" when a prompt
+ * read twice in a row was not announced yet (by an edge to waiting or an
+ * earlier "up"), "gone" when an announced prompt read absent twice in a row
+ */
+export interface PromptEvent {
+  tmuxName: string;
+  sessionId: string;
+  kind: "up" | "gone";
+  key: string | null;
+  at: number;
 }
 
 export interface WatchedStatus {
@@ -44,6 +63,11 @@ interface Track {
   candidate: SessionStatus;
   runningSince: number | null;
   since: number;
+  /** The prompt key last read, and the one read twice in a row */
+  pCand: string | null;
+  pStable: string | null;
+  /** The prompt key last announced; null once none was up twice */
+  announced: string | null;
 }
 
 /**
@@ -53,10 +77,18 @@ interface Track {
 export class WatchTracker {
   private tracks = new Map<string, Track>();
 
+  /**
+   * One read of a session. Returns the status edge, if any; prompt events
+   * go to `out`. A prompt is announced once per key: by the edge to waiting
+   * that has it up, else by an "up" once it reads twice in a row, whatever
+   * the status did before (a prompt can follow a stable waiting)
+   */
   observe(
     tmuxName: string,
     status: SessionStatus,
-    now: number
+    now: number,
+    prompt: string | null = null,
+    out?: PromptEvent[]
   ): WatchEdge | null {
     const track = this.tracks.get(tmuxName);
     if (!track) {
@@ -67,9 +99,48 @@ export class WatchTracker {
         candidate: status,
         runningSince: status === "running" ? now : null,
         since: now,
+        pCand: prompt,
+        pStable: prompt,
+        announced: prompt,
       });
       return null;
     }
+    const edge = this.statusEdge(tmuxName, track, status, now, prompt);
+    // The edge to waiting with a prompt up is the one announced as needsYou
+    if (edge?.to === "waiting" && prompt !== null) track.announced = prompt;
+
+    const twice = prompt === track.pCand;
+    track.pCand = prompt;
+    if (twice) track.pStable = prompt;
+    if (twice && prompt !== null && prompt !== track.announced) {
+      track.announced = prompt;
+      out?.push({
+        tmuxName,
+        sessionId: track.sessionId,
+        kind: "up",
+        key: prompt,
+        at: now,
+      });
+    } else if (twice && prompt === null && track.announced !== null) {
+      track.announced = null;
+      out?.push({
+        tmuxName,
+        sessionId: track.sessionId,
+        kind: "gone",
+        key: null,
+        at: now,
+      });
+    }
+    return edge;
+  }
+
+  private statusEdge(
+    tmuxName: string,
+    track: Track,
+    status: SessionStatus,
+    now: number,
+    prompt: string | null
+  ): WatchEdge | null {
     if (status !== track.candidate) {
       track.candidate = status;
       return null;
@@ -88,6 +159,7 @@ export class WatchTracker {
       to: status,
       workedMs,
       at: now,
+      promptUp: prompt !== null,
     };
   }
 
@@ -104,6 +176,7 @@ export class WatchTracker {
         to: "gone",
         workedMs: track.runningSince ? now - track.runningSince : 0,
         at: now,
+        promptUp: false,
       });
     }
     return edges;
@@ -125,7 +198,8 @@ export class WatchTracker {
 export interface WatchReader {
   /** The managed tmux session names */
   list(): Promise<string[]>;
-  status(tmuxName: string): Promise<SessionStatus>;
+  /** A bare status reads as no prompt up */
+  status(tmuxName: string): Promise<SessionStatus | StatusRead>;
 }
 
 async function managedSessions(): Promise<string[]> {
@@ -142,26 +216,31 @@ async function managedSessions(): Promise<string[]> {
 
 const tmuxReader: WatchReader = {
   list: managedSessions,
-  status: (tmuxName) => statusDetector.getStatus(tmuxName),
+  status: (tmuxName) => statusDetector.read(tmuxName),
 };
 
-/** One poll: reads every session in turn and hands each edge to `emit` */
+/**
+ * One poll: reads every session in turn and hands each edge to `emit`, then
+ * that session's prompt events to `emitPrompt`
+ */
 export async function pollOnce(
   tracker: WatchTracker,
   reader: WatchReader,
   emit: (edge: WatchEdge) => void,
-  now: () => number = Date.now
+  now: () => number = Date.now,
+  emitPrompt?: (event: PromptEvent) => void
 ): Promise<void> {
   const names = await reader.list();
   const seen = new Set<string>();
   for (const tmuxName of names) {
     seen.add(tmuxName);
-    const edge = tracker.observe(
-      tmuxName,
-      await reader.status(tmuxName),
-      now()
-    );
+    const read = await reader.status(tmuxName);
+    const { status, prompt } =
+      typeof read === "string" ? { status: read, prompt: null } : read;
+    const events: PromptEvent[] = [];
+    const edge = tracker.observe(tmuxName, status, now(), prompt, events);
     if (edge) emit(edge);
+    if (emitPrompt) for (const event of events) emitPrompt(event);
   }
   for (const edge of tracker.sweep(seen, now())) emit(edge);
 }
@@ -172,6 +251,7 @@ const shared = globalThis as unknown as {
   __agentosWatch?: {
     tracker: WatchTracker;
     subscribers: Set<(edge: WatchEdge) => void>;
+    prompts?: Set<(event: PromptEvent) => void>;
     /** Who needs the poll; it skips (and forgets) while nobody does */
     wants: Set<() => boolean>;
     started: boolean;
@@ -182,6 +262,7 @@ function state() {
   shared.__agentosWatch ??= {
     tracker: new WatchTracker(),
     subscribers: new Set(),
+    prompts: new Set(),
     wants: new Set(),
     started: false,
   };
@@ -196,6 +277,30 @@ function emit(edge: WatchEdge): void {
       console.error("[session-watch] subscriber:", error);
     }
   }
+}
+
+function emitPrompt(event: PromptEvent): void {
+  for (const cb of prompts()) {
+    try {
+      cb(event);
+    } catch (error) {
+      console.error("[session-watch] prompt subscriber:", error);
+    }
+  }
+}
+
+/** Older copies of the shared state (a hot reload) had no prompt set */
+function prompts(): Set<(event: PromptEvent) => void> {
+  const watch = state();
+  watch.prompts ??= new Set();
+  return watch.prompts;
+}
+
+/** Called when a prompt comes up unannounced or goes; returns the unsubscribe */
+export function onPrompt(cb: (event: PromptEvent) => void): () => void {
+  const set = prompts();
+  set.add(cb);
+  return () => set.delete(cb);
 }
 
 /** Called on every stable status change; returns the unsubscribe */
@@ -246,7 +351,7 @@ export function startSessionWatch(): void {
     }
     busy = true;
     try {
-      await pollOnce(watch.tracker, tmuxReader, emit);
+      await pollOnce(watch.tracker, tmuxReader, emit, Date.now, emitPrompt);
     } catch (error) {
       console.error("[session-watch] poll:", error);
     } finally {
