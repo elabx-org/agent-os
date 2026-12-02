@@ -127,6 +127,12 @@ const post=(k,d)=>fetch('/report',{method:'POST',body:JSON.stringify({kind:k,t:D
 const i=document.getElementById('i');i.addEventListener('focus',()=>post('focus',{}));i.addEventListener('input',()=>post('input',{value:i.value}));
 document.addEventListener('touchstart',e=>post('touchstart',{x:Math.round(e.touches[0].clientX),y:Math.round(e.touches[0].clientY)}));
 document.getElementById('b').addEventListener('click',e=>post('click',{}));post('loaded',{w:innerWidth,h:innerHeight});</script>`,
+  // A still page that reports every touch start and end.
+  "/touch": `<!doctype html><meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no"><body style="margin:0;height:100vh;background:#fff;touch-action:none"><script>
+const post=(k,d)=>fetch('/report',{method:'POST',body:JSON.stringify({kind:k,t:Date.now(),...d})}).catch(()=>{});
+document.addEventListener('touchstart',e=>post('touchstart',{n:e.touches.length}),{passive:false});
+document.addEventListener('touchend',e=>post('touchend',{n:e.touches.length}));
+document.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});post('loaded',{});</script>`,
 };
 const server = http.createServer((req, res) => {
   if (req.method === "POST" && req.url === "/report") {
@@ -181,6 +187,7 @@ class Raw {
     this.p.stdin.on("error", () => {});
     this.p.stdout.on("data", (d) => {
       for (const f of this.reader.push(new Uint8Array(d))) {
+        f.at = Date.now();
         this.frames.push(f);
         if (
           this.autoAck &&
@@ -453,7 +460,13 @@ async function scenarioStream() {
   // Key frame on request, while the half-size stream runs.
   const got = [];
   const onV = (v) => {
-    got.push({ at: Date.now(), key: v.key, forced: v.forced, seq: v.seq });
+    got.push({
+      at: Date.now(),
+      key: v.key,
+      forced: v.forced,
+      seq: v.seq,
+      w: v.width,
+    });
     h.ack("h264", v.seq);
   };
   h.on("video", onV);
@@ -483,7 +496,9 @@ async function scenarioStream() {
     maxFps: 30,
   });
   await sleep(2000);
-  const afterSize = got.filter((g) => g.at >= t1);
+  // Frames already on their way at the old size come first; the new
+  // size starts with VIDEO_CONFIG and must start with a key frame.
+  const afterSize = got.filter((g) => g.at >= t1 && g.w === 420);
   const t2 = Date.now();
   await h.configure({
     ...HALF,
@@ -1148,6 +1163,9 @@ async function scenarioShutdown() {
   h.on("event", (e) => events.push(e));
   h.on("video", (v) => h.ack("h264", v.seq));
   await h.configure(HALF);
+  // Keys held down when the device goes: letting them go on the way out
+  // must stay within its 200 ms budget.
+  for (let u = 4; u < 40; u++) await h.key(u, "down");
   await sleep(2000);
   const t0 = Date.now();
   const sd = simctl("shutdown", UDID);
@@ -1161,7 +1179,193 @@ async function scenarioShutdown() {
     msToExit: Date.now() - t0,
     exit: { code: ex.code, kind: ex.kind, ended: ex.ended },
     events,
+    stderr: (ex.stderrTail ?? h.stderrTail ?? "").slice(-700),
   });
+}
+
+// A flood of CONFIGs that each rebuild the encoder, then STATUS, then a
+// closed stdin: STATUS must answer at once and the helper must end at once.
+async function scenarioConfigFlood() {
+  await openPage("/anim", 3000);
+  const r = new Raw(helperArgs());
+  r.autoAck = true;
+  await r.wait((f) => f.type === W.SIM_T_HELLO);
+  const parts = [];
+  for (let i = 0; i < 3000; i++)
+    parts.push(
+      W.encodeConfig(100 + i, { ...HALF, maxLongSide: i % 2 ? 320 : 1368 })
+    );
+  r.send(Buffer.concat(parts));
+  const t0 = Date.now();
+  r.send(W.encodeStatus(9000));
+  const st = await r.reply(9000, 20000);
+  await sleep(1000);
+  const oks = r.frames.filter(
+    (f) => f.type === W.SIM_T_OK && f.id >= 100 && f.id < 3100
+  );
+  const t1 = Date.now();
+  r.p.stdin.end();
+  const ex = await Promise.race([r.exit, sleep(20000).then(() => null)]);
+  if (!ex) r.p.kill("SIGKILL");
+  result("config-flood", {
+    statusMs: st ? st.at - t0 : "no answer in 20 s",
+    answered: new Set(oks.map((f) => f.id)).size,
+    coalesced: oks.filter((f) => f.body.length).length,
+    videoConfigs: r.frames.filter((f) => f.type === W.SIM_T_VIDEO_CONFIG)
+      .length,
+    eofToExitMs: ex ? ex.at - t1 : "not ended in 20 s",
+    code: ex ? ex.code : null,
+  });
+}
+
+// KEYFRAME about 5,000 times a second on a still page at 10 fps: at most one
+// forced key frame per 500 ms, and never past the fps cap.
+async function scenarioKeyFlood() {
+  await openPage("/touch", 3000);
+  const r = new Raw(helperArgs());
+  r.autoAck = true;
+  await r.wait((f) => f.type === W.SIM_T_HELLO);
+  r.send(W.encodeConfig(1, { ...HALF, maxFps: 10 }));
+  await sleep(2000);
+  const n0 = r.frames.length;
+  let id = 10;
+  const iv = setInterval(() => {
+    for (let i = 0; i < 5; i++) r.send(W.encodeKeyframe(id++));
+  }, 1);
+  await sleep(5000);
+  clearInterval(iv);
+  await sleep(300);
+  const v = r.frames
+    .slice(n0)
+    .filter((f) => f.type === W.SIM_T_H264)
+    .map((f) => W.decodeVideo(f));
+  r.p.stdin.end();
+  await r.exit;
+  result("keyframe-flood", {
+    requests: id - 10,
+    frames: v.length,
+    keyFrames: v.filter((x) => x.key).length,
+    kbytes: Math.round(v.reduce((a, x) => a + x.data.length, 0) / 1000),
+  });
+}
+
+// 40 texts of 200 capital letters (about 17 s of typing each) at once,
+// then a tap: queued input stays bounded, and the tap isn't stuck behind
+// minutes of typing.
+async function scenarioTextFlood() {
+  await openPage("/touch", 3000);
+  const r = new Raw(helperArgs());
+  await r.wait((f) => f.type === W.SIM_T_HELLO);
+  for (let i = 0; i < 40; i++) r.send(W.encodeText(500 + i, "A".repeat(200)));
+  await sleep(500);
+  const errs = r.frames
+    .filter((f) => f.type === W.SIM_T_ERROR && f.id >= 500 && f.id < 540)
+    .map((f) => errOf(f).name);
+  r.send(W.encodeStatus(9000));
+  const st = await r.reply(9000);
+  const input = st ? W.decodeJson(st).input : null;
+  const t0 = Date.now();
+  r.send(W.encodeTouch(9001, "down", 30000, 30000));
+  const tap = await r.reply(9001, 25000);
+  r.send(W.encodeInputCancel(9002));
+  const c = await r.reply(9002);
+  r.send(W.encodeText(9004, "A".repeat(1000)));
+  const big = await r.reply(9004);
+  r.send(W.encodeTouch(9003, "up", 30000, 30000));
+  await r.reply(9003);
+  r.p.stdin.end();
+  await r.exit;
+  result("text-flood", {
+    accepted: 40 - errs.length,
+    refused: errs.reduce((m, e) => ({ ...m, [e]: (m[e] ?? 0) + 1 }), {}),
+    queued: input,
+    tapAnsweredMs: tap ? tap.at - t0 : "no answer in 25 s",
+    cancel: c ? c.type.toString(16) : null,
+    longText: big ? (errOf(big)?.text ?? big.type.toString(16)) : null,
+  });
+}
+
+// A helper killed with a finger down, then a new helper: the new one lifts
+// the old finger where it was, so its own first tap is a whole tap.
+async function scenarioDeadFinger() {
+  await openPage("/touch", 4000);
+  reports.length = 0;
+  const a = new Raw(helperArgs());
+  await a.wait((f) => f.type === W.SIM_T_HELLO);
+  a.send(W.encodeTouch(0, "down", 32768, 50000));
+  for (let i = 0; i < 10; i++) {
+    await sleep(20);
+    a.send(W.encodeTouch(0, "move", 32768, 50000 - i * 1500));
+  }
+  await sleep(150);
+  a.p.kill("SIGKILL");
+  await a.exit;
+  await sleep(500);
+  const seenA = reports.map((x) => x.kind);
+  reports.length = 0;
+  const b = new Raw(helperArgs());
+  await b.wait((f) => f.type === W.SIM_T_HELLO);
+  await sleep(500);
+  const atStart = reports.map((x) => x.kind);
+  const taps = [];
+  for (let k = 0; k < 2; k++) {
+    reports.length = 0;
+    b.send(W.encodeTouch(9100 + k * 2, "down", 20000, 20000));
+    await b.reply(9100 + k * 2);
+    await sleep(80);
+    b.send(W.encodeTouch(9101 + k * 2, "up", 20000, 20000));
+    await b.reply(9101 + k * 2);
+    await sleep(600);
+    taps.push(reports.map((x) => x.kind).join(","));
+  }
+  b.p.stdin.end();
+  await b.exit;
+  result("dead-helper-finger", {
+    helperA: seenA.join(","),
+    newHelperStart: atStart.join(","),
+    taps,
+    log: /left down by an earlier helper/.test(b.stderr),
+  });
+}
+
+// The helper under a shell that is killed: it sees its parent go.
+async function scenarioOrphan() {
+  const sh = spawn(
+    "/bin/bash",
+    ["-c", `sleep 600 | "${BIN}" ${helperArgs().join(" ")} >/dev/null 2>&1`],
+    { stdio: "ignore" }
+  );
+  await sleep(2500);
+  const kids = String((await run("pgrep", ["-P", String(sh.pid)])).stdout)
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map(Number);
+  let helper = null;
+  for (const k of kids) {
+    const c = String(
+      (await run("ps", ["-o", "command=", "-p", String(k)])).stdout
+    );
+    if (c.includes("--proto")) helper = k;
+  }
+  const t0 = Date.now();
+  process.kill(sh.pid, "SIGKILL");
+  let gone = null;
+  for (let i = 0; i < 60 && helper; i++) {
+    await sleep(100);
+    try {
+      process.kill(helper, 0);
+    } catch {
+      gone = Date.now() - t0;
+      break;
+    }
+  }
+  for (const k of kids) {
+    try {
+      process.kill(k, "SIGKILL"); // the sleep, and the helper if it stayed
+    } catch {}
+  }
+  result("orphan", { helper, endedMs: gone ?? "still running after 6 s" });
 }
 
 // ---------- main ----------
@@ -1201,6 +1405,11 @@ const table = {
   busy: scenarioBusy,
   eof: scenarioEof,
   shutdown: scenarioShutdown,
+  configflood: scenarioConfigFlood,
+  keyflood: scenarioKeyFlood,
+  textflood: scenarioTextFlood,
+  deadfinger: scenarioDeadFinger,
+  orphan: scenarioOrphan,
 };
 for (const s of scenarios) {
   if (!table[s]) {
