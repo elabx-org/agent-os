@@ -948,6 +948,24 @@ const migrations: Migration[] = [
       addColumnIfMissing(db, "machine_jobs", "end_signal", "TEXT");
     }),
   },
+  {
+    id: 62,
+    name: "add_hub_snoozes",
+    up: atomic((db) => {
+      // A linked machine: the snoozes its proven hub gave for this machine's
+      // sessions (lib/attention/store.ts), apart from the owner's own here.
+      // until: null for "until I end it"; a row lapses by itself after it
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS hub_snoozes (
+          hub_host TEXT NOT NULL,
+          session_id TEXT NOT NULL,
+          until INTEGER,
+          received_at INTEGER NOT NULL,
+          PRIMARY KEY (hub_host, session_id)
+        );
+      `);
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

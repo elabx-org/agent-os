@@ -135,11 +135,12 @@ export function stampEvent(
 }
 
 /** The session went back to work: its prompt, if any, was answered */
-export function clearAsking(machine: MarkMachine, id: string): void {
-  stmt(
+export function clearAsking(machine: MarkMachine, id: string): boolean {
+  const result = stmt(
     `UPDATE session_marks SET asking = 0
      WHERE machine_id = ? AND session_id = ? AND asking = 1`
   ).run(machine, id);
+  return result.changes > 0;
 }
 
 /** Its Chat or Terminal was on screen at `now` */
@@ -452,4 +453,62 @@ export function setTimes(times: SnoozeTimes): SnoozeTimes {
     .upsertPreference(getDb())
     .run(SNOOZE_TIMES_KEY, JSON.stringify(times));
   return times;
+}
+
+// ── Snoozes a hub gave this machine (migration 62) ─────────────────────
+
+/**
+ * On the hub: the owner's snoozes of one machine's sessions, with the time
+ * left (null: until the owner ends it), newest first. Sent to that machine
+ * (lib/link/hub.ts); the caller checks the flag
+ */
+export function snoozesForMachine(
+  machine: MarkMachine,
+  now = Date.now()
+): { sessionId: string; ms: number | null }[] {
+  if (!machine.startsWith("m_")) return [];
+  const rows = stmt(
+    `SELECT session_id, snooze_until FROM session_marks
+     WHERE machine_id = ? AND snoozed_at IS NOT NULL
+       AND (snooze_until IS NULL OR snooze_until > ?)
+     ORDER BY touched_at DESC LIMIT 1000`
+  ).all(machine, now) as { session_id: string; snooze_until: number | null }[];
+  return rows.map((r) => ({
+    sessionId: r.session_id,
+    ms: r.snooze_until == null ? null : r.snooze_until - now,
+  }));
+}
+
+/**
+ * On a linked machine: the hub's whole list replaces what was kept (from
+ * any hub). Kept apart from the owner's own snoozes here
+ */
+export function replaceHubSnoozes(
+  hubHost: string,
+  list: readonly { sessionId: string; ms: number | null }[],
+  now = Date.now()
+): void {
+  const db = getDb();
+  db.transaction(() => {
+    stmt(`DELETE FROM hub_snoozes`).run();
+    const insert = stmt(
+      `INSERT OR REPLACE INTO hub_snoozes (hub_host, session_id, until, received_at)
+       VALUES (?, ?, ?, ?)`
+    );
+    for (const { sessionId, ms } of list)
+      insert.run(hubHost, sessionId, ms == null ? null : now + ms, now);
+  })();
+}
+
+export function clearHubSnoozes(): void {
+  stmt(`DELETE FROM hub_snoozes`).run();
+}
+
+/** The hub at `hubHost` snoozed this session here, and it hasn't lapsed */
+export function hubSnoozed(hubHost: string, id: string, now = Date.now()) {
+  const row = stmt(
+    `SELECT 1 AS on_ FROM hub_snoozes
+     WHERE hub_host = ? AND session_id = ? AND (until IS NULL OR until > ?)`
+  ).get(hubHost, id, now);
+  return row !== undefined;
 }

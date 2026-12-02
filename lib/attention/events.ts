@@ -9,8 +9,20 @@
 
 import { getFlag } from "../flags";
 import { quietKind, snoozeHoldVerdict } from "./rules";
-import { carryMarks, clearAsking, getMark, stampEvent } from "./store";
-import { isMarkId, isMarkMachine, type EventKind } from "./types";
+import {
+  carryMarks,
+  clearAsking,
+  getMark,
+  hubSnoozed,
+  snoozesForMachine,
+  stampEvent,
+} from "./store";
+import {
+  isMarkId,
+  isMarkMachine,
+  type EventKind,
+  type MarkMachine,
+} from "./types";
 
 interface Notice {
   kind: string;
@@ -39,6 +51,32 @@ function keyOf(n: Notice): { machine: string; id: string } | null {
   return { machine, id: n.sessionId };
 }
 
+/**
+ * On a linked machine: the host of the hub it links to, set by
+ * lib/link/machine.ts startMachineLink (on globalThis, as importing it here
+ * would be a cycle). The hub's snoozes count only for that hub
+ */
+const shared = globalThis as unknown as { __agentosHubSnoozeHost?: string };
+
+/**
+ * This server's own session is snoozed by its hub (CAP_MARKS), for a kind a
+ * snooze quiets. Not gated on this machine's own flag: the hub's flag
+ * governs, and it sends an empty list when off
+ */
+function hubQuiets(
+  key: { machine: string; id: string },
+  quietable: boolean,
+  now: number
+): boolean {
+  const host = shared.__agentosHubSnoozeHost;
+  if (!quietable || key.machine !== "" || !host) return false;
+  try {
+    return hubSnoozed(host, key.id, now);
+  } catch {
+    return false;
+  }
+}
+
 export function flagOn(): boolean {
   try {
     return getFlag("newLook");
@@ -51,16 +89,22 @@ export function flagOn(): boolean {
  * Stamps the event and says whether a snooze quiets it. Never throws: a
  * database error can't block a notification
  */
-export function onRecorded(n: Notice, now = Date.now()): { quiet: boolean } {
+export function onRecorded(
+  n: Notice,
+  now = Date.now()
+): { quiet: boolean; heldByHub?: boolean } {
   const event = n.alwaysTell || n.aboutRun ? undefined : EVENTS[n.kind];
   const quietable = quietKind(n.kind, n.alwaysTell);
   // Nothing to stamp and nothing a snooze could quiet: no flag read at all
   if (!event && !quietable) return { quiet: false };
   const key = keyOf(n);
-  if (!key || !flagOn()) return { quiet: false };
+  if (!key) return { quiet: false };
+  const byHub = hubQuiets(key, quietable, now);
+  if (!flagOn())
+    return byHub ? { quiet: true, heldByHub: true } : { quiet: false };
   try {
     const mark = getMark(key.machine, key.id);
-    const quiet = snoozeHoldVerdict({
+    const own = snoozeHoldVerdict({
       flagOn: true,
       mark,
       kind: n.kind,
@@ -68,10 +112,11 @@ export function onRecorded(n: Notice, now = Date.now()): { quiet: boolean } {
       now,
     });
     if (event) stampEvent(key.machine, key.id, event, now);
-    return { quiet };
+    if (own) return { quiet: true };
+    return byHub ? { quiet: true, heldByHub: true } : { quiet: false };
   } catch (error) {
     console.error("[attention] event:", error);
-    return { quiet: false };
+    return byHub ? { quiet: true, heldByHub: true } : { quiet: false };
   }
 }
 
@@ -79,7 +124,9 @@ export function onRecorded(n: Notice, now = Date.now()): { quiet: boolean } {
 export function snoozeHold(n: Notice, now = Date.now()): boolean {
   if (!quietKind(n.kind, n.alwaysTell)) return false;
   const key = keyOf(n);
-  if (!key || !flagOn()) return false;
+  if (!key) return false;
+  if (hubQuiets(key, true, now)) return true;
+  if (!flagOn()) return false;
   try {
     return snoozeHoldVerdict({
       flagOn: true,
@@ -122,4 +169,17 @@ export function carryAfterMove(from: string, to: string, id: string): void {
   } catch (error) {
     console.error("[attention] carrying marks:", error);
   }
+}
+
+/**
+ * On the hub: what a linked machine is told of its snoozed sessions
+ * (lib/link/hub.ts, CAP_MARKS). Empty with the new look off, so the
+ * machine stops honouring snoozes the hub itself ignores
+ */
+export function snoozesToTell(
+  machineId: string,
+  now = Date.now()
+): { sessionId: string; ms: number | null }[] {
+  if (!/^m_[0-9a-f]{12}$/.test(machineId) || !flagOn()) return [];
+  return snoozesForMachine(machineId as MarkMachine, now);
 }

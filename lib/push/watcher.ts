@@ -27,9 +27,10 @@ import {
   type BackgroundAgent,
 } from "../claude-background";
 import { agentOnce } from "./agent-once";
+import { HubAsked } from "./hub-asked";
 import { isWatching, readPushConfig } from "./config";
 import { sendPush, type PushMessage } from "./send";
-import { notifyHub } from "../link/machine";
+import { notifyHub, tellHubAnswered } from "../link/machine";
 import { recordNotification, setDelivered } from "./history";
 import { tickersDisabled } from "../flags";
 import { isEnded } from "../settle-types";
@@ -174,12 +175,13 @@ async function onPromptEvent(event: PromptEvent): Promise<void> {
 }
 
 /** The sessions whose "needs you" went to the hub (on a linked machine) */
-const askedHub = new Set<string>();
+const askedHub = new HubAsked();
 
 /** Its prompt was answered: no longer asking, here and on the hub */
 function answered(sessionId: string): void {
   onRunning(sessionId);
-  askedHub.delete(sessionId);
+  // Once per "needs you" the hub was told of, and only then
+  if (askedHub.answered(sessionId)) tellHubAnswered(sessionId);
 }
 
 /** Records the event, then sends it when `push` */
@@ -193,14 +195,15 @@ function announce(msg: Event, push: boolean) {
     agentId,
     projectName,
   });
-  // Snoozed (lib/attention/events.ts): recorded, nothing sent, the hub not told
-  if (entry.quiet) return;
+  // Snoozed here (lib/attention/events.ts): recorded, nothing sent, the hub
+  // not told. Snoozed by the hub: still told, so it stamps unread as before
+  if (entry.quiet && !entry.heldByHub) return;
   // A linked machine has no phone of its own: the hub notifies
   if (notifyHub({ kind, title, body, sessionId, agentId, projectName })) {
-    if (kind === "needsYou" && sessionId) askedHub.add(sessionId);
+    askedHub.told(kind, sessionId);
     return;
   }
-  if (!push) return;
+  if (!push || entry.quiet) return;
   sendPush(msg).then((report) => {
     console.log(`[push] ${title}:`, JSON.stringify(report));
     setDelivered(entry.id, report);

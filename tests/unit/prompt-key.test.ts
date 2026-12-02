@@ -175,3 +175,21 @@ describe("background agents: needs you once per request", () => {
     });
   });
 });
+
+describe("answered goes to the hub once per needs you it was told", () => {
+  test("only after a needs you, and once", async () => {
+    const { HubAsked } = await import("../../lib/push/hub-asked");
+    const asked = new HubAsked();
+    // An ordinary turn start: the hub was never told
+    assert.equal(asked.answered("s1"), false);
+    asked.told("finished", "s1");
+    assert.equal(asked.answered("s1"), false);
+    asked.told("needsYou", "s1");
+    asked.told("needsYou", undefined);
+    assert.equal(asked.answered("s1"), true);
+    // The edge to running and the prompt going: one answered between them
+    assert.equal(asked.answered("s1"), false);
+    asked.told("agentNeedsYou", "s2");
+    assert.equal(asked.answered("s2"), false);
+  });
+});

@@ -11,6 +11,9 @@ import { recordNotification, setDelivered } from "../push/history";
 import { sendPush, type PushMessage } from "../push/send";
 import type { LinkNotice } from "./protocol";
 import type { MachineRow } from "./store";
+import { flagOn } from "../attention/events";
+import { clearAsking } from "../attention/store";
+import { isMarkId, type MarkMachine } from "../attention/types";
 
 type Kind = PushMessage["kind"];
 
@@ -92,4 +95,40 @@ export function receiveNotice(machine: MachineRow, notice: LinkNotice): void {
     console.log(`[push] ${push.title}:`, JSON.stringify(report));
     setDelivered(entry.id, report);
   });
+}
+
+/** "answered" has its own budget, so it never eats the notices' */
+const ANSWERED_PER_MINUTE = 60;
+const answeredRecent = new Map<string, number[]>();
+
+/**
+ * A machine said a session it reported as needing you went back to work
+ * (lib/link/hub.ts, sealed links that named CAP_MARKS). Only clears
+ * "asking" for that session under the machine's own id, which comes from
+ * the link, never from the message: recorded nowhere, never pushed. Does
+ * nothing with the new look off. Returns whether it cleared anything
+ */
+export function receiveAnswered(
+  machine: Pick<MachineRow, "id">,
+  sessionId: unknown,
+  now = Date.now()
+): boolean {
+  if (!isMarkId(sessionId)) return false;
+  if (!/^m_[0-9a-f]{12}$/.test(machine.id)) return false;
+  const times = (answeredRecent.get(machine.id) ?? []).filter(
+    (t) => now - t < 60_000
+  );
+  if (times.length >= ANSWERED_PER_MINUTE) {
+    answeredRecent.set(machine.id, times);
+    return false;
+  }
+  times.push(now);
+  answeredRecent.set(machine.id, times);
+  if (!flagOn()) return false;
+  try {
+    return clearAsking(machine.id as MarkMachine, sessionId);
+  } catch {
+    // Only a mark
+    return false;
+  }
 }

@@ -205,3 +205,115 @@ describe("flag on", () => {
     }
   });
 });
+
+describe("a linked machine honours its hub's snoozes", () => {
+  const HOST = "hub.example:443";
+  const shared = globalThis as { __agentosHubSnoozeHost?: string };
+
+  beforeEach(() => {
+    shared.__agentosHubSnoozeHost = HOST;
+    store.clearHubSnoozes();
+    flags.setFlags({ newLook: true });
+  });
+  after(() => {
+    delete shared.__agentosHubSnoozeHost;
+  });
+
+  test("a finish is quiet but still told to the hub; a prompt breaks through", async () => {
+    store.replaceHubSnoozes(HOST, [{ sessionId: "h1", ms: 60_000 }]);
+    for (const kind of ["finished", "limited", "settled"] as const) {
+      const entry = history.recordNotification(msg(kind, "h1"));
+      assert.equal(entry.quiet, true, kind);
+      assert.equal(entry.heldByHub, true, kind);
+    }
+    const prompt = history.recordNotification(msg("needsYou", "h1"));
+    assert.equal(prompt.quiet, undefined);
+    assert.equal(history.listNotifications().items.length, 1);
+    assert.equal(history.listNotifications().unread, 1);
+    // Its own pushes are held the same way, a prompt never
+    assert.equal((await send.sendPush(msg("finished", "h1"))).snoozed, "held");
+    assert.equal((await send.sendPush(msg("needsYou", "h1"))).ntfy, "sent");
+  });
+
+  test("a safety notice is never quieted", () => {
+    store.replaceHubSnoozes(HOST, [{ sessionId: "h2", ms: null }]);
+    const entry = history.recordNotification({
+      ...msg("finished", "h2"),
+      alwaysTell: true,
+    });
+    assert.equal(entry.quiet, undefined);
+  });
+
+  test("it lapses by itself at its time", () => {
+    store.replaceHubSnoozes(
+      HOST,
+      [{ sessionId: "h3", ms: 1000 }],
+      Date.now() - 5000
+    );
+    assert.equal(
+      history.recordNotification(msg("finished", "h3")).quiet,
+      undefined
+    );
+  });
+
+  test("the owner's own snooze here and the hub's are apart", () => {
+    store.snooze("", "h4", null);
+    store.replaceHubSnoozes(HOST, [{ sessionId: "h4", ms: null }]);
+    // Quiet by the owner's own: not told to the hub (heldByHub unset)
+    const own = history.recordNotification(msg("finished", "h4"));
+    assert.equal(own.quiet, true);
+    assert.equal(own.heldByHub, undefined);
+    // Ending the owner's leaves the hub's
+    store.unsnooze("", "h4");
+    assert.equal(
+      history.recordNotification(msg("finished", "h4")).heldByHub,
+      true
+    );
+    // And the hub ending its own leaves the owner's
+    store.snooze("", "h4", null);
+    store.replaceHubSnoozes(HOST, []);
+    assert.equal(isSnoozedHere("h4"), true);
+  });
+
+  test("another hub's rows, or no hub at all, count for nothing", () => {
+    store.replaceHubSnoozes("other.example", [{ sessionId: "h5", ms: null }]);
+    assert.equal(
+      history.recordNotification(msg("finished", "h5")).quiet,
+      undefined
+    );
+    store.replaceHubSnoozes(HOST, [{ sessionId: "h5", ms: null }]);
+    delete shared.__agentosHubSnoozeHost;
+    assert.equal(
+      history.recordNotification(msg("finished", "h5")).quiet,
+      undefined
+    );
+  });
+
+  test("only this machine's own sessions, never another machine's key", () => {
+    store.replaceHubSnoozes(HOST, [{ sessionId: "h6", ms: null }]);
+    assert.equal(
+      history.recordNotification(msg("finished", "h6", M)).heldByHub,
+      undefined
+    );
+  });
+
+  test("with this machine's own new look off, the hub's snooze still holds", async () => {
+    store.replaceHubSnoozes(HOST, [{ sessionId: "h7", ms: null }]);
+    flags.setFlags({ newLook: false });
+    const entry = history.recordNotification(msg("finished", "h7"));
+    assert.equal(entry.quiet, true);
+    assert.equal(entry.heldByHub, true);
+    store.snooze("", "h8", null);
+    history.recordNotification(msg("finished", "h8"));
+    // The hub's held entry stays out of the Mac app's list; the owner's own
+    // snooze counts for nothing with the flag off, as before
+    const listed = history.listNotifications().items.map((i) => i.sessionId);
+    assert.deepEqual(listed, ["h8"]);
+    assert.equal((await send.sendPush(msg("finished", "h7"))).snoozed, "held");
+  });
+});
+
+function isSnoozedHere(id: string): boolean {
+  const mark = store.getMark("", id);
+  return !!mark && mark.snoozedAt != null;
+}

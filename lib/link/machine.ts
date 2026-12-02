@@ -38,6 +38,8 @@ import { ownSha } from "./server";
 import { linkProof } from "./up-guard";
 import { heldBackFrom, readRefusedUpdate } from "./update-rules";
 import { signInHeaders, type SignInConfig } from "./signin";
+import { checkHubSnoozes } from "../attention/rules";
+import { replaceHubSnoozes } from "../attention/store";
 
 export interface LinkConfig {
   /** The hub's address as the user opens it */
@@ -359,10 +361,28 @@ export function notifyHub(notice: LinkNotice): boolean {
   return running?.notify(notice) ?? false;
 }
 
+/**
+ * A session this machine told the hub needs you went back to work: the hub
+ * clears its "asking" (CAP_MARKS); false when the hub can't hear it
+ */
+export function tellHubAnswered(sessionId: string): boolean {
+  return running?.answered(sessionId) ?? false;
+}
+
+/** The hub whose snoozes count here (lib/attention/events.ts) */
+const snoozeHost = globalThis as unknown as { __agentosHubSnoozeHost?: string };
+
 /** server.ts, once listening: dials the hub when this is a linked machine */
 export function startMachineLink(localPort: number): LinkClient | null {
   const config = readLinkConfig();
   if (!config || running) return running;
+  try {
+    // Before anything returns early: a paused link still honours the
+    // snoozes its hub gave until each lapses
+    snoozeHost.__agentosHubSnoozeHost = new URL(config.hubUrl).host;
+  } catch {
+    // No hub to honour
+  }
   if (config.paused) {
     writeState(config, { status: "offline", reason: "paused" });
     return null;
@@ -380,6 +400,16 @@ export function startMachineLink(localPort: number): LinkClient | null {
     userCookie: () => `${USER_PROOF_COOKIE}=${userSecret()}`,
     linkProof,
     onTaken,
+    // The owner's snoozes of this machine's sessions, from its proven hub
+    onHubSnoozes: (raw) => {
+      const list = checkHubSnoozes(raw);
+      if (!list) return;
+      try {
+        replaceHubSnoozes(new URL(config.hubUrl).host, list, Date.now());
+      } catch (error) {
+        console.error("[link] keeping the hub's snoozes:", error);
+      }
+    },
     // The hub turned commands off for this machine: what runs is cancelled
     onCommandsOff: () => {
       void import("../commands/machine")
