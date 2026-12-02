@@ -148,14 +148,18 @@ export function MarkedTitle({
   );
 }
 
-/** Unread: an accent dot, with the words in the row's spoken name */
+/**
+ * Unread: a dot in the text colour, never the accent or a status colour
+ * (with a green accent it read as "working"); the words are in the row's
+ * spoken name
+ */
 export function UnreadDot({ className }: { className?: string }) {
   return (
     <span
       aria-hidden
       data-nx="unread-dot"
       className={cn(
-        "inline-block h-2 w-2 flex-none rounded-full bg-[var(--nx-ac2)]",
+        "bg-foreground inline-block h-2 w-2 flex-none rounded-full",
         className
       )}
     />

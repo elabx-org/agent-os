@@ -18,6 +18,12 @@ interface Notice {
   machineId?: string;
   /** A safety notice ("Full access switched on"): never quieted */
   alwaysTell?: boolean;
+  /**
+   * About a run the session started, not the session's own turn (Labs'
+   * Runs): a snooze still quiets it, but the chat isn't stamped as having
+   * finished a turn
+   */
+  aboutRun?: boolean;
 }
 
 const EVENTS: Record<string, EventKind> = {
@@ -46,7 +52,7 @@ export function flagOn(): boolean {
  * database error can't block a notification
  */
 export function onRecorded(n: Notice, now = Date.now()): { quiet: boolean } {
-  const event = n.alwaysTell ? undefined : EVENTS[n.kind];
+  const event = n.alwaysTell || n.aboutRun ? undefined : EVENTS[n.kind];
   const quietable = quietKind(n.kind, n.alwaysTell);
   // Nothing to stamp and nothing a snooze could quiet: no flag read at all
   if (!event && !quietable) return { quiet: false };

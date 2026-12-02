@@ -130,19 +130,26 @@ function stateWord(state: RowState, mark: RowMark | null, status?: string) {
     : STATE_WORD[state];
 }
 
-/** "Needs you", with the moon when it passed over a snooze */
+/**
+ * "Needs you". When it passed over a snooze the moon is the row's leading
+ * mark (PassedMark), so the chip is no wider and the name keeps its room
+ */
 function NeedsChip({ mark }: { mark: RowMark | null }) {
   const passed = mark?.snooze === "passed";
   return (
     <span
-      className={cn("nx-count hot", passed && "inline-flex items-center gap-1")}
+      className="nx-count hot"
       title={passed ? PASSED_SHOWN : undefined}
       data-nx={passed ? "snooze-passed" : undefined}
     >
-      {passed && <SnoozeGlyph className="h-3 w-3 text-current" />}
       Needs you
     </span>
   );
+}
+
+/** The leading mark of a row whose snooze a request passed over: a hot moon */
+function PassedMark() {
+  return <SnoozeGlyph className="text-[var(--nx-warn)]" />;
 }
 
 /**
@@ -212,7 +219,13 @@ function SessionRow({
   const body = (
     <>
       <span className="grid w-4 flex-none place-items-center">
-        {snoozed ? <SnoozeGlyph /> : <StateMark state={state} />}
+        {snoozed ? (
+          <SnoozeGlyph />
+        ) : mark?.snooze === "passed" && state === "needs" ? (
+          <PassedMark />
+        ) : (
+          <StateMark state={state} />
+        )}
       </span>
       <span
         className={cn(
@@ -626,7 +639,13 @@ export function NextSidebar({
     const body = (
       <>
         <span className="grid w-4 flex-none place-items-center">
-          {snoozed ? <SnoozeGlyph /> : <StateMark state={r.state} />}
+          {snoozed ? (
+            <SnoozeGlyph />
+          ) : mark?.snooze === "passed" && r.state === "needs" ? (
+            <PassedMark />
+          ) : (
+            <StateMark state={r.state} />
+          )}
         </span>
         <span
           className={cn(

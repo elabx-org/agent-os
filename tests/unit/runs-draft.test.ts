@@ -13,6 +13,7 @@ import {
 } from "../../lib/runs/draft";
 import {
   putRunDraft,
+  runDraftRecent,
   runDraftStore,
   takeRunDraft,
   whenRunDraftLands,
@@ -180,4 +181,15 @@ test("the page hears whether a message box took the draft", async () => {
   assert.equal(await whenRunDraftLands(lost, 30), false);
   assert.equal(runDraftStore.pending, null);
   assert.equal(takeRunDraft("s2"), null);
+});
+
+test("a chat that just got a draft is known for a while, taken or not", () => {
+  putRunDraft("s9", "hello", 5000);
+  assert.equal(runDraftRecent("s9", 5000), true);
+  assert.equal(runDraftRecent("other", 5000), false);
+  // Its message box took it: the chat still stays open with nothing said
+  assert.equal(takeRunDraft("s9", 6000), "hello");
+  assert.equal(runDraftRecent("s9", 6800), true);
+  // Not for ever
+  assert.equal(runDraftRecent("s9", 5000 + 31_000), false);
 });

@@ -91,6 +91,17 @@ describe("flag on", () => {
     assert.equal(store.getMark("", "s-ev")!.asking, true);
   });
 
+  test("a run's end doesn't mark its chat as having finished a turn, but a snooze quiets it", () => {
+    const run = { ...msg("finished", "s-run"), aboutRun: true };
+    const entry = history.recordNotification(run);
+    assert.equal(entry.quiet, undefined);
+    assert.equal("aboutRun" in entry, false);
+    assert.equal(store.getMark("", "s-run"), null);
+    store.snooze("", "s-run", null);
+    assert.equal(history.recordNotification(run).quiet, true);
+    assert.equal(store.getMark("", "s-run")!.eventAt, null);
+  });
+
   test("finished, limited, resumed and settled are held for a snoozed session", async () => {
     store.snooze("", "s1", null);
     for (const kind of ["finished", "limited", "resumed", "settled"] as const) {

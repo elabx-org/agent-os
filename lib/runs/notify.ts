@@ -208,7 +208,8 @@ export function noticeRunEnds(
       const notice = runNotice(row, machineName(row.machine_id), settings);
       if (!notice) continue;
       const { runId, ...msg } = notice;
-      const entry = recordNotification(msg);
+      // The run's end, not its chat's turn: the chat isn't marked unread
+      const entry = recordNotification({ ...msg, aboutRun: true });
       told++;
       config ??= readPushConfig();
       if (!config.ntfy.enabled && !config.apns.enabled) continue;

@@ -70,9 +70,11 @@ export function recordNotification(
     Partial<Pick<NotificationEntry, "delivered" | "read">> & {
       /** A safety notice a snooze never quiets; not kept */
       alwaysTell?: boolean;
+      /** About a run, not the session's own turn: no unread stamp; not kept */
+      aboutRun?: boolean;
     }
 ): NotificationEntry {
-  const { alwaysTell, ...entry } = input;
+  const { alwaysTell, aboutRun, ...entry } = input;
   const full: NotificationEntry = {
     id: randomBytes(6).toString("hex"),
     at: Date.now(),
@@ -81,7 +83,8 @@ export function recordNotification(
     ...entry,
   };
   // Stamps unread and asks the snooze (lib/attention/events.ts)
-  if (onRecorded({ ...full, alwaysTell }, full.at).quiet) full.quiet = true;
+  if (onRecorded({ ...full, alwaysTell, aboutRun }, full.at).quiet)
+    full.quiet = true;
   try {
     const history = load();
     history.items = [full, ...history.items].slice(0, MAX_ITEMS);
