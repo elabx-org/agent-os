@@ -7,7 +7,7 @@ import {
   promptFingerprint,
   promptKey,
 } from "../../lib/permission-prompt";
-import { readPane } from "../../lib/status-detector";
+import { paneKey, readPane } from "../../lib/status-detector";
 import { agentOnce, BLOCKED_FALLBACK } from "../../lib/push/agent-once";
 
 const PROMPT = [
@@ -45,12 +45,64 @@ const NARROW = [
   " Esc to cancel · Tab to amend",
 ];
 
+/** Real Claude Code's edit prompt; its question wraps at phone width */
+const EDIT_WIDE = [
+  "────────────────────────────────────────────────────────────────────────────────",
+  " Edit file",
+  " components/Attention/SnoozedSettings.tsx",
+  "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+  " 144  -  old",
+  " 144  +  new",
+  "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+  " Do you want to make this edit to SnoozedSettings.tsx?",
+  " ❯ 1. Yes",
+  "   2. Yes, allow all edits during this session (shift+tab)",
+  "   3. No, and tell Claude what to do differently (esc)",
+  "",
+  " Esc to cancel",
+];
+const EDIT_NARROW = [
+  "──────────────────────────────────────────",
+  " Edit file",
+  " components/Attention/SnoozedSettings.tsx",
+  "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+  " 144  -  old",
+  " 144  +  new",
+  "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+  " Do you want to make this edit to",
+  " SnoozedSettings.tsx?",
+  " ❯ 1. Yes",
+  "   2. Yes, allow all edits during this",
+  "      session (shift+tab)",
+  "   3. No, and tell Claude what to do",
+  "      differently (esc)",
+  "",
+  " Esc to cancel",
+];
+
+/** A screen that wraps at column 0 (no indent), which the parser can't read */
+function hardWrapped(lines: string[], width: number): string[] {
+  return lines.flatMap((l) => {
+    const rows: string[] = [];
+    for (let i = 0; i < Math.max(1, l.length); i += width)
+      rows.push(l.slice(i, i + width));
+    return rows;
+  });
+}
+
 describe("prompt key", () => {
   test("the same prompt re-wrapped by a resize keeps its key", () => {
-    const wide = parsePermissionPrompt(PROMPT, 120)!;
-    const narrow = parsePermissionPrompt(NARROW, 40)!;
-    assert.ok(wide && narrow);
-    assert.equal(promptKey(wide), promptKey(narrow));
+    assert.ok(parsePermissionPrompt(PROMPT, 120));
+    assert.ok(parsePermissionPrompt(NARROW, 40));
+    assert.equal(promptKey(PROMPT), promptKey(NARROW));
+  });
+
+  test("a question that wraps keeps its key (its rows move between fields)", () => {
+    const wide = parsePermissionPrompt(EDIT_WIDE, 1000)!;
+    const narrow = parsePermissionPrompt(EDIT_NARROW, 1000)!;
+    // The parse itself differs with the width; the key must not
+    assert.notEqual(wide.question, narrow.question);
+    assert.equal(promptKey(EDIT_WIDE), promptKey(EDIT_NARROW));
   });
 
   test("the cursor on another option keeps the key", () => {
@@ -64,21 +116,62 @@ describe("prompt key", () => {
     const a = parsePermissionPrompt(PROMPT, 120)!;
     const b = parsePermissionPrompt(moved, 120)!;
     assert.notEqual(a.selected, b.selected);
-    assert.equal(promptKey(a), promptKey(b));
+    assert.equal(promptKey(PROMPT), promptKey(moved));
   });
 
-  test("another command is another key", () => {
+  test("another command or another edit is another key", () => {
     const other = PROMPT.map((l) => l.replace("touch", "rm"));
+    assert.notEqual(promptKey(PROMPT), promptKey(other));
+    const edit = EDIT_WIDE.map((l) => l.replace("+  new", "+  newer"));
+    assert.notEqual(promptKey(EDIT_WIDE), promptKey(edit));
+  });
+
+  test("text above the prompt block and a missing footer", () => {
+    assert.equal(promptKey(["above", ...PROMPT.slice(1)]), promptKey(PROMPT));
+    assert.equal(promptKey(PROMPT.slice(0, -1)), null);
+    assert.equal(promptKey(["I made the file.", "", "> "]), null);
+  });
+
+  test("it is a 16-hex key, not the plain fingerprint", () => {
+    const key = promptKey(PROMPT)!;
+    assert.match(key, /^[0-9a-f]{16}$/);
     assert.notEqual(
-      promptKey(parsePermissionPrompt(PROMPT, 120)!),
-      promptKey(parsePermissionPrompt(other, 120)!)
+      key,
+      promptFingerprint(parsePermissionPrompt(PROMPT, 120)!)
     );
   });
+});
 
-  test("it is a 16-hex fingerprint, not the plain fingerprint", () => {
-    const p = parsePermissionPrompt(PROMPT, 120)!;
-    assert.match(promptKey(p), /^[0-9a-f]{16}$/);
-    assert.notEqual(promptKey(p), promptFingerprint(p));
+describe("paneKey: a prompt the parser loses at a narrow width", () => {
+  const wide = PROMPT.join("\n");
+  const squeezed = hardWrapped(PROMPT, 30).join("\n");
+
+  test("the column-0 wrap is not parsed, but its block is the same prompt", () => {
+    assert.equal(readPane(squeezed).prompt, null);
+    assert.equal(promptKey(squeezed.split("\n")), promptKey(PROMPT));
+  });
+
+  test("parsed: the key of the screen", () => {
+    assert.equal(paneKey(wide, true, null), promptKey(PROMPT));
+  });
+
+  test("not parsed, nothing read before: no prompt (nothing hashed)", () => {
+    assert.equal(paneKey(squeezed, false, null), null);
+  });
+
+  test("not parsed but the same block as last read: still up, same key", () => {
+    const key = promptKey(PROMPT);
+    assert.equal(paneKey(squeezed, false, key), key);
+  });
+
+  test("not parsed and another block, or none: no prompt", () => {
+    const key = promptKey(PROMPT);
+    const other = hardWrapped(
+      PROMPT.map((l) => l.replace("touch", "rm")),
+      30
+    ).join("\n");
+    assert.equal(paneKey(other, false, key), null);
+    assert.equal(paneKey("I made the file.\n\n> ", false, key), null);
   });
 });
 

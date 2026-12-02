@@ -360,3 +360,112 @@ describe("session watch: performance budget (plan 0.5)", () => {
     assert.ok(worst < 50, `worst tick ${worst.toFixed(2)}ms`);
   });
 });
+
+describe("session watch: a resize is not a new prompt", () => {
+  const EDIT = (question: string[], options: string[]) => [
+    "────────────────────────────────────────",
+    " Edit file",
+    " components/Attention/SnoozedSettings.tsx",
+    "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    " 144  -  old",
+    " 144  +  new",
+    "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    ...question,
+    ...options,
+    "",
+    " Esc to cancel",
+  ];
+  const WIDE = EDIT(
+    [" Do you want to make this edit to SnoozedSettings.tsx?"],
+    [
+      " ❯ 1. Yes",
+      "   2. Yes, allow all edits during this session (shift+tab)",
+      "   3. No, and tell Claude what to do differently (esc)",
+    ]
+  ).join("\n");
+  const PHONE = EDIT(
+    [" Do you want to make this edit to", " SnoozedSettings.tsx?"],
+    [
+      " ❯ 1. Yes",
+      "   2. Yes, allow all edits during this",
+      "      session (shift+tab)",
+      "   3. No, and tell Claude what to do",
+      "      differently (esc)",
+    ]
+  ).join("\n");
+  /** The same block wrapped at column 0: the parser can't read it */
+  const SQUEEZED = WIDE.split("\n")
+    .flatMap((l) => (l.length > 30 ? [l.slice(0, 30), l.slice(30)] : [l]))
+    .join("\n");
+
+  /** Screens to reads the way the status detector makes them */
+  async function reads(screens: (string | "R")[]): Promise<Read[]> {
+    const { readPane, paneKey } = await import("../../lib/status-detector");
+    let last: string | null = null;
+    return screens.map((s) => {
+      if (s === "R") {
+        last = null;
+        return "running" as const;
+      }
+      last = paneKey(s, readPane(s).prompt !== null, last);
+      return { status: "waiting" as const, prompt: last };
+    });
+  }
+
+  test("phone, desktop, phone again: one needs you for one prompt", async () => {
+    const r = await reads([
+      "R",
+      "R",
+      "R",
+      PHONE,
+      PHONE,
+      PHONE,
+      WIDE,
+      WIDE,
+      PHONE,
+      PHONE,
+      WIDE,
+      WIDE,
+    ]);
+    const { said, gone } = await announced(r);
+    assert.deepEqual(said, [{ t: 4, via: "edge" }]);
+    assert.deepEqual(gone, []);
+  });
+
+  test("a width the parser can't read is still the prompt: not answered, not asked again", async () => {
+    const r = await reads([
+      "R",
+      "R",
+      WIDE,
+      WIDE,
+      SQUEEZED,
+      SQUEEZED,
+      SQUEEZED,
+      WIDE,
+      WIDE,
+    ]);
+    const { said, gone } = await announced(r);
+    assert.deepEqual(said, [{ t: 3, via: "edge" }]);
+    assert.deepEqual(gone, []);
+  });
+
+  test("answered (the block is gone): gone once, then a new prompt is asked", async () => {
+    const other = WIDE.replace("+  new", "+  newer");
+    const r = await reads([
+      "R",
+      "R",
+      WIDE,
+      WIDE,
+      "I made the edit.\n\n> ",
+      "I made the edit.\n\n> ",
+      other,
+      other,
+    ]);
+    const { said, gone } = await announced(r);
+    assert.deepEqual(said, [
+      { t: 3, via: "edge" },
+      { t: 7, via: "up" },
+    ]);
+    assert.deepEqual(gone, [5]);
+  });
+});

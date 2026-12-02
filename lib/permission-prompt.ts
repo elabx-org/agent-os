@@ -87,16 +87,14 @@ export function classifyOption(label: string): PromptOptionKind {
 }
 
 /**
- * @param lines captured pane lines (`tmux capture-pane -p`)
- * @param width pane width, to tell hard wraps (mid-word) from word wraps
+ * Where a selection prompt sits: from below the last full rule down to its
+ * footer, which must be the last thing on screen, or the prompt is gone
  */
-export function parsePermissionPrompt(
-  lines: string[],
-  width: number
-): PermissionPrompt | null {
+function blockBounds(
+  lines: string[]
+): { start: number; footer: number } | null {
   let end = lines.length - 1;
   while (end >= 0 && lines[end].trim() === "") end--;
-  // The footer must be the last thing on screen, or the prompt is gone
   let footer = -1;
   for (let i = end; i >= Math.max(0, end - 2); i--) {
     if (FOOTER.test(lines[i])) {
@@ -108,6 +106,20 @@ export function parsePermissionPrompt(
 
   let start = footer;
   while (start > 0 && !RULE.test(lines[start - 1])) start--;
+  return { start, footer };
+}
+
+/**
+ * @param lines captured pane lines (`tmux capture-pane -p`)
+ * @param width pane width, to tell hard wraps (mid-word) from word wraps
+ */
+export function parsePermissionPrompt(
+  lines: string[],
+  width: number
+): PermissionPrompt | null {
+  const bounds = blockBounds(lines);
+  if (!bounds) return null;
+  const { start, footer } = bounds;
   const block = lines.slice(start, footer);
 
   // Options: walk up from the footer while rows are indented like options
@@ -264,18 +276,23 @@ export function promptFingerprint(p: PermissionPrompt): string {
 }
 
 /**
- * The same prompt read again, whatever the pane's width did to its wrapping:
- * promptFingerprint over the text with every space taken out. The session
- * watch announces a prompt once per key (lib/session-watch.ts)
+ * The same prompt read again, whatever the pane's width did to it: a hash
+ * of every character of the prompt block as drawn, with all spaces, line
+ * breaks, the cursor and the dashed rules taken out. Built from the screen,
+ * not from the parsed fields, because a re-wrap moves rows between fields
+ * (a question that wraps loses its first row to the text above it). Null
+ * when no prompt block ends the pane. The session watch announces a prompt
+ * once per key (lib/session-watch.ts)
  */
-export function promptKey(p: PermissionPrompt): string {
-  const bare = (s: string) => s.replace(/\s+/g, "");
-  return promptFingerprint({
-    ...p,
-    title: bare(p.title),
-    description: bare(p.description),
-    detail: bare(p.detail),
-    question: bare(p.question),
-    options: p.options.map((o) => ({ ...o, label: bare(o.label) })),
-  });
+export function promptKey(lines: string[]): string | null {
+  const bounds = blockBounds(lines);
+  if (!bounds) return null;
+  const text = lines
+    .slice(bounds.start, bounds.footer)
+    .filter((l) => !DASHED.test(l))
+    .join("")
+    .split(CURSOR)
+    .join("")
+    .replace(/\s+/g, "");
+  return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }

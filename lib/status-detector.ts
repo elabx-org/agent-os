@@ -197,6 +197,23 @@ export function readPane(content: string): {
   return { waiting: checkWaitingPatterns(content, prompt), prompt };
 }
 
+/**
+ * The key of the permission prompt on a waiting pane (promptKey), given
+ * whether the parser read a prompt on it and the key read last. A prompt
+ * the parser can't read at this width (a pane squeezed by a phone) whose
+ * block is still drawn letter for letter as the one read last keeps its
+ * key: it is the same prompt, still up, not answered
+ */
+export function paneKey(
+  content: string,
+  parsed: boolean,
+  last: string | null
+): string | null {
+  if (!parsed && !last) return null;
+  const key = promptKey(content.split("\n"));
+  return parsed || key === last ? key : null;
+}
+
 interface StateTracker {
   lastChangeTime: number;
   acknowledged: boolean;
@@ -256,8 +273,8 @@ export function checkWaitingPatterns(
 
 class SessionStatusDetector {
   private trackers = new Map<string, StateTracker>();
-  /** The last prompt's text and key per session, so it is hashed once */
-  private keys = new Map<string, { text: string; key: string }>();
+  /** The key of the prompt last read up, per session */
+  private keys = new Map<string, string>();
   private cache: SessionCache = { data: new Map(), updatedAt: 0 };
 
   // Cache management
@@ -373,35 +390,35 @@ class SessionStatusDetector {
     return (await this.read(sessionName)).status;
   }
 
-  private keyOf(sessionName: string, p: PermissionPrompt): string {
-    const text = [
-      p.title,
-      p.description,
-      p.detail,
-      p.question,
-      ...p.options.map((o) => o.label),
-    ].join("\u0000");
-    const memo = this.keys.get(sessionName);
-    if (memo && memo.text === text) return memo.key;
-    const key = promptKey(p);
-    this.keys.set(sessionName, { text, key });
+  private keyOf(
+    sessionName: string,
+    content: string,
+    parsed: boolean
+  ): string | null {
+    const key = paneKey(content, parsed, this.keys.get(sessionName) ?? null);
+    if (key) this.keys.set(sessionName, key);
+    else this.keys.delete(sessionName);
     return key;
   }
 
   /** The status, plus the key of the permission prompt when one is up */
   async read(sessionName: string): Promise<StatusRead> {
     const status = await this.readStatus(sessionName);
-    if (status.status !== "waiting" || !status.prompt)
+    if (status.status !== "waiting" || status.content === undefined) {
+      this.keys.delete(sessionName);
       return { status: status.status, prompt: null };
+    }
     return {
       status: "waiting",
-      prompt: this.keyOf(sessionName, status.prompt),
+      prompt: this.keyOf(sessionName, status.content, !!status.prompt),
     };
   }
 
   private async readStatus(sessionName: string): Promise<{
     status: SessionStatus;
     prompt?: PermissionPrompt | null;
+    /** The pane, when it was read past the busy check */
+    content?: string;
   }> {
     await this.refreshCache();
 
@@ -429,11 +446,12 @@ class SessionStatusDetector {
 
     // 2. Waiting patterns (only if not actively running)
     const pane = readPane(content);
-    if (pane.waiting) return { status: "waiting", prompt: pane.prompt };
+    if (pane.waiting)
+      return { status: "waiting", prompt: pane.prompt, content };
 
     // 3. Spike detection
     const spikeResult = this.processSpikeDetection(tracker, timestamp);
-    if (spikeResult) return { status: spikeResult };
+    if (spikeResult) return { status: spikeResult, content };
 
     // 4. During spike window, maintain stable status
     if (this.isInSpikeWindow(tracker)) {
@@ -441,6 +459,7 @@ class SessionStatusDetector {
         status: this.isInCooldown(tracker)
           ? "running"
           : this.getIdleOrWaiting(tracker),
+        content,
       };
     }
 
@@ -448,7 +467,7 @@ class SessionStatusDetector {
     if (this.isInCooldown(tracker)) return { status: "running" };
 
     // 6. Cooldown expired
-    return { status: this.getIdleOrWaiting(tracker) };
+    return { status: this.getIdleOrWaiting(tracker), content };
   }
 
   acknowledge(sessionName: string): void {
