@@ -44,6 +44,7 @@ import { useNativeBridge } from "@/hooks/useNativeBridge";
 import { useMacHost } from "@/hooks/useMacHost";
 import { useSessionPreviewPort } from "@/hooks/useSessionPreviewPort";
 import { useSessionLinks } from "@/hooks/useSessionLinks";
+import { useRunLink } from "@/hooks/useRunLink";
 import { useOtherMachinesNow } from "@/components/Machines/useOtherMachinesNow";
 import { othersNeedCount } from "@/lib/machine-now";
 import { usePresence } from "@/hooks/usePresence";
@@ -800,6 +801,7 @@ function HomeContent() {
     attachToSession(session);
     if (isMobile) setSidebarOpen(false);
   });
+  useRunLink();
   // The new look: which sessions are on screen, so reading clears unread
   // marks on every device (undefined while off: presence as before)
   const otherPanes = useMemo(

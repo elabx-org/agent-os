@@ -1,4 +1,4 @@
-import { jobFailed, jobId, jobJson, notFromHub } from "@/lib/jobs/inbox";
+import { anyJobId, jobFailed, jobJson, notFromHub } from "@/lib/jobs/inbox";
 import { receiveJobBundle } from "@/lib/jobs/runner";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +10,7 @@ type Context = { params: Promise<{ job: string }> };
 export async function PUT(request: Request, { params }: Context) {
   const no = notFromHub(request);
   if (no) return no;
-  const id = jobId((await params).job);
+  const id = anyJobId((await params).job);
   if (!id) return jobJson({ error: "Not that" }, 400);
   try {
     await receiveJobBundle(id, request.body);

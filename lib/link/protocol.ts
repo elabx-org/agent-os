@@ -89,6 +89,11 @@ export const CAP_JOBS = "jobs1";
 export const CAP_AGENT_LIST = "agentlist1";
 /** A hub that shows a machine staying ahead of its version ("held") */
 export const CAP_HELD = "held1";
+/**
+ * Command runs (lib/commands): a machine that can run one, and a hub that
+ * says in its welcome and agents frames whether its chats may (`commands`)
+ */
+export const CAP_COMMANDS = "cmd1";
 
 /** agent: a session's tool call; system: AgentOS itself (copies) */
 export type UpKind = "agent" | "system";
@@ -237,6 +242,13 @@ export type HubFrame =
        * files (lib/link/agent-routes.ts); absent on older hubs: no
        */
       agentsRaw?: boolean;
+      /**
+       * Approved only: whether its chats may also run commands there without
+       * asking (lib/commands). A machine takes it only from a hub that proved
+       * its identity on a sealed link and named CAP_COMMANDS; absent on
+       * older hubs: no
+       */
+      commands?: boolean;
       /** What this hub can do; absent on older hubs */
       caps?: string[];
       /** Approved, to a machine that named CAP_UP: what it may ask */
@@ -248,8 +260,11 @@ export type HubFrame =
        */
       identity?: { enforce: boolean; from: number };
     }
-  /** That setting, when it changes on either side; raw: the second switch */
-  | { t: "agents"; allowed: boolean; raw?: boolean }
+  /**
+   * That setting, when it changes on either side; raw: the second switch;
+   * commands: the third (as in the welcome)
+   */
+  | { t: "agents"; allowed: boolean; raw?: boolean; commands?: boolean }
   | { t: "refused"; reason: string }
   | {
       t: "req";

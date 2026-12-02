@@ -31,6 +31,7 @@ import {
   BIN_BODY,
   BIN_UP,
   BIN_WS,
+  CAP_COMMANDS,
   CAP_HELD,
   CAP_TAKE,
   CAP_AGENT_LIST,
@@ -362,6 +363,7 @@ export class LinkHub {
       t: "agents",
       allowed: machine.agents === 1,
       raw: machine.agents === 1 && machine.agents_raw === 1,
+      commands: machine.agents === 1 && machine.commands === 1,
     };
     tunnel.ws.send(JSON.stringify(frame));
   }
@@ -557,7 +559,8 @@ export class LinkHub {
         code: matchCode(machine.public_key),
         agents: machine.agents === 1,
         agentsRaw: machine.agents === 1 && machine.agents_raw === 1,
-        caps: [CAP_UP, CAP_TAKE, CAP_AGENT_LIST, CAP_HELD],
+        commands: machine.agents === 1 && machine.commands === 1,
+        caps: [CAP_UP, CAP_TAKE, CAP_AGENT_LIST, CAP_HELD, CAP_COMMANDS],
         ...(t.caps.has(CAP_UP) ? { up: this.upAllowed(machine) } : {}),
         ...identity(),
       });

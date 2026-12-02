@@ -2,10 +2,18 @@
  * Runs (Labs' Runs): one read model over what already runs. Jobs sent to
  * machines, project script runs, Workflow-tool runs and background agents
  * each map to a RunView (lib/runs/sources/*); nothing is copied or stored.
- * Pure: no imports.
+ * Pure: type imports only.
  */
 
-export const RUN_SOURCES = ["job", "script", "workflow", "agent"] as const;
+import type { KeptView } from "../commands/keep";
+
+export const RUN_SOURCES = [
+  "job",
+  "script",
+  "workflow",
+  "agent",
+  "command",
+] as const;
 export type RunSource = (typeof RUN_SOURCES)[number];
 
 export const RUN_STATES = [
@@ -39,8 +47,52 @@ export interface RunAction {
   hub: boolean;
 }
 
+/** A command run's own facts (lib/commands), for its detail */
+export interface CommandFacts {
+  command: string;
+  exitCode: number | null;
+  /** exit | timeout | cancelled | switch_off | signal | lost | error */
+  endReason: string | null;
+  /** One plain sentence on where it is or how it ended */
+  result: string;
+  log: {
+    size: number;
+    final: boolean;
+    dropped: number;
+    cutAt: number | null;
+    /** Cleared to save space */
+    gone: boolean;
+    /** Running past the kept start: the newest output is shown apart */
+    held: boolean;
+  };
+  limitMs: number;
+  /** Whose code it got */
+  codeFrom: { kind: "session" | "project"; id: string; name: string } | null;
+  /** The code itself: its commit, unsaved and left-out files; null until sent */
+  code: { head: string; unsaved: number; skipped: number } | null;
+  /** queued | sending | running | done | failed | stopped */
+  state: string;
+  /** Its machine can't be reached right now */
+  offline: boolean;
+  /** When it ran, for its live sentence */
+  startedAt: number | null;
+  /** When it was asked for */
+  queuedAt: number;
+  /** When its code set off, and when its machine began to set it up; null: not stored */
+  sentAt: number | null;
+  setupAt: number | null;
+  /** queue | send | setup | run: where it ended; null while going or on an older row */
+  endStage: string | null;
+  /** Runs ahead of it on its machine while it waits */
+  ahead: number;
+  /** What it was asked to keep */
+  keep: string[];
+  /** What it kept */
+  kept: KeptView;
+}
+
 export interface RunView {
-  /** 'job:<id>' | 'script:<sr_id>' | 'workflow:<sessionId>:<runId>' | 'agent:<id>' */
+  /** 'job:<id>' | 'script:<sr_id>' | 'workflow:<sessionId>:<runId>' | 'agent:<id>' | 'command:<id>' */
   id: string;
   source: RunSource;
   /** The raw id in its own system */
@@ -48,6 +100,11 @@ export interface RunView {
   title: string;
   /** One short plain line: the step or question, the command, the phase */
   detail: string | null;
+  /**
+   * Where it stands, in words, from the step model (lib/runs/steps.ts): the
+   * list row, the page header and the chat's run card all show this
+   */
+  where: string;
   state: RunState;
   /** Epoch ms */
   startedAt: number;
@@ -63,6 +120,8 @@ export interface RunView {
     cancel: RunAction | null;
     again: RunAction | null;
   };
+  /** Only for source "command" */
+  command?: CommandFacts;
 }
 
 export interface RunCounts {
@@ -83,6 +142,8 @@ export interface RunsResponse {
   sources: Record<RunSource, SourceStatus>;
   /** The hub's name */
   here: string;
+  /** Command runs: where the switch is on (the page offers Run a command then) */
+  commands?: { targetsOn: number };
 }
 
 export interface RunQuery {

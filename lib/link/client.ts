@@ -33,6 +33,7 @@ import {
   BIN_WS,
   CAP_AGENT_LIST,
   CAP_HELD,
+  CAP_COMMANDS,
   CAP_JOBS,
   CAP_PEER,
   HUB_PEER,
@@ -159,6 +160,12 @@ export interface LinkClientOptions {
    * enforceHubPin). True when the pin is now enforced. May throw.
    */
   onHubEnforce?: (publicKey: string) => boolean;
+  /**
+   * A hub that can say so (CAP_COMMANDS) said its chats may no longer run
+   * commands here: runs still going are cancelled (lib/commands/machine.ts).
+   * Not called when the link merely drops.
+   */
+  onCommandsOff?: () => void;
 }
 
 const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000];
@@ -300,6 +307,12 @@ export class LinkClient {
   agents: boolean | null = null;
   /** And whether they may also open a terminal and reach its files */
   agentsRaw = false;
+  /**
+   * And whether its chats may run commands here without asking (lib/commands):
+   * only from a hub that proved its identity on this sealed link and named
+   * CAP_COMMANDS, and only while agents is on. False whenever unsure
+   */
+  commands = false;
   /** What the hub said it can do in its welcome; empty on an older hub */
   hubCaps = new Set<string>();
   /** What the hub lets this machine ask; null when unknown */
@@ -577,7 +590,7 @@ export class LinkClient {
         sha: this.options.sha,
         hubHost: this.hub.host,
         code: this.options.code,
-        caps: [CAP_UP, CAP_TAKE, CAP_PEER, CAP_JOBS],
+        caps: [CAP_UP, CAP_TAKE, CAP_PEER, CAP_JOBS, CAP_COMMANDS],
         hubNonce,
         linkKey: linkKey.publicKey,
       });
@@ -712,7 +725,9 @@ export class LinkClient {
           this.agents = frame.allowed === true;
           // An older hub never says: no
           this.agentsRaw = frame.allowed === true && frame.raw === true;
-          return;
+          return this.setCommands(
+            frame.allowed === true && frame.commands === true
+          );
         case "up-allowed":
           return this.setUpAllowed(upAllowedOf(frame));
         case "up-res":
@@ -737,6 +752,11 @@ export class LinkClient {
               ? frame.caps.filter((c) => typeof c === "string")
               : []
           );
+          this.setCommands(
+            frame.status === "approved" &&
+              frame.agents === true &&
+              frame.commands === true
+          );
           this.upNext = 1;
           this.takenSeen = false;
           // Only the hub that proved the pinned key, inside the sealed link
@@ -759,7 +779,12 @@ export class LinkClient {
         case "refused":
           // The hub's words, never this machine's own (lib/link/hub-pin.ts)
           refused = hubsReason(frame.reason, hubChecked);
-          if (hubChecked && frame.reason === "removed") removed = true;
+          if (hubChecked && frame.reason === "removed") {
+            removed = true;
+            // Removed by its proven hub: the command runs it asked for stop
+            // too (only a proven, sealed hub's word counts: setCommands)
+            if (seal) this.setCommands(false);
+          }
           return;
         case "ping":
           return send({ t: "pong" });
@@ -790,6 +815,8 @@ export class LinkClient {
       if (this.ws === ws) this.ws = null;
       this.agents = null;
       this.agentsRaw = false;
+      // Runs going on here carry on: only the hub's own word stops them
+      this.commands = false;
       this.hubCaps = new Set();
       this.takenSeen = false;
       this.hubProven = false;
@@ -826,6 +853,23 @@ export class LinkClient {
     ws.on("error", () => {
       // "close" follows; nothing else to do
     });
+  }
+
+  /**
+   * The hub's word on command runs (lib/commands). Taken only from a hub
+   * that proved its identity on this sealed link and named CAP_COMMANDS; such
+   * a hub saying no stops what runs
+   */
+  private setCommands(said: boolean): void {
+    const able = this.hubProven && this.hubCaps.has(CAP_COMMANDS);
+    this.commands = able && said;
+    if (able && !said) {
+      try {
+        this.options.onCommandsOff?.();
+      } catch (error) {
+        console.error("[link] stopping command runs:", error);
+      }
+    }
   }
 
   /**

@@ -31,6 +31,11 @@ export interface MachineRow {
    * Never 1 while agents is 0.
    */
   agents_raw: number;
+  /**
+   * 1: and chats on this server may run commands there without asking
+   * (lib/commands). Never 1 while agents is 0; absent before migration 50
+   */
+  commands?: number;
   /** 1: its sessions may use this server (lib/link/up.ts) */
   uses_hub: number;
   /** 1: it may keep copies of its sessions on this server */
@@ -118,15 +123,15 @@ export function renameMachine(id: string, name: string): MachineRow | null {
 
 /**
  * Whether sessions on this server may use the machine. Off takes the
- * terminal-and-files switch with it, so turning it on again never brings
- * that back unasked.
+ * terminal-and-files and the commands switches with it, so turning it on
+ * again never brings those back unasked.
  */
 export function setMachineAgents(id: string, allowed: boolean): void {
   getDb()
     .prepare(
       allowed
         ? `UPDATE machines SET agents = 1 WHERE id = ?`
-        : `UPDATE machines SET agents = 0, agents_raw = 0 WHERE id = ?`
+        : `UPDATE machines SET agents = 0, agents_raw = 0, commands = 0 WHERE id = ?`
     )
     .run(id);
 }
@@ -146,6 +151,27 @@ export function setMachineAgentsRaw(id: string, on: boolean): boolean {
       .run(id).changes > 0
   );
 }
+
+/**
+ * Whether chats on this server may run commands there without asking
+ * (lib/commands). Only while sessions may use it at all; false when that's
+ * off. Turning it off always works.
+ */
+export function setMachineCommands(id: string, on: boolean): boolean {
+  if (!on) {
+    getDb().prepare(`UPDATE machines SET commands = 0 WHERE id = ?`).run(id);
+    return true;
+  }
+  return (
+    getDb()
+      .prepare(`UPDATE machines SET commands = 1 WHERE id = ? AND agents = 1`)
+      .run(id).changes > 0
+  );
+}
+
+/** Commands are allowed there: both switches on */
+export const commandsOn = (row: Pick<MachineRow, "agents" | "commands">) =>
+  row.agents === 1 && row.commands === 1;
 
 /** Whether the machine's sessions may use this server */
 export function setMachineUsesHub(id: string, on: boolean): void {

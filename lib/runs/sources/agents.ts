@@ -6,6 +6,7 @@
 
 import type { BackgroundAgent } from "../../claude-background";
 import { clip, projectForCwd, TITLE_MAX, type ProjectDir } from "../format";
+import { agentWhere } from "../steps";
 import type { RunState, RunView } from "../types";
 
 export function agentRunState(state: string): RunState {
@@ -42,6 +43,7 @@ export function agentToRun(
     sourceId: agent.id,
     title: clip(agent.name || agent.id, TITLE_MAX),
     detail: null,
+    where: agentWhere(state),
     state,
     startedAt: agent.startedAt,
     // The CLI doesn't say when one finished

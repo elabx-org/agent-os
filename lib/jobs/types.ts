@@ -120,6 +120,8 @@ export interface Job {
   endedAt: number | null;
   /** Ahead of it on the same machine, while it waits its turn */
   ahead: number;
+  /** When its code set off (machine_jobs.sent_at); null on an older row */
+  sentAt?: number | null;
 }
 
 /** What a machine tells its hub about a job it runs */

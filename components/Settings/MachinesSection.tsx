@@ -34,6 +34,11 @@ import { activityLine, activitySummary } from "./machine-activity";
 import { fetchAsUser, refusalText, reprove } from "@/lib/client/user-fetch";
 import { JobModeRow } from "@/components/Jobs/JobModeRow";
 import { AbilitiesRow } from "./AbilitiesRow";
+import {
+  HereCommandsRow,
+  MachineCommandsRow,
+  commandsOffToast,
+} from "./CommandsRow";
 import { fetchOn, switchMachine } from "@/lib/client/machine";
 import {
   HUB_TARGET,
@@ -168,7 +173,11 @@ export function MachinesSection() {
     <div className="flex flex-col pb-4">
       <Heading>Linked</Heading>
       <Card>
-        <ServerRow name={data.serverName ?? null} onChange={refresh} />
+        <ServerRow
+          name={data.serverName ?? null}
+          commandsHere={!!data.commandsHere}
+          onChange={refresh}
+        />
         {linked.map((m) => (
           <LinkedRow
             key={m.id}
@@ -197,9 +206,11 @@ export function MachinesSection() {
 /** "This server": where AgentOS is open; tapping it comes back here */
 function ServerRow({
   name,
+  commandsHere,
   onChange,
 }: {
   name: string | null;
+  commandsHere: boolean;
   onChange: () => void;
 }) {
   const tab = useTabMachineId();
@@ -294,6 +305,11 @@ function ServerRow({
       />
       <ReposFolderRow target={HUB_TARGET} name={name ?? "this server"} />
       <AbilitiesRow target={HUB_TARGET} name={name ?? "this server"} />
+      <HereCommandsRow
+        on={commandsHere}
+        name={name ?? "this server"}
+        onChange={onChange}
+      />
     </>
   );
 }
@@ -388,6 +404,13 @@ function LinkedRow({
       toast.error(refusalText(await res.json().catch(() => ({}))));
       return;
     }
+    // Sessions off takes command runs with it: what it cancelled is said
+    if ("agents" in change && !change.agents) {
+      const done = (await res.json().catch(() => ({}))) as {
+        cancelled?: number;
+      };
+      commandsOffToast(machine.name, done.cancelled ?? 0);
+    }
     onChange();
   };
   const allowAgents = (allowed: boolean) => patch({ agents: allowed });
@@ -448,6 +471,15 @@ function LinkedRow({
         agents={!!machine.agents}
         allowed={!!machine.agentsRaw}
         onChange={allowRaw}
+      />
+      <MachineCommandsRow
+        id={machine.id}
+        name={machine.name}
+        agents={!!machine.agents}
+        allowed={!!machine.commands}
+        online={online}
+        ready={machine.commandsReady ?? null}
+        onChange={onChange}
       />
       {online && machine.agents && machine.sameVersion !== false && (
         <JobModeRow target={machine.id} name={machine.name} />
@@ -1228,7 +1260,9 @@ function ReposFolderRow({ target, name }: { target: string; name: string }) {
     <div className="row items-start gap-3 py-3 pl-[68px]">
       <div className="min-w-0 flex-1">
         <span className="block text-[15px]">Repositories folder</span>
-        <span className="block font-mono text-[13px] break-all">{folder}</span>
+        <span className="nx:font-sans block font-mono text-[13px] break-all">
+          {folder}
+        </span>
         <span className="text-muted-foreground block text-[13px]">
           A session that continues on {name} uses its repository from here, or
           clones it here.

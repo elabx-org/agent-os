@@ -5,6 +5,8 @@
 
 import { startJobs } from "./jobs/hub";
 import { sweepJobs } from "./jobs/runner";
+import { resumeCommands, sweepCommandRuns } from "./commands/machine";
+import { startCommands, sweepCommandsHere } from "./commands/hub";
 import { startSetupFollow } from "./claude-setup/hub";
 import { getDb, queries, type Session } from "./db";
 import {
@@ -87,7 +89,16 @@ export function startTickers(): void {
     // to its end, and what it made is cleared afterwards
     setInterval(() => {
       sweepJobs().catch((error) => console.error("[tickers] jobs:", error));
+      // Command runs its hub's chats started here (lib/commands): folders of
+      // ended ones, and their logs once old. Nothing when none ever ran
+      sweepCommandRuns().catch((error) =>
+        console.error("[tickers] commands:", error)
+      );
     }, 20 * 1000).unref();
+    // Command runs still going carry on under their supervisor
+    resumeCommands().catch((error) =>
+      console.error("[tickers] commands:", error)
+    );
     try {
       recoverTakes();
     } catch (error) {
@@ -114,6 +125,18 @@ export function startTickers(): void {
     startHubSend();
     // Jobs chats here hand to linked machines (lib/jobs/hub.ts)
     startJobs();
+    // Command runs (lib/commands): those cut off by a restart are settled
+    // and those still going followed; no ticker unless one is
+    startCommands().catch((error) =>
+      console.error("[tickers] commands:", error)
+    );
+    // The throwaway folders of ended runs on this server itself, at their
+    // time (nothing when no command ever ran here)
+    setInterval(() => {
+      sweepCommandsHere().catch((error) =>
+        console.error("[tickers] commands:", error)
+      );
+    }, 20 * 1000).unref();
   }
 
   // The end of a turn: Codex/Gemini post snapshots, Claude's turn journal

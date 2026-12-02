@@ -72,6 +72,195 @@
   --nx-bad-bg: rgba(248, 113, 113, 0.13);
 }
 
+/* ---- A command run's log (components/Runs/RunLog.tsx): output the person
+   opened, on the grey code surface in both looks and themes, never terminal
+   black. The few tones a command may use, readable on each ---- */
+.run-log {
+  background: var(--code-bg, var(--nx-b1));
+  border: 1px solid var(--nx-ln);
+  color: hsl(var(--foreground) / 0.9);
+  --log-red: #b42318;
+  --log-green: #18794e;
+  --log-yellow: #8a5a00;
+  --log-blue: #1558b0;
+  --log-magenta: #7c3aed;
+  --log-cyan: #0e6b78;
+}
+.dark .run-log {
+  --log-red: #ff7b72;
+  --log-green: #7ee787;
+  --log-yellow: #e3b341;
+  --log-blue: #79c0ff;
+  --log-magenta: #d2a8ff;
+  --log-cyan: #76e3ea;
+}
+/* The line a summary quoted, found in the log */
+.run-log-hit {
+  outline: 2px solid var(--nx-ac2);
+  outline-offset: 1px;
+  border-radius: 3px;
+  background: var(--nx-b3);
+  transition:
+    outline-color 1.6s ease-in 0.4s,
+    background-color 1.6s ease-in 0.4s;
+}
+.run-log-hit.run-log-hit-fade {
+  outline-color: transparent;
+  background: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Lit for the two seconds, then gone, with no fade */
+  .run-log-hit,
+  .run-log-hit.run-log-hit-fade {
+    transition: none;
+    outline-color: var(--nx-ac2);
+    background: var(--nx-b3);
+  }
+}
+
+/* ---- A run's step graph (components/Runs/StepGraph.tsx): columns left
+   to right in their own sideways scroller, never the page's; hairline
+   connectors between columns; grey nodes, the picked one raised with a
+   ring. Tokens from the fallbacks, so both looks and themes work ---- */
+.run-graph {
+  display: flex;
+  align-items: flex-start;
+  gap: 28px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+/* Columns scrolled out of view fade at that edge, so it shows there are more */
+.run-graph[data-more-left] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 40px);
+  mask-image: linear-gradient(to right, transparent, #000 40px);
+}
+.run-graph[data-more-right] {
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 40px);
+  mask-image: linear-gradient(to left, transparent, #000 40px);
+}
+.run-graph[data-more-left][data-more-right] {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 40px,
+    #000 calc(100% - 40px),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 40px,
+    #000 calc(100% - 40px),
+    transparent
+  );
+}
+.run-col {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 148px;
+  max-width: 248px;
+}
+.run-col-steps {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 290px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Room for the ring and the connectors' ends */
+  padding: 3px 14px;
+  margin: -3px -14px;
+  scrollbar-width: thin;
+}
+.run-node {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 46px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--nx-b2);
+  border: 1px solid var(--nx-ln);
+  text-align: left;
+  line-height: 1.25;
+}
+.run-node:hover {
+  background: var(--nx-b3);
+}
+.run-node[aria-current="step"] {
+  background: var(--nx-b4);
+  border-color: var(--nx-ac2);
+  box-shadow: 0 0 0 2px var(--nx-acbg);
+}
+/* Connectors: a stub either side of each node, joined by a bar where a
+   column holds several side by side */
+.run-col + .run-col .run-node::before,
+.run-col:not(:last-child) .run-node::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 13px;
+  border-top: 1.5px solid var(--nx-ln);
+}
+.run-col + .run-col .run-node::before {
+  left: -14px;
+}
+.run-col:not(:last-child) .run-node::after {
+  right: -14px;
+}
+.run-col-steps[data-multi]::before,
+.run-col-steps[data-multi]::after {
+  content: "";
+  position: absolute;
+  top: 26px;
+  bottom: 26px;
+  border-left: 1.5px solid var(--nx-ln);
+}
+.run-col-steps[data-multi]::before {
+  left: 0;
+}
+.run-col-steps[data-multi]::after {
+  right: 0;
+}
+.run-col:first-child .run-col-steps[data-multi]::before,
+.run-col:last-child .run-col-steps[data-multi]::after {
+  display: none;
+}
+.run-col-empty {
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--nx-ln);
+  color: var(--nx-t3);
+}
+/* The narrow list's rail between steps */
+.run-steps > li + li .run-step-rail::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  height: 14px;
+  border-left: 1.5px solid var(--nx-ln);
+}
+/* A run card in the chat: grey, never a terminal block */
+.run-card {
+  background: var(--nx-b1);
+  border: 1px solid var(--nx-ln);
+  border-radius: 10px;
+}
+
 /* ---- Dark: the kit's greys ---- */
 html[data-look="next"].dark {
   --nx-b0: #1e1e23;

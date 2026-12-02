@@ -845,6 +845,31 @@ const migrations: Migration[] = [
     },
   },
   {
+    id: 50,
+    name: "add_command_runs",
+    up: atomic((db) => {
+      // Command runs (lib/commands): one shell command a machine runs by
+      // itself in a throwaway copy of a chat's code. A kind of machine_jobs
+      // row ('agent': a Claude job, as before; 'command'), riding the same
+      // transport. Only adds: an older AgentOS reads every row as before
+      addColumnIfMissing(db, "machine_jobs", "kind", "TEXT NOT NULL DEFAULT 'agent'");
+      addColumnIfMissing(db, "machine_jobs", "command", "TEXT");
+      // JSON { kind: 'session' | 'project', id, name }: whose code ('sent')
+      addColumnIfMissing(db, "machine_jobs", "code_from", "TEXT");
+      addColumnIfMissing(db, "machine_jobs", "exit_code", "INTEGER");
+      addColumnIfMissing(db, "machine_jobs", "end_reason", "TEXT");
+      addColumnIfMissing(db, "machine_jobs", "limit_ms", "INTEGER");
+      // JSON CommandLogMeta: what is known of its output (lib/commands/types.ts)
+      addColumnIfMissing(db, "machine_jobs", "log_meta", "TEXT");
+      // 1: chats on this server may run commands there without asking.
+      // Off for every machine until the user turns it on
+      addColumnIfMissing(db, "machines", "commands", "INTEGER NOT NULL DEFAULT 0");
+      db.exec(
+        `CREATE INDEX IF NOT EXISTS idx_machine_jobs_kind ON machine_jobs(role, kind, state)`
+      );
+    }),
+  },
+  {
     id: 55,
     name: "add_session_marks",
     up: (db) => {
@@ -892,6 +917,36 @@ const migrations: Migration[] = [
         );
       `);
     },
+  },
+  {
+    id: 60,
+    name: "run_page",
+    up: atomic((db) => {
+      // The run page (Labs' Runs): only adds, so an older AgentOS reads
+      // every row as before.
+      // JSON string[]: the files a command run keeps when it ends (lib/commands/keep.ts)
+      addColumnIfMissing(db, "machine_jobs", "keep", "TEXT");
+      // JSON: what was kept, as the machine that made them says
+      addColumnIfMissing(db, "machine_jobs", "kept", "TEXT");
+      // When its code set off, and when the machine began to set it up (ms)
+      addColumnIfMissing(db, "machine_jobs", "sent_at", "INTEGER");
+      addColumnIfMissing(db, "machine_jobs", "setup_at", "INTEGER");
+      // queue | send | setup | run: where a run ended
+      addColumnIfMissing(db, "machine_jobs", "end_stage", "TEXT");
+      // When its end was told to the user (lib/runs/notify.ts); once per run
+      addColumnIfMissing(db, "machine_jobs", "notified_at", "INTEGER");
+      db.exec(
+        `CREATE INDEX IF NOT EXISTS idx_machine_jobs_kind_machine ON machine_jobs(kind, machine_id, created_at)`
+      );
+    }),
+  },
+  {
+    id: 61,
+    name: "run_end_signal",
+    up: atomic((db) => {
+      // The signal that ended a command run ("SIGKILL"), when one did
+      addColumnIfMissing(db, "machine_jobs", "end_signal", "TEXT");
+    }),
   },
 ];
 

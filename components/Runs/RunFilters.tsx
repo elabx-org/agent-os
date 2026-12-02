@@ -136,8 +136,11 @@ export function RunMenus({
   onChange,
   compact,
   touch,
+  hidden = [],
 }: {
   filter: RunFilter;
+  /** Kinds not offered (commands while no machine allows them) */
+  hidden?: RunSource[];
   /** Every machine the runs name; the menu shows with two or more */
   machines: { id: string; name: string }[];
   onChange: (filter: RunFilter) => void;
@@ -146,7 +149,9 @@ export function RunMenus({
 }) {
   const kinds = [
     { value: ANY, label: "All kinds" },
-    ...RUN_SOURCES.map((s) => ({ value: s, label: SOURCE_PLURAL[s] })),
+    ...RUN_SOURCES.filter(
+      (s) => !hidden.includes(s) || filter.source === s
+    ).map((s) => ({ value: s, label: SOURCE_PLURAL[s] })),
   ];
   const places = [
     { value: ANY, label: "Any machine" },

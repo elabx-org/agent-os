@@ -101,6 +101,40 @@ async function seed() {
     now - 9 * MIN,
     now - 8 * MIN
   );
+  // Command runs: one a chat started here, one the user did
+  const command = db.prepare(
+    `INSERT INTO machine_jobs (id, role, kind, machine_id, origin_session, origin_name, project_id,
+       title, task, command, via, state, exit_code, end_reason, created_at, started_at, ended_at)
+     VALUES (?, 'sent', 'command', 'hub', ?, ?, 'p1', ?, '', ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  command.run(
+    "cmd_00000000000c",
+    "s1",
+    "Chat s1",
+    "Run the tests",
+    "npm test",
+    "chat",
+    "done",
+    0,
+    "exit",
+    now - 12 * MIN,
+    now - 12 * MIN,
+    now - 11 * MIN
+  );
+  command.run(
+    "cmd_00000000000d",
+    null,
+    null,
+    "Lint",
+    "npm run lint",
+    "user",
+    "stopped",
+    null,
+    "cancelled",
+    now - 14 * MIN,
+    now - 14 * MIN,
+    now - 13 * MIN
+  );
   db.prepare(
     `INSERT INTO script_runs (id, project_id, script_id, command, status, exit_code, log_path, started_at, finished_at)
      VALUES ('sr_one', 'p1', 'test', 'npm test', 'passed', 0, '/nowhere.log', ?, ?)`
@@ -192,6 +226,8 @@ test("the user sees every run, newest first, with counts", async () => {
     "workflow:s1:wf_s1",
     "workflow:s2:wf_s2",
     "agent:bg-1",
+    "command:cmd_00000000000c",
+    "command:cmd_00000000000d",
   ]) {
     assert.ok(ids.includes(id), id);
   }
@@ -200,8 +236,13 @@ test("the user sees every run, newest first, with counts", async () => {
     script: "ok",
     workflow: "ok",
     agent: "ok",
+    command: "ok",
   });
-  assert.equal(body.counts.all, 6);
+  // Nowhere has commands on
+  assert.deepEqual((body as Body & { commands?: unknown }).commands, {
+    targetsOn: 0,
+  });
+  assert.equal(body.counts.all, 8);
   assert.equal(body.counts.running, 2);
   assert.equal(body.counts.failed, 1);
   const failed = (await (
@@ -212,7 +253,7 @@ test("the user sees every run, newest first, with counts", async () => {
     ["job:job_00000000000b"]
   );
   // Counts stay over every state, so each segment shows its number
-  assert.equal(failed.counts.all, 6);
+  assert.equal(failed.counts.all, 8);
   const paged = (await (await get(await owner(), "?limit=2")).json()) as Body;
   assert.equal(paged.runs.length, 2);
   assert.ok(paged.next);
@@ -223,12 +264,14 @@ test("a session sees only the runs it started, never scripts or agents", async (
   assert.equal(res.status, 200);
   const body = (await res.json()) as Body;
   assert.deepEqual(body.runs.map((r) => r.id).sort(), [
+    "command:cmd_00000000000c",
     "job:job_00000000000a",
     "workflow:s1:wf_s1",
   ]);
   assert.equal(body.sources.script, "off");
   assert.equal(body.sources.agent, "off");
-  assert.equal(body.counts.all, 2);
+  assert.equal(body.counts.all, 3);
+  assert.equal("commands" in body, false);
   // Its filters narrow, never widen
   for (const query of [
     "?session=s2",

@@ -6,6 +6,7 @@
 
 import type { ScriptRun, ScriptRunStatus } from "../../project-config-types";
 import { clip, DETAIL_MAX, TITLE_MAX } from "../format";
+import { scriptWhere } from "../steps";
 import type { RunState, RunView } from "../types";
 
 const STATE: Record<ScriptRunStatus, RunState> = {
@@ -33,6 +34,12 @@ export function scriptToRun(
     sourceId: row.id,
     title: clip(scriptName?.trim() || row.script_id, TITLE_MAX),
     detail: `${clip(row.command, DETAIL_MAX)}${exit}`,
+    where: scriptWhere({
+      state,
+      exitCode: row.exit_code,
+      // Typed into a terminal: no log of its own (inTerminal)
+      inTerminal: state === "running" && !row.log_path,
+    }),
     state,
     startedAt: row.started_at,
     endedAt,

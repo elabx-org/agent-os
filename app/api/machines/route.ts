@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { matchCode } from "@/lib/link/keys";
-import { CAP_UP, type PinStage } from "@/lib/link/protocol";
+import { CAP_COMMANDS, CAP_UP, type PinStage } from "@/lib/link/protocol";
 import { linkHub, machinesOn, ownSha } from "@/lib/link/server";
-import { listMachines, serverName } from "@/lib/link/store";
+import { commandsOn, listMachines, serverName } from "@/lib/link/store";
+import { getFlag } from "@/lib/flags";
+import { commandsHere } from "@/lib/commands/switch";
 import { copySummary } from "@/lib/backup/views";
 
 export const dynamic = "force-dynamic";
@@ -44,11 +46,15 @@ export async function GET() {
   const sha = ownSha();
   const machines = listMachines();
   const copies = await Promise.all(machines.map((m) => copySummary(m.id)));
+  // Command runs (lib/commands): only with Labs' Runs on
+  const runs = getFlag("runs");
   return NextResponse.json(
     {
       enabled: true,
       // What the user calls this server, null when they gave it no name
       serverName: serverName(),
+      // Chats may run commands on this server itself (the user's switch)
+      ...(runs ? { commandsHere: commandsHere() } : {}),
       machines: machines.map((m, i) => ({
         id: m.id,
         name: m.name,
@@ -75,6 +81,14 @@ export async function GET() {
         // How it holds this server's identity (lib/link/hub-pin.ts): null
         // while offline or when it doesn't check it (an older version)
         ...identityOf(hub.identityOf(m.id), m.identity_seen),
+        // Chats here may run commands there (the user's switch, only with
+        // agents on), and whether its AgentOS can; null while offline
+        ...(runs
+          ? {
+              commands: commandsOn(m),
+              commandsReady: hub.hasCap(m.id, CAP_COMMANDS),
+            }
+          : {}),
         // Copies of its sessions kept here (lib/backup), and the switch
         ...copies[i],
       })),
