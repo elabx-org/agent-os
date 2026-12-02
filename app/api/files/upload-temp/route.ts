@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { saveTempUpload } from "@/lib/private-files";
+import { PrivateDirError, saveTempUpload } from "@/lib/private-files";
 
 export async function POST(request: Request) {
   try {
@@ -38,7 +38,8 @@ export async function POST(request: Request) {
       }
     } else {
       // Save to temp directory (default — for image picker): 0700 folder,
-      // 0600 file, so other users on the machine can't read it
+      // 0600 file, so other users on the machine can't read it; in
+      // AgentOS's own folder when another user holds the temp one
       const filePath = saveTempUpload(
         Buffer.from(base64, "base64"),
         filename,
@@ -54,6 +55,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ path: filePath });
   } catch (error) {
     console.error("Upload error:", error);
+    // Says which folder and why, not a bare failure
+    if (error instanceof PrivateDirError)
+      return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json(
       { error: "Failed to save file" },
       { status: 500 }

@@ -3,6 +3,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { Readable } from "stream";
+import { trustedUploadDirs } from "@/lib/private-files";
 
 const TYPES: Record<string, string> = {
   png: "image/png",
@@ -17,10 +18,13 @@ const TYPES: Record<string, string> = {
 
 const home = () => process.env.HOME || os.homedir();
 
-/** Where pictures may come from: uploads, and the home the file APIs browse */
+/**
+ * Where pictures may come from: the upload folders that are this user's own
+ * (one another user made in /tmp isn't), and the home the file APIs browse
+ */
 function roots(): string[] {
   const out: string[] = [];
-  for (const dir of [path.join(os.tmpdir(), "agent-os-screenshots"), home()]) {
+  for (const dir of [...trustedUploadDirs(), home()]) {
     // As given, and where it really is
     out.push(path.resolve(dir));
     try {

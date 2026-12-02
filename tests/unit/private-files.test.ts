@@ -5,8 +5,14 @@ import os from "node:os";
 import path from "node:path";
 import {
   ensurePrivateDir,
+  fallbackUploadDir,
+  isOwnDir,
+  PrivateDirError,
+  recentUploadImages,
   saveTempUpload,
   tempUploadDir,
+  trustedUploadDirs,
+  uploadDir,
   writePrivateFile,
 } from "../../lib/private-files";
 
@@ -103,3 +109,101 @@ test("a recording's folders are 0700 and its upload 0600", async () => {
     cancel(job);
   }
 });
+
+const me = process.getuid!();
+const someoneElse = me + 1;
+
+/** Runs `fn` with its own temp folder and AgentOS folder */
+async function withFolders<T>(
+  fn: (temp: string, home: string) => T | Promise<T>
+): Promise<T> {
+  const base = fresh();
+  const temp = path.join(base, "tmp");
+  const home = path.join(base, "agent-os");
+  fs.mkdirSync(temp, { recursive: true });
+  const saved = { TMPDIR: process.env.TMPDIR, HOME: process.env.AGENT_OS_HOME };
+  process.env.TMPDIR = temp;
+  process.env.AGENT_OS_HOME = home;
+  try {
+    return await fn(temp, home);
+  } finally {
+    process.env.TMPDIR = saved.TMPDIR;
+    if (saved.HOME === undefined) delete process.env.AGENT_OS_HOME;
+    else process.env.AGENT_OS_HOME = saved.HOME;
+  }
+}
+
+test("isOwnDir: only a real folder of this user's", () => {
+  const dir = fresh();
+  fs.mkdirSync(dir);
+  const link = fresh();
+  fs.symlinkSync(dir, link);
+  assert.equal(isOwnDir(dir), true);
+  assert.equal(isOwnDir(dir, someoneElse), false);
+  assert.equal(isOwnDir(link), false);
+  assert.equal(isOwnDir(fresh()), false);
+});
+
+test("another user's folder is refused, saying so plainly", () => {
+  const dir = fresh();
+  fs.mkdirSync(dir);
+  assert.throws(
+    () => ensurePrivateDir(dir, someoneElse),
+    (error: Error) =>
+      error instanceof PrivateDirError &&
+      /belongs to another user on this machine/.test(error.message)
+  );
+});
+
+test("uploads use the temp folder when it is ours", () =>
+  withFolders(() => {
+    assert.equal(uploadDir(), tempUploadDir());
+    assert.deepEqual(trustedUploadDirs(), [tempUploadDir()]);
+  }));
+
+test("a temp folder taken by a link: uploads go to AgentOS's folder, private", () =>
+  withFolders((temp) => {
+    const planted = path.join(temp, "planted");
+    fs.mkdirSync(planted, { mode: 0o777 });
+    fs.symlinkSync(planted, tempUploadDir());
+    const file = saveTempUpload(Buffer.from("png"), "a.png", "image/png");
+    assert.equal(path.dirname(file), fallbackUploadDir());
+    assert.equal(mode(fallbackUploadDir()), 0o700);
+    assert.equal(mode(file), 0o600);
+    assert.deepEqual(fs.readdirSync(planted), []);
+    assert.deepEqual(trustedUploadDirs(), [fallbackUploadDir()]);
+  }));
+
+test("a temp folder of another user's: uploads go to AgentOS's folder", () =>
+  withFolders(() => {
+    // Made here, but this user is told it is someone else's
+    fs.mkdirSync(tempUploadDir());
+    fs.chmodSync(tempUploadDir(), 0o777);
+    assert.equal(uploadDir(someoneElse), fallbackUploadDir());
+    // Left as it is: not AgentOS's to change
+    assert.equal(mode(tempUploadDir()), 0o777);
+  }));
+
+test("recent pictures skip a folder that isn't ours, and links in ours", () =>
+  withFolders(async (temp) => {
+    const planted = path.join(temp, "planted");
+    fs.mkdirSync(planted);
+    fs.writeFileSync(path.join(planted, "theirs.png"), "x");
+    fs.symlinkSync(planted, tempUploadDir());
+    const mine = saveTempUpload(Buffer.from("png"), "mine.png", "image/png");
+    fs.symlinkSync(
+      path.join(planted, "theirs.png"),
+      path.join(fallbackUploadDir(), "link.png")
+    );
+    const images = await recentUploadImages(12);
+    assert.deepEqual(
+      images.map((i) => i.path),
+      [mine]
+    );
+    // Another user's temp folder: none of its pictures are offered
+    fs.unlinkSync(tempUploadDir());
+    fs.mkdirSync(tempUploadDir());
+    fs.writeFileSync(path.join(tempUploadDir(), "other.png"), "x");
+    const asOther = await recentUploadImages(12, someoneElse);
+    assert.deepEqual(asOther, []);
+  }));
