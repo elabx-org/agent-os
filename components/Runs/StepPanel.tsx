@@ -173,7 +173,7 @@ export function StepPanel({
                 className={cn(
                   "focus-visible:ring-ring rounded-full px-3 font-medium whitespace-nowrap focus-visible:ring-2 focus-visible:outline-none",
                   touch
-                    ? "h-[32px] text-[14px]"
+                    ? "h-[38px] text-[14px]"
                     : "h-[24px] text-[length:var(--nx-fs-sm)]",
                   tab === t.id
                     ? "bg-background nx:bg-nx-b4 text-foreground shadow-sm"
