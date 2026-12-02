@@ -65,8 +65,11 @@ test("Bash: running, ran with exit 0, failed with exit code and reason", () => {
     "Ls: cannot access 'x': No such file or directory."
   );
 
+  // The end says the exit code already: no reason that repeats it
   const onlyCode = toolWords(t, bad("Exit code 1"));
-  assert.equal(onlyCode.reason, "It ended with exit code 1.");
+  assert.equal(onlyCode.end, "exit 1");
+  assert.equal(onlyCode.reason, undefined);
+  assert.equal(failed.text.includes(".."), false);
 
   const bg = toolWords(t, ok("Command running in background with ID: b1"));
   assert.equal(bg.end, "in the background");
@@ -146,7 +149,7 @@ test("Read: names the file, keeps the path for the tooltip", () => {
   );
   assert.equal(sentence(failed), "Couldn't read Foo.swift");
   assert.equal(failed.reason, "File does not exist.");
-  assert.equal(failed.text, "Couldn't read Foo.swift. File does not exist.");
+  assert.equal(failed.text, "Couldn't read Foo.swift. File does not exist");
 });
 
 test("Grep and Glob: patterns as code and match counts", () => {
@@ -299,6 +302,11 @@ test("questions and plans: the person's answer, not a failure", () => {
   const changes = toolWords(p, bad("The user doesn't want to proceed"));
   assert.equal(sentence(changes), "You asked for changes to the plan");
   assert.equal(changes.outcome, "ok");
+  // A real error is a failure, not the person asking for changes
+  const broke = toolWords(p, bad("Error: tool failed to run"));
+  assert.equal(broke.outcome, "failed");
+  assert.equal(sentence(broke), "Sharing the plan failed");
+  assert.equal(broke.reason, "Tool failed to run.");
 });
 
 test("small tools, MCP tools and an unknown tool", () => {
@@ -411,7 +419,7 @@ test("lineCalls and lineWords: grouped card lines", () => {
   assert.equal(calls.get("4")!.length, 2);
 
   const words = lines.map((l) => lineWords(l, calls.get(l.id)));
-  assert.equal(sentence(words[0]), "Couldn't read all 2 files");
+  assert.equal(sentence(words[0]), "Couldn't read Two.ts (1 of 2 files)");
   assert.equal(words[0].reason, "File does not exist.");
   assert.equal(sentence(words[1]), "Searched for foo");
   assert.equal(words[1].end, "2 files");
@@ -436,4 +444,79 @@ test("lineWords without calls still says something", () => {
     new Map([["p", result("p")]])
   );
   assert.equal(sentence(lineWords(plan)), "Updated the plan");
+});
+
+test("a failure whose output mentions stopping is still a failure", () => {
+  const curl = toolWords(
+    { name: "Bash", summary: "curl -sS https://x" },
+    bad("Exit code 56\ncurl: (56) Recv failure: Connection was interrupted")
+  );
+  assert.equal(curl.outcome, "failed");
+  assert.equal(sentence(curl), "curl -sS https://x failed");
+  assert.equal(curl.end, "exit 56");
+  const tests = toolWords(
+    { name: "Bash", summary: "npm test" },
+    bad("Exit code 1\nnot ok 3 - the user denied access is handled")
+  );
+  assert.equal(tests.outcome, "failed");
+  assert.equal(sentence(tests), "Tests failed");
+  const rejectedWord = toolWords(
+    { name: "Bash", summary: "git push" },
+    bad("Exit code 1\n! [rejected] main -> main (fetch first)")
+  );
+  assert.equal(rejectedWord.outcome, "failed");
+});
+
+test("stopped and failed are said once, and the spoken line has no double stops", () => {
+  const stopped = toolWords(
+    { name: "Bash", summary: "rm -rf build" },
+    bad("[Request interrupted by user for tool use]")
+  );
+  assert.equal(stopped.text, "Stopped rm -rf build. You stopped it");
+  const read = toolWords(
+    { name: "Read", summary: "a/Foo.ts" },
+    bad("[Request interrupted by user for tool use]")
+  );
+  assert.equal(read.outcome, "stopped");
+  assert.equal(read.text, "Couldn't read Foo.ts. Stopped. You stopped it");
+  const edit = toolWords(
+    { name: "Edit", summary: "a/Foo.ts" },
+    bad("<tool_use_error>String to replace not found in file.</tool_use_error>")
+  );
+  assert.equal(
+    edit.text,
+    "Couldn't edit Foo.ts. String to replace not found in file"
+  );
+});
+
+test("an edit that failed once then worked reads as edited", () => {
+  const tools = [tool("a", "Edit", "r/Foo.ts"), tool("b", "Edit", "r/Foo.ts")];
+  const results = new Map<string, ResultItem>([
+    [
+      "a",
+      result("a", {
+        isError: true,
+        preview:
+          "<tool_use_error>String to replace not found in file.</tool_use_error>",
+      }),
+    ],
+    ["b", result("b", { added: 1, removed: 1, patch: ["-a", "+b"] })],
+  ]);
+  const lines = toolLines(tools, results);
+  assert.equal(lines.length, 1);
+  const w = lineWords(lines[0], lineCalls(tools, results, lines).get("a"));
+  assert.equal(w.outcome, "ok");
+  assert.equal(sentence(w), "Edited Foo.ts after a failed try");
+  assert.equal(w.end, "+1 −1");
+  assert.equal(w.reason, undefined);
+
+  // The other way round: worked, then the last try failed
+  const back = new Map<string, ResultItem>([
+    ["a", result("a", { added: 1, removed: 0, patch: ["+a"] })],
+    ["b", result("b", { isError: true, preview: "File has been modified." })],
+  ]);
+  const l2 = toolLines(tools, back);
+  const w2 = lineWords(l2[0], lineCalls(tools, back, l2).get("a"));
+  assert.equal(w2.outcome, "failed");
+  assert.equal(w2.reason, "File has been modified.");
 });

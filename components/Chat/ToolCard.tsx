@@ -44,6 +44,7 @@ import {
   lineCalls,
   lineWords,
   RAW_LINES,
+  saysOutcome,
   type Call,
   type ResultWords,
 } from "./result-words";
@@ -488,16 +489,16 @@ function ResultLine({
       </span>
     ) : null;
 
-  const chip =
-    outcome === "failed" ? (
-      <span className="bg-nx-bad-bg text-nx-bad shrink-0 rounded-full px-2 py-px text-xs font-medium">
-        Failed
-      </span>
-    ) : outcome === "stopped" ? (
-      <span className="bg-nx-b3 text-muted-foreground shrink-0 rounded-full px-2 py-px text-xs font-medium">
-        Stopped
-      </span>
-    ) : null;
+  // No chip when the sentence already says it ("`grep` failed", "Stopped …")
+  const chip = saysOutcome(words) ? null : outcome === "failed" ? (
+    <span className="bg-nx-bad-bg text-nx-bad shrink-0 rounded-full px-2 py-px text-xs font-medium">
+      Failed
+    </span>
+  ) : outcome === "stopped" ? (
+    <span className="bg-nx-b3 text-muted-foreground shrink-0 rounded-full px-2 py-px text-xs font-medium">
+      Stopped
+    </span>
+  ) : null;
 
   const body = (
     <>

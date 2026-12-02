@@ -129,32 +129,52 @@ function answers(preview: string): string | undefined {
   return found.length ? found.join(", ") : undefined;
 }
 
-const STOPPED = /interrupted|doesn't want to proceed|was rejected|user denied/i;
+/** Claude Code's own words when the person stops a step: a whole line at
+ *  the start, never a word anywhere in the output */
+const INTERRUPTED = /^\[Request interrupted by user/m;
+/** …and when the person says no to a step */
+const REJECTED = /^The user doesn't want to (?:proceed|take this action)/m;
 
 /** How a call ended, from its result */
 function outcomeOf(result: Call["result"]): Outcome {
   if (!result) return "running";
   if (!result.isError) return "ok";
-  return STOPPED.test(result.preview) ? "stopped" : "failed";
+  return INTERRUPTED.test(result.preview) || REJECTED.test(result.preview)
+    ? "stopped"
+    : "failed";
 }
 
 function stoppedReason(preview: string): string {
-  return /interrupted/i.test(preview)
+  return INTERRUPTED.test(preview)
     ? "You stopped it."
     : "You said no to this step.";
+}
+
+/** Whether the sentence already says how it ended ("failed", "stopped") */
+export function saysOutcome(w: Pick<ResultWords, "parts" | "outcome">) {
+  const sentence = w.parts.map((p) => p.text).join("");
+  if (w.outcome === "stopped") return /\bstopped\b/i.test(sentence);
+  if (w.outcome === "failed") return /\bfailed\b/i.test(sentence);
+  return false;
 }
 
 /** Put the parts, end and reason together as one spoken line */
 function finish(w: Omit<ResultWords, "text">, spokenEnd?: string): ResultWords {
   const sentence = w.parts.map((p) => p.text).join("");
   const end = spokenEnd ?? w.end;
-  const text = [
-    `${sentence}${end ? `, ${end}` : ""}${w.outcome === "stopped" ? ". Stopped" : ""}`,
-    w.reason,
-  ]
+  const said = saysOutcome(w);
+  const how =
+    said || (w.outcome !== "stopped" && w.outcome !== "failed")
+      ? ""
+      : w.outcome === "stopped"
+        ? ". Stopped"
+        : /^Couldn't/.test(sentence)
+          ? ""
+          : ". Failed";
+  const text = [`${sentence}${end ? `, ${end}` : ""}${how}`, w.reason]
     .filter(Boolean)
-    .join(". ")
-    .replace(/\.\./g, ".");
+    .map((t) => t!.replace(/[.\s]+$/, ""))
+    .join(". ");
   return { ...w, text };
 }
 
@@ -324,13 +344,9 @@ export function toolWords(
             : outcome === "failed"
               ? exitEnd(preview)
               : undefined,
+        // The end already says "exit N"; the reason adds only what's new
         reason:
-          outcome === "failed"
-            ? failReason(preview) ||
-              (exitCode(preview) !== null
-                ? `It ended with exit code ${exitCode(preview)}.`
-                : undefined)
-            : reason,
+          outcome === "failed" ? failReason(preview) || undefined : reason,
       });
     }
     case "Read":
@@ -451,8 +467,14 @@ export function toolWords(
         end: chose ? `You chose ${chose}` : undefined,
       });
     }
-    case "ExitPlanMode":
-      // Asking for changes comes back as an error, but nothing failed
+    case "ExitPlanMode": {
+      // Asking for changes comes back as an error, but nothing failed;
+      // any other error is a real failure
+      if (outcome === "failed")
+        return finish({
+          ...base,
+          parts: [plain("Sharing the plan failed")],
+        });
       return finish({
         outcome: outcome === "running" ? "running" : "ok",
         parts: [
@@ -465,6 +487,7 @@ export function toolWords(
           ),
         ],
       });
+    }
     case "Skill":
       return finish({ ...base, parts: [plain(`Used the ${s} skill`)] });
     case "SlashCommand":
@@ -533,6 +556,7 @@ export function lineWords(
 ): ResultWords {
   const first = calls[0];
   const failedCall = calls.find((c) => c.result?.isError);
+  const failedTries = calls.filter((c) => c.result?.isError).length;
   const outcome: Outcome = line.running
     ? "running"
     : line.error
@@ -552,17 +576,25 @@ export function lineWords(
               })
         );
       const n = line.files.length;
+      const failedPath = failedCall?.tool.summary;
       return finish({
         outcome,
-        parts: [
-          plain(
-            outcome === "running"
-              ? `Reading ${n} files`
-              : outcome === "ok"
-                ? `Read ${n} files`
-                : `Couldn't read all ${n} files`
-          ),
-        ],
+        parts:
+          outcome === "running"
+            ? [plain(`Reading ${n} files`)]
+            : outcome === "ok"
+              ? [plain(`Read ${n} files`)]
+              : failedPath && failedTries === 1
+                ? [
+                    plain("Couldn't read "),
+                    file(failedPath),
+                    { text: ` (1 of ${n} files)`, quiet: true },
+                  ]
+                : [
+                    plain(
+                      `Couldn't read ${failedTries || "all"} of ${n} files`
+                    ),
+                  ],
         reason: reasonOf(outcome, failedCall?.result),
       });
     }
@@ -598,18 +630,40 @@ export function lineWords(
           : line.verb === "Wrote"
             ? "Write"
             : "Edit";
-      return toolWords(
+      // Calls on one file join one line: how it ended is the last call's
+      // (a failed try then a good one reads as edited)
+      const last = calls[calls.length - 1]?.result;
+      const ended = calls.length ? !!last && !last.isError : !line.error;
+      const words = toolWords(
         { name, summary: line.file },
         line.running
           ? undefined
-          : line.error
-            ? (failedCall?.result ?? { isError: true, preview: "" })
+          : !ended
+            ? last?.isError
+              ? last
+              : (failedCall?.result ?? { isError: true, preview: "" })
             : {
                 isError: false,
                 preview: "",
                 added: line.counted ? line.added : undefined,
                 removed: line.counted ? line.removed : undefined,
               }
+      );
+      if (!ended || line.running || !failedTries) return words;
+      return finish(
+        {
+          ...words,
+          parts: [
+            ...words.parts,
+            {
+              text: ` after ${failedTries === 1 ? "a failed try" : `${failedTries} failed tries`}`,
+              quiet: true,
+            },
+          ],
+        },
+        line.counted
+          ? editEnd(line.added, line.removed, name === "Write").spoken
+          : undefined
       );
     }
     case "check":
