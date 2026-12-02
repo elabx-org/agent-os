@@ -218,3 +218,48 @@ test("the device list survives a restart (it's in the database)", () => {
     .find((d) => d.label === "Safari on Mac");
   assert.equal(ended, undefined);
 });
+
+test("an ended old cookie stays ended when its text is altered", () => {
+  const legacy = cookieFor({ sub: "me", name: "Altered", exp: exp() });
+  const did = auth.currentSession(req(legacy))!.did!;
+  devices.endDevices("me", (r) => r.id === did);
+  const before = devices.listDevices("me", null)!.length;
+  const [body, mac] = legacy.split(".");
+  // The same signature written differently: the last character's spare
+  // bits, padding, extra parts and stray characters
+  const alphabet =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const last = alphabet.indexOf(mac.at(-1)!);
+  const spare = alphabet[(last & ~3) | ((last + 1) & 3)];
+  const variants = [
+    `${legacy}.x`,
+    `${legacy}=`,
+    `${legacy}..`,
+    `${legacy}!`,
+    `${body}.${mac.slice(0, -1)}${spare}`,
+  ];
+  for (const variant of variants) {
+    assert.equal(auth.currentSession(req(variant)), null, variant);
+    assert.equal(auth.isAllowed(req(variant), "/api/sessions"), false);
+    assert.equal(auth.sessionCookieUpdate(req(variant)), null);
+  }
+  // None of them made a new device
+  assert.equal(devices.listDevices("me", null)!.length, before);
+});
+
+test("an old cookie first seen on a socket upgrade: signing out closes it", () => {
+  const legacy = cookieFor({ sub: "me", name: "Socket", exp: exp() });
+  let destroyed = false;
+  const socket = {
+    destroy() {
+      destroyed = true;
+    },
+    once() {},
+  } as unknown as import("node:stream").Duplex;
+  // No page load first: the terminal socket is the cookie's first use
+  auth.watchDeviceSocket(req(legacy), socket);
+  assert.equal(auth.isAllowed(req(legacy), "/ws/terminal"), true);
+  const did = auth.currentSession(req(legacy))!.did!;
+  devices.endDevices("me", (r) => r.id === did);
+  assert.equal(destroyed, true);
+});

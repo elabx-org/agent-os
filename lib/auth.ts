@@ -131,10 +131,16 @@ function verify<T extends { exp: number }>(
   secret: string
 ): T | null {
   if (!token) return null;
-  const [body, mac] = token.split(".");
+  // Exactly as sign() wrote it: base64url decoding forgives padding, stray
+  // characters and spare bits, so one signature has many spellings
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [body, mac] = parts;
   if (!body || !mac) return null;
-  const expected = createHmac("sha256", secret).update(body).digest();
-  const given = Buffer.from(mac, "base64url");
+  const expected = Buffer.from(
+    createHmac("sha256", secret).update(body).digest("base64url")
+  );
+  const given = Buffer.from(mac);
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
     return null;
   }
@@ -148,6 +154,12 @@ function verify<T extends { exp: number }>(
 
 const sha256 = (value: string) =>
   createHash("sha256").update(value).digest("base64url");
+
+/**
+ * An old cookie's key in auth_devices: its signed body, which the
+ * signature pins, never the cookie's raw text
+ */
+const legacyKey = (token: string) => sha256(token.split(".")[0]);
 
 // --- Cookies ---
 
@@ -208,7 +220,7 @@ function adoptLegacy(
   token: string,
   session: Session
 ): string | null | undefined {
-  const hash = sha256(token);
+  const hash = legacyKey(token);
   const found = legacyDevice(hash);
   if (found.kind === "device") return found.id;
   if (found.kind === "unreadable") return null;
@@ -232,7 +244,7 @@ function resolveSession(req: IncomingMessage, adopt: boolean): Session | null {
   let did: string | null | undefined = session.did;
   if (!did) {
     if (!adopt) {
-      const found = legacyDevice(sha256(token));
+      const found = legacyDevice(legacyKey(token));
       if (found.kind === "unknown") return session;
       did = found.kind === "device" ? found.id : null;
     } else {
@@ -266,10 +278,11 @@ export function sessionCookieUpdate(req: IncomingMessage): string | null {
 
 /**
  * server.ts, on every socket upgrade: a signed-in device's socket is kept,
- * so signing that device out closes it
+ * so signing that device out closes it. An old cookie seen first here is
+ * adopted now, as the gate would, so its socket has a device to close with
  */
 export function watchDeviceSocket(req: IncomingMessage, socket: Duplex): void {
-  const did = resolveSession(req, false)?.did;
+  const did = resolveSession(req, true)?.did;
   if (did) trackDeviceSocket(did, socket);
 }
 
