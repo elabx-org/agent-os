@@ -88,7 +88,11 @@ export function AllSessionsPage({ view, onOpenSession }: PageProps<"all">) {
   const marks = marksOn
     ? (tile: Tile) => {
         const m = tileMark(tile);
-        return { unread: !!m?.unread, snoozed: m?.snooze === "snoozed" };
+        return {
+          unread: !!m?.unread,
+          snoozed: m?.snooze === "snoozed",
+          passed: m?.snooze === "passed",
+        };
       }
     : undefined;
   const counts = tileCounts(tiles, marks);
@@ -298,9 +302,25 @@ function SessionTile({
       >
         <StateDot state={DOT[state]} />
         <span className="sr-only">{WORD[state]}:</span>
-        <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate text-[15px]",
+            // With the marks, only an unread tile's name is strong
+            mark && !mark.unread ? "font-medium" : "font-semibold"
+          )}
+        >
           <MarkedTitle title={title} mark={mark} />
         </span>
+        {mark?.unread && (
+          // The word as well as the dot: never by colour alone
+          <span
+            aria-hidden
+            data-nx="unread-word"
+            className="flex-none text-[12px] font-medium text-[var(--nx-ac2)]"
+          >
+            Unread
+          </span>
+        )}
         {machine && (
           <span className="text-muted-foreground flex-none text-[12px]">
             {machine}

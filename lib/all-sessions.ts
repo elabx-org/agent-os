@@ -9,8 +9,16 @@ import { isEnded } from "./settle-types";
 export type TileState = "needs" | "working" | "idle";
 export type TileFilter = "all" | "needs" | "working" | "unread" | "snoozed";
 
-/** The owner's marks on a tile (the new look), for the Unread and Snoozed filters */
-export type TileMarks = (tile: Tile) => { unread: boolean; snoozed: boolean };
+/**
+ * The owner's marks on a tile (the new look), for the Unread and Snoozed
+ * filters. passed: snoozed, but a permission request passed over it (it
+ * counts as needing you, and is still listed with the snoozed)
+ */
+export type TileMarks = (tile: Tile) => {
+  unread: boolean;
+  snoozed: boolean;
+  passed?: boolean;
+};
 
 export interface TileSource {
   /** Another machine's tag; null for the one this tab is on */
@@ -96,7 +104,10 @@ export function allTiles(sources: readonly TileSource[]): Tile[] {
 function filterHit(tile: Tile, filter: TileFilter, marks?: TileMarks) {
   if (filter === "all") return true;
   if (filter === "unread") return !!marks?.(tile).unread;
-  if (filter === "snoozed") return !!marks?.(tile).snoozed;
+  if (filter === "snoozed") {
+    const m = marks?.(tile);
+    return !!(m?.snoozed || m?.passed);
+  }
   // A snoozed session doesn't need you (the new look)
   if (filter === "needs" && marks?.(tile).snoozed) return false;
   return tile.state === filter;
@@ -128,7 +139,7 @@ export function tileCounts(tiles: readonly Tile[], marks?: TileMarks) {
   for (const tile of tiles) {
     const m = marks?.(tile);
     if (m?.unread) unread++;
-    if (m?.snoozed) snoozed++;
+    if (m?.snoozed || m?.passed) snoozed++;
     if (tile.state === "needs" && !m?.snoozed) needs++;
     else if (tile.state === "working") working++;
     machines.add(tile.tag?.target ?? "");

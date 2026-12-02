@@ -129,6 +129,25 @@ test("tiles: the owner's marks give Unread and Snoozed; a snoozed one doesn't ne
   assert.equal(counts.all, 6);
 });
 
+test("tiles: a snooze a permission request passed over needs you and stays with the snoozed", () => {
+  const tiles = allTiles([here, mac]);
+  const needs = filterTiles(tiles, "needs", null);
+  const passedKey = needs[0].key;
+  const marks = (t: { key: string }) => ({
+    unread: false,
+    snoozed: false,
+    passed: t.key === passedKey,
+  });
+  assert.deepEqual(
+    filterTiles(tiles, "snoozed", null, marks).map((t) => t.key),
+    [passedKey]
+  );
+  assert.equal(filterTiles(tiles, "needs", null, marks).length, needs.length);
+  const counts = tileCounts(tiles, marks);
+  assert.equal(counts.snoozed, 1);
+  assert.equal(counts.needs, needs.length);
+});
+
 test("tiles: the last lines, without Claude's frame", () => {
   assert.deepEqual(
     tileLines({
