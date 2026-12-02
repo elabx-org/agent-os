@@ -7,6 +7,8 @@ import { fetchOn } from "@/lib/client/machine";
 import { refusalText, reprove } from "@/lib/client/user-fetch";
 import { HUB_TARGET } from "@/lib/machine-marker";
 import { isLive, runQueryString } from "@/lib/runs/format";
+import type { RunNotify } from "@/lib/runs/notify";
+import type { RunPageData } from "@/lib/runs/page";
 import type { RunAction, RunQuery, RunsResponse } from "@/lib/runs/types";
 import { placesStore } from "@/stores/places";
 import { jobKeys } from "./jobs";
@@ -15,6 +17,8 @@ export const runKeys = {
   all: ["runs"] as const,
   list: (query: Partial<RunQuery>) => [...runKeys.all, "list", query] as const,
   counts: () => [...runKeys.all, "counts"] as const,
+  page: (id: string) => [...runKeys.all, "page", id] as const,
+  notify: () => ["runNotify"] as const,
 };
 
 /** Why the list couldn't be read: the page says each its own way */
@@ -180,4 +184,105 @@ export function useRunsPlaceCount(): string | null {
   if (counts.running > 0) return `${counts.running} running`;
   if (counts.waiting > 0) return `${counts.waiting} waiting`;
   return null;
+}
+
+/** A hub call as the user: a fresh proof once on a refusal */
+async function asUser(path: string, init?: RequestInit): Promise<Response> {
+  let res = await fetchOn(HUB_TARGET, path, init);
+  if (res.status === 403) {
+    await reprove();
+    res = await fetchOn(HUB_TARGET, path, init);
+  }
+  return res;
+}
+
+/** Why a run's page couldn't be read: 404 no such run (or Runs off), 400 not a run */
+export class RunPageError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+  }
+}
+
+async function readRunPage(id: string): Promise<RunPageData> {
+  const res = await asUser(`/api/runs/${encodeURIComponent(id)}`);
+  const body = (await res.json().catch(() => ({}))) as RunPageData & {
+    error?: string;
+    reason?: string;
+  };
+  if (!res.ok) throw new RunPageError(refusalText(body), res.status);
+  return body;
+}
+
+/**
+ * One run in full for its page (GET /api/runs/[id] on the hub): every 3s
+ * while it runs, every 5s while its kept files are being set aside, else
+ * once. Never in the background; nothing with Runs off. `poll: false`
+ * reads it once (a chat's run card wants only its usual time)
+ */
+export function useRunPage(
+  runId: string | null,
+  { on = true, poll = true }: { on?: boolean; poll?: boolean } = {}
+) {
+  const { runs } = useSnapshot(placesStore);
+  const enabled = runs && on && !!runId;
+  return useQuery({
+    queryKey: runKeys.page(runId ?? ""),
+    queryFn: () => readRunPage(runId!),
+    enabled,
+    staleTime: 1500,
+    retry: (count, error) =>
+      !(error instanceof RunPageError && error.status < 500) && count < 2,
+    refetchInterval: (q) => {
+      const data = q.state.data;
+      if (!enabled || !poll || !data) return false;
+      if (isLive(data.run.state)) return 3000;
+      if (data.kept?.state === "pending") return 5000;
+      return false;
+    },
+    refetchIntervalInBackground: false,
+    placeholderData: (previous, prev) =>
+      prev?.queryKey[2] === runId ? previous : undefined,
+  });
+}
+
+export type RunNotifySettings = RunNotify & { longMinutes: number };
+
+/** The two switches for runs' notifications (Settings, Notifications) */
+export function useRunNotify(on = true) {
+  const { runs } = useSnapshot(placesStore);
+  return useQuery({
+    queryKey: runKeys.notify(),
+    queryFn: async (): Promise<RunNotifySettings> => {
+      const res = await asUser("/api/runs/notify");
+      const body = (await res.json().catch(() => ({}))) as RunNotifySettings & {
+        error?: string;
+        reason?: string;
+      };
+      if (!res.ok) throw new RunPageError(refusalText(body), res.status);
+      return body;
+    },
+    enabled: runs && on,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+/** Saves one or both switches; the saved settings, or throws with why not */
+export async function setRunNotify(
+  patch: Partial<RunNotify>
+): Promise<RunNotifySettings> {
+  const res = await asUser("/api/runs/notify", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  const body = (await res.json().catch(() => ({}))) as RunNotifySettings & {
+    error?: string;
+    reason?: string;
+  };
+  if (!res.ok) throw new RunPageError(refusalText(body), res.status);
+  return body;
 }

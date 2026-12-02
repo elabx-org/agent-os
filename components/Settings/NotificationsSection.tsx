@@ -20,6 +20,7 @@ import {
   type NotificationSettings,
 } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
+import { RunNotifySettings } from "@/components/Runs/RunNotifySettings";
 import { SettingGroup, SettingRow } from "./SettingGroup";
 
 export interface NotificationsSectionProps {
@@ -182,6 +183,7 @@ export function NotificationsSection({
           notify.
         </p>
       </div>
+      <RunNotifySettings />
     </>
   );
 }

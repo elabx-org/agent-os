@@ -40,7 +40,7 @@ export function startHere(row: JobRow): boolean {
   const began = updateJob(
     row.id,
     "sent",
-    { state: "sending", step: "Getting the code ready" },
+    { state: "sending", step: "Getting the code ready", sent_at: Date.now() },
     ["queued"]
   );
   if (!began) return true;

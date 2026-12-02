@@ -12,6 +12,7 @@ import { useSnapshot } from "valtio";
 import { fetchOn } from "@/lib/client/machine";
 import { refusalText, reprove } from "@/lib/client/user-fetch";
 import { HUB_TARGET } from "@/lib/machine-marker";
+import type { KeptView } from "@/lib/commands/keep";
 import type { CommandRun } from "@/lib/commands/types";
 import { placesStore } from "@/stores/places";
 import { markRunsFresh } from "./runs";
@@ -139,6 +140,8 @@ export async function startCommand(input: {
   title?: string;
   limitMinutes?: number;
   code: { session: string } | { project: string };
+  /** Up to 5 paths inside the code to keep when it ends */
+  keep?: string[];
 }): Promise<CommandRun> {
   const { command } = await json<{ command: CommandRun }>(
     "/api/commands",
@@ -211,3 +214,41 @@ export const setMachineCommands = (id: string, commands: boolean) =>
     `/api/machines/${encodeURIComponent(id)}`,
     send("PATCH", { commands })
   );
+
+/**
+ * Downloads a run's kept file n: a ticket first (with the user's proof, so
+ * a refusal is said in words, e.g. its machine is offline), then the
+ * browser fetches the file itself as a download. Throws CommandError
+ */
+export async function keptDownload(
+  id: string,
+  n: number
+): Promise<{ name: string; size: number }> {
+  const t = await json<{ url: string; name: string; size: number }>(
+    `/api/commands/${encodeURIComponent(id)}/kept/${n}`,
+    { method: "POST" }
+  );
+  // Only ever our own download route
+  if (!/^\/api\/commands\/cmd_[0-9a-f]{12}\/kept\/[0-4]\?/.test(t.url)) {
+    throw new CommandError("Something went wrong", 500);
+  }
+  const a = document.createElement("a");
+  a.href = t.url;
+  a.download = t.name;
+  a.rel = "noopener";
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  return { name: t.name, size: t.size };
+}
+
+/** Removes a run's kept files from the machine that kept them, now */
+export async function removeKept(id: string): Promise<KeptView> {
+  const { kept } = await json<{ kept: KeptView }>(
+    `/api/commands/${encodeURIComponent(id)}/kept`,
+    { method: "DELETE" }
+  );
+  markRunsFresh();
+  return kept;
+}

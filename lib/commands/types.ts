@@ -7,6 +7,7 @@
  */
 
 import type { JobCode, JobReport, JobState } from "../jobs/types";
+import type { KeptReport, KeptView } from "./keep";
 
 /** A command run's id; disjoint from a job's (job_…), which an older machine expects */
 export const CMD_ID = /^cmd_[0-9a-f]{12}$/;
@@ -59,8 +60,17 @@ export const END_REASONS = [
   "signal",
   "lost",
   "error",
+  // The hub's own word: Labs' Runs was turned off. Its machine is told
+  // switch_off (the word every build knows)
+  "runs_off",
 ] as const;
 export type EndReason = (typeof END_REASONS)[number];
+
+/** The reason a machine is told when a run is stopped from the hub */
+export const stopWord = (
+  reason: string | null | undefined
+): "cancelled" | "switch_off" =>
+  reason === "switch_off" || reason === "runs_off" ? "switch_off" : "cancelled";
 
 export const isEndReason = (value: unknown): value is EndReason =>
   END_REASONS.includes(value as EndReason);
@@ -117,6 +127,17 @@ export interface CommandRun {
   ahead: number;
   /** Its machine can't be reached right now */
   offline: boolean;
+  /** When its code set off, and when its machine began to set it up; null: not stored */
+  sentAt: number | null;
+  setupAt: number | null;
+  /** queue | send | setup | run: where it ended; null while going or on an older row */
+  endStage: "queue" | "send" | "setup" | "run" | null;
+  /** The signal that ended it ("SIGKILL"); null when not one or not stored */
+  signal: string | null;
+  /** What it was asked to keep when it ends */
+  keep: string[];
+  /** What it kept: names, sizes and why not (never contents) */
+  kept: KeptView;
   log: {
     size: number;
     final: boolean;
@@ -141,6 +162,13 @@ export interface CommandReport extends JobReport {
   log: { size: number; dropped: number; cutAt: number | null; final: boolean };
   /** The newest output while the middle is being cut; null otherwise */
   tail: string | null;
+  /** The signal that ended it, when its end reason is signal (this build on) */
+  signal?: string | null;
+  /**
+   * What it kept (a machine on this build always says; an older one never
+   * does). Checked against what was asked by the hub (lib/commands/keep.ts)
+   */
+  kept?: unknown;
 }
 
 export const COMMAND_REFUSALS = {
@@ -304,7 +332,15 @@ export function cleanCommandReport(value: unknown): CommandReport | null {
     endReason: isEndReason(v.endReason) ? v.endReason : null,
     log: { size, dropped, cutAt, final: log.final === true },
     tail,
+    signal: signalName(v.signal),
+    // Checked against what was asked where that is known (lib/commands/hub.ts)
+    ...(v.kept !== undefined ? { kept: v.kept } : {}),
   };
+}
+
+/** A signal's name as the wrapper records it ("SIGKILL"), or null */
+export function signalName(v: unknown): string | null {
+  return typeof v === "string" && /^SIG[A-Z0-9]{1,10}$/.test(v) ? v : null;
 }
 
 /** "2m 14s", "48s", "1h 3m" */
@@ -387,6 +423,8 @@ export function commandResultText(
       if (run.endReason === "switch_off") {
         return `Cancelled when commands were turned off for ${on}`;
       }
+      if (run.endReason === "runs_off")
+        return "Cancelled when Runs was turned off";
       return run.startedAt
         ? `Cancelled after ${ran}`
         : "Cancelled before it started";
@@ -415,7 +453,12 @@ export function endState(
   reason: EndReason,
   exitCode: number | null
 ): "done" | "failed" | "stopped" {
-  if (reason === "cancelled" || reason === "switch_off") return "stopped";
+  if (
+    reason === "cancelled" ||
+    reason === "switch_off" ||
+    reason === "runs_off"
+  )
+    return "stopped";
   return reason === "exit" && exitCode === 0 ? "done" : "failed";
 }
 

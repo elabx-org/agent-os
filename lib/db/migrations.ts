@@ -869,6 +869,36 @@ const migrations: Migration[] = [
       );
     }),
   },
+  {
+    id: 60,
+    name: "run_page",
+    up: atomic((db) => {
+      // The run page (Labs' Runs): only adds, so an older AgentOS reads
+      // every row as before.
+      // JSON string[]: the files a command run keeps when it ends (lib/commands/keep.ts)
+      addColumnIfMissing(db, "machine_jobs", "keep", "TEXT");
+      // JSON: what was kept, as the machine that made them says
+      addColumnIfMissing(db, "machine_jobs", "kept", "TEXT");
+      // When its code set off, and when the machine began to set it up (ms)
+      addColumnIfMissing(db, "machine_jobs", "sent_at", "INTEGER");
+      addColumnIfMissing(db, "machine_jobs", "setup_at", "INTEGER");
+      // queue | send | setup | run: where a run ended
+      addColumnIfMissing(db, "machine_jobs", "end_stage", "TEXT");
+      // When its end was told to the user (lib/runs/notify.ts); once per run
+      addColumnIfMissing(db, "machine_jobs", "notified_at", "INTEGER");
+      db.exec(
+        `CREATE INDEX IF NOT EXISTS idx_machine_jobs_kind_machine ON machine_jobs(kind, machine_id, created_at)`
+      );
+    }),
+  },
+  {
+    id: 61,
+    name: "run_end_signal",
+    up: atomic((db) => {
+      // The signal that ended a command run ("SIGKILL"), when one did
+      addColumnIfMissing(db, "machine_jobs", "end_signal", "TEXT");
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

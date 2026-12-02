@@ -445,3 +445,51 @@ test("commands never count as jobs", async () => {
     store.recentJobs("run", { limit: 200, kind: "command" }).length > 0
   );
 });
+
+test("a run with files to keep: set aside after it ends, said in its report, removed by the hub", async () => {
+  allow(true, true);
+  assert.equal(
+    m.cleanCommandPrepare(
+      body("true", {
+        run: { command: "true", limitMs: 60_000, keep: ["../x"] },
+      })
+    ),
+    null
+  );
+  const id = await prepared("mkdir -p out && printf hi > out/a.txt", {
+    run: {
+      command: "mkdir -p out && printf hi > out/a.txt",
+      limitMs: 60_000,
+      keep: ["out/a.txt", "out/none.txt"],
+    },
+  });
+  // Before it runs: nothing said yet
+  assert.equal(
+    ((await reportOf(id)) as { kept?: { state: string } }).kept?.state,
+    "pending"
+  );
+  m.startCommand(id);
+  const report = (await until(
+    () => reportOf(id),
+    (r) => (r as { kept?: { state: string } } | null)?.kept?.state === "done"
+  )) as unknown as {
+    kept: { items: { path: string; size?: number; why?: string }[] };
+  };
+  assert.equal(report.kept.items[0].size, 2);
+  assert.equal(report.kept.items[1].why, "missing");
+  // Its run folder isn't swept while its files are being kept, and is after
+  const { keptDir } = await import("../../lib/commands/kept-store");
+  assert.ok(fs.existsSync(keptDir(id)));
+  assert.equal(await m.removeKeptHere(id), true);
+  assert.ok(!fs.existsSync(keptDir(id)));
+  assert.equal(
+    ((await reportOf(id)) as { kept?: { state: string } }).kept?.state,
+    "removed"
+  );
+  // A run with nothing to keep says none
+  const plain = await prepared("true");
+  assert.equal(
+    ((await reportOf(plain)) as { kept?: { state: string } }).kept?.state,
+    "none"
+  );
+});

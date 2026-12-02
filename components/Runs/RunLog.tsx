@@ -3,6 +3,7 @@
 import {
   memo,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -16,6 +17,7 @@ import { useCommandLive } from "@/data/commands";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
 import {
   clipLine,
+  lineText,
   parseLog,
   type LogLine,
   type Tone,
@@ -48,11 +50,14 @@ const Line = memo(function Line({
   open,
   lineKey,
   onOpen,
+  index,
 }: {
   line: LogLine;
   open: boolean;
   lineKey: string;
   onOpen: (key: string) => void;
+  /** Its place in the drawn window, for a jump to it */
+  index?: number;
 }) {
   if (line.kind === "cut")
     return (
@@ -69,7 +74,7 @@ const Line = memo(function Line({
     ? { spans: line.spans, more: 0 }
     : clipLine(line, LINE_SHOW);
   return (
-    <div className="min-h-[1.45em]">
+    <div className="min-h-[1.45em]" data-line={index}>
       {spans.map((s, i) => (
         <span
           key={i}
@@ -134,6 +139,8 @@ export function RunLog({
   gone,
   touch,
   short,
+  startOpen,
+  jump,
 }: {
   /** The cmd_ id */
   id: string;
@@ -152,10 +159,17 @@ export function RunLog({
   touch: boolean;
   /** A short screen (the closed Duo): a shorter block */
   short: boolean;
+  /** Open at first even when nothing more can come (the run page's Log tab) */
+  startOpen?: boolean;
+  /**
+   * A line a summary quoted, to show: its text and its place from the end
+   * (0: the last line); a new nonce asks again
+   */
+  jump?: { text: string; fromEnd: number; nonce: number } | null;
 }) {
   // Open while output can come, until the person says otherwise
   const [chosen, setChosen] = useState<boolean | null>(null);
-  const open = chosen ?? live;
+  const open = chosen ?? (live || !!startOpen);
   const [paused, setPaused] = useState(false);
   const log = useCommandLog(id, {
     open: open && !gone,
@@ -226,6 +240,53 @@ export function RunLog({
     if (ok) toast.success(`Copied the last ${COPY_LINES} lines`);
     else toast.error("Couldn't copy. Select the text instead.");
   };
+
+  // A quoted line, once the end of the log is drawn: found by its place
+  // from the end, else by its text, then shown and lit for a moment
+  const jumped = useRef<number | null>(null);
+  useEffect(() => {
+    if (!jump || jumped.current === jump.nonce) return;
+    if (!open) {
+      setChosen(true);
+      return;
+    }
+    if (!view || win.below > 0 || (live && !log.done)) return;
+    jumped.current = jump.nonce;
+    const same = (line: LogLine) => {
+      const t = lineText(line);
+      return (
+        t === jump.text ||
+        (jump.text.endsWith("…") && t.startsWith(jump.text.slice(0, -1)))
+      );
+    };
+    const lines = win.lines;
+    let at = lines.length - 1 - jump.fromEnd;
+    if (!(at >= 0 && lines[at] && same(lines[at]))) {
+      at = -1;
+      for (let i = lines.length - 1; i >= 0; i--)
+        if (same(lines[i])) {
+          at = i;
+          break;
+        }
+    }
+    const el =
+      at >= 0
+        ? box.current?.querySelector<HTMLElement>(`[data-line="${at}"]`)
+        : null;
+    if (!el) {
+      toast("That line is no longer in the part of the log shown.");
+      return;
+    }
+    el.scrollIntoView({ block: "center" });
+    box.current?.focus({ preventScroll: true });
+    // Lit, then faded over two seconds (at once with reduced motion)
+    el.classList.add("run-log-hit");
+    window.setTimeout(() => el.classList.add("run-log-hit-fade"), 50);
+    window.setTimeout(
+      () => el.classList.remove("run-log-hit", "run-log-hit-fade"),
+      2100
+    );
+  }, [jump, open, view, win, live, log.done]);
 
   const latestLines = useMemo(() => {
     const text = latest.data?.live;
@@ -308,6 +369,7 @@ export function RunLog({
                   open={opened.has(key)}
                   lineKey={key}
                   onOpen={openLine}
+                  index={i}
                 />
               );
             })

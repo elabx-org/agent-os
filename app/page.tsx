@@ -44,6 +44,7 @@ import { useNativeBridge } from "@/hooks/useNativeBridge";
 import { useMacHost } from "@/hooks/useMacHost";
 import { useSessionPreviewPort } from "@/hooks/useSessionPreviewPort";
 import { useSessionLinks } from "@/hooks/useSessionLinks";
+import { useRunLink } from "@/hooks/useRunLink";
 import { useOtherMachinesNow } from "@/components/Machines/useOtherMachinesNow";
 import { othersNeedCount } from "@/lib/machine-now";
 import { usePresence } from "@/hooks/usePresence";
@@ -779,6 +780,7 @@ function HomeContent() {
     attachToSession(session);
     if (isMobile) setSidebarOpen(false);
   });
+  useRunLink();
   usePresence(focusedActiveTab?.sessionId ?? undefined);
 
   // Open beside the session on the web, unless Focus is on. On narrow

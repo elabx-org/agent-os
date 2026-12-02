@@ -24,9 +24,17 @@ import {
   type Kept,
   type PrepareBody,
 } from "../jobs/runner";
-import { insertJob, jobRow, jobsIn, type JobRow } from "../jobs/store";
+import {
+  insertJob,
+  jobRow,
+  jobsIn,
+  updateJob,
+  type JobRow,
+} from "../jobs/store";
 import { isOver } from "../jobs/types";
 import { readState, readTailSnapshot, runPaths, runsRoot } from "./exec";
+import { cleanKeepList, parseKept, type KeptReport } from "./keep";
+import { removeKept } from "./kept-store";
 import {
   ensureSupervisor,
   logMetaOf,
@@ -57,7 +65,8 @@ export interface CommandPrepareBody extends Pick<
 > {
   kind: "command";
   title: string;
-  run: { command: string; limitMs: number };
+  /** keep: what to set aside when it ends (lib/commands/keep.ts); [] for none */
+  run: { command: string; limitMs: number; keep: string[] };
 }
 
 /** The hub's prepare body for a command run, field by field; null when wrong */
@@ -68,12 +77,19 @@ export function cleanCommandPrepare(value: unknown): CommandPrepareBody | null {
   if (!command.ok) return null;
   const code = cleanCode(v);
   if (!code) return null;
+  // Checked here again: the hub's word on what to keep is a path inside the code
+  const keep = cleanKeepList(v.run?.keep);
+  if (!keep.ok) return null;
   return {
     kind: "command",
     title: cleanTitle(v.title) || defaultTitle(command.text),
     origin: cleanOrigin(v.origin),
     ...code,
-    run: { command: command.text, limitMs: clampLimitMs(v.run?.limitMs) },
+    run: {
+      command: command.text,
+      limitMs: clampLimitMs(v.run?.limitMs),
+      keep: keep.paths,
+    },
   };
 }
 
@@ -123,6 +139,7 @@ export async function prepareCommand(
     task: "",
     command: body.run.command,
     limit_ms: body.run.limitMs,
+    keep: body.run.keep.length ? JSON.stringify(body.run.keep) : null,
     state: "sending",
     step: "Receiving the code",
     repo,
@@ -179,6 +196,21 @@ export async function commandReport(id: string): Promise<CommandReport | null> {
     },
     // The newest output, while what comes after the head is held back
     tail: !final && st && !st.final ? readTailSnapshot(id, TAIL_BYTES) : null,
+    signal: row.end_signal ?? null,
+    // Always said by this build, so the hub can tell an older machine
+    kept: keptReport(row),
+  };
+}
+
+/** What it kept, as the hub reads it (lib/commands/keep.ts cleanKeptReport) */
+function keptReport(row: JobRow): KeptReport {
+  if (!row.keep) return { state: "none", items: [], expiresAt: null };
+  const kept = parseKept(row.kept);
+  if (!kept) return { state: "pending", items: [], expiresAt: null };
+  return {
+    state: kept.state === "unsupported" ? "failed" : kept.state,
+    items: kept.items,
+    expiresAt: kept.expiresAt,
   };
 }
 
@@ -237,6 +269,26 @@ export async function stopCommand(
   const row = jobRow(id, "run");
   if (!row || row.kind !== "command") return false;
   await stopRun(row, reason);
+  return true;
+}
+
+/**
+ * The hub's user removed a run's kept files: they go now, and the run's row
+ * (when it is still here) says so
+ */
+export async function removeKeptHere(id: string): Promise<boolean> {
+  if (!(await removeKept(id))) return false;
+  const row = jobRow(id, "run");
+  if (row && row.kind === "command" && row.keep) {
+    const kept = parseKept(row.kept);
+    updateJob(id, "run", {
+      kept: JSON.stringify({
+        state: "removed",
+        items: kept?.items ?? [],
+        expiresAt: kept?.expiresAt ?? null,
+      }),
+    });
+  }
   return true;
 }
 

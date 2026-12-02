@@ -1,14 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { confirmAction } from "@/components/ui/confirm";
 import type { PageProps } from "@/components/WorkspacePage/pages";
 import { useTabMachineId } from "@/data/machines";
 import { runCommandAgain } from "@/data/commands";
-import { runKeys, useRunAction, useRuns } from "@/data/runs";
+import { RunPageError, runKeys, useRunAction, useRunPage } from "@/data/runs";
 import { useViewport } from "@/hooks/useViewport";
 import { switchMachine } from "@/lib/client/machine";
 import { HUB_TARGET } from "@/lib/machine-marker";
@@ -18,18 +18,36 @@ import {
   fullWhenText,
   isLive,
   runDuration,
-  runStateWord,
 } from "@/lib/runs/format";
+import type { RunPageData } from "@/lib/runs/page";
 import { inTerminal } from "@/lib/runs/sources/scripts";
+import { findStep, flatSteps } from "@/lib/runs/steps";
+import { usualText } from "@/lib/runs/history";
+import { footActions } from "@/lib/runs/screen";
+import { summarizeStep } from "@/lib/runs/summary";
 import type { RunAction, RunOpen, RunView } from "@/lib/runs/types";
 import { cn } from "@/lib/utils";
+import { openSubagent } from "@/stores/agentOpen";
 import { backPage, openPage } from "@/stores/workspacePage";
-import { CommandFactsList, CommandSummary } from "./CommandFacts";
-import { RunLog } from "./RunLog";
-import { RunMark, RunStateChip } from "./RunMark";
+import { CommandFactsList } from "./CommandFacts";
+import { EarlierRuns } from "./EarlierRuns";
 import { NoteButton, useRunClock } from "./RunList";
+import {
+  BackButton,
+  FactsLine,
+  HeaderButtons,
+  WhereChip,
+  type HeaderButton,
+} from "./RunHeader";
 import { durationCell, machineIcon } from "./RunRow";
+import { sendFailure } from "./SendFailureButton";
+import { StepGraph, useStickyPick } from "./StepGraph";
+import { StepPanel } from "./StepPanel";
 import { pagePad, useRunsLayout } from "./layout";
+import {
+  useSpreadFold,
+  useSpreadPages,
+} from "@/components/views/SessionSpread";
 
 const OPEN_LABEL: Record<RunOpen["kind"], string> = {
   session: "Open the chat",
@@ -66,7 +84,7 @@ function scriptParts(detail: string): { command: string; exit: string | null } {
   return m ? { command: m[1], exit: m[2] } : { command: detail, exit: null };
 }
 
-/** A few plain lines about what happens next, by kind and state */
+/** A plain line about what happens next, by kind and state */
 function noteFor(run: RunView): string | null {
   if (inTerminal(run)) return "Running in a terminal. Stop it there.";
   if (run.source === "job" && run.state === "waiting")
@@ -78,7 +96,131 @@ function noteFor(run: RunView): string | null {
   return null;
 }
 
-/** One run, read-only: what, its state, who started it, where, when, how long */
+/** A workflow's agents in one sentence */
+function agentsLine(data: RunPageData): string | null {
+  if (data.run.source !== "workflow") return null;
+  const steps = flatSteps(data.graph);
+  if (steps.length === 0) return null;
+  return summarizeStep({
+    kind: "workflow",
+    passed: steps.filter((s) => s.state === "passed").length,
+    failed: steps.filter((s) => s.state === "failed").length,
+    total: steps.length,
+  }).sentences[0];
+}
+
+/** About this run: what ran, where, when; a command's full facts */
+function AboutRun({
+  run,
+  now,
+  bar,
+  onOpenChat,
+}: {
+  run: RunView;
+  now: number;
+  bar: boolean;
+  onOpenChat: (() => void) | null;
+}) {
+  const facts = run.command;
+  const Machine = machineIcon(run.machine.id);
+  const took = runDuration(run, now);
+  const script =
+    run.source === "script" && run.detail ? scriptParts(run.detail) : null;
+  const note = noteFor(run);
+  return (
+    <section
+      aria-label="About this run"
+      className="flex min-w-0 flex-col gap-2"
+    >
+      <h3 className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-xs)] px-1 text-[13px] font-semibold">
+        About this run
+      </h3>
+      {note && (
+        <p className="nx-desk:text-[length:var(--nx-fs)] px-1 text-[14px]">
+          {note}
+        </p>
+      )}
+      {facts ? (
+        <CommandFactsList
+          run={run}
+          facts={facts}
+          now={now}
+          bar={bar}
+          onOpenChat={onOpenChat}
+        />
+      ) : (
+        <dl className="nx-desk:gap-y-2 nx-desk:text-[length:var(--nx-fs)] grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2.5 px-1 text-[15px]">
+          <Field label="What">{whatText(run)}</Field>
+          {run.source === "job" && run.detail && (
+            <Field label="Now">{run.detail}</Field>
+          )}
+          <Field label="Started by">
+            {run.startedBy ? (
+              onOpenChat ? (
+                <button
+                  type="button"
+                  onClick={onOpenChat}
+                  className={cn(
+                    "text-nx-ac2 inline-flex max-w-full items-center gap-0.5 text-left font-medium hover:underline",
+                    !bar && "-my-[7px] min-h-[38px]"
+                  )}
+                >
+                  <span className="truncate">{run.startedBy.name}</span>
+                  <ChevronRight aria-hidden className="h-3.5 w-3.5 flex-none" />
+                </button>
+              ) : (
+                run.startedBy.name
+              )
+            ) : (
+              <span className="text-muted-foreground">Not from a chat</span>
+            )}
+          </Field>
+          <Field label="Where">
+            <span className="inline-flex max-w-full items-center gap-1.5">
+              <Machine
+                aria-hidden
+                className="text-muted-foreground h-3.5 w-3.5 flex-none"
+              />
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                {run.machine.name}
+                {run.project ? ` · ${run.project.name}` : ""}
+              </span>
+            </span>
+          </Field>
+          <Field label="When">{fullWhenText(run.startedAt, now)}</Field>
+          <Field label="How long">
+            {took === null
+              ? isLive(run.state)
+                ? durationCell(run, now)
+                : "Not known"
+              : `${durationText(took)}${isLive(run.state) ? " so far" : ""}`}
+          </Field>
+          {script && (
+            <Field label="Command">
+              {/* Code stays in code letters */}
+              <pre className="bg-nx-b1 border-border nx-desk:text-[length:var(--nx-fs-sm)] max-h-[30vh] overflow-x-hidden overflow-y-auto rounded-[10px] border px-3 py-2 font-mono text-[13px] [overflow-wrap:anywhere] whitespace-pre-wrap">
+                {script.command}
+              </pre>
+            </Field>
+          )}
+        </dl>
+      )}
+      {run.source === "command" && (
+        <p className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-xs)] px-1 text-[12px]">
+          Kept files stay on the machine that made them. This server keeps the
+          log.
+        </p>
+      )}
+    </section>
+  );
+}
+
+/**
+ * One run, every kind: where it stands in words, its steps as a graph
+ * (columns left to right on wide screens, a list on narrow ones), the
+ * picked step's plain summary, log, kept files or changes, earlier runs
+ * of the same thing, and its actions
+ */
 export function RunDetail({
   runId,
   view,
@@ -90,14 +232,34 @@ export function RunDetail({
 }) {
   const layout = useRunsLayout();
   const { bar, column, mode } = layout;
-  const { data, isPending, error, refetch } = useRuns({ limit: 200 });
-  const run = data?.runs.find((r) => r.id === runId) ?? null;
+  const { data, error, refetch } = useRunPage(runId);
+  const run = data?.run ?? null;
   const now = useRunClock(!!run && isLive(run.state));
   const act = useRunAction();
   const tab = useTabMachineId();
   const [busy, setBusy] = useState<"cancel" | "again" | null>(null);
   const client = useQueryClient();
   const { isTouch } = useViewport();
+  const [picked, setPicked] = useStickyPick(data?.graph ?? null, null);
+  const root = useRef<HTMLDivElement>(null);
+
+  const touch = !bar && (isTouch || mode !== "desktop");
+  const rowGraph = mode === "desktop" || mode === "duo-open" || mode === "book";
+  const withAside = mode === "desktop";
+
+  // Escape goes back, as Back does, unless a dialog or a text field has it
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    const t = e.target as HTMLElement;
+    if (t.closest("input, textarea, select, [contenteditable=true]")) return;
+    if (document.querySelector("[role=dialog], [role=alertdialog]")) return;
+    e.preventDefault();
+    backPage();
+  };
+  // On the desktop the page takes the keyboard when it opens
+  useEffect(() => {
+    if (bar) root.current?.focus({ preventScroll: true });
+  }, [bar]);
 
   /** A command once more: asked first, then its own new page */
   const commandAgain = async (current: RunView) => {
@@ -146,37 +308,23 @@ export function RunDetail({
     setBusy(null);
     if (why) toast.error(why);
     else if (kind === "again") toast.success("Started again");
+    void refetch();
   };
 
+  const onHub = !tab || tab === HUB_TARGET;
   const open = (target: RunOpen) => {
     if (target.kind === "project")
       return openPage({ kind: "project", projectId: target.projectId });
     if (target.kind === "agent")
       return openPage({ kind: "agent", agentId: target.agentId });
-    const onHub = !tab || tab === HUB_TARGET;
     if (!onHub) return switchMachine(null, { session: target.sessionId });
     const session = view.sessions.find((s) => s.id === target.sessionId);
     if (session) onOpenSession(session);
     else toast.error("That chat is no longer here.");
   };
 
-  const back = !column;
-  const backButton = back && (
-    <button
-      type="button"
-      onClick={backPage}
-      aria-label="Back to runs"
-      className={cn(
-        "text-muted-foreground hover:bg-accent active:bg-accent grid flex-none place-items-center rounded-full",
-        bar ? "h-[30px] w-[30px] rounded-[8px]" : "-ml-2 h-[44px] w-[44px]"
-      )}
-    >
-      <ChevronLeft className="h-5 w-5" />
-    </button>
-  );
-
-  if (!run) {
-    const gone = !!data && !isPending;
+  if (!data || !run) {
+    const gone = error instanceof RunPageError && error.status === 404;
     return (
       <div
         data-runs-page
@@ -184,19 +332,25 @@ export function RunDetail({
       >
         {bar ? (
           <header className="border-border flex h-[var(--nx-topbar)] flex-none items-center gap-2.5 border-b px-3.5">
-            {backButton}
+            {!column && <BackButton bar />}
             <h1 className="text-[0.875rem] font-semibold">Runs</h1>
           </header>
         ) : (
-          backButton
+          !column && <BackButton bar={false} />
         )}
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
+          {!gone && !error && (
+            <div aria-hidden className="flex w-[240px] flex-col gap-2">
+              <div className="bg-foreground/[0.07] h-4 w-3/4 rounded" />
+              <div className="bg-foreground/[0.05] h-3 w-1/2 rounded" />
+            </div>
+          )}
           <p className="text-muted-foreground nx-desk:text-[length:var(--nx-fs)] text-[15px]">
             {gone
               ? "This run is no longer listed."
               : error
                 ? "Could not load this run."
-                : "Loading…"}
+                : "Loading"}
           </p>
           {gone ? (
             <NoteButton onClick={backPage}>Back to runs</NoteButton>
@@ -210,192 +364,129 @@ export function RunDetail({
     );
   }
 
-  const Machine = machineIcon(run.machine.id);
-  const took = runDuration(run, now);
-  const note = noteFor(run);
+  const graph = data.graph;
+  const step = findStep(graph, picked);
+  const live = isLive(run.state);
   const { cancel, again } = run.actions;
   const openTo = run.actions.open;
-  const script =
-    run.source === "script" && run.detail ? scriptParts(run.detail) : null;
-
-  const buttons = (
-    <>
-      {cancel && (
-        <button
-          type="button"
-          disabled={busy !== null}
-          onClick={() => void doAction("cancel", cancel)}
-          className={cn(
-            "pill text-nx-bad border-border border bg-transparent disabled:opacity-50",
-            bar
-              ? "h-[var(--nx-btn-sm)] px-3 text-[length:var(--nx-fs-sm)]"
-              : "h-[44px] px-4 text-[15px]"
-          )}
-        >
-          {busy === "cancel" ? "Cancelling…" : "Cancel run"}
-        </button>
-      )}
-      {again && (
-        <button
-          type="button"
-          disabled={busy !== null}
-          onClick={() => void doAction("again", again)}
-          className={cn(
-            "pill pill-secondary disabled:opacity-50",
-            bar
-              ? "h-[var(--nx-btn-sm)] px-3 text-[length:var(--nx-fs-sm)]"
-              : "h-[44px] px-4 text-[15px]"
-          )}
-        >
-          {busy === "again" ? "Starting…" : "Run again"}
-        </button>
-      )}
-      {openTo && (
-        <button
-          type="button"
-          onClick={() => open(openTo)}
-          className={cn(
-            "pill pill-primary",
-            bar
-              ? "h-[var(--nx-btn-sm)] px-3 text-[length:var(--nx-fs-sm)]"
-              : "h-[44px] px-4 text-[15px]"
-          )}
-        >
-          {OPEN_LABEL[openTo.kind]}
-        </button>
-      )}
-    </>
-  );
-
-  const fields = (
-    <dl className="nx-desk:gap-y-2 nx-desk:text-[length:var(--nx-fs)] grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-[15px]">
-      <Field label="What">{whatText(run)}</Field>
-      <Field label="Started by">
-        {run.startedBy ? (
-          run.actions.open?.kind === "session" ? (
-            <button
-              type="button"
-              onClick={() => open(run.actions.open!)}
-              className={cn(
-                "text-nx-ac2 inline-flex max-w-full items-center gap-0.5 text-left font-medium hover:underline",
-                // A target of its own on touch
-                !bar && "-my-[7px] min-h-[38px]"
-              )}
-            >
-              <span className="truncate">{run.startedBy.name}</span>
-              <ChevronRight aria-hidden className="h-3.5 w-3.5 flex-none" />
-            </button>
-          ) : (
-            run.startedBy.name
-          )
-        ) : (
-          <span className="text-muted-foreground">Not from a chat</span>
-        )}
-      </Field>
-      <Field label="Where">
-        <span className="inline-flex max-w-full items-center gap-1.5">
-          <Machine
-            aria-hidden
-            className="text-muted-foreground h-3.5 w-3.5 flex-none"
-          />
-          <span className="truncate">
-            {run.machine.name}
-            {run.project ? ` · ${run.project.name}` : ""}
-          </span>
-        </span>
-      </Field>
-      <Field label="When">{fullWhenText(run.startedAt, now)}</Field>
-      <Field label="How long">
-        {took === null
-          ? isLive(run.state)
-            ? durationCell(run, now)
-            : "Not known"
-          : `${durationText(took)}${isLive(run.state) ? " so far" : ""}`}
-      </Field>
-    </dl>
-  );
-
-  const facts = run.command;
-  const content = facts ? (
-    <div className="nx-desk:gap-4 flex flex-col gap-5">
-      <CommandSummary run={run} facts={facts} now={now} />
-      <CommandFactsList
-        run={run}
-        facts={facts}
-        now={now}
-        bar={bar}
-        onOpenChat={
-          run.actions.open?.kind === "session"
-            ? () => open(run.actions.open!)
-            : null
+  const openChat = openTo?.kind === "session" ? () => open(openTo) : null;
+  const failure = sendFailure({
+    data,
+    sessions: view.sessions,
+    tab,
+    openChat: onOpenSession,
+  });
+  const openAgent =
+    run.source === "workflow" && openTo?.kind === "session"
+      ? (agentId: string) => {
+          if (!onHub) return switchMachine(null, { session: openTo.sessionId });
+          const session = view.sessions.find((s) => s.id === openTo.sessionId);
+          if (!session) return toast.error("That chat is no longer here.");
+          onOpenSession(session);
+          openSubagent(session.id, agentId);
         }
-      />
-    </div>
-  ) : (
-    <div className="nx-desk:gap-4 flex flex-col gap-5">
-      <div className="flex min-w-0 flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <RunStateChip state={run.state} />
-        </div>
-        {run.detail && run.source !== "script" && (
-          <p
-            className={cn(
-              "nx-desk:text-[length:var(--nx-fs)] text-[15px] [overflow-wrap:anywhere]",
-              run.state === "failed" ? "text-nx-bad" : "text-foreground/90"
-            )}
-          >
-            {run.detail}
-          </p>
-        )}
-        {note && (
-          <p className="text-muted-foreground nx-desk:text-[length:var(--nx-fs)] text-[14px]">
-            {note}
-          </p>
-        )}
-      </div>
-      {fields}
-      {script && (
-        <div className="flex flex-col gap-1.5">
-          <span className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-xs)] text-[13px] font-semibold">
-            Command
-          </span>
-          {/* Code stays in code letters */}
-          <pre className="bg-nx-b1 border-border nx-desk:text-[length:var(--nx-fs-sm)] overflow-x-auto rounded-[10px] border px-3 py-2 font-mono text-[13px] [overflow-wrap:anywhere] whitespace-pre-wrap">
-            {script.command}
-          </pre>
-          {script.exit && (
-            <span className="text-muted-foreground nx-desk:text-[length:var(--nx-fs)] text-[14px]">
-              It ended with code {script.exit}.
-            </span>
-          )}
-        </div>
-      )}
-    </div>
-  );
+      : null;
+  const jobChat = data.jobChat
+    ? () =>
+        switchMachine(data.jobChat!.machineId, {
+          session: data.jobChat!.sessionId,
+        })
+    : null;
 
-  // A command's output, opened by the person (one tap; open while it runs)
-  const log = facts && (
-    <RunLog
-      id={run.sourceId}
-      // Output can come only once it is set up or runs, and its machine is there
-      live={
-        (facts.state === "running" || facts.state === "sending") &&
-        !facts.offline
-      }
-      size={facts.log.size}
-      dropped={facts.log.dropped}
-      held={facts.log.held}
-      gone={facts.log.gone}
-      touch={!bar && isTouch}
-      short={mode === "duo-closed"}
+  const buttons: HeaderButton[] = [];
+  if (cancel && live)
+    buttons.push({
+      id: "cancel",
+      label: "Cancel run",
+      busyLabel: "Cancelling…",
+      busy: busy === "cancel",
+      disabled: busy !== null,
+      tone: "danger",
+      onClick: () => void doAction("cancel", cancel),
+    });
+  if (again)
+    buttons.push({
+      id: "again",
+      label: "Run again",
+      busyLabel: "Starting…",
+      busy: busy === "again",
+      disabled: busy !== null,
+      tone: "secondary",
+      onClick: () => void doAction("again", again),
+    });
+  if (failure?.kind === "send")
+    buttons.push({
+      id: "send",
+      label: "Send the failure to the chat",
+      tone: "primary",
+      onClick: failure.send,
+    });
+  if (openTo)
+    buttons.push({
+      id: "open",
+      label: OPEN_LABEL[openTo.kind],
+      tone: failure?.kind === "send" ? "secondary" : "primary",
+      onClick: () => open(openTo),
+    });
+
+  const graphView = (
+    <StepGraph
+      graph={graph}
+      picked={picked}
+      onPick={setPicked}
+      now={now}
+      layout={rowGraph ? "row" : "list"}
+      closedDuo={mode === "duo-closed"}
     />
   );
+  const gone =
+    failure?.kind === "gone" ? (
+      <p className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[13px]">
+        The chat that started it is no longer here.
+      </p>
+    ) : null;
+  const panel = (
+    <StepPanel
+      data={data}
+      step={step}
+      now={now}
+      touch={touch}
+      short={mode === "duo-closed"}
+      onOpenChat={openChat}
+      onOpenAgent={openAgent}
+      onOpenJobChat={jobChat}
+      onRefetch={() => void refetch()}
+    />
+  );
+  const aside = (
+    <>
+      <EarlierRuns
+        earlier={data.earlier}
+        usual={live ? data.usual : null}
+        now={now}
+        touch={touch}
+      />
+      <AboutRun run={run} now={now} bar={bar} onOpenChat={openChat} />
+    </>
+  );
+  const extra = agentsLine(data);
 
-  if (bar)
+  if (bar || mode === "desktop")
     return (
-      <div data-runs-page className="flex min-h-0 flex-1 flex-col">
-        <header className="border-border flex h-[var(--nx-topbar)] flex-none items-center gap-2.5 overflow-hidden border-b px-3.5">
-          {backButton}
+      <div
+        ref={root}
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+        data-runs-page
+        className="flex min-h-0 flex-1 flex-col outline-none"
+      >
+        <header
+          className={cn(
+            "border-border flex flex-none items-center gap-2.5 overflow-hidden border-b px-3.5",
+            bar ? "h-[var(--nx-topbar)]" : "h-[56px]"
+          )}
+        >
+          {!column && <BackButton bar />}
           <button
             type="button"
             onClick={backPage}
@@ -407,63 +498,220 @@ export function RunDetail({
             aria-hidden
             className="text-muted-foreground h-3.5 w-3.5 flex-none"
           />
-          <h1 className="min-w-0 truncate text-[0.875rem] font-semibold">
+          <h1
+            className="min-w-0 flex-shrink truncate text-[0.875rem] font-semibold"
+            title={run.title}
+          >
             {run.title}
           </h1>
-          <RunMark state={run.state} className="flex-none" />
+          <WhereChip run={run} />
           <span className="min-w-0 flex-1" />
-          <div className="flex flex-none items-center gap-2">{buttons}</div>
+          <div className="flex flex-none items-center gap-2">
+            <HeaderButtons buttons={buttons} bar />
+          </div>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-8">
-          <div className="max-w-[640px]">{content}</div>
-          {log && <div className="mt-5 max-w-[880px]">{log}</div>}
+        <div className="@container min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+          <div className="px-4 pt-2.5">
+            <FactsLine
+              run={run}
+              now={now}
+              usual={data.usual}
+              extra={extra}
+              onOpenChat={openChat}
+              touch={false}
+            />
+          </div>
+          <div
+            className={cn(
+              "grid min-w-0 grid-cols-1",
+              withAside && "@min-[1000px]:grid-cols-[minmax(0,1fr)_280px]"
+            )}
+          >
+            <div className="min-w-0">
+              {graphView}
+              <div className="border-border border-t" />
+              <div className="flex min-w-0 flex-col gap-3 px-4 pt-3 pb-8">
+                {panel}
+                {gone}
+              </div>
+            </div>
+            <aside
+              className={cn(
+                "flex min-w-0 flex-col gap-5 px-4 pb-8",
+                withAside &&
+                  "@min-[1000px]:border-border @min-[1000px]:border-l @min-[1000px]:pt-4"
+              )}
+            >
+              {aside}
+            </aside>
+          </div>
         </div>
       </div>
     );
 
-  const meta = [
-    run.machine.name,
-    durationCell(run, now),
-    run.startedBy ? `from ${run.startedBy.name}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  return (
-    <div data-runs-page className="flex min-h-0 flex-1 flex-col">
+  // Touch: a header that wraps, the steps, the panel, then the rest; the
+  // actions in a bar at the foot (at most two, in one row; "Open the chat"
+  // is the meta line's "from <chat>" then)
+  const footButtons = footActions(buttons, {
+    openInMeta: !!openChat && !!run.startedBy,
+  });
+  const header = (
+    <header className="flex min-w-0 flex-none flex-col gap-2">
+      <div className="flex min-w-0 items-start gap-1">
+        {!column && <BackButton bar={false} />}
+        <div className="flex min-w-0 flex-1 flex-col pt-1.5">
+          <h1
+            className="truncate text-[20px] leading-tight font-semibold"
+            title={run.title}
+          >
+            {run.title}
+          </h1>
+          <p className="text-muted-foreground flex min-w-0 items-center text-[13px]">
+            <span className="flex-none">
+              {[run.machine.name, durationCell(run, now)]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+            {run.startedBy && (
+              <>
+                <span aria-hidden className="flex-none">
+                  &nbsp;·&nbsp;
+                </span>
+                {openChat ? (
+                  <button
+                    type="button"
+                    onClick={openChat}
+                    aria-label={`Open the chat that started it: ${run.startedBy.name}`}
+                    className="text-nx-ac2 -my-3 inline-flex min-h-[38px] min-w-0 items-center font-medium"
+                  >
+                    <span className="truncate">{`from ${run.startedBy.name}`}</span>
+                    <ChevronRight
+                      aria-hidden
+                      className="h-3.5 w-3.5 flex-none"
+                    />
+                  </button>
+                ) : (
+                  <span className="truncate">{`from ${run.startedBy.name}`}</span>
+                )}
+              </>
+            )}
+          </p>
+        </div>
+      </div>
+      <div className="flex min-w-0">
+        <WhereChip run={run} wrap />
+      </div>
+      {extra && <p className="text-[14px]">{extra}</p>}
+      {data.usual && live && run.state !== "queued" && (
+        <p className="text-muted-foreground text-[14px]">
+          {usualText(
+            data.usual,
+            run.source === "command" || run.source === "job"
+              ? run.machine.name
+              : null
+          )}
+        </p>
+      )}
+    </header>
+  );
+  const foot =
+    footButtons.length > 0 ? (
       <div
         className={cn(
-          "flex min-h-0 flex-1 flex-col gap-5 overflow-x-hidden overflow-y-auto overscroll-contain pb-6",
-          pagePad(mode)
+          "border-border flex flex-none flex-row flex-wrap gap-2 border-t pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] [&>button]:min-w-0 [&>button]:flex-auto",
+          mode === "duo-closed" ? "pr-2 pl-5" : "px-5"
         )}
       >
-        <header className="flex min-w-0 flex-none items-start gap-1">
-          {backButton}
-          <div className="flex min-w-0 flex-1 flex-col pt-1.5">
-            <h1 className="truncate text-[20px] leading-tight font-semibold">
-              {run.title}
-            </h1>
-            <p className="text-muted-foreground truncate text-[13px]">{meta}</p>
+        <HeaderButtons buttons={footButtons} bar={false} />
+      </div>
+    ) : null;
+  return (
+    <TouchRun
+      rootRef={root}
+      onKeyDown={onKeyDown}
+      mode={mode}
+      header={header}
+      graph={graphView}
+      rowGraph={rowGraph}
+      panel={
+        <>
+          {panel}
+          {gone}
+        </>
+      }
+      aside={aside}
+      foot={foot}
+    />
+  );
+}
+
+/**
+ * The run on a touch screen: one column, or on the open Duo two pages with
+ * nothing across the fold (its header, steps and earlier runs on the left;
+ * the picked step and the actions on the right)
+ */
+function TouchRun({
+  rootRef,
+  onKeyDown,
+  mode,
+  header,
+  graph,
+  rowGraph,
+  panel,
+  aside,
+  foot,
+}: {
+  rootRef: React.RefObject<HTMLDivElement | null>;
+  onKeyDown: (e: React.KeyboardEvent) => void;
+  mode: ReturnType<typeof useRunsLayout>["mode"];
+  header: React.ReactNode;
+  graph: React.ReactNode;
+  rowGraph: boolean;
+  panel: React.ReactNode;
+  aside: React.ReactNode;
+  foot: React.ReactNode;
+}) {
+  const spread = useRef<HTMLDivElement>(null);
+  const pages = useSpreadPages(spread, useSpreadFold());
+  const scroll =
+    "flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain pb-6";
+  return (
+    <div
+      ref={rootRef}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+      data-runs-page
+      className="flex min-h-0 flex-1 flex-col outline-none"
+    >
+      <div ref={spread} className="flex min-h-0 flex-1 flex-col">
+        {pages ? (
+          <div className="flex min-h-0 flex-1">
+            <div
+              className={cn(scroll, "flex-none px-5 pt-5")}
+              style={{ width: pages.left }}
+            >
+              {header}
+              <div className="-mx-5 min-w-0">{graph}</div>
+              {aside}
+            </div>
+            <div aria-hidden style={{ width: pages.gutter }} />
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <div className={cn(scroll, "px-5 pt-5")}>{panel}</div>
+              {foot}
+            </div>
           </div>
-        </header>
-        <div className={cn(mode === "desktop" && "max-w-[640px]")}>
-          {content}
-        </div>
-        {log && (
-          <div className={cn("min-w-0", mode === "desktop" && "max-w-[880px]")}>
-            {log}
-          </div>
+        ) : (
+          <>
+            <div className={cn(scroll, pagePad(mode))}>
+              {header}
+              <div className={cn("min-w-0", rowGraph && "-mx-4")}>{graph}</div>
+              {panel}
+              {aside}
+            </div>
+            {foot}
+          </>
         )}
       </div>
-      {(cancel || again || openTo) && (
-        <div
-          className={cn(
-            "border-border flex flex-none flex-col-reverse gap-2 border-t pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] min-[440px]:flex-row min-[440px]:justify-end [&>button]:w-full min-[440px]:[&>button]:w-auto",
-            mode === "duo-closed" ? "pr-2 pl-5" : "px-5"
-          )}
-        >
-          {buttons}
-        </div>
-      )}
     </div>
   );
 }

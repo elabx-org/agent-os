@@ -5,6 +5,7 @@
 
 import type { WorkflowInfo } from "../../claude-workflows";
 import { clip, DETAIL_MAX, TITLE_MAX } from "../format";
+import { detailFromInfo, workflowGraph } from "../steps";
 import type { RunState, RunView } from "../types";
 
 const STATE: Record<WorkflowInfo["status"], RunState> = {
@@ -46,6 +47,7 @@ export function workflowToRun(
     sourceId: info.runId,
     title: clip(info.name || "Workflow", TITLE_MAX),
     detail: phaseLine(info),
+    where: workflowGraph(detailFromInfo(info), session.id, Date.now()).where,
     state,
     startedAt,
     endedAt,

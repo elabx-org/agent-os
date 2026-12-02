@@ -8,7 +8,7 @@
 
 import os from "os";
 import { cachedBackgroundAgents } from "../claude-background";
-import { listWorkflows } from "../claude-workflows";
+import { listWorkflows, type WorkflowInfo } from "../claude-workflows";
 import { getDb, type Session } from "../db";
 import { here } from "../backup/peer";
 import { jobsView } from "../jobs/hub";
@@ -35,6 +35,8 @@ import { commandToRun } from "./sources/commands";
 import { jobToRun } from "./sources/jobs";
 import { scriptToRun } from "./sources/scripts";
 import { workflowToRun } from "./sources/workflows";
+import { workflowGraph } from "./steps";
+import { readWorkflowDetail } from "./workflow-detail";
 import {
   RUN_SOURCES,
   type RunQuery,
@@ -69,14 +71,44 @@ const shared = globalThis as unknown as {
   __agentosRunTranscripts?: Map<string, { file: string | null; at: number }>;
   __agentosRunWorkflows?: Map<string, { runs: RunView[]; at: number }>;
   __agentosRunReads?: Map<string, { read: Read; at: number }>;
+  __agentosRunWorkflowWhere?: Map<string, string>;
 };
+
+const WHERE_MEMO_MAX = 500;
+
+/**
+ * A workflow's where words from its files in full, as its page says them
+ * (the list's own read doesn't know which agent failed). Kept per run
+ * until it changes, so a finished run's files are read once
+ */
+async function workflowWhereOf(
+  file: string,
+  info: WorkflowInfo,
+  sessionId: string,
+  light: string
+): Promise<string> {
+  const memo = (shared.__agentosRunWorkflowWhere ??= new Map());
+  const key = `${file}\n${info.runId}\n${info.status}\n${info.updatedAt}\n${info.agents.length}`;
+  const hit = memo.get(key);
+  if (hit !== undefined) return hit;
+  let where = light;
+  try {
+    const detail = await readWorkflowDetail(file, info.runId);
+    if (detail) where = workflowGraph(detail, sessionId, Date.now()).where;
+  } catch {
+    // Its files unreadable: the list's own words stand
+  }
+  if (memo.size >= WHERE_MEMO_MAX) memo.clear();
+  memo.set(key, where);
+  return where;
+}
 
 interface Read {
   runs: RunView[];
   sources: Record<RunSource, SourceStatus>;
 }
 
-interface Context {
+export interface Context {
   hub: { id: string; name: string };
   projectNames: Map<string, string>;
   projects: { id: string; name: string; working_directory: string }[];
@@ -88,7 +120,7 @@ function hubName(): string {
   return name === serverNameOr(null) ? "This server" : name;
 }
 
-function context(): Context {
+export function context(): Context {
   const projects = getAllProjects()
     .filter((p) => !p.is_uncategorized)
     .map((p) => ({
@@ -157,7 +189,7 @@ async function scriptRuns(ctx: Context): Promise<RunView[]> {
   );
 }
 
-async function transcriptOf(session: Session): Promise<string | null> {
+export async function transcriptOf(session: Session): Promise<string | null> {
   const cache = (shared.__agentosRunTranscripts ??= new Map());
   const hit = cache.get(session.id);
   if (hit && Date.now() - hit.at < TRANSCRIPT_TTL_MS) return hit.file;
@@ -213,7 +245,9 @@ async function workflowRuns(ctx: Context, scope: RunScope): Promise<RunView[]> {
             : null,
           ctx.hub
         );
-        if (run) runs.push(run);
+        if (!run) continue;
+        run.where = await workflowWhereOf(file, info, session.id, run.where);
+        runs.push(run);
       }
     } catch {
       // One unreadable transcript skips that session only

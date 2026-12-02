@@ -93,7 +93,8 @@ export class JobRefused extends Error {
 }
 
 const base = () => path.join(reposBase(), JOBS_FOLDER);
-const workDir = () => path.join(base(), "work");
+/** Where jobs' and command runs' own folders are made */
+export const workDir = () => path.join(base(), "work");
 const cacheDir = () => path.join(base(), "cache");
 /** A project's kept build output (.jobs/cache/<project>) */
 export const cacheFor = (slug: string) => path.join(cacheDir(), slug);

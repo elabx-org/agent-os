@@ -8,6 +8,7 @@
  * ("sessions on this server may use it") is on. Hub only. Server only.
  */
 
+import { noticeRunEnds } from "../runs/notify";
 import fs from "fs";
 import fsp from "fs/promises";
 import os from "os";
@@ -146,6 +147,7 @@ function toJob(row: JobRow, ahead = 0): Job {
     startedAt: row.started_at,
     endedAt: row.ended_at,
     ahead,
+    sentAt: row.sent_at ?? null,
   };
 }
 
@@ -377,13 +379,16 @@ async function send(row: JobRow): Promise<void> {
     if (jobRow(id, "sent")?.state !== "sending") throw new Error("Stopped");
   };
   try {
+    const at = Date.now();
     const began = updateJob(
       id,
       "sent",
       {
         state: "sending",
         step: `Copying the code to ${machine.name}`,
-        started_at: Date.now(),
+        started_at: at,
+        // Kept: started_at is overwritten when the job begins to work
+        sent_at: at,
       },
       ["queued"]
     );
@@ -703,6 +708,7 @@ async function tick(): Promise<void> {
   s.working = true;
   try {
     await follow();
+    noticeRunEnds();
     await pump();
   } catch (error) {
     console.error("[jobs] tick:", error);

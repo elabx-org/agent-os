@@ -26,7 +26,8 @@ export async function GET(request: Request) {
 }
 
 // POST /api/commands - runs one command in a copy of the code.
-// A chat: { machine, command, title?, limitMinutes? } on its own code.
+// A chat: { machine, command, title?, limitMinutes?, keep? } on its own
+// code; keep: up to 5 paths inside the code to keep when it ends.
 // The user: the same with { code: { session } | { project } }, or
 // { again: <id> }. Refused unless commands are on for that machine
 export async function POST(request: Request) {
@@ -37,6 +38,7 @@ export async function POST(request: Request) {
     command?: unknown;
     title?: unknown;
     limitMinutes?: unknown;
+    keep?: unknown;
     code?: { session?: unknown; project?: unknown } | null;
     again?: unknown;
   } | null;
@@ -59,6 +61,7 @@ export async function POST(request: Request) {
       command: body.command,
       title: body.title,
       limitMinutes: body.limitMinutes,
+      keep: body.keep,
       code:
         "user" in who && body.code && typeof body.code === "object"
           ? body.code

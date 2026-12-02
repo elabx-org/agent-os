@@ -134,6 +134,16 @@ test("cleanCommandReport checks the machine's word field by field", () => {
     );
   }
   assert.equal(cleanCommandReport(report({ exitCode: 65 }))?.exitCode, 65);
+  // The signal that ended it: a signal's name only, never free text
+  assert.equal(
+    cleanCommandReport(report({ signal: "SIGKILL" }))?.signal,
+    "SIGKILL"
+  );
+  for (const signal of ["kill -9", "SIG<b>", 9, "SIGVERYVERYLONGNAME"]) {
+    assert.equal(cleanCommandReport(report({ signal }))?.signal, null);
+  }
+  // An older machine never says: nothing is known
+  assert.equal(cleanCommandReport(report())?.signal, null);
   const big = cleanCommandReport(report({ tail: "x".repeat(20_000) + "END" }));
   assert.equal(big?.tail?.length, 16 * 1024);
   assert.ok(big?.tail?.endsWith("END"));
@@ -182,6 +192,18 @@ const base: CommandRun = {
   endedAt: null,
   ahead: 0,
   offline: false,
+  sentAt: null,
+  setupAt: null,
+  endStage: null,
+  signal: null,
+  keep: [],
+  kept: {
+    asked: [],
+    state: "none",
+    items: [],
+    expiresAt: null,
+    machineName: "Mac Studio",
+  },
   log: {
     size: 0,
     final: false,

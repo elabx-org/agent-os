@@ -347,6 +347,18 @@ test("a command run: its result, its chat, and its actions", async () => {
     endedAt: null,
     ahead: 0,
     offline: false,
+    sentAt: null,
+    setupAt: null,
+    endStage: null,
+    signal: null,
+    keep: [],
+    kept: {
+      asked: [],
+      state: "none" as const,
+      items: [],
+      expiresAt: null,
+      machineName: "Mac Studio",
+    },
     log: {
       size: 10,
       final: false,

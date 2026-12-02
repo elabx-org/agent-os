@@ -7,6 +7,7 @@
 import { isOver, type JobState } from "../../jobs/types";
 import { commandResultText, type CommandRun } from "../../commands/types";
 import { clip, TITLE_MAX } from "../format";
+import { commandGraph, type CommandStage } from "../steps";
 import type { RunState, RunView } from "../types";
 
 const STATE: Record<JobState, RunState> = {
@@ -30,6 +31,7 @@ export function commandToRun(
   const endedAt = over ? (run.endedAt ?? null) : null;
   const result = commandResultText(run, now);
   return {
+    where: commandGraph(commandStepInput(run), now).where,
     id: `command:${run.id}`,
     source: "command",
     sourceId: run.id,
@@ -99,6 +101,38 @@ export function commandToRun(
       state: run.state,
       offline: run.offline,
       startedAt: run.startedAt,
+      queuedAt: run.createdAt,
+      sentAt: run.sentAt,
+      setupAt: run.setupAt,
+      endStage: run.endStage,
+      ahead: run.ahead,
+      keep: run.keep,
+      kept: run.kept,
     },
+  };
+}
+
+/** A command run as the step model takes it */
+export function commandStepInput(run: CommandRun) {
+  return {
+    id: run.id,
+    title: run.title,
+    state: run.state,
+    endReason: run.endReason,
+    exitCode: run.exitCode,
+    error: run.error,
+    step: run.step,
+    machineId: run.machineId,
+    machineName: run.machineName,
+    offline: run.offline,
+    ahead: run.ahead,
+    createdAt: run.createdAt,
+    sentAt: run.sentAt,
+    setupAt: run.setupAt,
+    startedAt: run.startedAt,
+    endedAt: run.endedAt,
+    endStage: run.endStage as CommandStage | null,
+    code: run.code,
+    limitMs: run.limitMs,
   };
 }

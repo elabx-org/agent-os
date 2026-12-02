@@ -43,7 +43,17 @@ import {
   type MachineRow,
 } from "../link/store";
 import { parseStartedBy } from "../session-started-by";
+import { isCommandStage, stageOf, type CommandStage } from "../runs/steps";
 import { readTailSnapshot, runPaths, runsRoot } from "./exec";
+import { noticeRunEnds } from "../runs/notify";
+import {
+  cleanKeepList,
+  cleanKeptReport,
+  keptView,
+  parseKept,
+  parseKeep,
+  type KeptRecord,
+} from "./keep";
 import { codeFolder, startHere } from "./local";
 import { appendAt, logSize, logsRoot, readTail, sweepLogs } from "./log-store";
 import { tailLines } from "./log-text";
@@ -65,6 +75,8 @@ import {
   cleanCommandText,
   cleanTitle,
   defaultTitle,
+  signalName,
+  stopWord,
   type CodeFrom,
   type CommandLogMeta,
   type CommandReport,
@@ -213,6 +225,17 @@ function toCommand(row: JobRow, ahead = 0): CommandRun {
       !over &&
       row.machine_id !== HERE &&
       (!machinesOn() || !online(row.machine_id)),
+    sentAt: row.sent_at ?? null,
+    setupAt: row.setup_at ?? null,
+    endStage: isCommandStage(row.end_stage) ? row.end_stage : null,
+    signal: signalName(row.end_signal),
+    keep: parseKeep(row.keep),
+    kept: keptView(
+      parseKeep(row.keep),
+      parseKept(row.kept),
+      machineName(row),
+      Date.now()
+    ),
     log: {
       size: logSize(row.id),
       final: meta.final,
@@ -294,6 +317,8 @@ export interface NewCommand {
   limitMinutes?: unknown;
   /** The user's: whose code, a chat's or a project's */
   code?: { session?: unknown; project?: unknown } | null;
+  /** Files or folders to keep when it ends (lib/commands/keep.ts) */
+  keep?: unknown;
   via: CommandVia;
 }
 
@@ -335,6 +360,8 @@ export function createCommand(input: NewCommand): CommandRun {
   }
   const text = cleanCommandText(input.command);
   if (!text.ok) throw new CommandRefused(text.error, 400);
+  const keep = cleanKeepList(input.keep);
+  if (!keep.ok) throw new CommandRefused(keep.error, 400);
   const target =
     typeof input.machine === "string" ? findCommandTarget(input.machine) : null;
   if (!target) throw new CommandRefused(COMMAND_REFUSALS.no_machine, 404);
@@ -369,6 +396,7 @@ export function createCommand(input: NewCommand): CommandRun {
     command: text.text,
     code_from: JSON.stringify(from),
     limit_ms: clampLimitMinutes(input.limitMinutes),
+    keep: keep.paths.length ? JSON.stringify(keep.paths) : null,
     state: "queued",
     via: input.via as JobRow["via"],
   });
@@ -389,12 +417,27 @@ export function runCommandAgain(id: string): CommandRun {
     limitMinutes: (row.limit_ms ?? 0) / 60_000,
     code:
       from?.kind === "project" ? { project: from.id } : { session: from?.id },
+    keep: parseKeep(row.keep),
     via: "again",
   });
 }
 
 const finalMeta = (row: JobRow, extra: Partial<CommandLogMeta> = {}) =>
   JSON.stringify({ ...logMetaOf(row), final: true, ...extra });
+
+/** The stage a run is at right now (for where it ended) */
+export function stageNow(row: JobRow): CommandStage {
+  return (
+    stageOf({
+      state: row.state,
+      setupAt: row.setup_at ?? null,
+      step: row.step,
+      startedAt: row.started_at,
+      endStage: isCommandStage(row.end_stage) ? row.end_stage : null,
+      machineId: row.machine_id,
+    }) ?? "send"
+  );
+}
 
 /** Ends a run that never got to run, with what to say */
 function failRow(
@@ -412,6 +455,7 @@ function failRow(
       end_reason: reason,
       ended_at: Date.now(),
       log_meta: finalMeta(row),
+      end_stage: stageNow(row),
     },
     ["queued", "sending"]
   );
@@ -427,6 +471,7 @@ function stopQueued(row: JobRow, reason: "cancelled" | "switch_off"): boolean {
       end_reason: reason,
       ended_at: Date.now(),
       log_meta: finalMeta(row),
+      end_stage: "queue",
     },
     ["queued"]
   );
@@ -434,7 +479,7 @@ function stopQueued(row: JobRow, reason: "cancelled" | "switch_off"): boolean {
 
 async function tellStop(row: JobRow): Promise<void> {
   if (!machinesOn() || !online(row.machine_id)) return;
-  const reason = row.end_reason === "switch_off" ? "switch_off" : "cancelled";
+  const reason = stopWord(row.end_reason);
   const told = await caller(row.machine_id)
     .raw("DELETE", `/${row.id}?reason=${reason}`)
     .catch(() => null);
@@ -482,6 +527,7 @@ export async function stopCommandRun(
       ended_at: Date.now(),
       // 1: its machine still has to be told
       remove_at: 1,
+      end_stage: stageNow(now),
     },
     ["sending", "running"]
   );
@@ -670,7 +716,11 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
     const began = updateJob(
       id,
       "sent",
-      { state: "sending", step: `Copying the code to ${machine.name}` },
+      {
+        state: "sending",
+        step: `Copying the code to ${machine.name}`,
+        sent_at: Date.now(),
+      },
       ["queued"]
     );
     if (!began) return;
@@ -696,16 +746,24 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
           from: here().name,
         },
         ...packed.wire,
-        run: { command: row.command, limitMs: row.limit_ms },
+        // keep: an older machine's check drops it (it then keeps nothing)
+        run: {
+          command: row.command,
+          limitMs: row.limit_ms,
+          ...(row.keep ? { keep: parseKeep(row.keep) } : {}),
+        },
       }
     );
     wanted();
     await shipCode(call, id, top, packed.refs, have, machine.name);
     wanted();
     await call.json("POST", `/${id}/start`, {});
-    updateJob(id, "sent", { step: `${SETTING_UP}${machine.name}` }, [
-      "sending",
-    ]);
+    updateJob(
+      id,
+      "sent",
+      { step: `${SETTING_UP}${machine.name}`, setup_at: Date.now() },
+      ["sending"]
+    );
   } catch (error) {
     const now = jobRow(id, "sent");
     if (now?.state === "sending") {
@@ -716,8 +774,7 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
       );
     }
     // What it may have made there so far
-    const reason =
-      now?.end_reason === "switch_off" ? "switch_off" : "cancelled";
+    const reason = stopWord(now?.end_reason);
     const told = await call
       .raw("DELETE", `/${id}?reason=${reason}`)
       .catch(() => null);
@@ -776,7 +833,19 @@ function pump(now = Date.now()): void {
   }
 }
 
-/** Runs on linked machines to ask about: going, or with output to collect */
+/** Waiting for its machine to say what it kept: within a day of its end */
+const KEPT_WAIT_MS = 24 * 60 * 60 * 1000;
+
+/** It asked to keep files, ran, and its machine hasn't said what it kept */
+export function keptPending(
+  row: Pick<JobRow, "keep" | "kept" | "started_at">
+): boolean {
+  if (!row.keep || !row.started_at) return false;
+  const kept = parseKept(row.kept);
+  return !kept || kept.state === "pending";
+}
+
+/** Runs on linked machines to ask about: going, with output to collect, or with kept files to hear of */
 function toFollow(now = Date.now()): JobRow[] {
   return getDb()
     .prepare(
@@ -790,8 +859,41 @@ function toFollow(now = Date.now()): JobRow[] {
       (row) =>
         !isOver((row as JobRow).state) ||
         (row as JobRow).remove_at === 1 ||
-        !logMetaOf(row as JobRow).final
+        !logMetaOf(row as JobRow).final ||
+        (keptPending(row as JobRow) &&
+          ((row as JobRow).ended_at ?? now) > now - KEPT_WAIT_MS)
     ) as JobRow[];
+}
+
+/**
+ * Kept files the hub settles itself: a run that never ran kept nothing,
+ * and a machine that never said what it kept within a day won't now
+ */
+function settleKept(now = Date.now()): void {
+  const rows = getDb()
+    .prepare(
+      `SELECT id, keep, kept, started_at, ended_at FROM machine_jobs
+         WHERE role = 'sent' AND kind = 'command' AND keep IS NOT NULL
+           AND state IN ('done', 'failed', 'stopped')
+           AND (kept IS NULL OR kept LIKE '{"state":"pending"%')`
+    )
+    .all() as Pick<
+    JobRow,
+    "id" | "keep" | "kept" | "started_at" | "ended_at"
+  >[];
+  for (const row of rows) {
+    let kept: KeptRecord | null = null;
+    if (!row.started_at && !row.kept) {
+      kept = {
+        state: "done",
+        items: parseKeep(row.keep).map((p) => ({ path: p, why: "never_ran" })),
+        expiresAt: null,
+      };
+    } else if ((row.ended_at ?? now) <= now - KEPT_WAIT_MS) {
+      kept = { state: "failed", items: [], expiresAt: null, why: "no_answer" };
+    }
+    if (kept) updateJob(row.id, "sent", { kept: JSON.stringify(kept) });
+  }
 }
 
 /** Its output from where the hub has it, as far as the machine has it */
@@ -856,6 +958,17 @@ async function followOne(row: JobRow): Promise<void> {
         updateJob(row.id, "sent", {
           log_meta: finalMeta(row),
           remove_at: null,
+          // Its machine no longer knows it: it won't say what it kept
+          ...(keptPending(row)
+            ? {
+                kept: JSON.stringify({
+                  state: "failed",
+                  items: [],
+                  expiresAt: null,
+                  why: "no_answer",
+                } satisfies KeptRecord),
+              }
+            : {}),
         });
       }
     }
@@ -882,6 +995,7 @@ async function followOne(row: JobRow): Promise<void> {
         end_reason: "timeout",
         ended_at: now,
         remove_at: 1,
+        end_stage: "run",
       },
       ["running"]
     );
@@ -902,6 +1016,7 @@ async function followOne(row: JobRow): Promise<void> {
   else live.delete(row.id);
   const meta = logMetaOf(row);
   const fields: Partial<JobRow> = {
+    ...keptFields(row, report, final),
     log_meta: JSON.stringify({
       dropped: report.log.dropped,
       cutAt: report.log.cutAt,
@@ -913,14 +1028,18 @@ async function followOne(row: JobRow): Promise<void> {
   const now = Date.now();
   if (!isOver(row.state)) {
     if (isOver(report.state) && final) {
+      const startedAt = row.started_at ?? (report.startedAt ? now : null);
       Object.assign(fields, {
         state: report.state,
         step: null,
         exit_code: report.exitCode,
         end_reason: report.endReason,
+        end_signal: report.signal ?? null,
         error: report.error,
-        started_at: row.started_at ?? (report.startedAt ? now : null),
+        started_at: startedAt,
         ended_at: now,
+        // Over before it ran there: it ended being set up
+        end_stage: startedAt ? "run" : "setup",
       });
     } else if (report.state === "running" || isOver(report.state)) {
       Object.assign(fields, {
@@ -942,6 +1061,7 @@ async function followOne(row: JobRow): Promise<void> {
         Object.assign(fields, {
           state: report.state,
           end_reason: report.endReason,
+          end_signal: report.signal ?? null,
           error: report.error,
           ended_at: endedHere(row, report),
         });
@@ -949,6 +1069,35 @@ async function followOne(row: JobRow): Promise<void> {
     }
     updateJob(row.id, "sent", fields);
   }
+}
+
+/** What its machine says it kept, checked against what was asked */
+function keptFields(
+  row: JobRow,
+  report: CommandReport,
+  final: boolean
+): Partial<JobRow> {
+  if (!row.keep) return {};
+  const now = parseKept(row.kept);
+  // The user removed them here: that stands
+  if (now && now.state !== "pending") {
+    if (now.state === "removed" || now.state === "unsupported") return {};
+  }
+  if (report.kept === undefined) {
+    // A machine on an older build never says: it kept nothing
+    return final && isOver(report.state)
+      ? {
+          kept: JSON.stringify({
+            state: "unsupported",
+            items: [],
+            expiresAt: null,
+          } satisfies KeptRecord),
+        }
+      : {};
+  }
+  const clean = cleanKeptReport(report.kept, parseKeep(row.keep));
+  if (!clean) return {};
+  return { kept: JSON.stringify(clean satisfies KeptRecord) };
 }
 
 /** The hub marked it cancelled, but the machine's run had already ended its own way */
@@ -1008,6 +1157,8 @@ async function stopAllWhenOff(): Promise<void> {
     await stopCommandRun(row.id, undefined, "switch_off", {
       tell: false,
     }).catch((error) => console.error("[commands] runs off:", error));
+    // Its machine's switch wasn't touched: the run says what was turned off
+    updateJob(row.id, "sent", { end_reason: "runs_off" }, ["stopped"]);
   }
 }
 
@@ -1030,6 +1181,9 @@ async function round(): Promise<void> {
     await stopAllWhenOff();
     await follow();
     pump();
+    settleKept();
+    // Before the busy check: an end recorded by now is told in this round
+    noticeRunEnds();
     if (Date.now() - s.swept > LOG_SWEEP_MS) await sweepCommandLogs();
     if (!busy() && s.sending.size === 0 && s.timer) {
       clearInterval(s.timer);
@@ -1144,6 +1298,7 @@ export async function startCommands(): Promise<void> {
         end_reason: "error",
         ended_at: Date.now(),
         log_meta: finalMeta(row),
+        end_stage: "send",
         // The machine is told to drop what it got
         remove_at: 1,
       },

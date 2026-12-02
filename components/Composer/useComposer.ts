@@ -56,6 +56,7 @@ import {
   type Paste,
 } from "./text";
 import { parseAttached, removeAtToken, toggleAttached } from "./attach-model";
+import { useRunDraft } from "./useRunDraft";
 
 export interface Suggestion {
   key: string;
@@ -279,6 +280,7 @@ export function useComposer({
   onArrow,
 }: UseComposerOptions) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  useRunDraft({ sessionId, active, value, onChange, textareaRef });
   const onArrowRef = useRef(onArrow);
   onArrowRef.current = onArrow;
 
