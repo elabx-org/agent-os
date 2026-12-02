@@ -1,19 +1,50 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
 import {
+  Asterisk,
+  Bell,
+  Columns2,
+  Contrast,
   FileText,
+  FlaskConical,
+  Folder,
   GitBranch,
+  Globe,
+  Keyboard,
+  Laptop,
   Loader2,
+  Maximize2,
   MessageSquare,
+  Minimize2,
+  Monitor,
+  Moon,
+  PanelRight,
   Play,
+  Plus,
   Search,
+  Server,
+  Settings,
+  Smartphone,
   SquareSlash,
+  SquareSplitHorizontal,
+  Sun,
+  Terminal,
   Undo2,
+  Video,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
+import { useTheme } from "next-themes";
 import type { Session } from "@/lib/db";
 import { cn } from "@/lib/utils";
 import { termRanges } from "@/lib/search/highlight";
@@ -38,11 +69,31 @@ import { columnIcon } from "@/components/ControlColumn/icons";
 import { placeById, placesFor, type PlaceId } from "@/lib/places";
 import { placesStore } from "@/stores/places";
 import { runningStore } from "@/stores/running";
+import { machineKeys, type MachinesResponse } from "@/data/machines";
+import { tabMachine } from "@/lib/client/machine";
+import { serverNameOr } from "@/lib/server-name";
+import { useLayoutMode } from "@/hooks/useLayoutMode";
+import { useSyncedLook } from "@/hooks/useSyncedLook";
+import { splitOffered } from "@/lib/split";
+import { splitStore } from "@/stores/split";
+import { dockStore } from "@/stores/dock";
+import { focusStore } from "@/stores/focus";
+import { macHostStore } from "@/stores/macHost";
+import { mobileNavStore } from "@/stores/mobileNav";
+import { settingsPageStore } from "@/stores/settingsPage";
+import { inspectorShown, isMacApp } from "@/lib/mac-host";
+import {
+  paletteItems,
+  settingsSections,
+  type AppearanceMode,
+  type PaletteItem,
+} from "@/lib/palette-actions";
 import { Highlight } from "./Highlight";
 import { useOpenSearchResult } from "./useOpenSearchResult";
 import {
   EMPTY_SECTIONS,
   FILTER_LABEL,
+  itemResults,
   moveSelection,
   nextFilter,
   paletteRows,
@@ -74,7 +125,9 @@ export function SearchPalette(props: SearchSurfaceProps) {
           className={cn(
             "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-[0.98] data-[state=open]:zoom-in-[0.98]",
             "fixed top-[104px] left-1/2 z-50 flex max-h-[calc(100dvh-136px)] w-[680px] max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col overflow-hidden",
-            "rounded-[20px] border border-[var(--glass-border)] bg-[var(--sheet)] shadow-[0_30px_80px_rgba(0,0,0,0.25)] outline-none dark:shadow-[0_30px_80px_rgba(0,0,0,0.7)]"
+            "rounded-[20px] border border-[var(--glass-border)] bg-[var(--sheet)] shadow-[0_30px_80px_rgba(0,0,0,0.25)] outline-none dark:shadow-[0_30px_80px_rgba(0,0,0,0.7)]",
+            // New look on the desktop: desk sizes on the popover grey
+            "nx-desk:border-border nx-desk:bg-popover nx-desk:top-[12vh] nx-desk:max-h-[76vh] nx-desk:w-[40rem] nx-desk:rounded-[12px]"
           )}
         >
           <DialogPrimitive.Title className="sr-only">
@@ -102,6 +155,7 @@ function Keycap({
     <kbd
       className={cn(
         "border-foreground/10 text-foreground/85 bg-foreground/[0.08] inline-flex h-[22px] min-w-[22px] flex-none items-center justify-center rounded-md border px-1.5 font-mono text-[11px] font-normal",
+        "nx:font-sans nx-desk:h-5 nx-desk:min-w-5 nx-desk:bg-nx-b3 nx-desk:border-transparent nx-desk:text-[11px]",
         className
       )}
     >
@@ -123,7 +177,10 @@ function IconTile({
       aria-hidden
       className={cn(
         "flex h-[30px] w-[30px] flex-none items-center justify-center rounded-[9px] bg-[var(--sheet-fill)]",
-        accent ? "text-[#6D28D9] dark:text-[#C4B5FD]" : "text-foreground/75"
+        "nx-desk:h-6 nx-desk:w-6 nx-desk:bg-transparent",
+        accent
+          ? "text-[#6D28D9] dark:text-[#C4B5FD]"
+          : "text-foreground/75 nx-desk:text-[color:var(--nx-t2)]"
       )}
     >
       <Icon className="h-4 w-4" />
@@ -142,7 +199,15 @@ function PaletteBody(props: SearchSurfaceProps) {
   const [query, setQuery] = useState(() => searchQueryStore.query);
   const [filter, setFilter] = useState<PaletteFilter>("all");
   const [index, setIndex] = useState(0);
-  const openResult = useOpenSearchResult(props);
+  // New look: projects, Settings and actions, from NextItems below
+  const [items, setItems] = useState<PaletteItem[]>([]);
+  const [setAppearance, setAppearanceFn] =
+    useState<(mode: AppearanceMode) => void>();
+  const onAppearance = useCallback(
+    (fn: (mode: AppearanceMode) => void) => setAppearanceFn(() => fn),
+    []
+  );
+  const openResult = useOpenSearchResult(props, setAppearance);
   const mac = isMacLike();
   useEffect(() => {
     searchQueryStore.query = query;
@@ -200,19 +265,33 @@ function PaletteBody(props: SearchSurfaceProps) {
         : [],
     [q, shownFilter, newLook, runs, running, runners]
   );
+  // New look's rows: only under All, and nothing at all with it off
+  const own = useMemo(
+    () => itemResults(q, items, newLook && shownFilter === "all"),
+    [q, items, newLook, shownFilter]
+  );
   const sections = useMemo<PaletteSections>(() => {
-    if (searching) return { ...paletteSections(data, shownFilter), places };
+    const goto = [...places, ...own.goto];
+    if (searching)
+      return {
+        ...paletteSections(data, shownFilter),
+        places: goto,
+        projects: own.projects,
+        apps: own.apps,
+      };
     if (shownFilter !== "all" && shownFilter !== "sessions")
       return EMPTY_SECTIONS;
     return {
       ...EMPTY_SECTIONS,
-      places,
+      places: goto,
+      projects: own.projects,
+      apps: own.apps,
       sessions: recentSessionHits(sessions, projectNames, q).map((hit) => ({
         kind: "session",
         hit,
       })),
     };
-  }, [searching, data, shownFilter, sessions, projectNames, q, places]);
+  }, [searching, data, shownFilter, sessions, projectNames, q, places, own]);
   const rows = useMemo(() => paletteRows(sections), [sections]);
   const selected = Math.min(index, Math.max(0, rows.length - 1));
 
@@ -222,6 +301,7 @@ function PaletteBody(props: SearchSurfaceProps) {
       label: searching ? "Sessions" : "Recent sessions",
       rows: sections.sessions,
     },
+    { key: "projects", label: "Projects", rows: sections.projects },
     { key: "places", label: "Go to", rows: sections.places },
     { key: "messages", label: "Messages", rows: sections.messages },
     {
@@ -231,6 +311,7 @@ function PaletteBody(props: SearchSurfaceProps) {
     },
     { key: "files", label: "Files", rows: sections.files },
     { key: "commands", label: "Commands", rows: sections.commands },
+    { key: "apps", label: "Actions", rows: sections.apps },
   ];
 
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -279,10 +360,18 @@ function PaletteBody(props: SearchSurfaceProps) {
 
   return (
     <>
-      <div className="flex h-[60px] flex-none items-center gap-3 border-b border-[var(--hair)] px-5">
+      {newLook && (
+        <NextItems
+          projects={projects}
+          currentSessionId={currentSessionId}
+          onItems={setItems}
+          onAppearance={onAppearance}
+        />
+      )}
+      <div className="nx-desk:h-12 nx-desk:gap-2.5 nx-desk:px-4 flex h-[60px] flex-none items-center gap-3 border-b border-[var(--hair)] px-5">
         <Search
           aria-hidden
-          className="text-muted-foreground h-5 w-5 flex-none"
+          className="text-muted-foreground nx-desk:h-4 nx-desk:w-4 h-5 w-5 flex-none"
         />
         <input
           value={query}
@@ -303,7 +392,7 @@ function PaletteBody(props: SearchSurfaceProps) {
           }
           autoComplete="off"
           spellCheck={false}
-          className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[17px] outline-none"
+          className="placeholder:text-muted-foreground nx-desk:text-[15px] min-w-0 flex-1 bg-transparent text-[17px] outline-none"
         />
         {loading && (
           <Loader2
@@ -312,7 +401,7 @@ function PaletteBody(props: SearchSurfaceProps) {
           />
         )}
         {searching && data && (
-          <span className="text-muted-foreground flex-none text-[13px]">
+          <span className="text-muted-foreground nx-desk:text-xs flex-none text-[13px] tabular-nums">
             {rows.length} {rows.length === 1 ? "result" : "results"}
           </span>
         )}
@@ -337,7 +426,7 @@ function PaletteBody(props: SearchSurfaceProps) {
           if (!section.rows.length) return null;
           return (
             <div key={section.key} role="group" aria-label={section.label}>
-              <div className="text-muted-foreground px-5 pt-3 pb-1.5 text-xs font-semibold">
+              <div className="text-muted-foreground nx-desk:px-4 nx-desk:pt-2.5 nx-desk:pb-1 nx-desk:text-[11px] px-5 pt-3 pb-1.5 text-xs font-semibold">
                 {section.label}
               </div>
               {section.rows.map((result) => {
@@ -360,8 +449,11 @@ function PaletteBody(props: SearchSurfaceProps) {
                     onClick={(e) => pick(result, e.metaKey || e.ctrlKey)}
                     className={cn(
                       "mx-2 flex cursor-pointer items-center gap-3 rounded-xl px-3 text-sm",
-                      two ? "min-h-14 py-1.5" : "min-h-12",
-                      isSel && "bg-primary/[0.22]"
+                      "nx-desk:mx-1.5 nx-desk:gap-2.5 nx-desk:rounded-lg nx-desk:px-2.5 nx-desk:text-[13px]",
+                      two
+                        ? "nx-desk:min-h-11 min-h-14 py-1.5"
+                        : "nx-desk:min-h-[2.125rem] min-h-12",
+                      isSel && "bg-primary/[0.22] nx:bg-nx-b3"
                     )}
                   >
                     <ResultRow
@@ -400,7 +492,7 @@ function PaletteBody(props: SearchSurfaceProps) {
         )}
       </div>
 
-      <div className="text-muted-foreground flex h-12 flex-none items-center gap-[18px] border-t border-[var(--hair)] bg-[var(--sheet-fill)] px-5 text-[13px]">
+      <div className="text-muted-foreground nx-desk:h-9 nx-desk:gap-4 nx-desk:bg-sidebar-background nx-desk:px-4 nx-desk:text-xs flex h-12 flex-none items-center gap-[18px] border-t border-[var(--hair)] bg-[var(--sheet-fill)] px-5 text-[13px]">
         <span className="flex items-center gap-1.5">
           <Keycap>↑</Keycap>
           <Keycap>↓</Keycap>
@@ -467,6 +559,8 @@ function ResultRow({
       return <CommandRow hit={result.hit} query={query} />;
     case "place":
       return <PlaceRow placeId={result.placeId} label={result.label} />;
+    case "item":
+      return <ItemRow item={result.item} selected={selected} />;
   }
 }
 
@@ -543,10 +637,10 @@ function FileRow({ hit }: { hit: SearchFileHit }) {
       <Highlight
         text={hit.path}
         ranges={hit.pathRanges}
-        className="min-w-0 flex-1 truncate font-mono text-[13px]"
+        className="nx:font-sans min-w-0 flex-1 truncate font-mono text-[13px]"
       />
       {hit.hits > 0 && (
-        <span className="text-muted-foreground flex-none text-[13px]">
+        <span className="text-muted-foreground flex-none text-[13px] tabular-nums">
           {hit.hits} {hit.hits === 1 ? "hit" : "hits"}
         </span>
       )}
@@ -578,7 +672,7 @@ function CommandRow({ hit, query }: { hit: SearchCommand; query: string }) {
         className="min-w-0 flex-1 truncate"
       />
       {delta && hit.kind === "action" ? (
-        <span className="flex flex-none items-center gap-1.5 font-mono text-xs">
+        <span className="nx:font-sans flex flex-none items-center gap-1.5 font-mono text-xs tabular-nums">
           <span className="text-[var(--add)]">+{hit.added ?? 0}</span>
           <span className="text-[var(--del)]">−{hit.removed ?? 0}</span>
         </span>
@@ -587,7 +681,7 @@ function CommandRow({ hit, query }: { hit: SearchCommand; query: string }) {
           <span
             className={cn(
               "text-muted-foreground max-w-[50%] flex-none truncate text-[13px]",
-              hit.kind === "script" && "font-mono text-xs"
+              hit.kind === "script" && "nx-code font-mono text-xs"
             )}
           >
             {hit.detail}
@@ -610,4 +704,136 @@ function PlaceRow({ placeId, label }: { placeId: PlaceId; label: string }) {
       <span className="text-muted-foreground flex-none text-xs">Go to</span>
     </>
   );
+}
+
+const ITEM_ICON: Record<string, LucideIcon> = {
+  Asterisk,
+  Bell,
+  Columns2,
+  Contrast,
+  FlaskConical,
+  Folder,
+  Globe,
+  Keyboard,
+  Laptop,
+  Maximize2,
+  Minimize2,
+  Monitor,
+  Moon,
+  PanelRight,
+  Plus,
+  Server,
+  Settings,
+  Smartphone,
+  SquareSplitHorizontal,
+  Sun,
+  Terminal,
+  Video,
+  Zap,
+};
+
+/** New look's own row: a project, a Settings section or an action */
+function ItemRow({ item, selected }: { item: PaletteItem; selected: boolean }) {
+  return (
+    <>
+      <IconTile icon={ITEM_ICON[item.icon] ?? Settings} />
+      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+      {item.detail && (
+        <span className="text-muted-foreground flex-none text-xs">
+          {item.detail}
+        </span>
+      )}
+      {selected && <Keycap>↵</Keycap>}
+    </>
+  );
+}
+
+/** Find's appearance actions set the look the way Display does */
+function AppearanceBridge({
+  onReady,
+}: {
+  onReady: (fn: (mode: AppearanceMode) => void) => void;
+}) {
+  const { setLook } = useSyncedLook();
+  useEffect(() => {
+    onReady((mode) => setLook({ mode }));
+  }, [onReady, setLook]);
+  return null;
+}
+
+/**
+ * New look only (mounted behind the flag, so with it off nothing here runs):
+ * the projects, Settings sections and actions Find lists, from what the
+ * page already has. The machines come from the cache, never a request
+ */
+function NextItems({
+  projects,
+  currentSessionId,
+  onItems,
+  onAppearance,
+}: {
+  projects: { id: string; name: string }[] | undefined;
+  currentSessionId?: string;
+  onItems: (items: PaletteItem[]) => void;
+  onAppearance: (fn: (mode: AppearanceMode) => void) => void;
+}) {
+  const { theme } = useTheme();
+  const layout = useLayoutMode();
+  const { data: machines } = useQuery<MachinesResponse>({
+    queryKey: machineKeys.list(),
+    enabled: false,
+  });
+  const { labs } = useSnapshot(settingsPageStore);
+  const split = useSnapshot(splitStore);
+  const dock = useSnapshot(dockStore);
+  const mac = useSnapshot(macHostStore);
+  const { viewMode } = useSnapshot(mobileNavStore);
+  const focus = useSnapshot(focusStore);
+  const items = useMemo(() => {
+    const here = tabMachine();
+    const touch =
+      typeof window !== "undefined" &&
+      window.matchMedia("(pointer: coarse)").matches;
+    const mode: AppearanceMode =
+      theme === "light" || theme === "dark" ? theme : "system";
+    const enabled = !!machines?.enabled;
+    return paletteItems({
+      projects: projects ?? [],
+      machines: enabled
+        ? machines.machines
+            .filter((m) => m.status === "approved" && m.id !== here)
+            .map((m) => ({ id: m.id, name: m.name }))
+        : [],
+      onMachine: enabled && !!here,
+      hubName: serverNameOr(machines?.serverName, "this server"),
+      settings: settingsSections({
+        machines: enabled,
+        labs,
+        keys: layout !== "desktop" || touch,
+      }),
+      mode,
+      dock: dock.room
+        ? isMacApp()
+          ? inspectorShown(mac, viewMode)
+          : dock.open
+        : null,
+      split: currentSessionId && splitOffered(layout) ? split.on : null,
+      focus: focus.on,
+    });
+  }, [
+    theme,
+    layout,
+    machines,
+    labs,
+    split.on,
+    dock.room,
+    dock.open,
+    mac,
+    viewMode,
+    focus.on,
+    projects,
+    currentSessionId,
+  ]);
+  useEffect(() => onItems(items), [items, onItems]);
+  return <AppearanceBridge onReady={onAppearance} />;
 }

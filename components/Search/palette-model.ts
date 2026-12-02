@@ -13,6 +13,11 @@ import type {
   SearchSessionHit,
 } from "@/lib/search/types";
 import { matchPlaces, type Place } from "@/lib/places";
+import {
+  matchItems,
+  quickItems,
+  type PaletteItem,
+} from "@/lib/palette-actions";
 import type { SearchResult } from "./types";
 
 /** The filters Tab cycles through ("tab Filter: All") */
@@ -108,6 +113,10 @@ export interface PaletteSections {
   files: SearchResult[];
   /** Scripts and slash commands */
   commands: SearchResult[];
+  /** New look: the projects a query names */
+  projects: SearchResult[];
+  /** New look: actions (New session, side by side, appearance, machines) */
+  apps: SearchResult[];
 }
 
 export const EMPTY_SECTIONS: PaletteSections = {
@@ -117,6 +126,8 @@ export const EMPTY_SECTIONS: PaletteSections = {
   actions: [],
   files: [],
   commands: [],
+  projects: [],
+  apps: [],
 };
 
 /** A response as sections, under a filter (commands and actions: All only) */
@@ -129,6 +140,8 @@ export function paletteSections(
   const commands = filter === "all" ? data.commands : [];
   return {
     places: [],
+    projects: [],
+    apps: [],
     sessions: show("sessions")
       ? data.sessions.map((hit) => ({ kind: "session", hit }))
       : [],
@@ -155,11 +168,13 @@ export function paletteSections(
 export function paletteRows(sections: PaletteSections): SearchResult[] {
   return [
     ...sections.sessions,
+    ...sections.projects,
     ...sections.places,
     ...sections.messages,
     ...sections.actions,
     ...sections.files,
     ...sections.commands,
+    ...sections.apps,
   ];
 }
 
@@ -176,7 +191,33 @@ export function resultKey(result: SearchResult): string {
       return `c:${result.hit.id}`;
     case "place":
       return `place:${result.placeId}`;
+    case "item":
+      return `item:${result.item.id}`;
   }
+}
+
+/**
+ * New look's own rows for a query: the projects and Settings sections it
+ * names, and the actions (with nothing typed, the few quick ones). All
+ * empty while `on` is false, so Find is as before
+ */
+export function itemResults(
+  query: string,
+  items: readonly PaletteItem[],
+  on: boolean
+): { projects: SearchResult[]; goto: SearchResult[]; apps: SearchResult[] } {
+  const none = { projects: [], goto: [], apps: [] };
+  if (!on) return none;
+  const row = (item: PaletteItem): SearchResult => ({ kind: "item", item });
+  const of = (group: PaletteItem["group"]) =>
+    items.filter((i) => i.group === group);
+  const q = query.trim();
+  if (!q) return { ...none, apps: quickItems(items).map(row) };
+  return {
+    projects: matchItems(q, of("projects"), 5).map(row),
+    goto: matchItems(q, of("goto"), 4).map(row),
+    apps: matchItems(q, of("actions"), 5).map(row),
+  };
 }
 
 /**

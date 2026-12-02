@@ -11,6 +11,8 @@ import { requestSearchAction } from "@/stores/searchActions";
 import { setOrigin } from "@/stores/back";
 import { placeById } from "@/lib/places";
 import { openPlace } from "@/lib/places-open";
+import { runPaletteRun } from "@/lib/palette-run";
+import type { AppearanceMode } from "@/lib/palette-actions";
 import { openSteps, type OpenStep } from "./open-result";
 import type {
   OpenResultOptions,
@@ -34,7 +36,9 @@ export function useOpenSearchResult(
     | "onSelectSession"
     | "onSelectFile"
     | "currentSessionId"
-  >
+  >,
+  /** New look: how Find's appearance actions set the look */
+  setAppearance?: (mode: AppearanceMode) => void
 ): (result: SearchResult, options?: OpenResultOptions) => void {
   const { sessions, currentSessionId } = props;
   // Scripts run with the focused session's project (the Scripts sheet's
@@ -46,11 +50,19 @@ export function useOpenSearchResult(
   const scripts = config?.config.scripts;
   const scriptIds = useMemo(() => scripts?.map((s) => s.id) ?? [], [scripts]);
 
-  const latest = useRef({ props, run, scripts, projectId, scriptIds });
-  latest.current = { props, run, scripts, projectId, scriptIds };
+  const latest = useRef({
+    props,
+    run,
+    scripts,
+    projectId,
+    scriptIds,
+    setAppearance,
+  });
+  latest.current = { props, run, scripts, projectId, scriptIds, setAppearance };
 
   return useCallback((result: SearchResult, options?: OpenResultOptions) => {
-    const { props, run, scripts, projectId, scriptIds } = latest.current;
+    const { props, run, scripts, projectId, scriptIds, setAppearance } =
+      latest.current;
     const steps = openSteps(
       result,
       {
@@ -92,6 +104,8 @@ export function useOpenSearchResult(
           return requestSearchAction(step.request);
         case "place":
           return openPlace(placeById(step.placeId));
+        case "item":
+          return runPaletteRun(step.run, { setAppearance });
       }
     };
     // Back from what it opens reopens Find, on the same query
