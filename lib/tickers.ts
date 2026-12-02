@@ -136,7 +136,7 @@ export function startTickers(): void {
       sweepCommandsHere().catch((error) =>
         console.error("[tickers] commands:", error)
       );
-    }, 60 * 1000).unref();
+    }, 20 * 1000).unref();
   }
 
   // The end of a turn: Codex/Gemini post snapshots, Claude's turn journal
