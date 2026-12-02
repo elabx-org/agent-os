@@ -200,7 +200,7 @@ test("the refusal says which switch would allow it", () => {
 });
 
 test("the machine holds the same line whatever the hub sends", () => {
-  const on = { agents: true, raw: false };
+  const on = { agents: true, raw: false, hubLists: true };
   const req = (path: string, extra: Record<string, unknown> = {}) => ({
     method: "GET",
     path,
@@ -250,19 +250,157 @@ test("the machine holds the same line whatever the hub sends", () => {
     forwardedAs(req("/api/files", { setup: true }), on).kind,
     "refused"
   );
-  // An older hub's setup call carries no flag: refused, not widened
+  // From a hub that marks them, an unmarked setup call is a session's
   assert.equal(forwardedAs(req("/api/claude-setup"), on).kind, "refused");
   // The owner said no: nothing at all
   assert.deepEqual(
-    forwardedAs(req("/api/sessions"), { agents: false, raw: false }),
+    forwardedAs(req("/api/sessions"), {
+      agents: false,
+      raw: false,
+      hubLists: true,
+    }),
     { kind: "refused", code: "machine_agents_off" }
   );
   assert.equal(
-    forwardedAs(req("/api/sessions"), { agents: false, raw: true }).kind,
+    forwardedAs(req("/api/sessions"), {
+      agents: false,
+      raw: true,
+      hubLists: true,
+    }).kind,
     "refused"
   );
   // The second switch on: as it came, sockets too
-  const raw = { agents: true, raw: true };
+  const raw = { agents: true, raw: true, hubLists: true };
   assert.equal(forwardedAs(req("/api/files/image"), raw).kind, "as-is");
   assert.equal(forwardedAs(req("/ws/terminal"), raw, true).kind, "as-is");
+});
+
+test("the owner's browser: what the hub let through as theirs goes as it came", () => {
+  // A same-origin GET, an image or a socket carries no Origin, so the
+  // hub's `user` is false for it; `browser` is the hub's own check
+  for (const agents of [false, true, null]) {
+    const allowed = { agents, raw: false, hubLists: true };
+    for (const path of ["/api/files/image?path=x", "/api/sessions"]) {
+      assert.deepEqual(
+        forwardedAs(
+          { method: "GET", path, user: false, browser: true },
+          allowed
+        ),
+        { kind: "as-is", path }
+      );
+    }
+    assert.equal(
+      forwardedAs(
+        { path: "/ws/terminal", user: false, browser: true },
+        allowed,
+        true
+      ).kind,
+      "as-is"
+    );
+  }
+  // Exactly true
+  assert.equal(
+    forwardedAs(
+      { method: "GET", path: "/api/files", browser: "true" },
+      { agents: true, raw: false, hubLists: true }
+    ).kind,
+    "refused"
+  );
+});
+
+test("an older hub: only a call that says it is an agent's is held", () => {
+  const old = (agents: boolean | null, raw = false) => ({
+    agents,
+    raw,
+    hubLists: false,
+  });
+  const agent = { "X-AgentOS-Origin": "agent" };
+  // The owner's GET through an older hub: no `user`, no `browser`
+  assert.equal(
+    forwardedAs({ method: "GET", path: "/api/files", user: false }, old(false))
+      .kind,
+    "as-is"
+  );
+  assert.equal(
+    forwardedAs({ path: "/ws/terminal", user: false }, old(false), true).kind,
+    "as-is"
+  );
+  // Its "keep matching" calls carry no flag and no agent marker
+  assert.equal(
+    forwardedAs(
+      { method: "PATCH", path: "/api/claude-setup", user: false },
+      old(true)
+    ).kind,
+    "as-is"
+  );
+  // A session's, marked as an agent's: the same line as a newer hub's
+  assert.deepEqual(
+    forwardedAs(
+      { method: "GET", path: "/api/sessions", headers: agent },
+      old(false)
+    ),
+    { kind: "refused", code: "machine_agents_off" }
+  );
+  assert.deepEqual(
+    forwardedAs(
+      { method: "GET", path: "/api/files", headers: agent },
+      old(true)
+    ),
+    { kind: "refused", code: "machine_agent_limited" }
+  );
+  assert.equal(
+    forwardedAs(
+      { path: "/ws/terminal", headers: { "x-agentos-origin": "Agent" } },
+      old(true),
+      true
+    ).kind,
+    "refused"
+  );
+  assert.deepEqual(
+    forwardedAs(
+      { method: "GET", path: "/api/sessions?x=1", headers: agent },
+      old(true)
+    ),
+    { kind: "limited", path: "/api/sessions" }
+  );
+  assert.equal(
+    forwardedAs(
+      { method: "GET", path: "/api/files", headers: agent },
+      old(true, true)
+    ).kind,
+    "as-is"
+  );
+});
+
+test("the hub's own inbox call can't step out of the inbox", () => {
+  const on = { agents: true, raw: false, hubLists: true };
+  for (const path of [
+    "/api/link/inbox/job/../../files/x",
+    "/api/link/inbox/job/..",
+    "/api/link/inbox/job/./x",
+    "/api/link/inbox/job/%2e%2e/files",
+    "/api/link/inbox/job//x",
+    "/api/link/inbox/job/",
+    "/api/link/inbox/job",
+    "/api/link/inbox/job/a\\..\\b",
+  ]) {
+    assert.equal(
+      forwardedAs({ method: "POST", path, own: true }, on).kind,
+      "refused",
+      path
+    );
+  }
+  for (const path of [
+    "/api/link/inbox/job/job_1/bundle",
+    "/api/link/inbox/job/space?cache=a%20b",
+    "/api/link/inbox/backup/sessions",
+    "/api/link/inbox/peer/abilities",
+    "/api/link/inbox/job/a.b",
+  ]) {
+    assert.equal(
+      forwardedAs({ method: "POST", path, own: true }, on).kind,
+      "as-is",
+      path
+    );
+  }
 });

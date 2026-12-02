@@ -22,6 +22,7 @@ import {
   BIN_BODY,
   BIN_UP,
   BIN_WS,
+  CAP_AGENT_LIST,
   CAP_JOBS,
   CAP_PEER,
   HUB_PEER,
@@ -168,9 +169,33 @@ export function isForwardablePath(path: unknown): path is string {
 export interface ForwardFrame {
   method?: unknown;
   path: string;
+  headers?: unknown;
   user?: unknown;
+  browser?: unknown;
   own?: unknown;
   setup?: unknown;
+}
+
+/** What this machine knows of who may use it, and what the hub can say */
+export interface ForwardAllowed {
+  agents: boolean | null;
+  raw: boolean;
+  /**
+   * The hub named CAP_AGENT_LIST: it marks the user's browser (`browser`)
+   * and its own calls, so everything else is a session's or a tool's
+   */
+  hubLists: boolean;
+}
+
+/** The caller said it is an agent (scripts/agentos-mcp.mjs, hooks, jobs) */
+function saysAgent(headers: unknown): boolean {
+  if (!headers || typeof headers !== "object") return false;
+  for (const [name, value] of Object.entries(headers)) {
+    if (name.toLowerCase() !== "x-agentos-origin") continue;
+    const text = Array.isArray(value) ? value.join(",") : String(value);
+    if (/(^|,)\s*agent\s*(,|$)/i.test(text)) return true;
+  }
+  return false;
 }
 
 /**
@@ -179,8 +204,12 @@ export interface ForwardFrame {
  * Anything else is a session's (or a tool's) on the hub: refused when the
  * owner has said no, as it came when they allowed a terminal and files,
  * and otherwise only the short list (lib/link/agent-routes.ts), marked as
- * an agent's from another machine. The hub checks the same; this holds
- * for an older hub too.
+ * an agent's from another machine.
+ *
+ * An older hub can't tell the user's browser apart (a same-origin GET
+ * carries no Origin, so `user` is false for it), so from one only a call
+ * that says it is an agent's is held to the list. Nothing here can hold a
+ * hub that lies: the browser's word is the hub's.
  */
 export type Forwarded =
   | { kind: "as-is"; path: string }
@@ -189,15 +218,16 @@ export type Forwarded =
 
 export function forwardedAs(
   frame: ForwardFrame,
-  allowed: { agents: boolean | null; raw: boolean },
+  allowed: ForwardAllowed,
   socket = false
 ): Forwarded {
   const asIs = { kind: "as-is", path: frame.path } as const;
-  if (frame.user === true) return asIs;
+  if (frame.user === true || frame.browser === true) return asIs;
   if (!socket && frame.own === true && OWN_PATH.test(frame.path)) return asIs;
   if (!socket && frame.setup === true && SETUP_PATH.test(frame.path)) {
     return asIs;
   }
+  if (!allowed.hubLists && !saysAgent(frame.headers)) return asIs;
   if (allowed.agents === false) {
     return { kind: "refused", code: "machine_agents_off" };
   }
@@ -653,6 +683,14 @@ export class LinkClient {
     return out;
   }
 
+  private forwardAllowed(): ForwardAllowed {
+    return {
+      agents: this.agents,
+      raw: this.agentsRaw,
+      hubLists: this.hubCaps.has(CAP_AGENT_LIST),
+    };
+  }
+
   private request(ws: WebSocket, frame: Extract<HubFrame, { t: "req" }>): void {
     const { id } = frame;
     const send = (out: MachineFrame) => {
@@ -661,10 +699,7 @@ export class LinkClient {
     if (!isForwardablePath(frame.path)) {
       return send({ t: "res-error", id, message: "path not allowed" });
     }
-    const as = forwardedAs(frame, {
-      agents: this.agents,
-      raw: this.agentsRaw,
-    });
+    const as = forwardedAs(frame, this.forwardAllowed());
     if (as.kind === "refused") {
       const body = Buffer.from(
         JSON.stringify(
@@ -770,11 +805,7 @@ export class LinkClient {
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(out));
     };
     if (!isForwardablePath(frame.path)) return send({ t: "ws-close", id });
-    const as = forwardedAs(
-      frame,
-      { agents: this.agents, raw: this.agentsRaw },
-      true
-    );
+    const as = forwardedAs(frame, this.forwardAllowed(), true);
     if (as.kind !== "as-is") {
       return send({ t: "ws-close", id, code: 4403 });
     }

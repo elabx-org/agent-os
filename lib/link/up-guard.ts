@@ -25,7 +25,8 @@ export function linkProof(): string {
   return shared.__agentosLinkProof;
 }
 
-function isProof(value: string | null): boolean {
+/** The hub's own proof, as lib/link/up.ts puts it on a call it built */
+export function isProof(value: string | null | undefined): boolean {
   if (!value) return false;
   const expected = Buffer.from(linkProof());
   const given = Buffer.from(value);

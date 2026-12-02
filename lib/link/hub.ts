@@ -15,6 +15,7 @@ import {
   BIN_UP,
   BIN_WS,
   CAP_TAKE,
+  CAP_AGENT_LIST,
   CAP_UP,
   LINK_MAX_FRAME,
   LINK_VERSION,
@@ -455,7 +456,7 @@ export class LinkHub {
         code: matchCode(machine.public_key),
         agents: machine.agents === 1,
         agentsRaw: machine.agents === 1 && machine.agents_raw === 1,
-        caps: [CAP_UP, CAP_TAKE],
+        caps: [CAP_UP, CAP_TAKE, CAP_AGENT_LIST],
         ...(t.caps.has(CAP_UP) ? { up: this.upAllowed(machine) } : {}),
       });
       // Before anything else on this connection: a take-over still under
@@ -1129,7 +1130,13 @@ export class LinkHub {
     machineId: string,
     req: IncomingMessage,
     res: ServerResponse,
-    options: { path: string; user: boolean; own?: boolean; setup?: boolean }
+    options: {
+      path: string;
+      user: boolean;
+      browser?: boolean;
+      own?: boolean;
+      setup?: boolean;
+    }
   ): void {
     const tunnel = this.tunnels.get(machineId);
     if (!tunnel || tunnel.ws.readyState !== WebSocket.OPEN) {
@@ -1171,6 +1178,7 @@ export class LinkHub {
       path: options.path,
       headers: requestHeadersForLink(req.headers),
       user: options.user,
+      ...(options.browser ? { browser: true } : {}),
       ...(options.own ? { own: true } : {}),
       ...(options.setup ? { setup: true } : {}),
     });
@@ -1204,7 +1212,7 @@ export class LinkHub {
     request: IncomingMessage,
     socket: Duplex,
     head: Buffer,
-    options: { path: string; user: boolean }
+    options: { path: string; user: boolean; browser?: boolean }
   ): void {
     const tunnel = this.tunnels.get(machineId);
     if (!tunnel || tunnel.ws.readyState !== WebSocket.OPEN) {
@@ -1229,6 +1237,7 @@ export class LinkHub {
           path: options.path,
           headers: requestHeadersForLink(request.headers),
           user: options.user,
+          ...(options.browser ? { browser: true } : {}),
         } satisfies HubFrame)
       );
       browser.on("message", (data, isBinary) => {

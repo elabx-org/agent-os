@@ -12,13 +12,13 @@ import { getFlag } from "../flags";
 import { hasUserCookie, requireUser } from "../user-proof";
 import { LinkHub } from "./hub";
 import { receiveNotice } from "./notices";
-import { LINK_PATH } from "./protocol";
+import { LINK_PATH, LINK_RELAY_HEADER } from "./protocol";
 import * as store from "./store";
 import { BASE_UP_RULES } from "./up";
 import { AGENT_UP_RULES } from "./up-agent-rules";
 import { BACKUP_UP_RULES } from "./up-backup-rules";
 import { announceRefusal, announceUp } from "./up-announce";
-import { linkProof } from "./up-guard";
+import { isProof, linkProof } from "./up-guard";
 import { OWN_PROOF_HEADER, isOwnCall } from "./own-proof";
 import { allowStartDown, beforeUp } from "./up-policy";
 import { CHAIN_HEADER } from "./from-machine";
@@ -210,6 +210,21 @@ function fromBrowser(req: IncomingMessage): boolean {
 }
 
 /**
+ * A call that isn't the user's browser: which machine's session it says it
+ * is and how far along a chain of starts, only when this hub built it
+ * (lib/link/up.ts relaying another machine's session). Anything a caller
+ * here put there is dropped, so a session can't pass for another machine
+ * (whose own limits a machine counts) or reset its chain.
+ */
+export function agentHeaders(req: Pick<IncomingMessage, "headers">): void {
+  const relayed = isProof(first(req.headers[LINK_RELAY_HEADER]));
+  delete req.headers[LINK_RELAY_HEADER];
+  if (relayed) return;
+  delete req.headers[FROM_MACHINE];
+  delete req.headers[CHAIN_HEADER];
+}
+
+/**
  * "ok": as it came. "limited": a session's call on the short list
  * (lib/link/agent-routes.ts), sent as `path` and marked as an agent's
  * from another machine. "raw_off": a session's call that needs the
@@ -318,18 +333,20 @@ export function linkRequest(
     res.end(entry.kind === "agents_off" ? AGENTS_OFF : LIMITED);
     return true;
   }
+  const browser = fromBrowser(req);
+  if (!browser) agentHeaders(req);
   let path = target.path;
   if (entry.kind === "limited") {
     // Exactly what the list allows, and the machine's session routes
     // treat it as a call from another machine (Claude sessions that ask
-    // first, plain text), as the machine itself does for an older hub
+    // first, plain text), as the machine itself does
     path = entry.path;
     Object.assign(
       req.headers,
       markAgent({ [FROM_MACHINE]: req.headers[FROM_MACHINE] })
     );
   }
-  if (!fromBrowser(req)) {
+  if (!browser) {
     // A start that isn't the user's: the same limits a machine's starts
     // have here (lib/link/up-policy.ts)
     if (
@@ -351,7 +368,8 @@ export function linkRequest(
       return true;
     }
     // How far along a chain of cross-machine starts the asking session is,
-    // so the machine can stop the chain (lib/session-started-by.ts)
+    // so the machine can stop the chain (lib/session-started-by.ts). A
+    // relay already says; anyone else is asked here, never told
     if (!req.headers[CHAIN_HEADER]) {
       req.headers[CHAIN_HEADER] = String(
         depthOfActor(first(req.headers["x-agentos-actor"]), getDb())
@@ -361,8 +379,9 @@ export function linkRequest(
   linkHub().forwardRequest(target.machineId, req, res, {
     path,
     user: isUser(req),
+    browser,
     own: ownInboxCall(req, path),
-    setup: !fromBrowser(req) && ownSetupCall(req, path),
+    setup: !browser && ownSetupCall(req, path),
   });
   return true;
 }
@@ -416,6 +435,7 @@ export function linkUpgrade(
   linkHub().forwardUpgrade(target.machineId, request, socket, head, {
     path: target.path,
     user: isUser(request),
+    browser: fromBrowser(request),
   });
   return true;
 }

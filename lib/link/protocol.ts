@@ -30,12 +30,24 @@ export const CAP_TAKE = "take1";
 /** On a call the link itself vouches for (lib/link/up-guard.ts) */
 export const LINK_PROOF_HEADER = "x-agentos-link-proof";
 export const LINK_MACHINE_HEADER = "x-agentos-link-machine";
+/**
+ * On a machine's session's call relayed to another machine through the
+ * hub (lib/link/up.ts): the hub's per-boot proof, so the hub keeps that
+ * call's x-agentos-from-machine and x-agentos-chain and nobody else's
+ */
+export const LINK_RELAY_HEADER = "x-agentos-link-relay";
 /** Who a machine's inbox hears from: its hub */
 export const HUB_PEER = "hub";
 /** Takes copies of its hub's sessions (lib/backup/hub-send.ts) */
 export const CAP_PEER = "peer1";
 /** Runs jobs its hub's chats hand it (lib/jobs) */
 export const CAP_JOBS = "jobs1";
+/**
+ * The hub keeps its sessions to the short list (lib/link/agent-routes.ts)
+ * and says which calls are the user's browser (`browser` on req and ws),
+ * so the machine can hold every other call to that list too
+ */
+export const CAP_AGENT_LIST = "agentlist1";
 
 /** agent: a session's tool call; system: AgentOS itself (copies) */
 export type UpKind = "agent" | "system";
@@ -170,6 +182,11 @@ export type HubFrame =
       headers: Headers;
       /** The hub checked this came from the user's own browser */
       user: boolean;
+      /**
+       * It carries the hub's proof cookie, the check the hub let it pass
+       * on (lib/link/server.ts fromBrowser); absent on older hubs
+       */
+      browser?: boolean;
       /** The hub's own call to this machine's inbox (lib/link/own-proof.ts) */
       own?: boolean;
       /** The hub's own "keep matching" call (lib/claude-setup/proof.ts) */
@@ -177,7 +194,14 @@ export type HubFrame =
     }
   | { t: "req-end"; id: number }
   | { t: "abort"; id: number }
-  | { t: "ws"; id: number; path: string; headers: Headers; user: boolean }
+  | {
+      t: "ws";
+      id: number;
+      path: string;
+      headers: Headers;
+      user: boolean;
+      browser?: boolean;
+    }
   | { t: "ws-msg"; id: number; data: string }
   | { t: "ws-close"; id: number; code?: number }
   | { t: "ping" }

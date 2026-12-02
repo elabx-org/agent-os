@@ -8,8 +8,10 @@
  *
  * Checked on both sides of the link: the hub before it forwards
  * (lib/link/server.ts) and the machine when a forwarded call arrives
- * (lib/link/client.ts), so an older hub can't widen it. Pure, no imports:
- * the machine's link client uses it too.
+ * (lib/link/client.ts forwardedAs), so an older hub can't widen it for a
+ * call that says it is an agent's. The machine takes the hub's word on
+ * which calls are the user's browser, so a hub that lies isn't held.
+ * Pure, no imports: the machine's link client uses it too.
  */
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
