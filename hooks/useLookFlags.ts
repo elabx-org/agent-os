@@ -45,6 +45,7 @@ export function useLookFlags() {
     // Until the flags load, what the boot script set stays (no flash)
     if (!isSuccess) return;
     placesStore.newLook = newLook;
+    placesStore.flagsKnown = true;
     const root = document.documentElement;
     if (!newLook) {
       root.removeAttribute("data-look");

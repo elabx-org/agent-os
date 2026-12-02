@@ -24,6 +24,9 @@ export const runDraftStore = proxy<{
   landed: null,
 });
 
+// The last put, kept after it is taken. Not in the store: nothing draws it
+let lastPut: { sessionId: string; ts: number } | null = null;
+
 /** Puts a draft on its way; its ts, to hear whether it lands */
 export function putRunDraft(
   sessionId: string,
@@ -31,7 +34,20 @@ export function putRunDraft(
   now = Date.now()
 ): number {
   runDraftStore.pending = { sessionId, text, ts: now };
+  lastPut = { sessionId, ts: now };
   return now;
+}
+
+/**
+ * A draft was just put on its way to this chat, taken or not: its chat
+ * view stays open even with nothing said in it yet (components/Pane)
+ */
+export function runDraftRecent(sessionId: string, now = Date.now()): boolean {
+  return (
+    !!lastPut &&
+    lastPut.sessionId === sessionId &&
+    now - lastPut.ts <= RUN_DRAFT_TTL_MS * 2
+  );
 }
 
 /** The draft for this chat, once; null when there is none or it is stale */

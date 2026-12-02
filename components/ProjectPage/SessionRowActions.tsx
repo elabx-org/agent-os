@@ -21,6 +21,11 @@ import { useCanOfferMove } from "@/hooks/useWorktreeMove";
 import { openMoveSheet } from "@/stores/moveSheet";
 import { openContinueSheet } from "@/stores/continueSheet";
 import { useCanContinueElsewhere } from "@/components/Session/ContinueOnSheet";
+import { useAttention, useAttentionActions } from "@/data/attention";
+import {
+  attentionSheetActions,
+  sessionAttention,
+} from "@/components/Attention/menus";
 
 type Mutations = ReturnType<typeof useSessionListMutations>;
 
@@ -32,12 +37,15 @@ type Mutations = ReturnType<typeof useSessionListMutations>;
 export function SessionRowActions({
   session,
   title,
+  status,
   projects,
   actions,
   children,
 }: {
   session: Session;
   title: string;
+  /** Its status now, for a snooze a permission request passed over */
+  status?: string | null;
   projects: ProjectWithDevServers[];
   actions: Mutations;
   children: ReactNode;
@@ -48,6 +56,14 @@ export function SessionRowActions({
   const portable = useCanContinueElsewhere(session);
 
   const pinned = session.pinned_order != null;
+  // The owner's marks (the new look): read or unread, snooze, pin
+  const attention = useAttention();
+  const attentionActions = useAttentionActions();
+  const marks = attentionSheetActions(
+    sessionAttention(attention, session, { status }),
+    attentionActions,
+    attention.times
+  );
   const claude = session.agent_type === "claude";
   const others = projects.filter((p) => !p.is_uncategorized);
   const groups: SheetAction[][] = [
@@ -62,12 +78,19 @@ export function SessionRowActions({
             actions.handleRenameSession(session.id, name),
         },
       },
-      {
-        label: pinned ? "Unpin" : "Pin to top",
-        icon: pinned ? PinOff : Pin,
-        onSelect: () => actions.handleTogglePinSession(session.id, !pinned),
-      },
+      // The new look's Pin (below) is this same pin
+      ...(marks.length
+        ? []
+        : [
+            {
+              label: pinned ? "Unpin" : "Pin to top",
+              icon: pinned ? PinOff : Pin,
+              onSelect: () =>
+                actions.handleTogglePinSession(session.id, !pinned),
+            },
+          ]),
     ],
+    marks,
     claude
       ? [
           {

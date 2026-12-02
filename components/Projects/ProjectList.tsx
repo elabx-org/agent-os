@@ -26,6 +26,8 @@ import {
   Plus,
 } from "lucide-react";
 import { Avatar } from "@/components/a/Avatar";
+import { UnreadDot, useRowMarks } from "@/components/Attention/RowMarks";
+import { attentionKey } from "@/data/attention";
 import { GroupCard } from "@/components/a/GroupCard";
 import { SectionTitle } from "@/components/a/SectionTitle";
 import { StateDot } from "@/components/a/StateDot";
@@ -256,6 +258,22 @@ export function ProjectList({
       for (const a of agents) add(projectId, fromBackgroundState(a.state));
     return byProject;
   }, [sessions, sessionStatuses, agentsByProject]);
+
+  // The owner's unread sessions in each project (the new look)
+  const marksFor = useRowMarks();
+  const unreadByProject = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const s of sessions) {
+      if (s.conductor_session_id) continue;
+      const mark = marksFor(attentionKey(s.id), {
+        status: sessionStatuses[s.id]?.status,
+      });
+      if (!mark?.unread) continue;
+      const id = s.project_id || "uncategorized";
+      out[id] = (out[id] ?? 0) + 1;
+    }
+    return out;
+  }, [sessions, sessionStatuses, marksFor]);
 
   const groups = useMemo(
     () => groupProjects(projects, activity, sort),
@@ -763,6 +781,7 @@ export function ProjectList({
         project={project}
         name={name}
         activity={activity[project.id]}
+        unread={unreadByProject[project.id]}
         selected={project.id === selectedId}
         renaming={renaming}
         // A sortable row's hold is the list's (it lifts, or asks on release)
@@ -854,6 +873,8 @@ interface ListRowProps extends React.HTMLAttributes<HTMLElement> {
   project: ProjectWithDevServers;
   name: ReactNode;
   activity?: ProjectActivity;
+  /** Its sessions the owner hasn't seen since something happened */
+  unread?: number;
   selected?: boolean;
   renaming?: boolean;
   onHold?: () => void;
@@ -868,6 +889,7 @@ function ListRow({
   project,
   name,
   activity = NO_ACTIVITY,
+  unread,
   selected,
   renaming,
   onHold,
@@ -921,6 +943,12 @@ function ListRow({
         <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[14px]">
           {status.state && <StateDot state={status.state} size={6} />}
           <span className="truncate">{status.text}</span>
+          {!!unread && (
+            <span className="text-foreground flex flex-none items-center gap-1.5 font-medium">
+              <UnreadDot />
+              {unread} unread
+            </span>
+          )}
         </span>
       </span>
       <ChevronRight

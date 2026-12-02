@@ -71,7 +71,12 @@ export function HistoryCard({
               leading={<Tile tile={historyTile(entry)} />}
               title={historyTitle(entry)}
               // Still there and not waiting: the prompt was dealt with
-              subtitle={historySubline(entry, { answered: !!open })}
+              subtitle={
+                // A snooze held it back (the new look's ?quiet=1 only)
+                entry.quiet
+                  ? `${historySubline(entry, { answered: !!open })} · Not sent: snoozed`
+                  : historySubline(entry, { answered: !!open })
+              }
               selected={entry.id === selectedId}
               compact
               onClick={open}

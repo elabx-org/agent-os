@@ -1,6 +1,7 @@
 import { hasApnsKey, readPushConfig, writePushConfig } from "./config";
 import { sendNtfy } from "./ntfy";
 import { sendApns } from "./apns";
+import { snoozeHold } from "../attention/events";
 
 export interface PushMessage {
   kind:
@@ -25,6 +26,8 @@ export interface PushMessage {
   webUrl?: string;
   /** The linked machine the session runs on; unset for this one */
   machineId?: string;
+  /** A safety notice a snooze never quiets (Full access switched on) */
+  alwaysTell?: boolean;
 }
 
 /** Kinds that want an answer, so they ring louder */
@@ -35,6 +38,8 @@ export function isUrgent(kind: PushMessage["kind"]): boolean {
 export interface SendReport {
   ntfy?: string;
   apns?: string;
+  /** "held": the session is snoozed, nothing went out */
+  snoozed?: string;
 }
 
 /** What a title-only notification says in place of the session's words */
@@ -53,6 +58,8 @@ export function outgoing(
 
 /** Sends to every configured channel; reports what happened per channel */
 export async function sendPush(input: PushMessage): Promise<SendReport> {
+  // A snoozed session stays quiet; a prompt always breaks through
+  if (snoozeHold(input)) return { snoozed: "held" };
   const config = readPushConfig();
   if (input.sessionId) {
     input.appUrl ??= `agentos://session/${input.sessionId}`;

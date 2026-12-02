@@ -12,8 +12,8 @@ import {
 
 const ids = (tabs: { id: string }[]) => tabs.map((t) => t.id).join(" ");
 
-test("DOCK_TABS: Activity then Changes, sentence case, unique, nothing else yet", () => {
-  assert.equal(ids([...DOCK_TABS]), "activity changes");
+test("DOCK_TABS: Activity, Changes, then Notes, sentence case, unique", () => {
+  assert.equal(ids([...DOCK_TABS]), "activity changes notes");
   assert.equal(new Set(DOCK_TABS.map((t) => t.id)).size, DOCK_TABS.length);
   for (const t of DOCK_TABS) {
     assert.equal(t.label[0], t.label[0].toUpperCase());
@@ -24,6 +24,27 @@ test("DOCK_TABS: Activity then Changes, sentence case, unique, nothing else yet"
 test("dockTabs: Changes needs a folder", () => {
   assert.equal(ids(dockTabs({ folder: true })), "activity changes");
   assert.equal(ids(dockTabs({ folder: false })), "activity");
+});
+
+test("dockTabs: Notes only while the owner's marks are available", () => {
+  assert.equal(
+    ids(dockTabs({ folder: true, attention: true })),
+    "activity changes notes"
+  );
+  assert.equal(
+    ids(dockTabs({ folder: false, attention: true })),
+    "activity notes"
+  );
+  assert.equal(
+    ids(dockTabs({ folder: true, attention: false })),
+    "activity changes"
+  );
+  // A saved Notes tab falls back when the marks go away (flag off)
+  assert.equal(pickDockTab("notes", dockTabs({ folder: true })), "activity");
+  assert.equal(
+    pickDockTab("notes", dockTabs({ folder: true, attention: true })),
+    "notes"
+  );
 });
 
 test("pickDockTab: the saved tab when offered, else the first", () => {

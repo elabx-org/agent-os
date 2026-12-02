@@ -1,0 +1,104 @@
+/**
+ * Where notifications meet the owner's marks (server only). Every session
+ * event passes through lib/push/history.ts recordNotification, local ones
+ * and a linked machine's (lib/link/notices.ts, with machineId), so that is
+ * where "something worth knowing happened" is stamped and where a snoozed
+ * session's entry is recorded as quiet. sendPush asks snoozeHold before any
+ * channel. With the newLook flag off none of this reads or writes anything.
+ */
+
+import { getFlag } from "../flags";
+import { quietKind, snoozeHoldVerdict } from "./rules";
+import { clearAsking, getMark, stampEvent } from "./store";
+import { isMarkId, isMarkMachine, type EventKind } from "./types";
+
+interface Notice {
+  kind: string;
+  sessionId?: string;
+  machineId?: string;
+  /** A safety notice ("Full access switched on"): never quieted */
+  alwaysTell?: boolean;
+  /**
+   * About a run the session started, not the session's own turn (Labs'
+   * Runs): a snooze still quiets it, but the chat isn't stamped as having
+   * finished a turn
+   */
+  aboutRun?: boolean;
+}
+
+const EVENTS: Record<string, EventKind> = {
+  needsYou: "needsYou",
+  finished: "finished",
+  limited: "limited",
+};
+
+/** The mark's key, or null when the notice names no session we can key */
+function keyOf(n: Notice): { machine: string; id: string } | null {
+  const machine = n.machineId ?? "";
+  if (!isMarkId(n.sessionId) || !isMarkMachine(machine)) return null;
+  return { machine, id: n.sessionId };
+}
+
+export function flagOn(): boolean {
+  try {
+    return getFlag("newLook");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Stamps the event and says whether a snooze quiets it. Never throws: a
+ * database error can't block a notification
+ */
+export function onRecorded(n: Notice, now = Date.now()): { quiet: boolean } {
+  const event = n.alwaysTell || n.aboutRun ? undefined : EVENTS[n.kind];
+  const quietable = quietKind(n.kind, n.alwaysTell);
+  // Nothing to stamp and nothing a snooze could quiet: no flag read at all
+  if (!event && !quietable) return { quiet: false };
+  const key = keyOf(n);
+  if (!key || !flagOn()) return { quiet: false };
+  try {
+    const mark = getMark(key.machine, key.id);
+    const quiet = snoozeHoldVerdict({
+      flagOn: true,
+      mark,
+      kind: n.kind,
+      alwaysTell: n.alwaysTell,
+      now,
+    });
+    if (event) stampEvent(key.machine, key.id, event, now);
+    return { quiet };
+  } catch (error) {
+    console.error("[attention] event:", error);
+    return { quiet: false };
+  }
+}
+
+/** Whether sendPush holds this message back for a snooze */
+export function snoozeHold(n: Notice, now = Date.now()): boolean {
+  if (!quietKind(n.kind, n.alwaysTell)) return false;
+  const key = keyOf(n);
+  if (!key || !flagOn()) return false;
+  try {
+    return snoozeHoldVerdict({
+      flagOn: true,
+      mark: getMark(key.machine, key.id),
+      kind: n.kind,
+      alwaysTell: n.alwaysTell,
+      now,
+    });
+  } catch {
+    return false;
+  }
+}
+
+/** This server's session went back to work: its prompt was answered */
+export function onRunning(sessionId: string): void {
+  if (!isMarkId(sessionId) || !flagOn()) return;
+  try {
+    clearAsking("", sessionId);
+  } catch {
+    // Only a mark: the session runs regardless
+  }
+}

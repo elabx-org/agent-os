@@ -260,6 +260,7 @@ export function nativeColumn(): {
           // Not from the app's menu: a nav message isn't a tap, so WebKit
           // won't let the page write the clipboard (the web's More can)
           copyId: false,
+          attention: sessionActionsStore.attention,
         },
       }),
     ]

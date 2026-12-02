@@ -78,7 +78,15 @@ export interface OtherMachinesNow {
   agents: TaggedAgent[];
   /** Idle sessions outside every project there, most recent first */
   loose: TaggedSession[];
+  /**
+   * Waiting there but snoozed by the owner (the new look): kept out of
+   * needs and its count. A session asking for permission stays in needs
+   */
+  snoozed: TaggedSession[];
 }
+
+/** Whether the owner snoozed a waiting session on another machine */
+export type QuietTest = (tag: MachineTag, session: Session) => boolean;
 
 export const EMPTY_OTHERS: OtherMachinesNow = {
   needs: [],
@@ -87,6 +95,7 @@ export const EMPTY_OTHERS: OtherMachinesNow = {
   blocked: [],
   agents: [],
   loose: [],
+  snoozed: [],
 };
 
 /** What needs you on the other machines: sessions and blocked agents */
@@ -120,8 +129,10 @@ export function lastUsedByProject(
  */
 export function otherMachinesNow(
   sources: readonly MachineSource[],
-  now: number = Date.now()
+  now: number = Date.now(),
+  isQuiet?: QuietTest
 ): OtherMachinesNow {
+  const snoozed: TaggedSession[] = [];
   const needs: TaggedSession[] = [];
   const working: TaggedSession[] = [];
   const quiet: TaggedProject[] = [];
@@ -151,8 +162,10 @@ export function otherMachinesNow(
         line: status?.lastLine?.trim() || undefined,
         project: session.project_id ? names.get(session.project_id) : undefined,
       };
-      if (status?.status === "waiting") needs.push(row);
-      else if (status?.status === "running") working.push(row);
+      if (status?.status === "waiting") {
+        if (isQuiet?.(tag, session)) snoozed.push(row);
+        else needs.push(row);
+      } else if (status?.status === "running") working.push(row);
       else {
         // Idle and outside every project: no quiet project lists it
         if (!session.project_id || uncategorized.has(session.project_id))
@@ -185,7 +198,8 @@ export function otherMachinesNow(
     (b.agent.startedAt ?? 0) - (a.agent.startedAt ?? 0);
   blocked.sort(newestAgent);
   agents.sort(newestAgent);
-  return { needs, working, quiet, blocked, agents, loose };
+  snoozed.sort(newestFirst);
+  return { needs, working, quiet, blocked, agents, loose, snoozed };
 }
 
 /** A quiet row on Now: this server's project, or another machine's */

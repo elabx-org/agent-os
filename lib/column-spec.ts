@@ -59,6 +59,7 @@ export interface ColumnContext {
     | "move"
     | "continue"
     | "mock"
+    | "attention"
     | null;
   /**
    * What the move sheet (N-Worktree) can do now: move, cancel the
@@ -424,6 +425,44 @@ const BASE = {
     icon: "Copy",
     label: "Copy session ID",
   },
+  // The owner's marks on the session (the new look)
+  markRead: {
+    id: "markRead",
+    symbol: "envelope.open",
+    icon: "MailOpen",
+    label: "Mark as read",
+  },
+  markUnread: {
+    id: "markUnread",
+    symbol: "envelope.badge",
+    icon: "Mail",
+    label: "Mark as unread",
+  },
+  snooze: {
+    id: "snooze",
+    symbol: "moon",
+    icon: "BellOff",
+    label: "Snooze",
+  },
+  pin: { id: "pin", symbol: "pin", icon: "Pin", label: "Pin" },
+  notes: {
+    id: "notes",
+    symbol: "note.text",
+    icon: "NotebookPen",
+    label: "Notes and pins",
+  },
+  findInChat: {
+    id: "findInChat",
+    symbol: "magnifyingglass",
+    icon: "TextSearch",
+    label: "Find in chat",
+  },
+  exportChat: {
+    id: "exportChat",
+    symbol: "square.and.arrow.up",
+    icon: "FileDown",
+    label: "Export chat",
+  },
 } satisfies Record<string, Base & { id: NavAction }>;
 
 /**
@@ -504,6 +543,8 @@ function sheetColumn(ctx: ColumnContext): ColumnItem[] | null {
   if (ctx.sheet === "switch") return [item(BASE.closeSheet)];
   // A mock open full screen from the chat: the close alone
   if (ctx.sheet === "mock") return [item(BASE.closeSheet)];
+  // The new look's Notes and pins, Export chat, Snooze (components/Attention)
+  if (ctx.sheet === "attention") return [item(BASE.closeSheet)];
   if (ctx.sheet === "permissions")
     return [
       item(BASE.closeSheet),
@@ -728,6 +769,13 @@ export interface MoreSources {
     scripts: boolean;
     settle: boolean;
     copyId: boolean;
+    /** The owner's marks on it (the new look); absent or null while off */
+    attention?: {
+      unread: boolean;
+      snoozed: boolean;
+      pinned: boolean;
+      chat: boolean;
+    } | null;
   };
 }
 
@@ -751,6 +799,29 @@ export function moreExtras(src: MoreSources): Base[] {
     if (src.session.scripts) out.push({ ...BASE.scripts, label: "Scripts" });
     if (src.session.settle) out.push(BASE.settle);
     if (src.session.copyId) out.push(BASE.copyId);
+  }
+  // The owner's marks for the session on screen: beside Now too, as that
+  // header has no menu of its own
+  const marks = src.session.attention;
+  if (marks && (inSession || (src.wide && src.surface === "now"))) {
+    out.push(marks.unread ? BASE.markRead : BASE.markUnread);
+    out.push(
+      marks.snoozed
+        ? {
+            ...BASE.snooze,
+            symbol: "bell",
+            icon: "Bell",
+            label: "End snooze",
+          }
+        : BASE.snooze
+    );
+    out.push(
+      marks.pinned
+        ? { ...BASE.pin, symbol: "pin.slash", icon: "PinOff", label: "Unpin" }
+        : BASE.pin
+    );
+    out.push(BASE.notes);
+    if (marks.chat) out.push(BASE.findInChat, BASE.exportChat);
   }
   // Two or more side by side: back to the one being typed into, alone
   if (src.surface === "beside") out.push(BASE.closeAll);

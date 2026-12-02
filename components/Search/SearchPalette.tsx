@@ -82,6 +82,9 @@ import { macHostStore } from "@/stores/macHost";
 import { mobileNavStore } from "@/stores/mobileNav";
 import { settingsPageStore } from "@/stores/settingsPage";
 import { inspectorShown, isMacApp } from "@/lib/mac-host";
+import { sessionActionsStore } from "@/stores/sessionActions";
+import { UnreadDot, useRowMarks } from "@/components/Attention/RowMarks";
+import { attentionKey } from "@/data/attention";
 import {
   paletteItems,
   settingsSections,
@@ -589,8 +592,11 @@ function SessionRow({
 }) {
   const state = sessionState(session ?? {}, status);
   const lit = state === "needs" || state === "work";
+  // The owner's marks (the new look): unread and snoozed say so
+  const mark = useRowMarks()(attentionKey(hit.id), { status });
   const meta = [
     hit.projectName,
+    mark?.snooze === "snoozed" ? mark.long : null,
     `${STATE_WORD[state].toLowerCase()} ${age(hit.updatedAt)}`.trim(),
   ]
     .filter(Boolean)
@@ -598,11 +604,16 @@ function SessionRow({
   return (
     <>
       <Avatar {...agentAvatar(hit.agentType)} size="sm" />
+      {mark?.unread && <UnreadDot />}
       <Highlight
         text={hit.name}
         ranges={hit.nameRanges}
-        className="min-w-0 flex-1 truncate"
+        className={cn(
+          "min-w-0 flex-1 truncate",
+          mark?.unread && "font-semibold"
+        )}
       />
+      {mark?.spoken && <span className="sr-only">{mark.spoken}</span>}
       <span className="text-muted-foreground flex max-w-[45%] flex-none items-center gap-1.5 text-[13px]">
         {lit && <StateDot state={state} size={6} />}
         <span className="truncate">{meta}</span>
@@ -800,6 +811,8 @@ function NextItems({
   const mac = useSnapshot(macHostStore);
   const { viewMode } = useSnapshot(mobileNavStore);
   const focus = useSnapshot(focusStore);
+  // The focused session's marks (components/Attention/AttentionHost.tsx)
+  const { attention: marks } = useSnapshot(sessionActionsStore);
   const items = useMemo(() => {
     const here = tabMachine();
     const touch =
@@ -830,8 +843,10 @@ function NextItems({
         : null,
       split: currentSessionId && splitOffered(layout) ? split.on : null,
       focus: focus.on,
+      session: currentSessionId && marks ? { ...marks } : null,
     });
   }, [
+    marks,
     theme,
     layout,
     machines,

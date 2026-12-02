@@ -10,6 +10,7 @@ import path from "path";
 import { randomBytes } from "crypto";
 import { agentOsHome } from "./config";
 import type { PushMessage, SendReport } from "./send";
+import { flagOn, onRecorded } from "../attention/events";
 
 const MAX_ITEMS = 200;
 
@@ -28,6 +29,11 @@ export interface NotificationEntry {
   /** What each channel did; empty when nothing was sent */
   delivered: SendReport;
   read: boolean;
+  /**
+   * The session was snoozed (the newLook flag on): nothing was sent, and
+   * the list leaves it out unless asked (the Mac app's own alerts read it)
+   */
+  quiet?: boolean;
 }
 
 interface HistoryFile {
@@ -60,9 +66,15 @@ function save(history: HistoryFile): void {
 
 /** Adds an entry, newest first, dropping the oldest past the limit */
 export function recordNotification(
-  entry: Omit<NotificationEntry, "id" | "at" | "delivered" | "read"> &
-    Partial<Pick<NotificationEntry, "delivered" | "read">>
+  input: Omit<NotificationEntry, "id" | "at" | "delivered" | "read"> &
+    Partial<Pick<NotificationEntry, "delivered" | "read">> & {
+      /** A safety notice a snooze never quiets; not kept */
+      alwaysTell?: boolean;
+      /** About a run, not the session's own turn: no unread stamp; not kept */
+      aboutRun?: boolean;
+    }
 ): NotificationEntry {
+  const { alwaysTell, aboutRun, ...entry } = input;
   const full: NotificationEntry = {
     id: randomBytes(6).toString("hex"),
     at: Date.now(),
@@ -70,6 +82,9 @@ export function recordNotification(
     read: false,
     ...entry,
   };
+  // Stamps unread and asks the snooze (lib/attention/events.ts)
+  if (onRecorded({ ...full, alwaysTell, aboutRun }, full.at).quiet)
+    full.quiet = true;
   try {
     const history = load();
     history.items = [full, ...history.items].slice(0, MAX_ITEMS);
@@ -93,9 +108,17 @@ export function setDelivered(id: string, delivered: SendReport): void {
   }
 }
 
-export function listNotifications(opts: { since?: number } = {}) {
-  const { items, lastSeen } = load();
+/**
+ * Newest first. Entries a snooze quieted are left out unless `quiet`:
+ * the Mac app's own alerts read this list and must stay silent for them.
+ * With the new look off, everything is listed, as without snoozes
+ */
+export function listNotifications(
+  opts: { since?: number; quiet?: boolean } = {}
+) {
+  const { items: all, lastSeen } = load();
   const since = opts.since ?? 0;
+  const items = opts.quiet || !flagOn() ? all : all.filter((i) => !i.quiet);
   return {
     items: items.filter((i) => i.at > since),
     unread: items.filter((i) => !i.read).length,

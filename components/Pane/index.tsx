@@ -59,6 +59,7 @@ import {
 import { useFlag } from "@/hooks/useFlags";
 import { usePaneChrome } from "@/components/Session/usePaneChrome";
 import { takePaneLaunch } from "@/stores/beside";
+import { runDraftRecent } from "@/stores/runDraft";
 import { isEnded } from "@/lib/settle-types";
 import { ActivityStrip } from "@/components/Session/ActivityStrip";
 import { isNative } from "@/lib/native-bridge";
@@ -327,9 +328,15 @@ export const Pane = memo(function Pane({
   // is where there's something to see
   const chatEmpty = useCallback(() => {
     if (defaultedRef.current !== "chat" || sessionPaused) return;
+    // A run's failure was just put in this chat's message box (Labs' Runs):
+    // the chat stays, so the draft can be read and sent
+    if (session && runDraftRecent(session.id)) {
+      defaultedRef.current = null;
+      return;
+    }
     defaultedRef.current = "terminal";
     setViewMode((mode) => (mode === "chat" ? "terminal" : mode));
-  }, [setViewMode, sessionPaused]);
+  }, [setViewMode, sessionPaused, session?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Handed off or settled while showing here: its terminal ended, its chat
   // stays

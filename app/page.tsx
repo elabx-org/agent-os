@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useSnapshot } from "valtio";
 import { toast } from "sonner";
 
@@ -48,6 +48,8 @@ import { useRunLink } from "@/hooks/useRunLink";
 import { useOtherMachinesNow } from "@/components/Machines/useOtherMachinesNow";
 import { othersNeedCount } from "@/lib/machine-now";
 import { usePresence } from "@/hooks/usePresence";
+import { otherPaneSessions, useSeenSessions } from "@/hooks/useSeenSessions";
+import { attentionKey, useAttention } from "@/data/attention";
 import { useFoldPosture } from "@/hooks/useFoldPosture";
 import { useViewShortcuts } from "@/hooks/useViewShortcuts";
 import { layoutStore, useLayoutModeSource } from "@/hooks/useLayoutMode";
@@ -97,6 +99,7 @@ import { isNative } from "@/lib/native-bridge";
 import { isEnded } from "@/lib/settle-types";
 import { SettingsPage } from "@/components/Settings/SettingsPage";
 import { ScriptsSheetHost } from "@/components/Projects/ScriptsSheet";
+import { AttentionHost } from "@/components/Attention/AttentionHost";
 import { useScriptShortcuts } from "@/hooks/useScriptShortcuts";
 import { useFreshSessionCleanup } from "@/hooks/useFreshSessionCleanup";
 import { OPEN_SESSION_EVENT, type OpenSessionDetail } from "@/lib/bg-send";
@@ -597,7 +600,25 @@ function HomeContent() {
     updateSettings,
     requestPermission,
     permissionGranted,
+    setQuiet,
   } = useNotifications({ onSessionClick: handleNotificationClick });
+  // The owner's snoozes (the new look): no toast, sound or tab count for a
+  // snoozed session; one asking for permission passes over it. A snoozed
+  // session that starts waiting asks the marks again at once, and is told
+  // as soon as they say it is asking for permission
+  const attention = useAttention();
+  useEffect(() => {
+    if (!attention.available) return setQuiet(null);
+    setQuiet((id, status) => attention.quiet(attentionKey(id), status), {
+      // The server marks it asking once the change has settled: ask now and
+      // once more a few seconds on
+      onHeld: () => {
+        void attention.refresh();
+        window.setTimeout(() => void attention.refresh(), 4000);
+      },
+      passed: (id) => attention.snooze(attentionKey(id), "waiting") === "passed",
+    });
+  }, [attention, setQuiet]);
 
   // Session statuses
   const { sessionStatuses } = useSessionStatuses({
@@ -781,7 +802,14 @@ function HomeContent() {
     if (isMobile) setSidebarOpen(false);
   });
   useRunLink();
-  usePresence(focusedActiveTab?.sessionId ?? undefined);
+  // The new look: which sessions are on screen, so reading clears unread
+  // marks on every device (undefined while off: presence as before)
+  const otherPanes = useMemo(
+    () => otherPaneSessions(paneState, focusedPaneId),
+    [paneState, focusedPaneId]
+  );
+  const seen = useSeenSessions(focusedActiveTab?.sessionId, otherPanes);
+  usePresence(focusedActiveTab?.sessionId ?? undefined, seen);
 
   // Open beside the session on the web, unless Focus is on. On narrow
   // screens and the open iPhone Duo (where the home is a page that back
@@ -1084,6 +1112,8 @@ function HomeContent() {
         onRequestPermission={requestPermission}
       />
       <ScriptsSheetHost />
+      {/* The owner's marks (the new look): nothing while they're off */}
+      <AttentionHost />
       <EdgeBack />
     </>
   );

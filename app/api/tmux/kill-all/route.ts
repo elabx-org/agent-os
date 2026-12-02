@@ -4,6 +4,7 @@ import { promisify } from "util";
 import { getDb, queries, type Session } from "@/lib/db";
 import { forgetSessionSummary } from "@/lib/session-summaries";
 import { ownerOnly } from "@/lib/owner-only";
+import { forgetSession } from "@/lib/attention/store";
 
 const execAsync = promisify(exec);
 
@@ -46,6 +47,7 @@ export async function POST(request: Request) {
         queries.detachForks(db).run(session.id);
         queries.deleteSession(db).run(session.id);
         forgetSessionSummary(session.id);
+        forgetSession("", session.id);
       } catch {
         // Continue on error
       }

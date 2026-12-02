@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { queries } from "@/lib/db/queries";
 import { FLAG_SESSIONS_PREFERENCE_KEY, FLAGS_PREFERENCE_KEY, setFlagSessions, setFlags, type FlagSessions, type Flags } from "@/lib/flags";
 import { requireUser } from "@/lib/user-proof";
+import { SNOOZE_TIMES_KEY } from "@/lib/attention/types";
 import { CLAUDE_MODELS_PREFERENCE_KEY } from "@/lib/claude-models";
 import { writeClaudeModels } from "@/lib/claude-models-store";
 import { SERVER_NAME_PREFERENCE_KEY, normalizeServerName } from "@/lib/server-name";
@@ -59,6 +60,11 @@ export async function PUT(request: Request) {
       } catch (error) {
         return NextResponse.json({ error: (error as Error).message }, { status: 400 });
       }
+    }
+
+    // The snooze times are set through POST /api/attention (op "times")
+    if (key === SNOOZE_TIMES_KEY) {
+      return NextResponse.json({ error: "Set the snooze times in Settings, Notifications" }, { status: 400 });
     }
 
     // Which models new sessions run: the user's call too

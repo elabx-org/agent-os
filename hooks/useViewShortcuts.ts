@@ -3,7 +3,10 @@
 import { useEffect } from "react";
 import { runNav, type NavAction } from "@/lib/nav-actions";
 import { mobileNavStore } from "@/stores/mobileNav";
-import { closeSettings } from "@/stores/settingsPage";
+import { closeSettings, settingsPageStore } from "@/stores/settingsPage";
+import { placesStore } from "@/stores/places";
+import { sessionActionsStore } from "@/stores/sessionActions";
+import { workspacePageStore } from "@/stores/workspacePage";
 
 const VIEWS: Record<string, NavAction> = {
   "1": "chat",
@@ -83,6 +86,38 @@ function actionFor(e: KeyboardEvent, mac: boolean): NavAction | null {
 }
 
 /**
+ * ⌘F (Ctrl+F elsewhere) is Find in chat only where it says so: the new
+ * look, a Claude chat on screen with nothing over it, and not from the
+ * terminal. Everywhere else the browser's own find keeps it
+ */
+export function claimsFindInChat(
+  e: Pick<
+    KeyboardEvent,
+    "key" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "target"
+  >,
+  mac: boolean,
+  state: {
+    newLook: boolean;
+    viewMode: string | null;
+    /** The focused session's marks are there and it has a chat */
+    chat: boolean;
+    /** Settings, a workspace page or a dialog covers the session */
+    covered: boolean;
+  }
+): boolean {
+  if (!state.newLook || !state.chat || state.covered) return false;
+  if (e.shiftKey || e.altKey || e.key.toLowerCase() !== "f") return false;
+  if (mac ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey) return false;
+  if (state.viewMode !== "chat") return false;
+  const el =
+    typeof Element !== "undefined" && e.target instanceof Element
+      ? e.target
+      : null;
+  // The terminal's; the bar's own box selects what's typed there
+  return !el?.closest(".xterm, [data-nx=find-bar]");
+}
+
+/**
  * The web's keyboard shortcuts: ⌘1–4 Chat, Terminal, Changes, Files; ⌘.
  * Focus; ⌘K Find; ⌘I Needs you; ⌘N (or Alt+N) New; ⌘, Settings. Plain
  * Ctrl keys (^C, ^R, ^D, ^Z, ^L) and Esc always reach the terminal.
@@ -92,6 +127,23 @@ export function useViewShortcuts() {
     const mac = isMacLike();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat) return;
+      // The new look's Find in chat; nothing is read while it's off
+      if (
+        placesStore.newLook &&
+        claimsFindInChat(e, mac, {
+          newLook: true,
+          viewMode: mobileNavStore.viewMode,
+          chat: !!sessionActionsStore.attention?.chat,
+          covered:
+            settingsPageStore.open ||
+            !!workspacePageStore.page ||
+            !!document.querySelector("[role=dialog][data-state=open]"),
+        })
+      ) {
+        e.preventDefault();
+        runNav("findInChat");
+        return;
+      }
       const action = actionFor(e, mac);
       if (!action) return;
       if (isTextInput(e.target) && !IN_TEXT.includes(action)) return;

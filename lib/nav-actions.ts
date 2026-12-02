@@ -93,7 +93,25 @@ export const NAV_ACTIONS = [
   "copyId",
   "model",
   "runs",
+  // The new look's owner marks on the focused session (lib/attention)
+  "notes",
+  "findInChat",
+  "exportChat",
+  "markRead",
+  "markUnread",
+  "snooze",
+  "pin",
 ] as const;
+
+/** The owner's actions on the focused session (the new look only) */
+export type AttentionNav =
+  | "notes"
+  | "findInChat"
+  | "exportChat"
+  | "markRead"
+  | "markUnread"
+  | "snooze"
+  | "pin";
 
 /**
  * `sessions`, `focus` and `find` are what iOS app 0.1.62 sends: they stay,
@@ -272,6 +290,30 @@ export const navStore: NavHandlers = {
   copySessionId: () => {},
   openModel: () => {},
 };
+
+/**
+ * The new look's Notes and pins, Find in chat, Export chat, Mark as read
+ * or unread, Snooze and Pin, on the focused session: registered by the
+ * screen that holds the marks (data/attention.ts); nothing until then
+ */
+let attentionHandler: ((action: AttentionNav) => void) | null = null;
+
+export function registerAttentionNav(
+  handler: (action: AttentionNav) => void
+): () => void {
+  attentionHandler = handler;
+  return () => {
+    if (attentionHandler === handler) attentionHandler = null;
+  };
+}
+
+/** Under the new look only, on a focused session; Find in chat shows the chat first */
+function attentionRoute(action: AttentionNav) {
+  if (!placesStore.newLook || !runningStore.sessionId) return;
+  if (action === "findInChat" && mobileNavStore.viewMode !== "chat")
+    mobileNavActions.requestViewMode("chat");
+  attentionHandler?.(action);
+}
 
 /**
  * Sets some handlers; the returned cleanup puts back only those, and only
@@ -678,6 +720,13 @@ export const NAV_ROUTES: Record<NavAction, (leftPage: boolean) => void> = {
       navStore.openNow();
     openPage({ kind: "all" });
   },
+  notes: () => attentionRoute("notes"),
+  findInChat: () => attentionRoute("findInChat"),
+  exportChat: () => attentionRoute("exportChat"),
+  markRead: () => attentionRoute("markRead"),
+  markUnread: () => attentionRoute("markUnread"),
+  snooze: () => attentionRoute("snooze"),
+  pin: () => attentionRoute("pin"),
   // Labs' Runs: every run on one page; nothing while the flag is off
   runs: () => {
     if (!placesStore.runs) return;

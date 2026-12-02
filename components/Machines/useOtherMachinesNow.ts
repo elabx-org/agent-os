@@ -8,6 +8,7 @@ import {
   useTabMachineId,
 } from "@/data/machines";
 import { switchMachine } from "@/lib/client/machine";
+import { attentionKey, useAttention } from "@/data/attention";
 import { HUB_TARGET } from "@/lib/machine-marker";
 import {
   EMPTY_OTHERS,
@@ -26,9 +27,24 @@ export function useOtherMachinesNow(): OtherMachinesNow {
   const mine = useTabMachineId();
   const tags = useMemo(() => otherTargets(data, mine), [data, mine]);
   const sources = useMachineSources(tags);
+  // The owner's snoozes (the new look): a quiet session isn't "needs you"
+  const attention = useAttention();
   return useMemo(
-    () => (sources.length ? otherMachinesNow(sources) : EMPTY_OTHERS),
-    [sources]
+    () =>
+      sources.length
+        ? otherMachinesNow(
+            sources,
+            Date.now(),
+            attention.available
+              ? (tag, session) =>
+                  attention.quiet(
+                    attentionKey(session.id, tag.target),
+                    "waiting"
+                  )
+              : undefined
+          )
+        : EMPTY_OTHERS,
+    [sources, attention]
   );
 }
 

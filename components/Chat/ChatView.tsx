@@ -74,6 +74,7 @@ import {
   useChatJump,
 } from "@/components/ReplyContext";
 import { useReplyContext } from "@/hooks/useReplyContext";
+import { replyContextStore } from "@/components/ReplyContext/store";
 import { fetchAsUser } from "@/lib/client/user-fetch";
 import { Conversation, type TurnActions } from "./Conversation";
 import { LimitedCardSlot } from "./LimitedCardSlot";
@@ -83,7 +84,19 @@ import { isImageUrl } from "@/components/Composer/ImagePill";
 import { LastMinePill } from "@/components/LastMinePill";
 import { useImageEvents } from "@/lib/client/image-view";
 import { NeedsYouCard } from "./NeedsYouCard";
-import { buildRows, placeTurns } from "./rows";
+import { buildRows, messageCount, placeTurns, type Row } from "./rows";
+import { FindBar } from "./FindBar";
+import { NewSinceMarker } from "./RecapCard";
+import { recapFor } from "./recap";
+import { plainMarkdown, userWords } from "./find-model";
+import {
+  attentionKey,
+  useAttention,
+  useNote,
+  usePinActions,
+} from "@/data/attention";
+import { newPartStart } from "@/lib/attention/rules";
+import { attentionStore, closeFind, dismissRecap } from "@/stores/attention";
 import { SubagentPanel } from "./SubagentPanel";
 import { SubagentRow } from "./ToolCard";
 import { UndoSheet } from "./UndoSheet";
@@ -117,8 +130,16 @@ export function ChatView({
   onEmpty,
 }: ChatViewProps) {
   const transcriptBase = `/api/sessions/${session.id}`;
-  const { items, state, settledFor, truncated, loadEarlier, loadingEarlier } =
-    useTranscript(transcriptBase, active);
+  const {
+    items,
+    state,
+    settledFor,
+    truncated,
+    loadEarlier,
+    loadingEarlier,
+    loadAll,
+    all,
+  } = useTranscript(transcriptBase, active);
   // Read for this session and still empty a moment later: a transcript
   // that's briefly not found (a new Claude session) doesn't count
   const empty =
@@ -259,7 +280,7 @@ export function ChatView({
   // "Jump to it" from the reply context: each row is one element, in the
   // left page's list, the right page's or (one column) the conversation's
   const convRef = useRef<HTMLDivElement>(null);
-  const findItem = useCallback(
+  const rowElement = useCallback(
     (itemId: string) => {
       const at = rows.findIndex(
         (r) =>
@@ -273,13 +294,22 @@ export function ChatView({
           ? [leftRowsRef.current, at]
           : [rowsRef.current, at - seam];
       const el = list?.children[i];
-      if (!(el instanceof HTMLElement)) return null;
-      // Read where it is, not pulled back down by new output
-      atBottom.current = false;
-      return el;
+      return el instanceof HTMLElement ? el : null;
     },
     [rows, book, seam]
   );
+  const findItem = useCallback(
+    (itemId: string) => {
+      const el = rowElement(itemId);
+      // Read where it is, not pulled back down by new output
+      if (el) atBottom.current = false;
+      return el;
+    },
+    [rowElement]
+  );
+  // A pinned message far back (a deep jump): say it is being found
+  const { jump: jumpNow } = useSnapshot(replyContextStore);
+  const finding = active && !!jumpNow?.deep && jumpNow.sessionId === session.id;
   // A search hit far back: load earlier pages until it's there (M11)
   useChatJump(
     session.id,
@@ -366,6 +396,11 @@ export function ChatView({
     active,
   });
   const inputRef = composer.textareaRef;
+  // Find in chat gives the keyboard back here when where it was has gone
+  // (opened from a menu). Desktop only: on touch it would raise the keyboard
+  const focusComposer = useCallback(() => {
+    if (mode === "desktop") inputRef.current?.focus({ preventScroll: true });
+  }, [mode, inputRef]);
   // Claude's mode, spinner and status line, mirrored under the box
   const live = useClaudeLive({
     sessionId: session.id,
@@ -384,10 +419,95 @@ export function ChatView({
     session.id,
     { enabled: active && needsYou }
   );
+  // The owner's marks (the new look): pinned messages, where the part since
+  // the last look starts, and Find in chat. All undefined while off
+  const attention = useAttention();
+  const marksOn = attention.available;
+  const markKey = attentionKey(session.id);
+  const pinCount = attention.mark(markKey)?.pinCount ?? 0;
+  const { data: noteData } = useNote(
+    markKey,
+    marksOn && active && pinCount > 0
+  );
+  const pinnedIds = useMemo(
+    () =>
+      marksOn
+        ? new Set((noteData?.pins ?? []).map((p) => p.itemId))
+        : undefined,
+    [marksOn, noteData]
+  );
+  const { pinMessage, unpinMessage } = usePinActions(marksOn ? markKey : null);
+  const togglePin = useCallback(
+    (row: Row) => {
+      if (row.kind !== "user" && row.kind !== "assistant") return;
+      if (pinnedIds?.has(row.id)) return unpinMessage(row.id);
+      const text =
+        row.kind === "user" ? userWords(row.text) : plainMarkdown(row.text);
+      pinMessage({
+        itemId: row.id,
+        role: row.kind,
+        excerpt: text.replace(/\s+/g, " ").trim().slice(0, 280),
+        ts: row.ts ?? null,
+      });
+    },
+    [pinnedIds, pinMessage, unpinMessage]
+  );
+  const onTogglePin = marksOn ? togglePin : undefined;
+  const { openedWith, findOpen, dismissed } = useSnapshot(attentionStore);
+  const boundary = marksOn ? openedWith[markKey] : undefined;
+  const liveAsking = !!pending || !!attention.mark(markKey)?.asking;
+  const recapClosed =
+    boundary?.seenAt != null && dismissed[markKey] === boundary.seenAt;
+  const marker = useMemo(() => {
+    if (!boundary?.unread || boundary.seenAt == null || state !== "ready")
+      return undefined;
+    const from = newPartStart(rows, boundary.seenAt);
+    if (from >= rows.length) return undefined;
+    const recap = recapFor({
+      rows,
+      results,
+      from,
+      truncatedBefore: truncated && from === 0,
+      status,
+      // The live mark and the hook's own word, not only the snapshot
+      asking: boundary.asking || liveAsking,
+      eventKind: boundary.eventKind,
+    });
+    return {
+      rowId: rows[from].id,
+      node: (
+        <NewSinceMarker
+          recap={recap.show && !recapClosed ? recap : null}
+          onClose={() => dismissRecap(markKey)}
+        />
+      ),
+    };
+  }, [
+    boundary,
+    state,
+    rows,
+    results,
+    truncated,
+    status,
+    liveAsking,
+    recapClosed,
+    markKey,
+  ]);
+  const findHere = marksOn && active && findOpen === markKey;
   // Hold (or right-click) a block of Claude's reply to quote it, then type
   const quoteMenu = useQuoteMenu({
     sessionId: session.id,
     onQuoted: () => inputRef.current?.focus(),
+    pin:
+      marksOn && pinnedIds
+        ? {
+            isPinned: (id) => pinnedIds.has(id),
+            toggle: (id) => {
+              const row = rows.find((r) => r.id === id);
+              if (row) togglePin(row);
+            },
+          }
+        : undefined,
   });
   // The iOS app's keyboard bar has a new line, / and @ too, and Paste
   const composerRef = useRef(composer);
@@ -690,6 +810,9 @@ export function ChatView({
                     turns={turnActions}
                     onReuse={reuseMessage}
                     sessionId={session.id}
+                    marker={marker}
+                    pinned={pinnedIds}
+                    onTogglePin={onTogglePin}
                   />
                 </div>
               </div>
@@ -752,6 +875,22 @@ export function ChatView({
               )}
             </div>
           )}
+          {/* The new look's Find in chat: a small bar over the chat */}
+          {findHere && (
+            <FindBar
+              rows={rows}
+              results={results}
+              findItem={findItem}
+              rowElement={rowElement}
+              truncated={truncated}
+              loadAll={loadAll}
+              all={all}
+              loadedCount={messageCount(rows)}
+              touch={mode !== "desktop"}
+              onClose={closeFind}
+              fallbackFocus={focusComposer}
+            />
+          )}
           {/* N-BgSend: "Sent to <name>" floats over the top of the chat */}
           <div className="relative z-20 h-0 shrink-0">
             <div
@@ -763,6 +902,23 @@ export function ChatView({
               <div className={cn("pointer-events-auto mx-auto", column)}>
                 <SentToast sessionId={session.id} />
               </div>
+              {finding && (
+                <div className="flex justify-center">
+                  <p
+                    role="status"
+                    aria-live="polite"
+                    data-nx="jump-progress"
+                    className="bg-nx-b2 border-nx-ln text-nx-t2 inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[13px] shadow-sm"
+                  >
+                    <Loader2
+                      aria-hidden
+                      className="h-3.5 w-3.5 motion-safe:animate-spin"
+                    />
+                    Finding the message… loaded{" "}
+                    {messageCount(rows).toLocaleString("en")} messages
+                  </p>
+                </div>
+              )}
               <div className="mt-2 flex justify-center">
                 <LastMinePill
                   visible={mineAbove}
@@ -845,6 +1001,9 @@ export function ChatView({
                     turns={turnActions}
                     onReuse={reuseMessage}
                     sessionId={session.id}
+                    marker={marker}
+                    pinned={pinnedIds}
+                    onTogglePin={onTogglePin}
                   />
                 </div>
               ) : (
@@ -860,6 +1019,9 @@ export function ChatView({
                     turns={turnActions}
                     onReuse={reuseMessage}
                     sessionId={session.id}
+                    marker={marker}
+                    pinned={pinnedIds}
+                    onTogglePin={onTogglePin}
                   />
                 </div>
               )}

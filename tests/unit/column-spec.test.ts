@@ -796,6 +796,84 @@ test("moreExtras: the other view, the session's actions, Running, Mocks (21, DPD
   assert.ok(!ids({ preview: false }).includes("preview"));
 });
 
+test("moreExtras: the owner's marks on the session, only while they're on (1E)", () => {
+  const base = {
+    surface: "session" as const,
+    viewMode: "chat" as const,
+    shown: [],
+    running: false,
+  };
+  const off = moreExtras({
+    ...base,
+    session: { model: false, scripts: false, settle: false, copyId: false },
+  }).map((i) => i.id);
+  for (const id of ["markRead", "markUnread", "snooze", "pin", "notes"])
+    assert.ok(!off.includes(id as never));
+  const on = (attention: {
+    unread: boolean;
+    snoozed: boolean;
+    pinned: boolean;
+    chat: boolean;
+  }) =>
+    moreExtras({
+      ...base,
+      session: {
+        model: false,
+        scripts: false,
+        settle: false,
+        copyId: false,
+        attention,
+      },
+    });
+  const fresh = on({
+    unread: false,
+    snoozed: false,
+    pinned: false,
+    chat: true,
+  });
+  assert.deepEqual(
+    fresh.slice(0, 6).map((i) => [i.id, i.label]),
+    [
+      ["markUnread", "Mark as unread"],
+      ["snooze", "Snooze"],
+      ["pin", "Pin"],
+      ["notes", "Notes and pins"],
+      ["findInChat", "Find in chat"],
+      ["exportChat", "Export chat"],
+    ]
+  );
+  const marked = on({ unread: true, snoozed: true, pinned: true, chat: false });
+  assert.deepEqual(
+    marked.slice(0, 4).map((i) => [i.id, i.label]),
+    [
+      ["markRead", "Mark as read"],
+      ["snooze", "End snooze"],
+      ["pin", "Unpin"],
+      ["notes", "Notes and pins"],
+    ]
+  );
+  // A shell or another agent has no chat to find in or export
+  assert.ok(
+    !marked.some((i) => i.id === "findInChat" || i.id === "exportChat")
+  );
+  // Now alone: none of them; beside a session (wide), that session's
+  const nowWith = (wide: boolean) =>
+    moreExtras({
+      ...base,
+      surface: "now",
+      wide,
+      session: {
+        model: false,
+        scripts: false,
+        settle: false,
+        copyId: false,
+        attention: { unread: true, snoozed: false, pinned: false, chat: true },
+      },
+    }).some((i) => i.id === "markRead");
+  assert.ok(!nowWith(false));
+  assert.ok(nowWith(true));
+});
+
 test("More offers a session's agents while the column leaves them out", () => {
   assert.equal(agentsMoreItem(0, 0, "terminal"), null);
   assert.equal(agentsMoreItem(3, 1, "agents"), null);

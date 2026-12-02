@@ -7,7 +7,18 @@ import type { MachineTag } from "./machine-now";
 import { isEnded } from "./settle-types";
 
 export type TileState = "needs" | "working" | "idle";
-export type TileFilter = "all" | "needs" | "working";
+export type TileFilter = "all" | "needs" | "working" | "unread" | "snoozed";
+
+/**
+ * The owner's marks on a tile (the new look), for the Unread and Snoozed
+ * filters. passed: snoozed, but a permission request passed over it (it
+ * counts as needing you, and is still listed with the snoozed)
+ */
+export type TileMarks = (tile: Tile) => {
+  unread: boolean;
+  snoozed: boolean;
+  passed?: boolean;
+};
 
 export interface TileSource {
   /** Another machine's tag; null for the one this tab is on */
@@ -90,29 +101,57 @@ export function allTiles(sources: readonly TileSource[]): Tile[] {
   );
 }
 
-/** `machine`: a tag's target, "" for this machine, null for every machine */
+function filterHit(tile: Tile, filter: TileFilter, marks?: TileMarks) {
+  if (filter === "all") return true;
+  if (filter === "unread") return !!marks?.(tile).unread;
+  if (filter === "snoozed") {
+    const m = marks?.(tile);
+    return !!(m?.snoozed || m?.passed);
+  }
+  // A snoozed session doesn't need you (the new look)
+  if (filter === "needs" && marks?.(tile).snoozed) return false;
+  return tile.state === filter;
+}
+
+/**
+ * `machine`: a tag's target, "" for this machine, null for every machine.
+ * `marks`: the owner's marks, for Unread and Snoozed (none: never a hit)
+ */
 export function filterTiles(
   tiles: readonly Tile[],
   filter: TileFilter,
-  machine: string | null
+  machine: string | null,
+  marks?: TileMarks
 ): Tile[] {
   return tiles.filter(
     (tile) =>
-      (filter === "all" || tile.state === filter) &&
+      filterHit(tile, filter, marks) &&
       (machine === null || (tile.tag?.target ?? "") === machine)
   );
 }
 
-export function tileCounts(tiles: readonly Tile[]) {
+export function tileCounts(tiles: readonly Tile[], marks?: TileMarks) {
   let needs = 0;
   let working = 0;
+  let unread = 0;
+  let snoozed = 0;
   const machines = new Set<string>();
   for (const tile of tiles) {
-    if (tile.state === "needs") needs++;
+    const m = marks?.(tile);
+    if (m?.unread) unread++;
+    if (m?.snoozed || m?.passed) snoozed++;
+    if (tile.state === "needs" && !m?.snoozed) needs++;
     else if (tile.state === "working") working++;
     machines.add(tile.tag?.target ?? "");
   }
-  return { all: tiles.length, needs, working, machines: machines.size };
+  return {
+    all: tiles.length,
+    needs,
+    working,
+    unread,
+    snoozed,
+    machines: machines.size,
+  };
 }
 
 /** "5 on 2 machines", "1 session", "No sessions" */

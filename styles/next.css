@@ -995,3 +995,15 @@ html[data-look="next"][data-hinge] [data-spread="split"] .activity-strip {
     display: inline;
   }
 }
+
+/* ==== 1E ATTENTION: find in chat, unread and snooze marks ==== */
+/* Find in chat marks matches with the CSS Custom Highlight API; its
+   ::highlight() rules ride on the bar itself (components/Chat/FindBar.tsx),
+   as the CSS build doesn't know the pseudo-element yet. Without highlights
+   (older web views) the current match's message is outlined, solid and
+   dashed, so it doesn't rest on colour alone */
+html[data-look="next"] [data-find-current] {
+  outline: 2px dashed hsl(var(--primary));
+  outline-offset: 4px;
+  border-radius: 8px;
+}

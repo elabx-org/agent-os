@@ -82,6 +82,8 @@ export function announceFullAccess(session: Pick<Session, "id" | "name">) {
     title: "Full access switched on",
     body: `${session.name} won't ask before acting`,
     sessionId: session.id,
+    // A safety notice: a snooze never quiets it
+    alwaysTell: true,
   };
   const entry = recordNotification(msg);
   if (process.env.AGENTOS_DISABLE_PUSH === "1") return;

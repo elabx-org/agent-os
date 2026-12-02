@@ -22,6 +22,7 @@ import {
 import { cn } from "@/lib/utils";
 import { RunNotifySettings } from "@/components/Runs/RunNotifySettings";
 import { SettingGroup, SettingRow } from "./SettingGroup";
+import { SnoozedSettings } from "@/components/Attention/SnoozedSettings";
 
 export interface NotificationsSectionProps {
   settings: NotificationSettings;
@@ -184,6 +185,8 @@ export function NotificationsSection({
         </p>
       </div>
       <RunNotifySettings />
+      {/* The new look: snoozed sessions and the snooze times */}
+      <SnoozedSettings />
     </>
   );
 }

@@ -20,7 +20,15 @@ export const replyContextStore = proxy<{
   /** Sessions whose question from Claude is open as a card (AskCard) */
   asking: Record<string, true>;
   /** A chat item to scroll to, taken by that session's ChatView */
-  jump: { sessionId: string; itemId: string; at: number } | null;
+  jump: {
+    sessionId: string;
+    itemId: string;
+    at: number;
+    /** A pinned message: may be far up (more pages, a minute) */
+    deep?: boolean;
+  } | null;
+  /** A deep jump whose message isn't in the conversation any more */
+  jumpMissed: { sessionId: string; itemId: string; at: number } | null;
 }>({
   dismissed: {},
   shownElsewhere: {},
@@ -28,6 +36,7 @@ export const replyContextStore = proxy<{
   typing: {},
   asking: {},
   jump: null,
+  jumpMissed: null,
 });
 
 /**
@@ -111,9 +120,15 @@ export function dismissCard(sessionId: string, turn: string) {
 export function jumpTo(
   sessionId: string,
   itemId: string,
-  { switchView = false }: { switchView?: boolean } = {}
+  {
+    switchView = false,
+    deep = false,
+  }: { switchView?: boolean; deep?: boolean } = {}
 ) {
-  replyContextStore.jump = { sessionId, itemId, at: Date.now() };
+  replyContextStore.jumpMissed = null;
+  replyContextStore.jump = deep
+    ? { sessionId, itemId, at: Date.now(), deep: true }
+    : { sessionId, itemId, at: Date.now() };
   if (switchView) mobileNavActions.requestViewMode("chat", sessionId);
 }
 

@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  JUMP_DEEP_PAGES,
+  JUMP_DEEP_TTL_MS,
   JUMP_MAX_PAGES,
   joinPath,
   jumpVerdict,
@@ -236,6 +238,36 @@ test("jumpVerdict: scroll when found, page up while it can, drop when old", () =
   assert.equal(jumpVerdict({ ...base, pages: JUMP_MAX_PAGES }), "wait");
   assert.equal(jumpVerdict({ ...base, pages: JUMP_MAX_PAGES - 1 }), "load");
   assert.equal(jumpVerdict({ ...base, ageMs: 10_001, found: true }), "drop");
+});
+
+test("jumpVerdict: a pinned message goes deeper and says when it's gone", () => {
+  const deep = {
+    found: false,
+    ageMs: 100,
+    ttlMs: JUMP_DEEP_TTL_MS,
+    canLoad: true,
+    loading: false,
+    pages: JUMP_MAX_PAGES,
+    maxPages: JUMP_DEEP_PAGES,
+    deep: true,
+  };
+  assert.equal(jumpVerdict(deep), "load");
+  assert.equal(jumpVerdict({ ...deep, pages: JUMP_DEEP_PAGES }), "wait");
+  // Nothing above to load: missing once the chat has had time to settle
+  assert.equal(jumpVerdict({ ...deep, canLoad: false }), "wait");
+  assert.equal(
+    jumpVerdict({ ...deep, canLoad: false, ageMs: 3_001 }),
+    "missing"
+  );
+  assert.equal(
+    jumpVerdict({ ...deep, ageMs: JUMP_DEEP_TTL_MS + 1 }),
+    "missing"
+  );
+  // A search jump is unchanged by it
+  assert.equal(
+    jumpVerdict({ ...deep, deep: false, canLoad: false, ageMs: 3_001 }),
+    "wait"
+  );
 });
 
 function response(over: Partial<SearchResponse> = {}): SearchResponse {

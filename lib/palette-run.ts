@@ -32,5 +32,7 @@ export function runPaletteRun(
       return setDockOpen(!dockStore.open);
     case "split":
       return setSplitOn(!splitStore.on);
+    case "session":
+      return runNav(run.action);
   }
 }

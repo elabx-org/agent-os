@@ -5,7 +5,7 @@
  * item out.
  */
 
-import type { NavAction } from "./nav-actions";
+import type { AttentionNav, NavAction } from "./nav-actions";
 import type { SettingsSection } from "@/stores/settingsPage";
 
 export type PaletteRun =
@@ -16,7 +16,9 @@ export type PaletteRun =
   | { kind: "machine"; machine: string | null }
   | { kind: "appearance"; mode: AppearanceMode }
   | { kind: "dock" }
-  | { kind: "split" };
+  | { kind: "split" }
+  /** The owner's marks on the focused session (the new look) */
+  | { kind: "session"; action: AttentionNav };
 
 export type AppearanceMode = "light" | "dark" | "system";
 
@@ -48,6 +50,17 @@ export interface PaletteInput {
   /** Whether side by side is on; null where the layout can't split */
   split: boolean | null;
   focus: boolean;
+  /**
+   * The focused session's marks (the new look): read or unread, snooze,
+   * pin, notes, find in chat, export. Absent or null while off
+   */
+  session?: {
+    unread: boolean;
+    snoozed: boolean;
+    pinned: boolean;
+    /** A Claude conversation: Find in chat and Export chat */
+    chat: boolean;
+  } | null;
 }
 
 export const SETTINGS_LABEL: Record<SettingsSection, string> = {
@@ -218,6 +231,55 @@ export function paletteItems(i: PaletteInput): PaletteItem[] {
       ["machine", "switch", "server", "hub"],
       { kind: "machine", machine: null }
     );
+  const s = i.session;
+  if (s) {
+    const mark = (
+      id: AttentionNav,
+      label: string,
+      icon: string,
+      keywords: string[]
+    ) =>
+      action(`session:${id}`, label, icon, keywords, {
+        kind: "session",
+        action: id,
+      });
+    if (s.chat) {
+      mark("findInChat", "Find in chat", "TextSearch", [
+        "find",
+        "search",
+        "chat",
+        "conversation",
+      ]);
+      mark("exportChat", "Export chat", "FileDown", [
+        "export",
+        "save",
+        "markdown",
+        "download",
+        "copy",
+      ]);
+    }
+    mark("notes", "Notes and pins", "NotebookPen", [
+      "note",
+      "notes",
+      "pins",
+      "pinned",
+    ]);
+    if (s.unread)
+      mark("markRead", "Mark as read", "MailOpen", ["read", "seen"]);
+    else mark("markUnread", "Mark as unread", "Mail", ["unread", "later"]);
+    mark(
+      "snooze",
+      s.snoozed ? "End snooze" : "Snooze this session",
+      s.snoozed ? "Bell" : "BellOff",
+      ["snooze", "quiet", "mute", "later"]
+    );
+    mark(
+      "pin",
+      s.pinned ? "Unpin this session" : "Pin this session",
+      s.pinned ? "PinOff" : "Pin",
+      ["pin", "pinned"]
+    );
+  }
   action("settings", "Open Settings", "Settings", ["settings", "preferences"], {
     kind: "nav",
     action: "settings",

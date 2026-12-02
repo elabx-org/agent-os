@@ -37,6 +37,14 @@ import type { ProjectWithDevServers } from "@/lib/projects";
 import type { SessionStatus } from "@/components/views/types";
 import { cn } from "@/lib/utils";
 import { SessionRowActions } from "./SessionRowActions";
+import {
+  EndSnoozeButton,
+  MarkedTitle,
+  snoozeSubtitle,
+  useRowMarks,
+  usePinnedHere,
+} from "@/components/Attention/RowMarks";
+import { attentionKey } from "@/data/attention";
 import { HoldMenu } from "@/components/a/HoldMenu";
 
 /** Transcript titles by session id (useListTitles) */
@@ -122,6 +130,9 @@ export function SessionsSection({
 }) {
   // A paused session's successor may be listed anywhere
   const all = useSessionsQuery().data?.sessions ?? sessions;
+  // The owner's marks (the new look): null for every row while off
+  const marksFor = useRowMarks();
+  const isPinned = usePinnedHere();
   if (!sessions.length) return null;
   const stateOf = (s: Session) => sessionState(s, statuses[s.id]?.status);
   // Pinned first within a state, as in the project list, then the latest
@@ -132,28 +143,42 @@ export function SessionsSection({
         (b.pinned_order ?? Number.MAX_SAFE_INTEGER) ||
       b.updated_at.localeCompare(a.updated_at)
   );
-  return (
-    <Section title="Sessions">
-      {sorted.map((session) => {
-        const { title } = displayTitle(session, titles);
-        const state = stateOf(session);
-        return (
-          <SessionRowActions
-            key={session.id}
-            session={session}
-            title={title}
-            projects={projects}
-            actions={actions}
-          >
-            <GroupRow
-              leading={
-                <Avatar
-                  {...agentAvatar(session.agent_type)}
-                  className={isEnded(session) ? "opacity-60" : undefined}
-                />
-              }
-              title={title}
-              subtitle={
+  // A snoozed row holds its End button beside it; others stay as they were
+  const wrap = (body: ReactNode, end: ReactNode) =>
+    end ? (
+      <div className="flex min-w-0 items-center">
+        {body}
+        {end}
+      </div>
+    ) : (
+      body
+    );
+  const row = (session: Session) => {
+    const { title } = displayTitle(session, titles);
+    const state = stateOf(session);
+    const status = statuses[session.id]?.status;
+    const mark = marksFor(attentionKey(session.id), { status });
+    const snoozeWords = snoozeSubtitle(mark);
+    return (
+      <SessionRowActions
+        key={session.id}
+        session={session}
+        title={title}
+        status={status}
+        projects={projects}
+        actions={actions}
+      >
+        {wrap(
+          <GroupRow
+            leading={
+              <Avatar
+                {...agentAvatar(session.agent_type)}
+                className={isEnded(session) ? "opacity-60" : undefined}
+              />
+            }
+            title={<MarkedTitle title={title} mark={mark} />}
+            subtitle={
+              snoozeWords ?? (
                 <StateLine
                   state={state}
                   word={
@@ -165,15 +190,33 @@ export function SessionsSection({
                   }
                   age={shortAge(session.updated_at)}
                 />
-              }
-              chevron
-              selected={session.id === activeSessionId}
-              onClick={() => onOpenSession(session)}
+              )
+            }
+            chevron={!snoozeWords}
+            selected={session.id === activeSessionId}
+            onClick={() => onOpenSession(session)}
+            className={snoozeWords ? "min-w-0 flex-1" : undefined}
+          />,
+          snoozeWords && mark ? (
+            <EndSnoozeButton
+              title={title}
+              markKey={mark.key}
+              className="mr-3"
             />
-          </SessionRowActions>
-        );
-      })}
-    </Section>
+          ) : null
+        )}
+      </SessionRowActions>
+    );
+  };
+  // The new look: the owner's pinned sessions in their own group on top
+  const pinnedFirst = marksFor("") !== null;
+  const pinned = pinnedFirst ? sorted.filter((s) => isPinned(s)) : [];
+  const rest = pinnedFirst ? sorted.filter((s) => !isPinned(s)) : sorted;
+  return (
+    <>
+      {pinned.length > 0 && <Section title="Pinned">{pinned.map(row)}</Section>}
+      {rest.length > 0 && <Section title="Sessions">{rest.map(row)}</Section>}
+    </>
   );
 }
 

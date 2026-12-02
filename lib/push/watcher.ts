@@ -29,6 +29,7 @@ import { notifyHub } from "../link/machine";
 import { recordNotification, setDelivered } from "./history";
 import { tickersDisabled } from "../flags";
 import { isEnded } from "../settle-types";
+import { onRunning } from "../attention/events";
 
 const execFileAsync = promisify(execFile);
 
@@ -135,6 +136,8 @@ export function edgeKind(
 }
 
 async function onWatchEdge(edge: WatchEdge): Promise<void> {
+  // Back at work: a prompt it had up was answered (the owner's marks)
+  if (edge.to === "running") onRunning(edge.sessionId);
   if (edge.to !== "waiting") return;
   const config = readPushConfig();
   const channels = config.ntfy.enabled || config.apns.enabled;
@@ -158,6 +161,8 @@ function announce(msg: Event, push: boolean) {
     agentId,
     projectName,
   });
+  // Snoozed (lib/attention/events.ts): recorded, nothing sent, the hub not told
+  if (entry.quiet) return;
   // A linked machine has no phone of its own: the hub notifies
   if (notifyHub({ kind, title, body, sessionId, agentId, projectName })) return;
   if (!push) return;

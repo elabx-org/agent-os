@@ -11,6 +11,20 @@ import {
   Settings,
 } from "lucide-react";
 import { AppLogo } from "@/components/SessionList/SessionListHeader";
+import {
+  SnoozeGlyph,
+  UnreadDot,
+  useMachineSessions,
+  useRowMarks,
+  type RowMark,
+  usePinnedHere,
+} from "@/components/Attention/RowMarks";
+import {
+  attentionKey,
+  useAttention,
+  useAttentionActions,
+} from "@/data/attention";
+import { PASSED_SHOWN } from "@/lib/attention/rules";
 import { columnIcon } from "@/components/ControlColumn/icons";
 import { PickerItem } from "@/components/Machines/MachineChip";
 import {
@@ -109,38 +123,155 @@ function rowState(
   return statuses[session.id]?.status === "running" ? "work" : "idle";
 }
 
+/** The state's word for a spoken name: a snoozed session waiting says so */
+function stateWord(state: RowState, mark: RowMark | null, status?: string) {
+  return mark?.snooze === "snoozed" && status === "waiting"
+    ? "waiting"
+    : STATE_WORD[state];
+}
+
+/**
+ * "Needs you". When it passed over a snooze the moon is the row's leading
+ * mark (PassedMark), so the chip is no wider and the name keeps its room
+ */
+function NeedsChip({ mark }: { mark: RowMark | null }) {
+  const passed = mark?.snooze === "passed";
+  return (
+    <span
+      className="nx-count hot"
+      title={passed ? PASSED_SHOWN : undefined}
+      data-nx={passed ? "snooze-passed" : undefined}
+    >
+      Needs you
+    </span>
+  );
+}
+
+/** The leading mark of a row whose snooze a request passed over: a hot moon */
+function PassedMark() {
+  return <SnoozeGlyph className="text-[var(--nx-warn)]" />;
+}
+
+/**
+ * A snoozed row's end: the fewest words for when ("3 pm", "Thu 8 am"),
+ * "End" on hover or focus; the full words in its tooltip and spoken name
+ */
+function EndSnoozeChip({
+  mark,
+  title,
+  onEnd,
+}: {
+  mark: RowMark;
+  title: string;
+  onEnd: () => void;
+}) {
+  const when = mark.chip || "End";
+  return (
+    <button
+      type="button"
+      onClick={onEnd}
+      aria-label={`End snooze for ${title}, ${mark.long?.toLowerCase() ?? "snoozed"}`}
+      title={`${mark.long ?? "Snoozed"}. Select to end it`}
+      data-nx="end-snooze"
+      className="nx-count hover:bg-nx-b4 hover:text-foreground focus-visible:text-foreground flex-none rounded-md px-1.5 py-0.5"
+    >
+      <span className="group-focus-within/snz:hidden group-hover/snz:hidden">
+        {when}
+      </span>
+      <span className="hidden group-focus-within/snz:inline group-hover/snz:inline">
+        End
+      </span>
+    </button>
+  );
+}
+
 function SessionRow({
   session,
   title,
   state,
+  status,
   selected,
   onOpen,
+  mark = null,
+  onEndSnooze,
 }: {
   session: Session;
   title: string;
   state: RowState;
+  /** The status poll's word, for a snoozed row's spoken name */
+  status?: string;
   selected: boolean;
   onOpen: () => void;
+  /** The owner's marks (the new look); null draws the row as before */
+  mark?: RowMark | null;
+  onEndSnooze?: (key: string) => void;
 }) {
+  const label = `${title}, ${stateWord(state, mark, status)}${mark?.spoken ?? ""}`;
+  const snoozed = mark?.snooze === "snoozed";
+  const trailing =
+    state === "needs" ? (
+      <NeedsChip mark={mark} />
+    ) : state === "limited" ? (
+      <span className="nx-count">Limited</span>
+    ) : (
+      <span className="nx-count">{shortAge(session.updated_at)}</span>
+    );
+  const body = (
+    <>
+      <span className="grid w-4 flex-none place-items-center">
+        {snoozed ? (
+          <SnoozeGlyph />
+        ) : mark?.snooze === "passed" && state === "needs" ? (
+          <PassedMark />
+        ) : (
+          <StateMark state={state} />
+        )}
+      </span>
+      <span
+        className={cn(
+          "min-w-0 flex-1 truncate",
+          mark?.unread && "text-foreground font-semibold",
+          snoozed && "text-nx-t3"
+        )}
+      >
+        {title}
+      </span>
+      {/* "Needs you" already says it in words: the name keeps the room */}
+      {mark?.unread && state !== "needs" && <UnreadDot />}
+    </>
+  );
+  // Snoozed: the row holds two buttons, the session and the end of the snooze
+  if (snoozed && mark)
+    return (
+      <div
+        aria-current={selected ? "true" : undefined}
+        className="nx-row group/snz flex-none !pr-1"
+      >
+        <button
+          type="button"
+          onClick={onOpen}
+          aria-label={label}
+          className="flex min-w-0 flex-1 items-center gap-[9px] self-stretch text-left outline-offset-[-2px]"
+        >
+          {body}
+        </button>
+        <EndSnoozeChip
+          mark={mark}
+          title={title}
+          onEnd={() => onEndSnooze?.(mark.key)}
+        />
+      </div>
+    );
   return (
     <button
       type="button"
       onClick={onOpen}
       aria-current={selected ? "true" : undefined}
-      aria-label={`${title}, ${STATE_WORD[state]}`}
+      aria-label={label}
       className="nx-row flex-none"
     >
-      <span className="grid w-4 flex-none place-items-center">
-        <StateMark state={state} />
-      </span>
-      <span className="min-w-0 flex-1 truncate">{title}</span>
-      {state === "needs" ? (
-        <span className="nx-count hot">Needs you</span>
-      ) : state === "limited" ? (
-        <span className="nx-count">Limited</span>
-      ) : (
-        <span className="nx-count">{shortAge(session.updated_at)}</span>
-      )}
+      {body}
+      {trailing}
     </button>
   );
 }
@@ -283,6 +414,19 @@ function MachineFoot() {
   );
 }
 
+/** A row from another machine */
+interface OtherRow {
+  key: string;
+  /** Its mark key, for a session (not a background agent) */
+  markKey?: string;
+  status?: string | null;
+  title: string;
+  state: RowState;
+  open: () => void;
+  /** Its machine's name after it: in Pinned, away from its machine's group */
+  where?: string;
+}
+
 export interface NextSidebarProps extends DesktopSidebarProps {
   /** What a place shows on its right (Runs' "1 running") */
   counts?: PlaceCounts;
@@ -319,6 +463,26 @@ export function NextSidebar({
 
   const active = useMemo(() => withoutPaused(sessions), [sessions]);
   const { waiting } = useNeedsYou(active, sessionStatuses);
+  // The owner's marks (the new look): unread, snoozed, pinned. Off, every
+  // row and group is drawn as before
+  const marksFor = useRowMarks();
+  const attention = useAttention();
+  const { unsnooze } = useAttentionActions();
+  const marksOn = attention.available;
+  const machineSessions = useMachineSessions();
+  const isPinned = usePinnedHere();
+  const pinnedHere = useMemo(
+    () =>
+      marksOn
+        ? active.filter((s) => isPinned(s) && !s.conductor_session_id)
+        : [],
+    [marksOn, active, isPinned]
+  );
+  // A pinned session is listed once, in Pinned
+  const grouped = useMemo(
+    () => (pinnedHere.length ? active.filter((s) => !isPinned(s)) : active),
+    [pinnedHere, active, isPinned]
+  );
   const waitingIds = useMemo(
     () => new Set(waiting.map((s) => s.id)),
     [waiting]
@@ -328,12 +492,12 @@ export function NextSidebar({
     waiting.length + others.needs.length + others.blocked.length;
 
   const listed = useMemo(
-    () => sidebarProjects(projects, active, sessionStatuses),
-    [projects, active, sessionStatuses]
+    () => sidebarProjects(projects, grouped, sessionStatuses),
+    [projects, grouped, sessionStatuses]
   );
   const groups = useMemo(() => {
     const busy = new Set(
-      active
+      grouped
         .filter(
           (s) =>
             s.project_id &&
@@ -347,42 +511,48 @@ export function NextSidebar({
       more,
       shown: shown.map(({ project }) => ({
         project,
+        all: grouped.filter(
+          (s) => s.project_id === project.id && !s.conductor_session_id
+        ),
         ...groupSessions(
-          active.filter((s) => s.project_id === project.id),
+          grouped.filter((s) => s.project_id === project.id),
           sessionStatuses
         ),
       })),
     };
-  }, [listed, active, sessionStatuses, waitingIds]);
+  }, [listed, grouped, sessionStatuses, waitingIds]);
   const loose = useMemo(() => {
-    const all = looseSessions(active, projects, sessionStatuses, new Set());
-    return groupSessions(all, sessionStatuses, SIDEBAR_LOOSE);
-  }, [active, projects, sessionStatuses]);
+    const all = looseSessions(grouped, projects, sessionStatuses, new Set());
+    return { all, ...groupSessions(all, sessionStatuses, SIDEBAR_LOOSE) };
+  }, [grouped, projects, sessionStatuses]);
   const noProjectId = projects.find((p) => p.is_uncategorized)?.id;
 
   const rowSessions = useMemo(
-    () => [...groups.shown.flatMap((g) => g.shown), ...loose.shown],
-    [groups, loose]
+    () => [
+      ...pinnedHere,
+      ...groups.shown.flatMap((g) => g.shown),
+      ...loose.shown,
+    ],
+    [pinnedHere, groups, loose]
   );
   const titles = useListTitles(rowSessions);
 
   // The other machines' rows, by machine
   const otherGroups = useMemo(() => {
-    const byName = new Map<
-      string,
-      { key: string; title: string; state: RowState; open: () => void }[]
-    >();
-    const add = (
-      name: string,
-      row: { key: string; title: string; state: RowState; open: () => void }
-    ) => byName.set(name, [...(byName.get(name) ?? []), row]);
+    const byName = new Map<string, OtherRow[]>();
+    const add = (name: string, row: OtherRow) =>
+      byName.set(name, [...(byName.get(name) ?? []), row]);
     for (const [items, state] of [
       [others.needs, "needs"],
       [others.working, "work"],
+      // Waiting there but snoozed (the new look): quiet, under its machine
+      [others.snoozed, "idle"],
     ] as const)
       for (const item of items)
         add(item.tag.name, {
           key: `${item.tag.target}:${item.session.id}`,
+          markKey: attentionKey(item.session.id, item.tag.target),
+          status: state === "needs" || state === "idle" ? "waiting" : null,
           title: displayTitle(item.session, {}).title,
           state,
           open: () => openOnMachine(item.tag, { session: item.session.id }),
@@ -435,10 +605,99 @@ export function NextSidebar({
       session={s}
       title={displayTitle(s, titles).title}
       state={rowState(s, sessionStatuses, waitingIds)}
+      status={sessionStatuses[s.id]?.status}
       selected={s.id === selectedId}
       onOpen={() => onOpenSession(s)}
+      mark={marksFor(attentionKey(s.id), {
+        status: sessionStatuses[s.id]?.status,
+      })}
+      onEndSnooze={unsnooze}
     />
   );
+  // "3 more · 2 unread": unread sessions the group doesn't show
+  const hiddenUnread = (all: Session[], shown: Session[]) => {
+    if (!marksOn) return 0;
+    const ids = new Set(shown.map((s) => s.id));
+    return all.filter(
+      (s) =>
+        !ids.has(s.id) &&
+        marksFor(attentionKey(s.id), {
+          status: sessionStatuses[s.id]?.status,
+        })?.unread
+    ).length;
+  };
+  const moreText = (more: number, unread: number) =>
+    unread > 0 ? `${more} more · ${unread} unread` : `${more} more`;
+  // Another machine's pinned sessions, from the lists Now already reads
+  const pinnedThere = marksOn
+    ? [...machineSessions.values()].filter((r) => attention.pinned(r.key))
+    : [];
+  const otherRow = (r: OtherRow, machine: string) => {
+    const mark = r.markKey ? marksFor(r.markKey, { status: r.status }) : null;
+    const snoozed = mark?.snooze === "snoozed";
+    const label = `${r.title}, ${stateWord(r.state, mark, r.status ?? undefined)}${mark?.spoken ?? ""}, on ${machine}`;
+    const body = (
+      <>
+        <span className="grid w-4 flex-none place-items-center">
+          {snoozed ? (
+            <SnoozeGlyph />
+          ) : mark?.snooze === "passed" && r.state === "needs" ? (
+            <PassedMark />
+          ) : (
+            <StateMark state={r.state} />
+          )}
+        </span>
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate",
+            mark?.unread && "text-foreground font-semibold",
+            snoozed && "text-nx-t3"
+          )}
+        >
+          {r.title}
+        </span>
+        {r.where && (
+          <span
+            aria-hidden
+            className="text-nx-t3 max-w-[40%] flex-none truncate"
+          >
+            {r.where}
+          </span>
+        )}
+        {mark?.unread && r.state !== "needs" && <UnreadDot />}
+      </>
+    );
+    if (snoozed && mark)
+      return (
+        <div key={r.key} className="nx-row group/snz flex-none !pr-1">
+          <button
+            type="button"
+            onClick={r.open}
+            aria-label={label}
+            className="flex min-w-0 flex-1 items-center gap-[9px] self-stretch text-left outline-offset-[-2px]"
+          >
+            {body}
+          </button>
+          <EndSnoozeChip
+            mark={mark}
+            title={r.title}
+            onEnd={() => unsnooze(mark.key)}
+          />
+        </div>
+      );
+    return (
+      <button
+        key={r.key}
+        type="button"
+        onClick={r.open}
+        aria-label={label}
+        className="nx-row flex-none"
+      >
+        {body}
+        {r.state === "needs" && <NeedsChip mark={mark} />}
+      </button>
+    );
+  };
 
   return (
     <aside
@@ -524,7 +783,38 @@ export function NextSidebar({
             );
           })}
 
-        {groups.shown.map(({ project, shown, more }) => (
+        {(pinnedHere.length > 0 || pinnedThere.length > 0) && (
+          <div
+            role="group"
+            aria-label="Pinned"
+            className="flex flex-none flex-col gap-px"
+          >
+            <GroupLabel name="Pinned" />
+            {pinnedHere.map(row)}
+            {pinnedThere.map((r) =>
+              otherRow(
+                {
+                  key: `pin:${r.key}`,
+                  markKey: r.key,
+                  status: r.status,
+                  title: displayTitle(r.session, {}).title,
+                  state:
+                    r.status === "running"
+                      ? "work"
+                      : r.status === "waiting" &&
+                          !attention.quiet(r.key, r.status)
+                        ? "needs"
+                        : "idle",
+                  open: () => openOnMachine(r.tag, { session: r.session.id }),
+                  where: r.tag.name,
+                },
+                r.tag.name
+              )
+            )}
+          </div>
+        )}
+
+        {groups.shown.map(({ project, shown, more, all }) => (
           <div key={project.id} className="flex flex-none flex-col gap-px">
             <GroupLabel
               name={project.name}
@@ -552,7 +842,7 @@ export function NextSidebar({
                   openPage({ kind: "project", projectId: project.id })
                 }
               >
-                {more} more
+                {moreText(more, hiddenUnread(all, shown))}
               </MoreRow>
             )}
           </div>
@@ -582,7 +872,7 @@ export function NextSidebar({
                   openPage({ kind: "project", projectId: noProjectId })
                 }
               >
-                {loose.more} more
+                {moreText(loose.more, hiddenUnread(loose.all, loose.shown))}
               </MoreRow>
             )}
           </div>
@@ -591,23 +881,7 @@ export function NextSidebar({
         {otherGroups.map(([name, rows]) => (
           <div key={name} className="flex flex-none flex-col gap-px">
             <GroupLabel name={name} />
-            {rows.map((r) => (
-              <button
-                key={r.key}
-                type="button"
-                onClick={r.open}
-                aria-label={`${r.title}, ${STATE_WORD[r.state]}, on ${name}`}
-                className="nx-row flex-none"
-              >
-                <span className="grid w-4 flex-none place-items-center">
-                  <StateMark state={r.state} />
-                </span>
-                <span className="min-w-0 flex-1 truncate">{r.title}</span>
-                {r.state === "needs" && (
-                  <span className="nx-count hot">Needs you</span>
-                )}
-              </button>
-            ))}
+            {rows.map((r) => otherRow(r, name))}
           </div>
         ))}
       </nav>

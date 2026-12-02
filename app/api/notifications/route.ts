@@ -7,12 +7,21 @@ import {
 import { userOnly } from "@/lib/permission-guard";
 import { requireUser } from "@/lib/user-proof";
 
+const wantsQuiet = (request: NextRequest) =>
+  new URL(request.url).searchParams.get("quiet") === "1";
+
 // GET /api/notifications?since=<ms> - what needed you or happened lately,
-// newest first, with the unread count
+// newest first, with the unread count. ?quiet=1 also lists what a snooze
+// held back (the new look's Needs you); without it they are left out, so
+// the Mac app's own alerts stay silent for a snoozed session
 export async function GET(request: NextRequest) {
-  const since = Number(new URL(request.url).searchParams.get("since"));
+  const params = new URL(request.url).searchParams;
+  const since = Number(params.get("since"));
   return NextResponse.json(
-    listNotifications({ since: Number.isFinite(since) ? since : undefined })
+    listNotifications({
+      since: Number.isFinite(since) ? since : undefined,
+      quiet: wantsQuiet(request),
+    })
   );
 }
 
@@ -35,7 +44,7 @@ export async function POST(request: NextRequest) {
     );
   }
   markNotificationsRead(ids);
-  return NextResponse.json(listNotifications());
+  return NextResponse.json(listNotifications({ quiet: wantsQuiet(request) }));
 }
 
 // DELETE /api/notifications - clears the history (Needs you → Clear
@@ -45,5 +54,5 @@ export async function DELETE(request: NextRequest) {
   const proof = requireUser(request);
   if (!proof.ok) return userOnly(proof.reason);
   clearNotifications();
-  return NextResponse.json(listNotifications());
+  return NextResponse.json(listNotifications({ quiet: wantsQuiet(request) }));
 }

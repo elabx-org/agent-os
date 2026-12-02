@@ -77,10 +77,16 @@ function primary(alpha: number) {
 export function useQuoteMenu({
   sessionId,
   onQuoted,
+  pin,
 }: {
   sessionId: string;
   /** Called from the tap, so focusing the composer raises the keyboard */
   onQuoted: () => void;
+  /** The new look: Pin message / Unpin message, by the message's row id */
+  pin?: {
+    isPinned: (sourceId: string) => boolean;
+    toggle: (sourceId: string) => void;
+  };
 }) {
   const [open, setOpen] = useState<Open | null>(null);
   const touch = useRef<{
@@ -322,6 +328,28 @@ export function useQuoteMenu({
     window.getSelection()?.selectAllChildren(target);
   };
 
+  // The message the block belongs to, for Pin message
+  const sourceOf = (block: HTMLElement) =>
+    block.closest<HTMLElement>("[data-quotable]")?.dataset.sourceId;
+  const openSource = open ? sourceOf(open.block) : undefined;
+  const togglePin = () => {
+    if (!openSource || !pin) return;
+    pin.toggle(openSource);
+    haptic("light");
+    close();
+    giveBack();
+  };
+  const items: (readonly [string, () => void])[] = [
+    ["Copy", copy],
+    ["Reply to this", reply],
+    ["Select", select],
+  ];
+  if (pin && openSource)
+    items.push([
+      pin.isPinned(openSource) ? "Unpin message" : "Pin message",
+      togglePin,
+    ]);
+
   const menu =
     open &&
     createPortal(
@@ -337,13 +365,7 @@ export function useQuoteMenu({
         )}
         style={pos ?? { left: 0, top: 0 }}
       >
-        {(
-          [
-            ["Copy", copy],
-            ["Reply to this", reply],
-            ["Select", select],
-          ] as const
-        ).map(([label, act], i) => (
+        {items.map(([label, act], i) => (
           <button
             key={label}
             type="button"
