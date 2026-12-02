@@ -24,6 +24,7 @@ import {
   signProof,
   type MachineKey,
 } from "../../lib/link/keys";
+import { linkSeal, newLinkKey } from "../../lib/link/seal";
 import {
   LINK_PATH,
   LINK_VERSION,
@@ -42,19 +43,32 @@ const pinned = (key: MachineKey): HubPin => ({
 
 // --- The check itself ---
 
+/** The machine's one-time key in the checks below */
+const MACHINE_LINK = newLinkKey().publicKey;
+
 function signed(
   hub: MachineKey,
   machineNonce: string,
   machineKey: string,
-  host = "hub.example"
+  host = "hub.example",
+  machineLinkKey = MACHINE_LINK
 ) {
   const nonce = newNonce();
+  const linkKey = newLinkKey().publicKey;
   return {
     nonce,
     hubKey: hub.publicKey,
+    linkKey,
     hubSig: signProof(
       hub.privateKey,
-      hubProofText(host, machineNonce, nonce, machineKey)
+      hubProofText(
+        host,
+        machineNonce,
+        nonce,
+        machineKey,
+        machineLinkKey,
+        linkKey
+      )
     ),
   };
 }
@@ -68,6 +82,7 @@ test("check: every pin against every kind of hub", () => {
     hubHost: "hub.example",
     machineNonce: mine,
     machineKey: mac.publicKey,
+    machineLinkKey: MACHINE_LINK,
   };
   const good = signed(hub, mine, mac.publicKey);
   const old = { nonce: newNonce() };
@@ -77,18 +92,21 @@ test("check: every pin against every kind of hub", () => {
     ok: true,
     proven: true,
     pinNow: hub.publicKey,
+    linkKey: good.linkKey,
   });
   // New hub, its key pinned: carry on
   assert.deepEqual(checkHub({ ...base, pin: pinned(hub), challenge: good }), {
     ok: true,
     proven: true,
     pinNow: null,
+    linkKey: good.linkKey,
   });
   // Older hub, nothing pinned: carry on, pin nothing
   assert.deepEqual(checkHub({ ...base, pin: NONE, challenge: old }), {
     ok: true,
     proven: false,
     pinNow: null,
+    linkKey: null,
   });
   // Older hub (or one that hides its proof), a key pinned: refuse
   assert.deepEqual(checkHub({ ...base, pin: pinned(hub), challenge: old }), {
@@ -122,6 +140,7 @@ test("check: a proof can't be replayed, relayed or bent", () => {
     hubHost: "hub.example",
     machineNonce: now,
     machineKey: mac.publicKey,
+    machineLinkKey: MACHINE_LINK,
   };
   for (const pin of [NONE, pinned(hub)]) {
     // Replayed from an earlier connection (another machine nonce)
@@ -146,6 +165,25 @@ test("check: a proof can't be replayed, relayed or bent", () => {
     assert.equal(checkHub({ ...base, pin, challenge: bare }).ok, false);
     const junk = { nonce: newNonce(), hubKey: "nope", hubSig: "x" };
     assert.equal(checkHub({ ...base, pin, challenge: junk }).ok, false);
+    // Someone in between swapped either one-time key
+    const theirs = signed(hub, now, mac.publicKey, "hub.example", MACHINE_LINK);
+    const swappedHubLink = { ...theirs, linkKey: newLinkKey().publicKey };
+    assert.equal(
+      checkHub({ ...base, pin, challenge: swappedHubLink }).ok,
+      false
+    );
+    const swappedMine = signed(
+      hub,
+      now,
+      mac.publicKey,
+      "hub.example",
+      newLinkKey().publicKey
+    );
+    assert.equal(checkHub({ ...base, pin, challenge: swappedMine }).ok, false);
+    // A proof with the one-time key left out
+    const { linkKey: _dropped, ...unsealed } = theirs;
+    void _dropped;
+    assert.equal(checkHub({ ...base, pin, challenge: unsealed }).ok, false);
   }
 });
 
@@ -536,7 +574,13 @@ test("a hub proving the wrong key is refused before any request", async () => {
     ws.send(
       JSON.stringify({
         t: "challenge",
-        ...signed(wrong, String(hello.hubNonce), mac.publicKey, host),
+        ...signed(
+          wrong,
+          String(hello.hubNonce),
+          mac.publicKey,
+          host,
+          String(hello.linkKey)
+        ),
       })
     );
     takeOver(ws);
@@ -557,4 +601,51 @@ test("a hub proving the wrong key is refused before any request", async () => {
   m.client.stop();
   await m.close();
   await fake.close();
+});
+
+// --- The seal itself ---
+
+test("seal: each end opens what the other sealed, in order, and nothing else", () => {
+  const hubSide = newLinkKey();
+  const macSide = newLinkKey();
+  const hub = linkSeal("hub", hubSide, macSide.publicKey, "transcript");
+  const mac = linkSeal("machine", macSide, hubSide.publicKey, "transcript");
+  const one = hub.seal(Buffer.from('{"t":"ping"}'), false);
+  const two = hub.seal(Buffer.from([1, 2, 3]), true);
+  assert.deepEqual(mac.open(one), {
+    data: Buffer.from('{"t":"ping"}'),
+    binary: false,
+  });
+  // Played again: not the next one
+  assert.equal(mac.open(one), null);
+  assert.deepEqual(mac.open(two), {
+    data: Buffer.from([1, 2, 3]),
+    binary: true,
+  });
+  // Out of order, or one changed bit
+  const three = hub.seal(Buffer.from("3"), false);
+  const four = hub.seal(Buffer.from("4"), false);
+  assert.equal(mac.open(four), null);
+  const bent = Buffer.from(three);
+  bent[3] ^= 1;
+  assert.equal(mac.open(bent), null);
+  assert.equal(mac.open(three)?.data.toString(), "3");
+  // A machine's own message bounced back at it
+  const back = mac.seal(Buffer.from("x"), false);
+  const mac2 = linkSeal("machine", macSide, hubSide.publicKey, "transcript");
+  assert.equal(mac2.open(back), null);
+  assert.equal(hub.open(back)?.data.toString(), "x");
+  // Another transcript (a tampered handshake): nothing opens
+  const other = linkSeal("machine", macSide, hubSide.publicKey, "other");
+  assert.equal(
+    other.open(
+      linkSeal("hub", hubSide, macSide.publicKey, "transcript").seal(
+        Buffer.from("y"),
+        false
+      )
+    ),
+    null
+  );
+  assert.equal(mac.open(Buffer.alloc(5)), null);
+  assert.throws(() => linkSeal("hub", hubSide, "nope", "transcript"));
 });

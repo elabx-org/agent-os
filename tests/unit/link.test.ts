@@ -91,83 +91,88 @@ test("a one-time code adds a machine once, and it waits for approval", async () 
   await r.close();
 });
 
-test("requests and sockets cross the link; removing the machine cuts it off", async () => {
-  const r = await rig();
-  const c = r.client(r.hub.createPairingCode().code);
-  c.start();
-  await r.until("pending");
-  r.hub.approve(MACHINE_ID);
-  await r.until("linked");
-  const base = `http://127.0.0.1:${r.hubPort}`;
+for (const sealed of [false, true]) {
+  test(`requests and sockets cross the link${sealed ? " sealed" : ""}; removing the machine cuts it off`, async () => {
+    const r = await rig({ sealed });
+    const c = r.client(r.hub.createPairingCode().code);
+    c.start();
+    await r.until("pending");
+    r.hub.approve(MACHINE_ID);
+    await r.until("linked");
+    assert.equal(c.hubProven, sealed);
+    const base = `http://127.0.0.1:${r.hubPort}`;
 
-  // A user's POST: body crosses, hub cookies don't, the machine's own proof is added
-  const post = await fetch(`${base}/m/api/sessions?x=1`, {
-    method: "POST",
-    headers: {
-      cookie: "agentos_session=hub",
-      "x-test-user": "1",
-      "content-type": "text/plain",
-    },
-    body: "hello there",
-  });
-  assert.equal(post.status, 200);
-  assert.equal(post.headers.get("set-cookie"), null);
-  assert.deepEqual(await post.json(), {
-    method: "POST",
-    url: "/api/sessions?x=1",
-    host: `127.0.0.1:${r.hubPort}`,
-    cookie: "agentos_u=proof",
-    agent: null,
-    body: "hello there",
-  });
+    // A user's POST: body crosses, hub cookies don't, the machine's own proof is added
+    const post = await fetch(`${base}/m/api/sessions?x=1`, {
+      method: "POST",
+      headers: {
+        cookie: "agentos_session=hub",
+        "x-test-user": "1",
+        "content-type": "text/plain",
+      },
+      body: "hello there",
+    });
+    assert.equal(post.status, 200);
+    assert.equal(post.headers.get("set-cookie"), null);
+    assert.deepEqual(await post.json(), {
+      method: "POST",
+      url: "/api/sessions?x=1",
+      host: `127.0.0.1:${r.hubPort}`,
+      cookie: "agentos_u=proof",
+      agent: null,
+      body: "hello there",
+    });
 
-  // An agent's call: marked as an agent, no proof cookie
-  const agent = await fetch(`${base}/m/api/x`, {
-    headers: { "x-agentos-origin": "agent" },
-  });
-  const body = (await agent.json()) as {
-    cookie: string | null;
-    agent: string | null;
-  };
-  assert.equal(body.cookie, null);
-  assert.equal(body.agent, "agent");
+    // An agent's call: marked as an agent, no proof cookie
+    const agent = await fetch(`${base}/m/api/x`, {
+      headers: { "x-agentos-origin": "agent" },
+    });
+    const body = (await agent.json()) as {
+      cookie: string | null;
+      agent: string | null;
+    };
+    assert.equal(body.cookie, null);
+    assert.equal(body.agent, "agent");
 
-  // Status codes pass through
-  assert.equal((await fetch(`${base}/m/api/missing`)).status, 404);
+    // Status codes pass through
+    assert.equal((await fetch(`${base}/m/api/missing`)).status, 404);
 
-  // A socket: both directions, text and binary
-  const socket = new WebSocket(
-    `ws://127.0.0.1:${r.hubPort}/ws/terminal?sessionId=1`
-  );
-  const got: (string | Buffer)[] = [];
-  const next = () =>
-    new Promise<void>((resolve) =>
-      socket.once("message", (data, isBinary) => {
-        got.push(isBinary ? (data as Buffer) : data.toString());
-        resolve();
-      })
+    // A socket: both directions, text and binary
+    const socket = new WebSocket(
+      `ws://127.0.0.1:${r.hubPort}/ws/terminal?sessionId=1`
     );
-  // Sent before the far end is open: held, then delivered
-  socket.on("open", () => socket.send("early"));
-  await next();
-  assert.equal(got[0], "hello /ws/terminal?sessionId=1 agentos_u=proof");
-  await next();
-  assert.equal(got[1], "early");
-  socket.send(Buffer.from([1, 2, 3]));
-  await next();
-  assert.deepEqual(got[2], Buffer.from([1, 2, 3]));
+    const got: (string | Buffer)[] = [];
+    const next = () =>
+      new Promise<void>((resolve) =>
+        socket.once("message", (data, isBinary) => {
+          got.push(isBinary ? (data as Buffer) : data.toString());
+          resolve();
+        })
+      );
+    // Sent before the far end is open: held, then delivered
+    socket.on("open", () => socket.send("early"));
+    await next();
+    assert.equal(got[0], "hello /ws/terminal?sessionId=1 agentos_u=proof");
+    await next();
+    assert.equal(got[1], "early");
+    socket.send(Buffer.from([1, 2, 3]));
+    await next();
+    assert.deepEqual(got[2], Buffer.from([1, 2, 3]));
 
-  // Removed: the socket drops, requests say offline, and the machine stops
-  const closed = new Promise<number>((resolve) => socket.on("close", resolve));
-  assert.equal(r.hub.remove(MACHINE_ID), true);
-  assert.equal(await closed, 1012);
-  const state = await r.until("refused");
-  assert.deepEqual(state, { status: "refused", reason: "removed" });
-  assert.equal((await fetch(`${base}/m/api/sessions`)).status, 503);
-  assert.equal(r.deps.rows.size, 0);
-  c.stop();
-  await r.close();
-});
+    // Removed: the socket drops, requests say offline, and the machine stops
+    const closed = new Promise<number>((resolve) =>
+      socket.on("close", resolve)
+    );
+    assert.equal(r.hub.remove(MACHINE_ID), true);
+    assert.equal(await closed, 1012);
+    const state = await r.until("refused");
+    assert.deepEqual(state, { status: "refused", reason: "removed" });
+    assert.equal((await fetch(`${base}/m/api/sessions`)).status, 503);
+    assert.equal(r.deps.rows.size, 0);
+    c.stop();
+    await r.close();
+  });
+}
 
 test("a machine that can't sign its key is refused", async () => {
   const r = await rig();

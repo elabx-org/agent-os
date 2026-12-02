@@ -455,48 +455,52 @@ test("up: an agent POST sends only what the rule builds", async () => {
   await r.close();
 });
 
-test("up: a 32 MiB copy arrives byte for byte", async () => {
-  const rule: UpRule = {
-    kind: "system",
-    method: "PUT",
-    path: /^\/api\/link\/inbox\/blob$/,
-    relay: false,
-    maxBody: 64 * 1024 * 1024,
-    headMs: 60_000,
-  };
-  const r = await rig({
-    deps: { upRules: () => [rule] },
-    hubApi: (req, res) => {
-      const hash = createHash("sha256");
-      let bytes = 0;
-      req.on("data", (c: Buffer) => {
-        hash.update(c);
-        bytes += c.length;
-      });
-      req.on("end", () => {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ bytes, hash: hash.digest("hex") }));
-      });
-    },
+for (const sealed of [false, true]) {
+  test(`up: a 32 MiB copy arrives byte for byte${sealed ? " sealed" : ""}`, async () => {
+    const rule: UpRule = {
+      kind: "system",
+      method: "PUT",
+      path: /^\/api\/link\/inbox\/blob$/,
+      relay: false,
+      maxBody: 64 * 1024 * 1024,
+      headMs: 60_000,
+    };
+    const r = await rig({
+      sealed,
+      deps: { upRules: () => [rule] },
+      hubApi: (req, res) => {
+        const hash = createHash("sha256");
+        let bytes = 0;
+        req.on("data", (c: Buffer) => {
+          hash.update(c);
+          bytes += c.length;
+        });
+        req.on("end", () => {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ bytes, hash: hash.digest("hex") }));
+        });
+      },
+    });
+    const c = await r.linked();
+    allow(r, { backup: 1 });
+    const data = Buffer.alloc(32 * 1024 * 1024);
+    for (let i = 0; i < data.length; i += 4096) data[i] = i % 251;
+    const answer = await c.up("system", {
+      method: "PUT",
+      path: "/api/link/inbox/blob",
+      headers: { "content-type": "application/octet-stream" },
+      body: Readable.from([data]),
+    });
+    assert.equal(answer.status, 200);
+    assert.deepEqual(json(answer.body), {
+      bytes: data.length,
+      hash: createHash("sha256").update(data).digest("hex"),
+    });
+    assert.equal(c.hubProven, sealed);
+    c.stop();
+    await r.close();
   });
-  const c = await r.linked();
-  allow(r, { backup: 1 });
-  const data = Buffer.alloc(32 * 1024 * 1024);
-  for (let i = 0; i < data.length; i += 4096) data[i] = i % 251;
-  const answer = await c.up("system", {
-    method: "PUT",
-    path: "/api/link/inbox/blob",
-    headers: { "content-type": "application/octet-stream" },
-    body: Readable.from([data]),
-  });
-  assert.equal(answer.status, 200);
-  assert.deepEqual(json(answer.body), {
-    bytes: data.length,
-    hash: createHash("sha256").update(data).digest("hex"),
-  });
-  c.stop();
-  await r.close();
-});
+}
 
 test("up: a streamed body can't run past its content-length into a second request", async () => {
   const rule: UpRule = {

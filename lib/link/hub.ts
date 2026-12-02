@@ -10,6 +10,14 @@ import type { Duplex } from "stream";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { CreditReceiver } from "./flow";
 import {
+  SEAL_OVERHEAD,
+  linkSeal,
+  newLinkKey,
+  sealSocket,
+  type Seal,
+} from "./seal";
+import {
+  isPublicKey,
   matchCode,
   newNonce,
   newPairingCode,
@@ -35,6 +43,7 @@ import {
   parseFrame,
   proofText,
   requestHeadersForLink,
+  sealedProofText,
   responseHeadersFromLink,
   type HubFrame,
   type LinkNotice,
@@ -281,7 +290,7 @@ export class LinkHub {
   private codes = new Map<string, number>();
   private machineWss = new WebSocketServer({
     noServer: true,
-    maxPayload: LINK_MAX_FRAME,
+    maxPayload: LINK_MAX_FRAME + SEAL_OVERHEAD,
   });
   private browserWss = new WebSocketServer({ noServer: true });
   private upCounter: UpCounter;
@@ -393,12 +402,28 @@ export class LinkHub {
     return tunnel ? tunnel.caps.has(cap) : null;
   }
 
-  /** Cuts a machine off and forgets its key */
+  /**
+   * Cuts a machine off and forgets its key. The machine hears it as a
+   * frame first: on a sealed link that's the only "removed" it believes
+   * (a close code can come from anyone in between)
+   */
   remove(id: string): boolean {
-    this.waiting.get(id)?.ws.close(4403, "removed");
+    const removed = (ws: WebSocket) => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      const frame: HubFrame = { t: "refused", reason: "removed" };
+      ws.send(JSON.stringify(frame));
+    };
+    const waiting = this.waiting.get(id)?.ws;
+    if (waiting) {
+      removed(waiting);
+      waiting.close(4403, "removed");
+    }
     this.waiting.delete(id);
     const tunnel = this.tunnels.get(id);
-    if (tunnel) this.closeTunnel(tunnel, 4403, "removed");
+    if (tunnel) {
+      removed(tunnel.ws);
+      this.closeTunnel(tunnel, 4403, "removed");
+    }
     return this.deps.removeMachine(id);
   }
 
@@ -432,6 +457,9 @@ export class LinkHub {
     let hello: Extract<MachineFrame, { t: "hello" }> | null = null;
     let nonce = "";
     let tunnel: Tunnel | null = null;
+    /** From the challenge on, when this hub proved itself (lib/link/seal.ts) */
+    let seal: Seal | null = null;
+    let sealedProof = "";
 
     const open = () => {
       if (!machine || stage === "open" || ws.readyState !== WebSocket.OPEN) {
@@ -478,7 +506,21 @@ export class LinkHub {
       if (t.caps.has(CAP_TAKE)) this.sendTaken(t, machine);
     };
 
-    ws.on("message", (data, isBinary) => {
+    ws.on("message", (raw, rawBinary) => {
+      let data: RawData = raw;
+      let isBinary = rawBinary;
+      if (seal) {
+        const opened = seal.open(bytes(raw));
+        if (!opened) {
+          // Not from the machine that proved itself: something in between
+          console.error(
+            `[link] a message on ${machine?.name ? `"${machine.name}"'s` : "a machine's"} link wasn't from that machine; dropping the connection`
+          );
+          return ws.terminate();
+        }
+        data = opened.data;
+        isBinary = opened.binary;
+      }
       if (stage === "open" && tunnel) {
         // Anything it sends shows it is there: a pong can wait behind a
         // large body on the same socket
@@ -516,11 +558,19 @@ export class LinkHub {
           });
         nonce = newNonce();
         stage = "proof";
-        send({
-          t: "challenge",
-          nonce,
-          ...this.hubProof(hubHost, frame.hubNonce, nonce, frame.key),
-        });
+        const proof = this.hubProof(hubHost, frame, nonce);
+        send({ t: "challenge", nonce, ...proof.fields });
+        if (proof.seal) {
+          // Everything after the challenge, either way
+          seal = proof.seal;
+          sealSocket(ws, proof.seal);
+          sealedProof = sealedProofText(
+            hubHost,
+            nonce,
+            String(frame.linkKey),
+            String(proof.fields.linkKey)
+          );
+        }
         return;
       }
 
@@ -529,7 +579,11 @@ export class LinkHub {
           frame.t !== "proof" ||
           !machine ||
           !hello ||
-          !verifyProof(machine.public_key, proofText(hubHost, nonce), frame.sig)
+          !verifyProof(
+            machine.public_key,
+            seal ? sealedProof : proofText(hubHost, nonce),
+            frame.sig
+          )
         ) {
           return refuse("signature check failed");
         }
@@ -569,34 +623,52 @@ export class LinkHub {
   }
 
   /**
-   * The hub's proof of its identity for one connection; nothing for an
-   * older machine (no hubNonce) or when this hub has no usable key
+   * The hub's proof of its identity for one connection, and the seal the
+   * link takes from then on; nothing for an older machine (no hubNonce or
+   * linkKey) or when this hub has no usable key
    */
   private hubProof(
     hubHost: string,
-    machineNonce: unknown,
-    nonce: string,
-    machineKey: unknown
-  ): { hubKey?: string; hubSig?: string } {
-    if (!isLinkNonce(machineNonce) || typeof machineKey !== "string") {
-      return {};
+    hello: Extract<MachineFrame, { t: "hello" }>,
+    nonce: string
+  ): {
+    fields: { hubKey?: string; hubSig?: string; linkKey?: string };
+    seal?: Seal;
+  } {
+    const { hubNonce, key, linkKey } = hello;
+    if (
+      !isLinkNonce(hubNonce) ||
+      typeof key !== "string" ||
+      !isPublicKey(linkKey)
+    ) {
+      return { fields: {} };
     }
     try {
       const identity = this.deps.hubKey?.();
-      if (!identity) return {};
+      if (!identity) return { fields: {} };
+      const mine = newLinkKey();
+      const text = hubProofText(
+        hubHost,
+        hubNonce,
+        nonce,
+        key,
+        linkKey,
+        mine.publicKey
+      );
       return {
-        hubKey: identity.publicKey,
-        hubSig: signProof(
-          identity.privateKey,
-          hubProofText(hubHost, machineNonce, nonce, machineKey)
-        ),
+        fields: {
+          hubKey: identity.publicKey,
+          hubSig: signProof(identity.privateKey, text),
+          linkKey: mine.publicKey,
+        },
+        seal: linkSeal("hub", mine, linkKey, `${text}\n${identity.publicKey}`),
       };
     } catch (error) {
       console.error(
         "[link] couldn't sign with this hub's identity key:",
         (error as Error).message
       );
-      return {};
+      return { fields: {} };
     }
   }
 

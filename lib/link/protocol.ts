@@ -7,9 +7,11 @@
  *
  * Handshake: machine "hello" -> hub "challenge" -> machine "proof" -> hub
  * "welcome" (approved, or pending until the user approves it in Settings).
- * A machine's hello carries a nonce of its own; the hub's challenge then
- * signs it with the hub's identity key (lib/link/hub-identity.ts), which
- * the machine pins (lib/link/hub-pin.ts). Older peers leave both out.
+ * A machine's hello carries a nonce and a one-time key of its own; the
+ * hub's challenge then signs them with the hub's identity key
+ * (lib/link/hub-identity.ts), which the machine pins (lib/link/hub-pin.ts),
+ * and from there on everything is sealed (lib/link/seal.ts). Older peers
+ * leave all of it out.
  */
 
 export const LINK_PATH = "/api/link/connect";
@@ -22,16 +24,32 @@ export function proofText(hubHost: string, nonce: string): string {
 
 /**
  * What the hub's identity signature covers: the hub the machine meant, the
- * machine's nonce and the hub's (so it can't be replayed) and the
- * machine's key (so it can't be relayed to another machine)
+ * machine's nonce and the hub's (so it can't be replayed), the machine's
+ * key (so it can't be relayed to another machine) and both one-time keys
+ * the link is sealed with (so no one in between can swap in their own)
  */
 export function hubProofText(
   hubHost: string,
   machineNonce: string,
   hubNonce: string,
-  machineKey: string
+  machineKey: string,
+  machineLinkKey: string,
+  hubLinkKey: string
 ): string {
-  return `agentos-hub-v${LINK_VERSION}\n${hubHost.toLowerCase()}\n${machineNonce}\n${hubNonce}\n${machineKey}`;
+  return `agentos-hub-v${LINK_VERSION}\n${hubHost.toLowerCase()}\n${machineNonce}\n${hubNonce}\n${machineKey}\n${machineLinkKey}\n${hubLinkKey}`;
+}
+
+/**
+ * A machine's signature on a sealed link: proofText and both one-time
+ * keys, so its proof can't be carried onto a link someone else sealed
+ */
+export function sealedProofText(
+  hubHost: string,
+  nonce: string,
+  machineLinkKey: string,
+  hubLinkKey: string
+): string {
+  return `${proofText(hubHost, nonce)}\nsealed\n${machineLinkKey}\n${hubLinkKey}`;
 }
 
 /** A nonce either side accepts from the other: base64url, 16 to 128 */
@@ -123,6 +141,8 @@ export type MachineFrame =
       caps?: string[];
       /** For the hub to sign with its identity key; absent on older machines */
       hubNonce?: string;
+      /** This connection's one-time key (lib/link/seal.ts); sent with hubNonce */
+      linkKey?: string;
     }
   | { t: "proof"; sig: string }
   | { t: "res"; id: number; status: number; headers: Headers }
@@ -165,12 +185,15 @@ export type HubFrame =
       t: "challenge";
       nonce: string;
       /**
-       * To a machine that sent hubNonce, from a hub with an identity key:
-       * that key (raw Ed25519, base64url) and its signature over
-       * hubProofText. Absent from older hubs.
+       * To a machine that sent hubNonce and linkKey, from a hub with an
+       * identity key: that key (raw Ed25519, base64url), the hub's one-time
+       * key for this connection and its signature over hubProofText. Every
+       * message after this one, either way, is sealed. Absent from older
+       * hubs.
        */
       hubKey?: string;
       hubSig?: string;
+      linkKey?: string;
     }
   | {
       t: "welcome";

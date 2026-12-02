@@ -95,9 +95,20 @@ export async function rig(
     deps?: Partial<HubDeps>;
     /** The hub's own API; by default it echoes what it was asked */
     hubApi?: http.RequestListener;
+    /**
+     * The hub has an identity key, so an updated machine's link is sealed
+     * (lib/link/seal.ts). AGENTOS_TEST_SEALED=1 makes it the default.
+     */
+    sealed?: boolean;
   } = {}
 ) {
-  const deps = Object.assign(memoryDeps(), options.deps ?? {});
+  const sealed = options.sealed ?? process.env.AGENTOS_TEST_SEALED === "1";
+  const identity = generateMachineKey();
+  const deps = Object.assign(
+    memoryDeps(),
+    sealed ? { hubKey: () => identity } : {},
+    options.deps ?? {}
+  );
   const hub = new LinkHub(deps);
   const seen: http.IncomingMessage[] = [];
 

@@ -9,8 +9,15 @@ import http from "http";
 import { Readable } from "stream";
 import { WebSocket, type RawData } from "ws";
 import { CreditSender } from "./flow";
-import { checkHub, type HubPin } from "./hub-pin";
+import { HUB_UNRECOGNISED, checkHub, type HubPin } from "./hub-pin";
 import { newNonce, signProof, type MachineKey } from "./keys";
+import {
+  SEAL_OVERHEAD,
+  linkSeal,
+  newLinkKey,
+  sealSocket,
+  type Seal,
+} from "./seal";
 import {
   BIN_BODY,
   BIN_UP,
@@ -27,8 +34,10 @@ import {
   LINK_VERSION,
   decodeBinary,
   encodeBinary,
+  hubProofText,
   parseFrame,
   proofText,
+  sealedProofText,
   type Headers,
   type HubFrame,
   type LinkNotice,
@@ -197,7 +206,10 @@ export class LinkClient {
   upAllowed: UpAllowed | null = null;
   /** The hub's "taken" list has come on this connection: copies may start */
   takenSeen = false;
-  /** The hub proved a key on this connection (false from an older hub) */
+  /**
+   * The hub proved a key on this connection, and the link is sealed
+   * (lib/link/seal.ts); false from an older hub
+   */
   hubProven = false;
   private ups = new Map<number, UpCall>();
   private upNext = 1;
@@ -409,7 +421,7 @@ export class LinkClient {
     const ws = new WebSocket(url, {
       headers,
       followRedirects: false,
-      maxPayload: LINK_MAX_FRAME,
+      maxPayload: LINK_MAX_FRAME + SEAL_OVERHEAD,
     });
     this.ws = ws;
     let refused: string | null = null;
@@ -417,7 +429,14 @@ export class LinkClient {
     let distrusted: string | null = null;
     /** Nothing from the hub is acted on until its challenge passed */
     let hubChecked = false;
+    /** From a proven hub's challenge on: every message either way */
+    let seal: Seal | null = null;
+    /** A message on a sealed link wasn't from the hub */
+    let tampered = false;
+    /** The hub itself said this machine was removed, after its challenge */
+    let removed = false;
     const hubNonce = newNonce();
+    const linkKey = newLinkKey();
     this.hubProven = false;
 
     const send = (frame: MachineFrame) => {
@@ -437,6 +456,7 @@ export class LinkClient {
         code: this.options.code,
         caps: [CAP_UP, CAP_TAKE, CAP_PEER, CAP_JOBS],
         hubNonce,
+        linkKey: linkKey.publicKey,
       });
     });
 
@@ -461,12 +481,39 @@ export class LinkClient {
         hubHost: this.hub.host,
         machineNonce: hubNonce,
         machineKey: this.options.key.publicKey,
+        machineLinkKey: linkKey.publicKey,
       });
       if (!check.ok) {
         // Not a word back, and nothing it sends is acted on
         distrusted = check.reason;
         ws.terminate();
         return;
+      }
+      const nonce = String(frame.nonce);
+      if (check.linkKey) {
+        try {
+          seal = linkSeal(
+            "machine",
+            linkKey,
+            check.linkKey,
+            `${hubProofText(
+              this.hub.host,
+              hubNonce,
+              nonce,
+              this.options.key.publicKey,
+              linkKey.publicKey,
+              check.linkKey
+            )}\n${String(frame.hubKey)}`
+          );
+        } catch (error) {
+          console.error(
+            "[link] couldn't seal the link with the hub:",
+            (error as Error).message
+          );
+          distrusted = HUB_UNRECOGNISED;
+          ws.terminate();
+          return;
+        }
       }
       if (check.pinNow) {
         try {
@@ -481,18 +528,43 @@ export class LinkClient {
       }
       hubChecked = true;
       this.hubProven = check.proven;
+      // This proof and all that follows go sealed: only that hub reads them
+      if (seal) sealSocket(ws, seal);
       send({
         t: "proof",
         sig: signProof(
           this.options.key.privateKey,
-          proofText(this.hub.host, String(frame.nonce))
+          seal && check.linkKey
+            ? sealedProofText(
+                this.hub.host,
+                nonce,
+                linkKey.publicKey,
+                check.linkKey
+              )
+            : proofText(this.hub.host, nonce)
         ),
       });
     };
 
-    ws.on("message", (data, isBinary) => {
+    ws.on("message", (raw, rawBinary) => {
       this.heard();
-      if (distrusted !== null) return;
+      if (distrusted !== null || tampered) return;
+      let data: RawData = raw;
+      let isBinary = rawBinary;
+      if (seal) {
+        const opened = seal.open(bytes(raw));
+        if (!opened) {
+          // Something between this machine and its hub: drop the link
+          tampered = true;
+          console.error(
+            `[link] a message on the link to ${this.hub.host} wasn't from the hub; dropping the connection`
+          );
+          ws.terminate();
+          return;
+        }
+        data = opened.data;
+        isBinary = opened.binary;
+      }
       if (isBinary) {
         return hubChecked ? this.fromHubBinary(bytes(data)) : undefined;
       }
@@ -543,6 +615,7 @@ export class LinkClient {
           );
         case "refused":
           refused = frame.reason;
+          if (hubChecked && frame.reason === "removed") removed = true;
           return;
         case "ping":
           return send({ t: "pong" });
@@ -583,7 +656,13 @@ export class LinkClient {
         this.setState({ status: "refused", reason: distrusted });
         return this.again(true);
       }
-      if (code === 4403) {
+      if (tampered) {
+        this.setState({ status: "offline", reason: "tampered" });
+        return this.again();
+      }
+      // Only the hub that passed its challenge can say "removed": on a
+      // sealed link in a sealed frame, as a close code can be anyone's
+      if (code === 4403 && (seal ? removed : hubChecked)) {
         // Removed on the hub: stop for good until it's added again
         this.stopped = true;
         return this.setState({ status: "refused", reason: "removed" });

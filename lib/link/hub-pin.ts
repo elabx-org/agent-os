@@ -5,7 +5,9 @@
  * from the link command when it carries one, or else the first time a hub
  * proves a key. Once pinned, a hub that can't prove that key is refused
  * before this machine answers anything. Only the owner re-pins, by linking
- * again (scripts/agentos-link.ts setup).
+ * again (scripts/agentos-link.ts setup). A hub that proves its key also
+ * seals the link for that connection (lib/link/seal.ts), so the proof
+ * covers everything after it, not just the handshake.
  */
 
 import fs from "fs";
@@ -115,8 +117,12 @@ const sameKey = (a: string, b: string) =>
   Buffer.from(a, "base64url").equals(Buffer.from(b, "base64url"));
 
 export type HubCheck =
-  /** pinNow: a key to pin, the first time a hub proves one */
-  | { ok: true; proven: boolean; pinNow: string | null }
+  /**
+   * pinNow: a key to pin, the first time a hub proves one. linkKey: the
+   * hub's one-time key to seal the link with (lib/link/seal.ts), whenever
+   * it proved its identity; null from an older hub
+   */
+  | { ok: true; proven: boolean; pinNow: string | null; linkKey: string | null }
   | { ok: false; reason: string };
 
 /**
@@ -132,24 +138,34 @@ export type HubCheck =
  */
 export function checkHub(input: {
   pin: HubPin;
-  challenge: { nonce?: unknown; hubKey?: unknown; hubSig?: unknown };
+  challenge: {
+    nonce?: unknown;
+    hubKey?: unknown;
+    hubSig?: unknown;
+    linkKey?: unknown;
+  };
   hubHost: string;
   machineNonce: string;
   machineKey: string;
+  /** This machine's one-time key for this connection */
+  machineLinkKey: string;
 }): HubCheck {
   const { pin, challenge } = input;
   if (pin.status === "unreadable") {
     return { ok: false, reason: HUB_PIN_UNREADABLE };
   }
   const claims =
-    challenge.hubKey !== undefined || challenge.hubSig !== undefined;
+    challenge.hubKey !== undefined ||
+    challenge.hubSig !== undefined ||
+    challenge.linkKey !== undefined;
   if (!claims) {
     return pin.status === "pinned"
       ? { ok: false, reason: HUB_UNRECOGNISED }
-      : { ok: true, proven: false, pinNow: null };
+      : { ok: true, proven: false, pinNow: null, linkKey: null };
   }
   const valid =
     isPublicKey(challenge.hubKey) &&
+    isPublicKey(challenge.linkKey) &&
     typeof challenge.hubSig === "string" &&
     typeof challenge.nonce === "string" &&
     verifyProof(
@@ -158,16 +174,19 @@ export function checkHub(input: {
         input.hubHost,
         input.machineNonce,
         challenge.nonce,
-        input.machineKey
+        input.machineKey,
+        input.machineLinkKey,
+        challenge.linkKey
       ),
       challenge.hubSig
     );
   if (!valid) return { ok: false, reason: HUB_UNRECOGNISED };
   const key = challenge.hubKey as string;
+  const linkKey = challenge.linkKey as string;
   if (pin.status === "pinned") {
     return sameKey(pin.publicKey, key)
-      ? { ok: true, proven: true, pinNow: null }
+      ? { ok: true, proven: true, pinNow: null, linkKey }
       : { ok: false, reason: HUB_UNRECOGNISED };
   }
-  return { ok: true, proven: true, pinNow: key };
+  return { ok: true, proven: true, pinNow: key, linkKey };
 }
