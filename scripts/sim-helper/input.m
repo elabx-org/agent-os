@@ -41,8 +41,11 @@ static double c_lastTouchMs;
 static double c_tokens = SIM_INPUT_BURST, c_tokensAt;
 static double c_lastLimitErr = -1e9;
 static _Atomic int gQueued;
+static _Atomic int64_t gQueuedWorkUs;  // estimated time the queued HID jobs take
+static _Atomic double gKeyEventMs = SIM_KEY_EVENT_MS;  // measured time per key event
 static _Atomic uint32_t gCancelGen;
 static _Atomic bool gHidDead, gExiting;
+static void *gHidQKey = &gHidQKey;  // marks gHidQ (dispatch_get_specific)
 
 // ---- the pending move (gCtlQ writes, gHidQ takes) ----
 static os_unfair_lock gMoveLock = OS_UNFAIR_LOCK_INIT;
@@ -62,6 +65,8 @@ static bool h_restarted;
 
 // ---- stats ----
 static _Atomic uint64_t s_events, s_coalesced, s_retries, s_failed;
+
+static int hid_send(void *msg, double waitSec);
 
 static inline id msg_init_hid(Class c, id device, NSError **err) {
   return ((id(*)(id, SEL, id, NSError **))objc_msgSend)([c alloc], sel_registerName("initWithDevice:error:"), device, err);
@@ -85,7 +90,24 @@ bool input_init(NSArray<NSString *> *buttons, NSString **error) {
   fKey = (KeyFn)dlsym(RTLD_DEFAULT, "IndigoHIDMessageForKeyboardArbitrary");
   for (int b = 1; b <= 4; b++) gButtonOk[b] = [buttons containsObject:@(BUTTON_NAME[b])];
   c_tokensAt = mono_ms();
-  return hid_create(error);
+  dispatch_queue_set_specific(gHidQ, gHidQKey, gHidQKey, NULL);
+  if (!hid_create(error)) return false;
+  // A helper that died with a finger down left it down on the device: the
+  // next touch would continue that old gesture. Lift it where it was.
+  double x, y;
+  if (lock_read_finger(&x, &y)) {
+    LOGW("a finger was left down by an earlier helper; lifting it");
+    CGPoint p = {x, y};
+    void *m = fMouse(&p, NULL, TOUCH_TARGET, EV_UP, 0, 1.0, 1.0);
+    if (!m) {
+      usleep(17000);
+      m = fMouse(&p, NULL, TOUCH_TARGET, EV_UP, 0, 1.0, 1.0);
+    }
+    if (m) hid_send(m, 1.0);
+    h_lastDragMs = mono_ms();
+  }
+  lock_write_finger(false, 0, 0);
+  return true;
 }
 
 // ---------- sending (gHidQ, or the exit path) ----------
@@ -161,6 +183,7 @@ static bool send_touch(double rx, double ry, int ev) {
         h_y = ry;
         if (ev == EV_DOWN) h_down = true;
         if (ev == EV_UP) h_down = false;
+        lock_write_finger(h_down, h_x, h_y);
         return true;
       }
       note_failure();
@@ -175,6 +198,7 @@ static bool send_touch(double rx, double ry, int ev) {
 
 static bool send_key(int usage, bool down) {
   // Text and keys are paced to SIM_INPUT_PER_SECOND events a second.
+  double t0 = mono_ms();
   pace(&h_lastKeyMs, 1000.0 / SIM_INPUT_PER_SECOND);
   h_lastKeyMs = mono_ms();
   void *m = fKey(usage, down ? 1 : 2);
@@ -186,6 +210,10 @@ static bool send_key(int usage, bool down) {
     note_failure();
     return false;
   }
+  // How long a key event really takes (each waits for its delivery), so
+  // queued typing is charged its real time.
+  double took = mono_ms() - t0, est = atomic_load(&gKeyEventMs);
+  if (took > 0 && took < 2000) atomic_store(&gKeyEventMs, est * 0.9 + took * 0.1);
   if (usage >= 0 && usage < 256) h_keys[usage] = down;
   return true;
 }
@@ -204,45 +232,72 @@ static bool send_button(int b, bool down) {
   return true;
 }
 
-static void release_all(double waitSec) {
+// Lets go of everything held, sharing one deadline across all of it.
+// Runs on gHidQ (or on the way out when gHidQ didn't answer in time).
+static void release_all(double budgetSec) {
+  double end = mono_ms() + budgetSec * 1000.0;
+#define LEFT() ({ double l_ = (end - mono_ms()) / 1000.0; l_ > 0 ? l_ : 0; })
   if (h_down) {
     CGPoint p = {h_x, h_y};
     void *m = fMouse(&p, NULL, TOUCH_TARGET, EV_UP, 0, 1.0, 1.0);
-    if (!m) {
+    if (!m && LEFT() > 0.02) {
       usleep(17000);
       m = fMouse(&p, NULL, TOUCH_TARGET, EV_UP, 0, 1.0, 1.0);
     }
-    if (m) hid_send(m, waitSec);
+    if (m && LEFT() > 0) hid_send(m, LEFT());
+    else if (m) free(m);
     h_down = false;
+    lock_write_finger(false, h_x, h_y);
   }
   for (int u = 0; u < 256; u++) {
     if (!h_keys[u]) continue;
-    void *m = fKey(u, 2);
-    if (m) hid_send(m, waitSec);
     h_keys[u] = false;
+    if (LEFT() <= 0) continue;
+    void *m = fKey(u, 2);
+    if (m) hid_send(m, LEFT());
   }
   for (int b = 1; b <= 4; b++) {
     if (!h_buttons[b]) continue;
-    void *m = fButton(BUTTON_SOURCE[b], 2, BUTTON_TARGET);
-    if (m) hid_send(m, waitSec);
     h_buttons[b] = false;
+    if (LEFT() <= 0) continue;
+    void *m = fButton(BUTTON_SOURCE[b], 2, BUTTON_TARGET);
+    if (m) hid_send(m, LEFT());
   }
+#undef LEFT
 }
 
 // ---------- queueing ----------
 
 typedef void (^HidJob)(bool cancelled);
 
-static void enqueue(HidJob job) {
+// workMs: about how long the job keeps gHidQ busy. Queued work is capped
+// at SIM_INPUT_QUEUE_MS_MAX, so input never waits behind minutes of typing.
+static void enqueue_work(double workMs, HidJob job) {
   uint32_t gen = atomic_load(&gCancelGen);
+  int64_t us = (int64_t)(workMs * 1000.0);
   atomic_fetch_add(&gQueued, 1);
+  atomic_fetch_add(&gQueuedWorkUs, us);
   dispatch_async(gHidQ, ^{
     bool cancelled = gen != atomic_load(&gCancelGen) || atomic_load(&gExiting);
     @autoreleasepool {
       job(cancelled);
     }
+    atomic_fetch_sub(&gQueuedWorkUs, us);
     atomic_fetch_sub(&gQueued, 1);
   });
+}
+
+static void enqueue(HidJob job) { enqueue_work(SIM_DRAG_SPACING_MS, job); }
+
+// A job fits when the queue has room for it: queued input never adds up
+// to more than SIM_INPUT_QUEUE_MS_MAX.
+static bool work_fits(double workMs) {
+  double queued = atomic_load(&gQueuedWorkUs) / 1000.0;
+  return queued + workMs <= SIM_INPUT_QUEUE_MS_MAX;
+}
+
+static void too_much_waiting(uint32_t id, uint8_t type) {
+  out_error(id, SIM_E_BUSY, type, "too much input is waiting: about %.0f s", atomic_load(&gQueuedWorkUs) / 1e6);
 }
 
 static bool still_current(uint32_t gen) { return gen == atomic_load(&gCancelGen) && !atomic_load(&gExiting); }
@@ -349,6 +404,11 @@ static void do_touch(uint32_t id, const uint8_t *b) {
       c_refused = true;
       return;
     }
+    if (!work_fits(SIM_DRAG_SPACING_MS)) {
+      too_much_waiting(id, SIM_T_TOUCH);
+      c_refused = true;
+      return;
+    }
     c_down = true;
     c_refused = false;
   } else {
@@ -396,12 +456,17 @@ static void do_swipe(uint32_t id, const uint8_t *b) {
     out_error(id, SIM_E_BUSY, SIM_T_SWIPE, "a finger is down");
     return;
   }
+  double work = (ms > (steps + 2) * SIM_DRAG_SPACING_MS ? ms : (steps + 2) * SIM_DRAG_SPACING_MS);
+  if (!work_fits(work)) {
+    too_much_waiting(id, SIM_T_SWIPE);
+    return;
+  }
   if (atomic_load(&gQueued) >= SIM_HID_QUEUE_MAX || !take_token()) {
     limited(id, SIM_T_SWIPE);
     return;
   }
   uint32_t gen = atomic_load(&gCancelGen);
-  enqueue(^(bool cancelled) {
+  enqueue_work(work, ^(bool cancelled) {
     if (cancelled) {
       reply(id, false, SIM_T_SWIPE, "cancelled");
       return;
@@ -448,12 +513,17 @@ static void do_button(uint32_t id, const uint8_t *b) {
               SIM_HOLD_MS_MAX);
     return;
   }
+  double work = action == SIM_ACTION_PRESS ? (hold ? hold : SIM_HOLD_MS_DEFAULT) + 20 : 10;
+  if (!work_fits(work)) {
+    too_much_waiting(id, SIM_T_BUTTON);
+    return;
+  }
   if (atomic_load(&gQueued) >= SIM_HID_QUEUE_MAX || !take_token()) {
     limited(id, SIM_T_BUTTON);
     return;
   }
   uint32_t gen = atomic_load(&gCancelGen);
-  enqueue(^(bool cancelled) {
+  enqueue_work(work, ^(bool cancelled) {
     if (cancelled) {
       reply(id, false, SIM_T_BUTTON, "cancelled");
       return;
@@ -490,11 +560,16 @@ static void do_key(uint32_t id, const uint8_t *b) {
     out_error(id, SIM_E_BAD_VALUE, SIM_T_HIDKEY, "modifiers must be 0..15, and only with a press");
     return;
   }
+  double work = (2 + 2 * __builtin_popcount(mods)) * atomic_load(&gKeyEventMs);
+  if (!work_fits(work)) {
+    too_much_waiting(id, SIM_T_HIDKEY);
+    return;
+  }
   if (atomic_load(&gQueued) >= SIM_HID_QUEUE_MAX || !take_token()) {
     limited(id, SIM_T_HIDKEY);
     return;
   }
-  enqueue(^(bool cancelled) {
+  enqueue_work(work, ^(bool cancelled) {
     if (cancelled) {
       reply(id, false, SIM_T_HIDKEY, "cancelled");
       return;
@@ -580,6 +655,23 @@ static void do_text(uint32_t id, const uint8_t *b, uint32_t n) {
     }
     rows[i] = *k;
   }
+  // Each character is 2 key events, or 4 with Shift: the text is charged
+  // that long against the queue. A text that alone would take longer than
+  // the queue may hold is refused: the caller sends it in parts.
+  int events = 0;
+  for (int i = 0; i < count; i++) events += rows[i].shift ? 4 : 2;
+  double per = atomic_load(&gKeyEventMs), work = events * per;
+  if (work > SIM_INPUT_QUEUE_MS_MAX) {
+    free(rows);
+    out_error(id, SIM_E_TOO_LARGE, SIM_T_TEXT, "this text would take about %.0f s to type; send at most about %d characters at a time",
+              work / 1000, (int)(SIM_INPUT_QUEUE_MS_MAX / (per * events / count)));
+    return;
+  }
+  if (!work_fits(work)) {
+    free(rows);
+    too_much_waiting(id, SIM_T_TEXT);
+    return;
+  }
   if (atomic_load(&gQueued) >= SIM_HID_QUEUE_MAX || !take_token()) {
     free(rows);
     limited(id, SIM_T_TEXT);
@@ -587,7 +679,7 @@ static void do_text(uint32_t id, const uint8_t *b, uint32_t n) {
   }
   LOGI("text: %d characters", count);
   uint32_t gen = atomic_load(&gCancelGen);
-  enqueue(^(bool cancelled) {
+  enqueue_work(work, ^(bool cancelled) {
     bool ok = !cancelled;
     const char *why = "cancelled";
     for (int i = 0; i < count && ok; i++) {
@@ -614,7 +706,7 @@ static void do_cancel(uint32_t id) {
   os_unfair_lock_unlock(&gMoveLock);
   if (had && oldId) out_error(oldId, SIM_E_INPUT_FAILED, SIM_T_TOUCH, "cancelled");
   c_down = false;
-  enqueue(^(bool cancelled) {
+  enqueue_work(0, ^(bool cancelled) {
     release_all(2.0);
     out_ok(id, nil);
   });
@@ -652,8 +744,22 @@ void input_tick(void) {
 void input_release_for_exit(void) {
   atomic_store(&gExiting, true);
   if (!gHid) return;
-  // At most about 200 ms: anything still held is let go.
-  release_all(0.1);
+  // At most 200 ms in all. The release runs on gHidQ, after the job that is
+  // running there now (every job checks gExiting and stops early), so the
+  // HID state is never touched from two threads.
+  if (dispatch_get_specific(gHidQKey)) {
+    release_all(0.2);
+    return;
+  }
+  dispatch_semaphore_t done = dispatch_semaphore_create(0);
+  double start = mono_ms();
+  dispatch_async(gHidQ, ^{
+    double left = 0.2 - (mono_ms() - start) / 1000.0;
+    if (left > 0.01) release_all(left);
+    dispatch_semaphore_signal(done);
+  });
+  if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC)))
+    LOGW("input wasn't released within 200 ms");
 }
 
 NSDictionary *input_stats(void) {
@@ -662,6 +768,7 @@ NSDictionary *input_stats(void) {
     @"coalescedMoves" : @(atomic_load(&s_coalesced)),
     @"retries" : @(atomic_load(&s_retries)),
     @"failed" : @(atomic_load(&s_failed)),
-    @"queued" : @(atomic_load(&gQueued))
+    @"queued" : @(atomic_load(&gQueued)),
+    @"queuedMs" : @(atomic_load(&gQueuedWorkUs) / 1000)
   };
 }
