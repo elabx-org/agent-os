@@ -1,8 +1,18 @@
 import { NextResponse } from "next/server";
 import { matchCode } from "@/lib/link/keys";
-import { CAP_COMMANDS, CAP_UP, type PinStage } from "@/lib/link/protocol";
+import {
+  CAP_COMMANDS,
+  CAP_MARKS,
+  CAP_UP,
+  type PinStage,
+} from "@/lib/link/protocol";
 import { linkHub, machinesOn, ownSha } from "@/lib/link/server";
-import { commandsOn, listMachines, serverName } from "@/lib/link/store";
+import {
+  commandsOn,
+  listMachines,
+  machineCaps,
+  serverName,
+} from "@/lib/link/store";
 import { getFlag } from "@/lib/flags";
 import { commandsHere } from "@/lib/commands/switch";
 import { copySummary } from "@/lib/backup/views";
@@ -78,6 +88,9 @@ export async function GET() {
         usesHub: m.uses_hub === 1,
         // It can ask this server at all; null while it's offline
         up: hub.hasCap(m.id, CAP_UP),
+        // Its AgentOS honours the owner's snoozes from here (marks1), as
+        // its last hello said, so it is known while it is offline
+        snoozeSync: machineCaps(m).includes(CAP_MARKS),
         // How it holds this server's identity (lib/link/hub-pin.ts): null
         // while offline or when it doesn't check it (an older version)
         ...identityOf(hub.identityOf(m.id), m.identity_seen),

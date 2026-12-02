@@ -12,7 +12,7 @@ import {
 import { useMachines } from "@/data/machines";
 import { useSessionsQuery } from "@/data/sessions/queries";
 import { displayTitle, useListTitles } from "@/hooks/useSessionTitles";
-import { clockText, snoozeShort } from "@/lib/attention/rules";
+import { clockText, olderMachines, snoozeShort } from "@/lib/attention/rules";
 import { hhmmMinutes, markKey } from "@/lib/attention/types";
 import { tabMachine } from "@/lib/client/machine";
 import { HUB_TARGET } from "@/lib/machine-marker";
@@ -76,7 +76,11 @@ function Snoozed() {
           : "A session that has ended";
     return { key, name, until: snoozeShort(m, now, tz) };
   });
-  const onMac = snoozed.some((m) => m.machine.startsWith("m_"));
+  // Machines whose AgentOS can't hear the snoozes set here (older ones)
+  const behind = olderMachines(
+    snoozed.map((m) => m.machine).filter((id) => id.startsWith("m_")),
+    machines?.machines ?? []
+  );
   const times = attention.times;
   const pick = (change: Partial<SnoozeTimes>) =>
     setTimes({ ...times, ...change });
@@ -140,8 +144,7 @@ function Snoozed() {
         A snoozed session sends no alerts and doesn&apos;t count as needing you.
         A permission request still comes through. Times are in this
         device&apos;s time zone.
-        {onMac &&
-          " The Mac app may still show alerts for Mac sessions snoozed from another device."}
+        {behind && ` ${behind}`}
       </p>
     </div>
   );
