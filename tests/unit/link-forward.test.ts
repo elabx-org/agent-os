@@ -174,6 +174,11 @@ function openSocket(
   });
 }
 
+test("the link here is sealed: this hub proved its identity key", () => {
+  // Every check below then runs on frames that crossed a sealed link
+  assert.equal(client.hubProven, true);
+});
+
 test("the owner's GET with no Origin reaches the machine, whatever the switches say", async () => {
   for (const [agents, raw] of [
     [false, false],

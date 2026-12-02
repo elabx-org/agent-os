@@ -483,6 +483,8 @@ cmd_link() {
   if is_mac; then
     service_install
     service_stop
+    # What the stopped service last said is about the old link settings
+    rm -f "$AGENT_OS_HOME/link-state.json"
     service_start
   else
     say "Start it with:  $0 run"

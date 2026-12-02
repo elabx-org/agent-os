@@ -9,8 +9,24 @@ import http, { type IncomingMessage, type ServerResponse } from "http";
 import type { Duplex } from "stream";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { CreditReceiver } from "./flow";
-import { matchCode, newNonce, newPairingCode, verifyProof } from "./keys";
 import { proxyUser } from "../edge-trust";
+import { enforceFrom } from "./hub-identity";
+import {
+  SEAL_OVERHEAD,
+  linkSeal,
+  newLinkKey,
+  sealSocket,
+  type Seal,
+} from "./seal";
+import {
+  isPublicKey,
+  matchCode,
+  newNonce,
+  newPairingCode,
+  signProof,
+  verifyProof,
+  type MachineKey,
+} from "./keys";
 import {
   BIN_BODY,
   BIN_UP,
@@ -26,13 +42,17 @@ import {
   UP_WINDOW,
   decodeBinary,
   encodeBinary,
+  hubProofText,
+  isLinkNonce,
   parseFrame,
   proofText,
   requestHeadersForLink,
+  sealedProofText,
   responseHeadersFromLink,
   type HubFrame,
   type LinkNotice,
   type MachineFrame,
+  type PinStage,
   type TakenResult,
   type TakenSession,
   type UpAllowed,
@@ -93,6 +113,8 @@ export interface HubDeps {
   serverName(): string | null;
   /** What the machine said it can do in its hello */
   setMachineCaps(id: string, caps: string[]): void;
+  /** It said, on a sealed link, that it holds this hub's identity */
+  onPinSeen?(id: string): void;
   /** An upward request with an audit label was answered */
   onUp?(event: UpEvent): void;
   /** An approved machine's request was refused before it was asked */
@@ -113,6 +135,14 @@ export interface HubDeps {
   onTakenAck?(machine: MachineRow, results: TakenResult[]): void;
   /** It is connected again: a take-over of its sessions stops if it can */
   onMachineBack?(machine: MachineRow): void;
+  /**
+   * This hub's identity key (lib/link/hub-identity.ts), signed with for a
+   * machine that sends hubNonce; absent or null: sign nothing, like an
+   * older hub. startedAt and settledAt say when machines are asked to
+   * insist on it (lib/link/hub-identity.ts enforceFrom); absent: not before
+   * a settle window and a soak from now
+   */
+  hubKey?(): (MachineKey & { startedAt?: number; settledAt?: number }) | null;
 }
 
 interface PendingResponse {
@@ -161,6 +191,12 @@ interface Tunnel {
   ups: Map<number, UpPending>;
   /** The hub commit it said it won't go back to (shown only) */
   held: string | null;
+  /** This hub proved its key on this link, which is sealed */
+  sealed: boolean;
+  /** How the machine said it holds this hub's identity (sealed links only) */
+  pin: PinStage | null;
+  /** When this hub asks it to insist on its key; null unless sealed */
+  identityFrom: number | null;
 }
 
 export type MachinePresence = "online" | "offline" | "waiting";
@@ -271,7 +307,7 @@ export class LinkHub {
   private codes = new Map<string, number>();
   private machineWss = new WebSocketServer({
     noServer: true,
-    maxPayload: LINK_MAX_FRAME,
+    maxPayload: LINK_MAX_FRAME + SEAL_OVERHEAD,
   });
   private browserWss = new WebSocketServer({ noServer: true });
   private upCounter: UpCounter;
@@ -382,6 +418,23 @@ export class LinkHub {
   }
 
   /**
+   * A connected machine's hold on this hub's identity: null when offline,
+   * stage null when it doesn't check it (an older machine, or not sealed).
+   * from: when this hub asks machines to insist on its key.
+   */
+  identityOf(
+    id: string
+  ): { stage: PinStage | null; from: number | null; sealed: boolean } | null {
+    const tunnel = this.tunnels.get(id);
+    if (!tunnel) return null;
+    return {
+      stage: tunnel.pin,
+      from: tunnel.identityFrom,
+      sealed: tunnel.sealed,
+    };
+  }
+
+  /**
    * The hub commit a connected machine said it won't go back to by itself
    * (it runs a newer one); null when it said nothing or is offline
    */
@@ -395,12 +448,28 @@ export class LinkHub {
     return tunnel ? tunnel.caps.has(cap) : null;
   }
 
-  /** Cuts a machine off and forgets its key */
+  /**
+   * Cuts a machine off and forgets its key. The machine hears it as a
+   * frame first: on a sealed link that's the only "removed" it believes
+   * (a close code can come from anyone in between)
+   */
   remove(id: string): boolean {
-    this.waiting.get(id)?.ws.close(4403, "removed");
+    const removed = (ws: WebSocket) => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      const frame: HubFrame = { t: "refused", reason: "removed" };
+      ws.send(JSON.stringify(frame));
+    };
+    const waiting = this.waiting.get(id)?.ws;
+    if (waiting) {
+      removed(waiting);
+      waiting.close(4403, "removed");
+    }
     this.waiting.delete(id);
     const tunnel = this.tunnels.get(id);
-    if (tunnel) this.closeTunnel(tunnel, 4403, "removed");
+    if (tunnel) {
+      removed(tunnel.ws);
+      this.closeTunnel(tunnel, 4403, "removed");
+    }
     return this.deps.removeMachine(id);
   }
 
@@ -435,6 +504,21 @@ export class LinkHub {
     let hello: Extract<MachineFrame, { t: "hello" }> | null = null;
     let nonce = "";
     let tunnel: Tunnel | null = null;
+    /** From the challenge on, when this hub proved itself (lib/link/seal.ts) */
+    let seal: Seal | null = null;
+    let sealedProof = "";
+    /** On a sealed link: from when the machine is asked to insist on the key */
+    let identityFrom: number | null = null;
+    /** Said inside the sealed welcome only (lib/link/hub-pin.ts) */
+    const identity = () =>
+      seal && identityFrom !== null
+        ? {
+            identity: {
+              enforce: Date.now() >= identityFrom,
+              from: identityFrom,
+            },
+          }
+        : {};
 
     const open = () => {
       if (!machine || stage === "open" || ws.readyState !== WebSocket.OPEN) {
@@ -453,6 +537,9 @@ export class LinkHub {
         caps: new Set(capsOf(hello?.caps)),
         ups: new Map(),
         held: null,
+        sealed: seal !== null,
+        pin: null,
+        identityFrom: seal ? identityFrom : null,
         alive: true,
         ping: setInterval(() => {
           if (!t.alive) return ws.terminate();
@@ -472,6 +559,7 @@ export class LinkHub {
         agentsRaw: machine.agents === 1 && machine.agents_raw === 1,
         caps: [CAP_UP, CAP_TAKE, CAP_AGENT_LIST, CAP_HELD],
         ...(t.caps.has(CAP_UP) ? { up: this.upAllowed(machine) } : {}),
+        ...identity(),
       });
       // Before anything else on this connection: a take-over still under
       // way stops if it can, then the machine learns what to pause
@@ -483,7 +571,21 @@ export class LinkHub {
       if (t.caps.has(CAP_TAKE)) this.sendTaken(t, machine);
     };
 
-    ws.on("message", (data, isBinary) => {
+    ws.on("message", (raw, rawBinary) => {
+      let data: RawData = raw;
+      let isBinary = rawBinary;
+      if (seal) {
+        const opened = seal.open(bytes(raw));
+        if (!opened) {
+          // Not from the machine that proved itself: something in between
+          console.error(
+            `[link] a message on ${machine?.name ? `"${machine.name}"'s` : "a machine's"} link wasn't from that machine; dropping the connection`
+          );
+          return ws.terminate();
+        }
+        data = opened.data;
+        isBinary = opened.binary;
+      }
       if (stage === "open" && tunnel) {
         // Anything it sends shows it is there: a pong can wait behind a
         // large body on the same socket
@@ -521,7 +623,20 @@ export class LinkHub {
           });
         nonce = newNonce();
         stage = "proof";
-        send({ t: "challenge", nonce });
+        const proof = this.hubProof(hubHost, frame, nonce);
+        send({ t: "challenge", nonce, ...proof.fields });
+        if (proof.seal) {
+          // Everything after the challenge, either way
+          seal = proof.seal;
+          identityFrom = proof.from ?? null;
+          sealSocket(ws, proof.seal);
+          sealedProof = sealedProofText(
+            hubHost,
+            nonce,
+            String(frame.linkKey),
+            String(proof.fields.linkKey)
+          );
+        }
         return;
       }
 
@@ -530,7 +645,11 @@ export class LinkHub {
           frame.t !== "proof" ||
           !machine ||
           !hello ||
-          !verifyProof(machine.public_key, proofText(hubHost, nonce), frame.sig)
+          !verifyProof(
+            machine.public_key,
+            seal ? sealedProof : proofText(hubHost, nonce),
+            frame.sig
+          )
         ) {
           return refuse("signature check failed");
         }
@@ -554,6 +673,7 @@ export class LinkHub {
           status: "pending",
           sha: this.deps.sha(),
           code: matchCode(machine.public_key),
+          ...identity(),
         });
       }
       // waiting: nothing to hear until the user approves
@@ -567,6 +687,58 @@ export class LinkHub {
       if (tunnel) this.dropTunnel(tunnel);
     });
     ws.on("error", () => ws.terminate());
+  }
+
+  /**
+   * The hub's proof of its identity for one connection, and the seal the
+   * link takes from then on; nothing for an older machine (no hubNonce or
+   * linkKey) or when this hub has no usable key
+   */
+  private hubProof(
+    hubHost: string,
+    hello: Extract<MachineFrame, { t: "hello" }>,
+    nonce: string
+  ): {
+    fields: { hubKey?: string; hubSig?: string; linkKey?: string };
+    seal?: Seal;
+    from?: number;
+  } {
+    const { hubNonce, key, linkKey } = hello;
+    if (
+      !isLinkNonce(hubNonce) ||
+      typeof key !== "string" ||
+      !isPublicKey(linkKey)
+    ) {
+      return { fields: {} };
+    }
+    try {
+      const identity = this.deps.hubKey?.();
+      if (!identity) return { fields: {} };
+      const mine = newLinkKey();
+      const text = hubProofText(
+        hubHost,
+        hubNonce,
+        nonce,
+        key,
+        linkKey,
+        mine.publicKey
+      );
+      return {
+        fields: {
+          hubKey: identity.publicKey,
+          hubSig: signProof(identity.privateKey, text),
+          linkKey: mine.publicKey,
+        },
+        seal: linkSeal("hub", mine, linkKey, `${text}\n${identity.publicKey}`),
+        from: enforceFrom(identity),
+      };
+    } catch (error) {
+      console.error(
+        "[link] couldn't sign with this hub's identity key:",
+        (error as Error).message
+      );
+      return { fields: {} };
+    }
   }
 
   private closeTunnel(tunnel: Tunnel, code: number, reason: string): void {
@@ -635,6 +807,23 @@ export class LinkHub {
     switch (frame.t) {
       case "pong":
         tunnel.alive = true;
+        return;
+      case "pin":
+        // Shown only, and only a sealed link's: an older one can't say it
+        if (tunnel.sealed) {
+          const before = tunnel.pin;
+          tunnel.pin =
+            frame.stage === "enforced" || frame.stage === "remembered"
+              ? frame.stage
+              : null;
+          if (tunnel.pin && !before) {
+            try {
+              this.deps.onPinSeen?.(tunnel.machineId);
+            } catch (error) {
+              console.error("[link] onPinSeen failed:", error);
+            }
+          }
+        }
         return;
       case "held":
         tunnel.held =

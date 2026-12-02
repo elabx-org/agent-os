@@ -7,6 +7,11 @@
  *
  * Handshake: machine "hello" -> hub "challenge" -> machine "proof" -> hub
  * "welcome" (approved, or pending until the user approves it in Settings).
+ * A machine's hello carries a nonce and a one-time key of its own; the
+ * hub's challenge then signs them with the hub's identity key
+ * (lib/link/hub-identity.ts), which the machine pins (lib/link/hub-pin.ts),
+ * and from there on everything is sealed (lib/link/seal.ts). Older peers
+ * leave all of it out.
  */
 
 export const LINK_PATH = "/api/link/connect";
@@ -16,6 +21,40 @@ export const LINK_VERSION = 1;
 export function proofText(hubHost: string, nonce: string): string {
   return `agentos-link-v${LINK_VERSION}\n${hubHost.toLowerCase()}\n${nonce}`;
 }
+
+/**
+ * What the hub's identity signature covers: the hub the machine meant, the
+ * machine's nonce and the hub's (so it can't be replayed), the machine's
+ * key (so it can't be relayed to another machine) and both one-time keys
+ * the link is sealed with (so no one in between can swap in their own)
+ */
+export function hubProofText(
+  hubHost: string,
+  machineNonce: string,
+  hubNonce: string,
+  machineKey: string,
+  machineLinkKey: string,
+  hubLinkKey: string
+): string {
+  return `agentos-hub-v${LINK_VERSION}\n${hubHost.toLowerCase()}\n${machineNonce}\n${hubNonce}\n${machineKey}\n${machineLinkKey}\n${hubLinkKey}`;
+}
+
+/**
+ * A machine's signature on a sealed link: proofText and both one-time
+ * keys, so its proof can't be carried onto a link someone else sealed
+ */
+export function sealedProofText(
+  hubHost: string,
+  nonce: string,
+  machineLinkKey: string,
+  hubLinkKey: string
+): string {
+  return `${proofText(hubHost, nonce)}\nsealed\n${machineLinkKey}\n${hubLinkKey}`;
+}
+
+/** A nonce either side accepts from the other: base64url, 16 to 128 */
+export const isLinkNonce = (value: unknown): value is string =>
+  typeof value === "string" && /^[A-Za-z0-9_-]{16,128}$/.test(value);
 
 export type Headers = Record<string, string | string[] | undefined>;
 
@@ -114,6 +153,10 @@ export type MachineFrame =
       code?: string;
       /** What this machine can do (CAP_UP, ...); absent on older machines */
       caps?: string[];
+      /** For the hub to sign with its identity key; absent on older machines */
+      hubNonce?: string;
+      /** This connection's one-time key (lib/link/seal.ts); sent with hubNonce */
+      linkKey?: string;
     }
   | { t: "proof"; sig: string }
   | { t: "res"; id: number; status: number; headers: Headers }
@@ -152,12 +195,33 @@ export type MachineFrame =
    * The machine won't move back to this hub commit by itself (it runs a
    * newer one; lib/link/update-rules.ts); null: nothing held. Shown only.
    */
-  | { t: "held"; sha: string | null };
+  | { t: "held"; sha: string | null }
+  /**
+   * Sealed links only, after the welcome: how this machine holds the hub's
+   * identity (lib/link/hub-pin.ts). Shown only; older hubs ignore it.
+   */
+  | { t: "pin"; stage: PinStage };
+
+/** remembered: still answers a hub with no proof; enforced: never */
+export type PinStage = "remembered" | "enforced";
 
 export type LinkNotice = Omit<Extract<MachineFrame, { t: "notify" }>, "t">;
 
 export type HubFrame =
-  | { t: "challenge"; nonce: string }
+  | {
+      t: "challenge";
+      nonce: string;
+      /**
+       * To a machine that sent hubNonce and linkKey, from a hub with an
+       * identity key: that key (raw Ed25519, base64url), the hub's one-time
+       * key for this connection and its signature over hubProofText. Every
+       * message after this one, either way, is sealed. Absent from older
+       * hubs.
+       */
+      hubKey?: string;
+      hubSig?: string;
+      linkKey?: string;
+    }
   | {
       t: "welcome";
       machineId: string;
@@ -177,6 +241,12 @@ export type HubFrame =
       caps?: string[];
       /** Approved, to a machine that named CAP_UP: what it may ask */
       up?: UpAllowed;
+      /**
+       * On a sealed link only (the hub proved its key): whether the machine
+       * should now insist on that key, and from when the hub asks it to
+       * (lib/link/hub-identity.ts). A machine acts on it only when sealed.
+       */
+      identity?: { enforce: boolean; from: number };
     }
   /** That setting, when it changes on either side; raw: the second switch */
   | { t: "agents"; allowed: boolean; raw?: boolean }

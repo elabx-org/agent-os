@@ -11,6 +11,7 @@ import type { Duplex } from "stream";
 import { getFlag } from "../flags";
 import { hasUserCookie, requireUser } from "../user-proof";
 import { LinkHub } from "./hub";
+import { hubIdentity } from "./hub-identity";
 import { receiveNotice } from "./notices";
 import { LINK_PATH, LINK_RELAY_HEADER } from "./protocol";
 import * as store from "./store";
@@ -81,6 +82,7 @@ export function linkHub(): LinkHub {
     upRules: () => UP_RULES,
     serverName: store.serverName,
     setMachineCaps: store.setMachineCaps,
+    onPinSeen: store.setMachineIdentitySeen,
     beforeUp: (decision, machine) =>
       beforeUp(decision, machine, {
         hasCap: (id, cap) => shared.__agentosLinkHub?.hasCap(id, cap) ?? null,
@@ -91,6 +93,7 @@ export function linkHub(): LinkHub {
     takenFor: (machine) => takenFor(machine),
     onTakenAck: (machine, results) => onTakenAck(machine, results),
     onMachineBack,
+    hubKey: hubIdentity,
   });
   return shared.__agentosLinkHub;
 }

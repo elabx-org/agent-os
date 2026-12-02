@@ -35,6 +35,11 @@ export interface MachineRow {
   uses_hub: number;
   /** 1: it may keep copies of its sessions on this server */
   backup: number;
+  /**
+   * When it last said, on a link this server proved itself on, that it
+   * holds this server's identity (lib/link/hub-pin.ts); null: never
+   */
+  identity_seen?: number | null;
   /** JSON string[]: what it said it can do in its last hello */
   caps: string | null;
   /** JSON MachineShare: which of this server's sessions it gets copies of */
@@ -161,6 +166,13 @@ export function setMachineCaps(id: string, caps: string[]): void {
   getDb()
     .prepare(`UPDATE machines SET caps = ? WHERE id = ?`)
     .run(JSON.stringify(caps), id);
+}
+
+/** It holds this server's identity, said on a link this server proved */
+export function setMachineIdentitySeen(id: string, at = Date.now()): void {
+  getDb()
+    .prepare(`UPDATE machines SET identity_seen = ? WHERE id = ?`)
+    .run(at, id);
 }
 
 /** The stored caps; empty when none or unreadable */

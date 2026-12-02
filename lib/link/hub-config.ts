@@ -7,6 +7,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { isPublicKey } from "./keys";
 import type { SignInConfig } from "./signin";
 
 export const INSTALL_SCRIPT_URL =
@@ -18,6 +19,11 @@ export interface Invite {
   signIn?: SignInConfig;
   /** The hub's commit, so the machine installs the same version */
   sha?: string | null;
+  /**
+   * The hub's identity key (lib/link/hub-identity.ts): the machine pins it
+   * at once. Absent from older hubs; the machine then pins on first use.
+   */
+  hubKey?: string;
 }
 
 export function hubSignIn(): SignInConfig | undefined {
@@ -57,6 +63,8 @@ export function decodeInvite(text: string): Invite | null {
     ) {
       return null;
     }
+    // A damaged key would pin the wrong hub: the whole command is refused
+    if (value.hubKey !== undefined && !isPublicKey(value.hubKey)) return null;
     return value;
   } catch {
     return null;
