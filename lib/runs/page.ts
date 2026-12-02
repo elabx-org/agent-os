@@ -91,6 +91,8 @@ export interface RunPageData {
   /** The chat that started it, and whether it is still here */
   session: { id: string; exists: boolean } | null;
   logKind: "command" | "notes" | "script" | null;
+  /** A job's own session on its machine, for "Open its chat" */
+  jobChat?: { machineId: string; sessionId: string } | null;
 }
 
 export const RUN_ID_MAX = 300;
@@ -315,6 +317,9 @@ function jobPage(id: string, now: number): RunPageData | null {
   const graph = jobGraph({ ...job, sentAt: job.sentAt ?? null }, now);
   const page = empty(run, graph);
   page.session = sessionOf(run);
+  page.jobChat = job.jobSession
+    ? { machineId: job.machineId, sessionId: job.jobSession }
+    : null;
   for (const step of flatSteps(graph)) {
     if (step.pick.kind !== "stage") continue;
     const stage = step.pick.stage;

@@ -313,6 +313,19 @@ test("a job, a script, a background agent and a workflow", async () => {
   assert.ok(job.steps.work);
   assert.equal(job.logKind, null);
   assert.deepEqual(job.session, { id: "s2", exists: true });
+  // Its own session on the machine isn't known: no "Open its chat"
+  assert.equal(job.jobChat, null);
+  const { getDb } = await import("../../lib/db");
+  getDb()
+    .prepare(`UPDATE machine_jobs SET job_session = ? WHERE id = ?`)
+    .run("sess-on-mac", "job_00000000000b");
+  const withChat = (await (
+    await page(who, "job:job_00000000000b")
+  ).json()) as Page;
+  assert.deepEqual(withChat.jobChat, {
+    machineId: "m_000000000001",
+    sessionId: "sess-on-mac",
+  });
   const s = (await (await page(who, "script:sr_one")).json()) as Page;
   assert.equal(s.run.where, "Passed");
   assert.equal(s.logKind, "script");
