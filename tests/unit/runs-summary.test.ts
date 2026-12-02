@@ -265,7 +265,73 @@ test("a missing command, a missing file, a killed process", () => {
   assert.equal(killed.findings[0].text, "It was killed (code 137).");
   const plainKilled = say("step 1\nKilled", { exitCode: 1 });
   assert.equal(plainKilled.shape, "killed");
+  // Only its words say so: quoted, never stated as what happened
+  assert.equal(
+    plainKilled.findings[0].text,
+    'Its output says "Killed" near the end.'
+  );
   assert.equal(plainKilled.findings[0].quotes[0].text, "Killed");
+});
+
+test("a run ended by a signal says which signal, from the stored end", () => {
+  const k = say("Allocating", {
+    endReason: "signal",
+    exitCode: null,
+    signal: "SIGKILL",
+  });
+  assert.equal(k.shape, "killed");
+  assert.equal(k.findings[0].text, "It was killed (SIGKILL).");
+  const t = say("Allocating", {
+    endReason: "signal",
+    exitCode: null,
+    signal: "SIGTERM",
+  });
+  assert.equal(t.findings[0].text, "It was stopped by SIGTERM.");
+  // Not known (an older machine): nothing is said beyond the headline
+  const old = say("Allocating", { endReason: "signal", exitCode: null });
+  assert.equal(old.shape, null);
+  assert.equal(old.last[0].text, "Allocating");
+});
+
+test("tests that all passed in a failed run don't hide what failed after them", () => {
+  const out = [
+    "PASS src/a.test.ts",
+    "Tests:       5 passed, 5 total",
+    "Time:        1.2 s",
+    "> tsc --noEmit",
+    "src/app.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'.",
+  ].join("\n");
+  const s = say(out);
+  assert.equal(s.shape, "compile");
+  assert.ok(!s.findings.some((f) => /tests failed/.test(f.text)));
+  assert.match(s.findings[0].text, /app\.ts, line 12/);
+  // Nothing recognised after passing tests: the last lines are shown
+  const plain = say("Tests:       5 passed, 5 total\nCoverage below 80%");
+  assert.equal(plain.shape, null);
+  assert.equal(plain.last.at(-1)!.text, "Coverage below 80%");
+});
+
+test("a failed test count wins over a stray missing file line", () => {
+  const out = [
+    "FAILED tests/test_a.py::test_one - assert 1 == 2",
+    "cat: missing.txt: No such file or directory",
+    "========= 1 failed, 4 passed in 0.12s =========",
+  ].join("\n");
+  const s = say(out);
+  assert.equal(s.shape, "tests");
+  assert.equal(s.findings[0].text, "1 of 5 tests failed.");
+});
+
+test("a missing path is named without the tool's own words", () => {
+  const ls = say(
+    "ls: cannot access 'build/App.app': No such file or directory",
+    { exitCode: 2 }
+  );
+  assert.equal(ls.findings[0].text, "It couldn't find build/App.app.");
+  const cp = say(
+    "cp: cannot stat 'out/Feather.ipa': No such file or directory"
+  );
+  assert.equal(cp.findings[0].text, "It couldn't find out/Feather.ipa.");
 });
 
 test("timeout, signal, lost, cancelled and an error before it ran", () => {

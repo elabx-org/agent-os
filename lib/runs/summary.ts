@@ -69,6 +69,8 @@ export interface CommandSummaryInput {
   logSize: number;
   /** Files it kept, when any */
   keptCount?: number;
+  /** The signal that ended it ("SIGKILL"), when its end reason is signal */
+  signal?: string | null;
 }
 
 const clipQuote = (text: string) =>
@@ -134,6 +136,20 @@ const NOT_FOUND = [
 ];
 const NO_FILE =
   /^(?:(.{1,200}?): )?(?:line \d+: )?(.{1,300}?): No such file or directory$/;
+/** "cannot access 'build/App.app'" (ls, cp, stat): the path alone */
+const CANNOT =
+  /^(?:cannot|can't|could not|unable to) (?:access|stat|open|read|remove|find|create(?: regular file| directory)?)\s+(.{1,300})$/;
+const QUOTED = /^(['"‘`])(.{1,300})['"’]$/;
+
+/** The path a "No such file" line names, without the tool's own words */
+function missingPath(raw: string): string {
+  let p = raw.trim();
+  const c = CANNOT.exec(p);
+  if (c) p = c[1].trim();
+  const q = QUOTED.exec(p);
+  if (q) p = q[2];
+  return p;
+}
 
 interface TestFailure {
   name: string;
@@ -517,35 +533,32 @@ export function summarizeCommand(i: CommandSummaryInput): RunSummary | null {
     const killedLine = [...end20].reverse().find((l) => KILLED.test(l.m));
     const byCode =
       i.endReason === "exit" && (i.exitCode === 137 || i.exitCode === 9);
-    if (
-      (byCode || killedLine) &&
-      (i.endReason === "exit" || i.endReason === "signal")
-    ) {
+    const sig = i.endReason === "signal" ? (i.signal ?? null) : null;
+    if (byCode || sig) {
       shape = "killed";
       findings = [
         {
-          text:
-            i.exitCode === 137 || i.exitCode === 9
-              ? `It was killed (code ${i.exitCode}).`
-              : "It was killed.",
+          text: byCode
+            ? `It was killed (code ${i.exitCode}).`
+            : sig === "SIGKILL"
+              ? "It was killed (SIGKILL)."
+              : `It was stopped by ${sig}.`,
           quotes: killedLine ? [quote(killedLine)] : [],
         },
       ];
     } else if (i.endReason === "timeout") {
       shape = "timeout";
-    } else {
+    } else if (i.exitCode === 127) {
       let nf: { line: Line; name: string } | null = null;
-      if (i.exitCode === 127) {
-        for (const l of [...end20].reverse()) {
-          for (const re of NOT_FOUND) {
-            const m = re.exec(l.m);
-            if (m) {
-              nf = { line: l, name: m[1] };
-              break;
-            }
+      for (const l of [...end20].reverse()) {
+        for (const re of NOT_FOUND) {
+          const m = re.exec(l.m);
+          if (m) {
+            nf = { line: l, name: m[1] };
+            break;
           }
-          if (nf) break;
         }
+        if (nf) break;
       }
       if (nf) {
         shape = "not_found";
@@ -555,19 +568,6 @@ export function summarizeCommand(i: CommandSummaryInput): RunSummary | null {
             quotes: [quote(nf.line)],
           },
         ];
-      } else {
-        const nofile = end20
-          .map((l) => ({ l, m: NO_FILE.exec(l.m) }))
-          .find((x) => x.m);
-        if (nofile?.m) {
-          shape = "no_file";
-          findings = [
-            {
-              text: `It couldn't find ${nofile.m[2]}.`,
-              quotes: [quote(nofile.l)],
-            },
-          ];
-        }
       }
     }
   }
@@ -575,7 +575,10 @@ export function summarizeCommand(i: CommandSummaryInput): RunSummary | null {
     for (const runner of RUNNERS) {
       const r = runner(lines);
       if (!r) continue;
-      const f = testsFinding(r, passedByCode);
+      // A failed run whose tests all passed: the tests are not the story,
+      // so what failed after them is looked for instead
+      const none = !passedByCode && (r.failed ?? r.failures.length) === 0;
+      const f = none ? [] : testsFinding(r, passedByCode);
       if (f.length) {
         shape = "tests";
         findings = f;
@@ -587,6 +590,33 @@ export function summarizeCommand(i: CommandSummaryInput): RunSummary | null {
       if (c) {
         shape = "compile";
         findings = c;
+      }
+    }
+    if (!shape && i.state === "failed") {
+      const nofile = end20
+        .map((l) => ({ l, m: NO_FILE.exec(l.m) }))
+        .find((x) => x.m);
+      if (nofile?.m) {
+        shape = "no_file";
+        findings = [
+          {
+            text: `It couldn't find ${missingPath(nofile.m[2])}.`,
+            quotes: [quote(nofile.l)],
+          },
+        ];
+      }
+    }
+    if (!shape && i.state === "failed") {
+      // Only the output's words say so: said as a quote, not as a cause
+      const killedLine = [...end20].reverse().find((l) => KILLED.test(l.m));
+      if (killedLine) {
+        shape = "killed";
+        findings = [
+          {
+            text: 'Its output says "Killed" near the end.',
+            quotes: [quote(killedLine)],
+          },
+        ];
       }
     }
   }
