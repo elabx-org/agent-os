@@ -20,7 +20,7 @@ import {
   retryDelay,
 } from "@/lib/attention/note-save";
 import { NOTE_MAX, type PinnedMessage } from "@/lib/attention/types";
-import { timeText } from "@/components/Chat/export-md";
+import { dayTimeText } from "@/lib/attention/rules";
 import { cn } from "@/lib/utils";
 import { deviceZone } from "./RowMarks";
 
@@ -258,7 +258,9 @@ function PinnedList({
           {pins.map((pin) => {
             const who = pin.role === "user" ? "You" : "Claude";
             const ms = pin.ts ? Date.parse(pin.ts) : NaN;
-            const when = Number.isFinite(ms) ? timeText(ms, tz) : null;
+            const when = Number.isFinite(ms)
+              ? dayTimeText(ms, Date.now(), tz)
+              : null;
             return (
               <li
                 key={pin.itemId}

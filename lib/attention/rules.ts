@@ -312,6 +312,23 @@ export function snoozeLong(
     : `Snoozed until ${snoozeEndText(mark.snoozeUntil, now, tz)}`;
 }
 
+/**
+ * When a message was written, in the snooze times' words: "2:24 pm" today,
+ * "yesterday, 2:24 pm", "30 Nov, 2:24 pm", with the year when not this one
+ */
+export function dayTimeText(ms: number, now: number, tz: string): string {
+  const zone = safeZone(tz);
+  const at = wallClock(ms, zone);
+  const today = wallClock(now, zone);
+  const time = clockText(at.h * 60 + at.mi);
+  if (at.y === today.y && at.mo === today.mo && at.d === today.d) return time;
+  const before = addDays(today.y, today.mo, today.d, -1);
+  if (at.y === before.y && at.mo === before.mo && at.d === before.d)
+    return `yesterday, ${time}`;
+  const year = at.y === today.y ? "" : ` ${at.y}`;
+  return `${at.d} ${MONTHS[at.mo - 1]}${year}, ${time}`;
+}
+
 /** Words for a passed-over snooze, shown and spoken */
 export const PASSED_SHOWN = "Needs you. Snooze passed over";
 export const PASSED_SPOKEN =

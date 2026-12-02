@@ -5,6 +5,7 @@ import {
   snoozeChoices,
   snoozeEndText,
   snoozeChip,
+  dayTimeText,
   zonedTime,
 } from "../../lib/attention/rules";
 
@@ -129,6 +130,22 @@ describe("snooze times in words", () => {
       "Thu 8 am"
     );
     assert.equal(snoozeChip({ snoozeUntil: null }, now, "UTC"), "");
+  });
+  test("a pinned message's day and time", () => {
+    const now = Z("2026-12-02T10:00:00Z");
+    assert.equal(dayTimeText(Z("2026-12-02T08:05:00Z"), now, "UTC"), "8:05 am");
+    assert.equal(
+      dayTimeText(Z("2026-12-01T14:24:00Z"), now, "UTC"),
+      "yesterday, 2:24 pm"
+    );
+    assert.equal(
+      dayTimeText(Z("2026-11-30T14:24:00Z"), now, "UTC"),
+      "30 Nov, 2:24 pm"
+    );
+    assert.equal(
+      dayTimeText(Z("2025-11-30T14:24:00Z"), now, "UTC"),
+      "30 Nov 2025, 2:24 pm"
+    );
   });
   test("zonedTime round-trips a London summer evening", () => {
     assert.equal(
