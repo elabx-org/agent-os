@@ -528,6 +528,35 @@ async function scenarioStream() {
   result("stop", ex);
 }
 
+// The main numbers again, quickly: half and full H.264, JPEG half, and 30 fps.
+async function scenarioFps() {
+  await openPage("/anim");
+  const h = await start();
+  await measure(h, "fps-h264-half", HALF, 10);
+  await measure(
+    h,
+    "fps-h264-full",
+    { ...HALF, maxLongSide: 0, bitrate: 6_000_000 },
+    10
+  );
+  await measure(h, "fps-h264-half-30", { ...HALF, maxFps: 30 }, 6);
+  await measure(
+    h,
+    "fps-jpeg-half",
+    {
+      ...HALF,
+      h264: false,
+      jpeg: true,
+      jpegFps: 30,
+      jpegLongSide: 1368,
+      jpegQuality: 60,
+      jpegWindow: 2,
+    },
+    8
+  );
+  await h.stop();
+}
+
 async function scenarioIdle() {
   await openSettings(4000);
   const h = await start();
@@ -557,8 +586,27 @@ async function scenarioIdle() {
   await h.configure({ ...HALF, h264: false, jpeg: false });
   await sleep(6000);
   const s2 = await h.status();
-  result("idle-off", { cpuPercentLast5s: s2.cpuPercent });
+  result("idle-off", {
+    cpuPercentLast5s: s2.cpuPercent,
+    bytesPerSecondLast5s: s2.bytesPerSecond,
+  });
   await h.stop();
+  // What the helper writes while the screen is still, streams on, read raw.
+  const r = new Raw(helperArgs());
+  r.autoAck = true;
+  await r.wait((f) => f.type === W.SIM_T_HELLO);
+  r.send(W.encodeConfig(1, HALF));
+  await sleep(3000);
+  const n0 = r.frames.length;
+  await sleep(10000);
+  const idleTypes = {};
+  for (const f of r.frames.slice(n0)) {
+    const k = `0x${f.type.toString(16)}`;
+    idleTypes[k] = (idleTypes[k] ?? 0) + 8 + f.body.length;
+  }
+  r.p.stdin.end();
+  await r.exit;
+  result("idle-raw-10s", { bytesByType: idleTypes });
 }
 
 async function scenarioSlow() {
@@ -942,12 +990,12 @@ async function scenarioAbuse() {
   // 2,000 quick taps on the tap target.
   const before = r.frames.length;
   const t0 = Date.now();
-  r.send(W.encodeTouch(0, "down", 32768, 60000));
+  r.send(W.encodeTouch(0, "down", 32768, 23000));
   const chunk = [];
   for (let i = 0; i < 10000; i++)
-    chunk.push(W.encodeTouch(0, "move", 32768 + (i % 200), 60000 - (i % 300)));
+    chunk.push(W.encodeTouch(0, "move", 32768 + (i % 200), 23000 - (i % 300)));
   r.send(Buffer.concat(chunk));
-  r.send(W.encodeTouch(0, "up", 32768, 60000));
+  r.send(W.encodeTouch(0, "up", 32768, 23000));
   const taps = [];
   for (let i = 0; i < 2000; i++)
     taps.push(
@@ -1077,7 +1125,7 @@ async function scenarioEof() {
   r.autoAck = true;
   await r.wait((f) => f.type === W.SIM_T_HELLO);
   r.send(W.encodeConfig(1, HALF));
-  r.send(W.encodeTouch(0, "down", 32768, 60000)); // a finger left down
+  r.send(W.encodeTouch(0, "down", 32768, 23000)); // a finger left down
   await sleep(2000);
   const t0 = Date.now();
   r.p.stdin.end();
@@ -1103,8 +1151,12 @@ async function scenarioShutdown() {
   await sleep(2000);
   const t0 = Date.now();
   const sd = simctl("shutdown", UDID);
-  const ex = await h.waitExit();
-  await sd;
+  const ex = await Promise.race([
+    h.waitExit(),
+    sleep(20000).then(() => ({ code: null, kind: "timeout", ended: null })),
+  ]);
+  if (ex.kind === "timeout") await h.stop();
+  await Promise.race([sd, sleep(30000)]);
   result("device-shutdown", {
     msToExit: Date.now() - t0,
     exit: { code: ex.code, kind: ex.kind, ended: ex.ended },
@@ -1137,6 +1189,7 @@ if (!BIN) {
   });
 }
 const table = {
+  fps: scenarioFps,
   errors: scenarioErrors,
   stream: scenarioStream,
   idle: scenarioIdle,
