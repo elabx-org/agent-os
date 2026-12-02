@@ -212,3 +212,33 @@ test("openSteps: an item runs what it carries", () => {
     { kind: "item", run: { kind: "split" } },
   ]);
 });
+
+test("paletteItems: the focused session's marks only while they're on (1E)", () => {
+  const ids = (session: PaletteInput["session"]) =>
+    paletteItems({ ...base, session })
+      .filter((i) => i.id.startsWith("session:"))
+      .map((i) => i.label);
+  assert.deepEqual(ids(undefined), []);
+  assert.deepEqual(ids(null), []);
+  assert.deepEqual(
+    ids({ unread: false, snoozed: false, pinned: false, chat: true }),
+    [
+      "Find in chat",
+      "Export chat",
+      "Notes and pins",
+      "Mark as unread",
+      "Snooze this session",
+      "Pin this session",
+    ]
+  );
+  assert.deepEqual(
+    ids({ unread: true, snoozed: true, pinned: true, chat: false }),
+    ["Notes and pins", "Mark as read", "End snooze", "Unpin this session"]
+  );
+  const find = paletteItems({
+    ...base,
+    session: { unread: false, snoozed: false, pinned: false, chat: true },
+  }).find((i) => i.id === "session:findInChat");
+  assert.deepEqual(find?.run, { kind: "session", action: "findInChat" });
+  assert.equal(find?.group, "actions");
+});

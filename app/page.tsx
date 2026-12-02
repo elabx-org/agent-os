@@ -98,6 +98,7 @@ import { isNative } from "@/lib/native-bridge";
 import { isEnded } from "@/lib/settle-types";
 import { SettingsPage } from "@/components/Settings/SettingsPage";
 import { ScriptsSheetHost } from "@/components/Projects/ScriptsSheet";
+import { AttentionHost } from "@/components/Attention/AttentionHost";
 import { useScriptShortcuts } from "@/hooks/useScriptShortcuts";
 import { useFreshSessionCleanup } from "@/hooks/useFreshSessionCleanup";
 import { OPEN_SESSION_EVENT, type OpenSessionDetail } from "@/lib/bg-send";
@@ -1102,6 +1103,8 @@ function HomeContent() {
         onRequestPermission={requestPermission}
       />
       <ScriptsSheetHost />
+      {/* The owner's marks (the new look): nothing while they're off */}
+      <AttentionHost />
       <EdgeBack />
     </>
   );

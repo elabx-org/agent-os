@@ -82,6 +82,7 @@ import { macHostStore } from "@/stores/macHost";
 import { mobileNavStore } from "@/stores/mobileNav";
 import { settingsPageStore } from "@/stores/settingsPage";
 import { inspectorShown, isMacApp } from "@/lib/mac-host";
+import { sessionActionsStore } from "@/stores/sessionActions";
 import {
   paletteItems,
   settingsSections,
@@ -800,6 +801,8 @@ function NextItems({
   const mac = useSnapshot(macHostStore);
   const { viewMode } = useSnapshot(mobileNavStore);
   const focus = useSnapshot(focusStore);
+  // The focused session's marks (components/Attention/AttentionHost.tsx)
+  const { attention: marks } = useSnapshot(sessionActionsStore);
   const items = useMemo(() => {
     const here = tabMachine();
     const touch =
@@ -830,8 +833,10 @@ function NextItems({
         : null,
       split: currentSessionId && splitOffered(layout) ? split.on : null,
       focus: focus.on,
+      session: currentSessionId && marks ? { ...marks } : null,
     });
   }, [
+    marks,
     theme,
     layout,
     machines,

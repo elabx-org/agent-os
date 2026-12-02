@@ -188,6 +188,7 @@ function MoreMenu({ shown, ...props }: MoreProps) {
       scripts: actions.scripts,
       settle: actions.settle,
       copyId: !!actions.sessionId,
+      attention: actions.attention,
     },
   });
   return (

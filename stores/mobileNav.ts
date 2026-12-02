@@ -54,6 +54,7 @@ export const mobileNavStore = proxy<{
     | "move"
     | "continue"
     | "mock"
+    | "attention"
     | null;
   /** What the move sheet can do now (lib/column-spec.ts sheetAction) */
   sheetAction: "move" | "cancel" | "none";

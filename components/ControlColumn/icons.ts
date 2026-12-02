@@ -40,6 +40,14 @@ import {
   Workflow,
   Upload,
   X,
+  BellOff,
+  FileDown,
+  Mail,
+  MailOpen,
+  NotebookPen,
+  Pin,
+  PinOff,
+  TextSearch,
   type LucideIcon,
 } from "lucide-react";
 
@@ -86,6 +94,14 @@ const ICONS: Record<string, LucideIcon> = {
   Workflow,
   Upload,
   X,
+  BellOff,
+  FileDown,
+  Mail,
+  MailOpen,
+  NotebookPen,
+  Pin,
+  PinOff,
+  TextSearch,
 };
 
 export function columnIcon(name: string): LucideIcon {
