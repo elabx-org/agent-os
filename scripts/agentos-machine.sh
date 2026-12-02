@@ -519,25 +519,55 @@ cmd_remove() {
   say "Removed from your server. AgentOS is still installed here; to remove it, run agent-os uninstall."
 }
 
+# The only packages whose install scripts an update runs: each needs one to
+# work (tests/unit/machine-update.test.ts lists why the others don't)
+#   better-sqlite3  fetches or compiles its native module
+#   node-pty        checks its prebuilt module, or compiles one
+#   ffmpeg-static   fetches the ffmpeg that lib/video.ts falls back to
+BUILD_DEPS="better-sqlite3 node-pty ffmpeg-static"
+
 # Switch to the hub's commit: build beside the running copy, swap, restart,
-# and go back to the old copy if the new one doesn't come up
+# and go back to the old copy if the new one doesn't come up. Forward only:
+# an older commit needs the owner, here:  update <commit> --allow-older
 cmd_update() {
   sha="${1:-}"
   case "$sha" in *[!0-9a-f]*|"") die "update: not a commit" ;; esac
   [ "${#sha}" = 40 ] || die "update: not a commit"
+  check_args=()
+  case "$#:${2:-}" in
+    1:) ;;
+    2:--allow-older) check_args=(--allow-older) ;;
+    *) die "Usage: agent-os link update <commit> [--allow-older]" ;;
+  esac
   lock="$AGENT_OS_HOME/update.lock"
   mkdir "$lock" 2>/dev/null || { say "update: already running"; return 0; }
   trap 'rmdir "$lock" 2>/dev/null' EXIT
   mkdir -p "$LOG_DIR"
   log="$LOG_DIR/update.log"
+  [ -t 1 ] && say "Updating to $sha. Progress: $log"
   {
     echo "== $(date) updating to $sha"
     cd "$AGENT_OS_HOME" || exit 1
     rm -rf repo-next
-    git clone -q "$REPO_URL" repo-next && cd repo-next && git checkout -q "$sha" || { echo "that commit isn't on GitHub"; exit 1; }
+    # Always this repository: the hub names a commit, never where to get it
+    git clone -q "$REPO_URL" repo-next && git -C repo-next checkout -q --detach "$sha" || { echo "that commit isn't on GitHub"; rm -rf repo-next; exit 1; }
+    # Decided by the running copy's code (lib/link/update-rules.ts)
+    link_cli update-check "$sha" "$AGENT_OS_HOME/repo-next" "${check_args[@]+"${check_args[@]}"}"
+    case $? in
+      0) ;;
+      3) rm -rf repo-next; exit 0 ;;
+      *) rm -rf repo-next; exit 1 ;;
+    esac
+    cd repo-next || exit 1
     # The service runs with NODE_ENV=production, where npm leaves out the
-    # packages the build needs (TypeScript): ask for them
-    npm install --include=dev --legacy-peer-deps >/dev/null 2>&1 || npm install --include=dev --legacy-peer-deps || { echo "install failed"; exit 1; }
+    # packages the build needs (TypeScript): ask for them. No package's
+    # install scripts run here; only BUILD_DEPS's, by name, after.
+    npm install --include=dev --legacy-peer-deps --ignore-scripts >/dev/null 2>&1 || npm install --include=dev --legacy-peer-deps --ignore-scripts || { echo "install failed"; exit 1; }
+    # shellcheck disable=SC2086
+    npm rebuild --ignore-scripts=false $BUILD_DEPS || { echo "building the native modules failed"; exit 1; }
+    # What this repository's own postinstall does (skipped above)
+    chmod +x node_modules/node-pty/prebuilds/*/spawn-helper 2>/dev/null || true
+    node -e 'const D = require("better-sqlite3"); new D(":memory:").close(); require("node-pty");' || { echo "the native modules don't load"; exit 1; }
     NODE_ENV=production npm run build >/dev/null 2>&1 || NODE_ENV=production npm run build || { echo "build failed"; exit 1; }
     cd "$AGENT_OS_HOME" || exit 1
     rm -rf repo-prev
