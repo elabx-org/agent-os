@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useSnapshot } from "valtio";
 import { cn } from "@/lib/utils";
 import { haptic } from "@/lib/haptics";
@@ -137,6 +137,7 @@ const LISTED: NavAction[] = ["inbox", "beside", "projects", "settings"];
  */
 function MoreMenu({ shown, ...props }: MoreProps) {
   const [open, setOpen] = useState(false);
+  const keepFocus = useRef(false);
   useEffect(() => {
     const show = () => setOpen(true);
     window.addEventListener(MORE_EVENT, show);
@@ -197,6 +198,11 @@ function MoreMenu({ shown, ...props }: MoreProps) {
         <ColumnItem {...props} selected={open} />
       </DropdownMenuTrigger>
       <DropdownMenuContent
+        onCloseAutoFocus={(e) => {
+          if (!keepFocus.current) return;
+          keepFocus.current = false;
+          e.preventDefault();
+        }}
         side={props.hint === "left" ? "left" : "top"}
         align={props.hint === "left" ? "start" : "center"}
         // Rows a finger can hit off the desktop (44pt)
@@ -245,7 +251,15 @@ function MoreMenu({ shown, ...props }: MoreProps) {
           </DropdownMenuItem>
         )}
         {extras.map((it) => (
-          <DropdownMenuItem key={it.id} onSelect={go(it.id)}>
+          <DropdownMenuItem
+            key={it.id}
+            onSelect={() => {
+              // Find in chat takes the keyboard: the menu doesn't hand it
+              // back to ⋯ as it closes
+              keepFocus.current = it.id === "findInChat";
+              runNav(it.id);
+            }}
+          >
             {it.label}
           </DropdownMenuItem>
         ))}

@@ -392,6 +392,11 @@ export function ChatView({
     active,
   });
   const inputRef = composer.textareaRef;
+  // Find in chat gives the keyboard back here when where it was has gone
+  // (opened from a menu). Desktop only: on touch it would raise the keyboard
+  const focusComposer = useCallback(() => {
+    if (mode === "desktop") inputRef.current?.focus({ preventScroll: true });
+  }, [mode, inputRef]);
   // Claude's mode, spinner and status line, mirrored under the box
   const live = useClaudeLive({
     sessionId: session.id,
@@ -879,6 +884,7 @@ export function ChatView({
               loadedCount={items.length}
               touch={mode !== "desktop"}
               onClose={closeFind}
+              fallbackFocus={focusComposer}
             />
           )}
           {/* N-BgSend: "Sent to <name>" floats over the top of the chat */}
