@@ -121,6 +121,8 @@ export interface Attention {
   pinned: (key: string) => boolean;
   /** Every mark that is snoozed now (for the Snoozed filter and Settings) */
   snoozed: AttentionMark[];
+  /** Ask the server again now, not at the next poll */
+  refresh: () => Promise<unknown>;
 }
 
 const NONE: Attention = {
@@ -133,6 +135,7 @@ const NONE: Attention = {
   quiet: () => false,
   pinned: () => false,
   snoozed: [],
+  refresh: () => Promise.resolve(),
 };
 
 /**
@@ -140,7 +143,10 @@ const NONE: Attention = {
  * are worked out at render time: no ticker
  */
 export function useAttention(): Attention {
-  const { newLook } = useSnapshot(placesStore);
+  const { newLook: look, flagsKnown } = useSnapshot(placesStore);
+  // Only once the flags are known: never on the boot script's guess
+  const newLook = look && flagsKnown;
+  const queryClient = useQueryClient();
   const { data } = useQuery({
     queryKey: attentionKeys.all,
     queryFn: fetchMarks,
@@ -152,6 +158,8 @@ export function useAttention(): Attention {
 
   return useMemo(() => {
     if (!newLook || !data || "off" in data) return NONE;
+    const refresh = () =>
+      queryClient.refetchQueries({ queryKey: attentionKeys.all, exact: true });
     const byKey = new Map(data.marks.map((m) => [markKey(m.machine, m.id), m]));
     const mark = (key: string) => byKey.get(key) ?? null;
     const now = Date.now();
@@ -166,8 +174,9 @@ export function useAttention(): Attention {
         snoozeState(mark(key), Date.now(), status) === "snoozed",
       pinned: (key) => mark(key)?.pinned ?? false,
       snoozed: data.marks.filter((m) => snoozeState(m, now, null) !== "none"),
+      refresh,
     };
-  }, [newLook, data]);
+  }, [newLook, data, queryClient]);
 }
 
 // ── Changes ────────────────────────────────────────────────────────────

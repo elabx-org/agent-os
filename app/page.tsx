@@ -602,14 +602,21 @@ function HomeContent() {
     setQuiet,
   } = useNotifications({ onSessionClick: handleNotificationClick });
   // The owner's snoozes (the new look): no toast, sound or tab count for a
-  // snoozed session; one asking for permission passes over it
+  // snoozed session; one asking for permission passes over it. A snoozed
+  // session that starts waiting asks the marks again at once, and is told
+  // as soon as they say it is asking for permission
   const attention = useAttention();
   useEffect(() => {
-    setQuiet(
-      attention.available
-        ? (id, status) => attention.quiet(attentionKey(id), status)
-        : null
-    );
+    if (!attention.available) return setQuiet(null);
+    setQuiet((id, status) => attention.quiet(attentionKey(id), status), {
+      // The server marks it asking once the change has settled: ask now and
+      // once more a few seconds on
+      onHeld: () => {
+        void attention.refresh();
+        window.setTimeout(() => void attention.refresh(), 4000);
+      },
+      passed: (id) => attention.snooze(attentionKey(id), "waiting") === "passed",
+    });
   }, [attention, setQuiet]);
 
   // Session statuses

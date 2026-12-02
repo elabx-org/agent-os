@@ -36,6 +36,16 @@ export interface NotifyTarget {
 /** Whether a session's change is kept quiet: the owner snoozed it */
 export type QuietSession = (sessionId: string, status: string) => boolean;
 
+export interface QuietHooks {
+  /**
+   * A snoozed session started waiting and was held quiet: the page may not
+   * know yet that it is asking for permission, so it asks the server again
+   */
+  onHeld?: (sessionId: string) => void;
+  /** The snooze is passed over: it is asking for permission */
+  passed?: (sessionId: string) => boolean;
+}
+
 interface UseNotificationsOptions {
   onSessionClick?: (sessionId: string) => void;
 }
@@ -52,9 +62,32 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
   // The new look's snooze: a quiet session's changes are noted, not told
   // (app/page.tsx sets it); unset, everything is as before
   const quietRef = useRef<QuietSession | null>(null);
-  const setQuiet = useCallback((test: QuietSession | null) => {
-    quietRef.current = test;
+  const hooksRef = useRef<QuietHooks>({});
+  // Snoozed sessions whose change to waiting was held quiet: told after all
+  // once the snooze is passed over (a permission request), while they wait
+  const held = useRef<Map<string, string>>(new Map());
+  const notifyRef = useRef<
+    ((event: NotificationEvent, id: string, name: string) => void) | null
+  >(null);
+  const releaseHeld = useCallback(() => {
+    for (const [id, name] of held.current) {
+      // Passed over: told as if there were no snooze. Ended, or the snooze
+      // gone: dropped, never a late burst (the unread mark says it)
+      if (hooksRef.current.passed?.(id)) {
+        held.current.delete(id);
+        notifyRef.current?.("waiting", id, name);
+      } else if (!quietRef.current?.(id, "waiting")) held.current.delete(id);
+    }
   }, []);
+  const setQuiet = useCallback(
+    (test: QuietSession | null, hooks: QuietHooks = {}) => {
+      quietRef.current = test;
+      hooksRef.current = hooks;
+      if (!test) held.current.clear();
+      releaseHeld();
+    },
+    [releaseHeld]
+  );
 
   // Load settings on mount
   useEffect(() => {
@@ -157,6 +190,7 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
     },
     [settings, permissionGranted, onSessionClick]
   );
+  notifyRef.current = notify;
 
   // Check for state changes and notify
   const checkStateChanges = useCallback(
@@ -185,6 +219,7 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
 
         // Skip if status unchanged
         if (prevStatus === currentStatus) return;
+        if (prevStatus === "waiting") held.current.delete(session.id);
 
         // Skip notifications for the currently active/focused session
         if (session.id === activeSessionId) {
@@ -199,6 +234,10 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
           if (!notifiedSessions.current.has(notifyKey)) {
             notifiedSessions.current.add(notifyKey);
             if (!quiet) notify("waiting", session.id, session.name);
+            else {
+              held.current.set(session.id, session.name);
+              hooksRef.current.onHeld?.(session.id);
+            }
           }
         } else if (currentStatus === "error" && prevStatus !== "error") {
           if (!notifiedSessions.current.has(notifyKey)) {
@@ -226,6 +265,8 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
 
         previousStates.current.set(session.id, currentStatus);
       });
+      // A held session that is now asking for permission is told now
+      if (held.current.size) releaseHeld();
 
       // Update tab badge
       if (newWaitingCount !== waitingCount.current) {
@@ -233,7 +274,7 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
         setTabNotificationCount(newWaitingCount);
       }
     },
-    [settings.enabled, notify]
+    [settings.enabled, notify, releaseHeld]
   );
 
   // Clear notifications when focused
