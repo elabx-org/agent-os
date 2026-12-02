@@ -235,7 +235,7 @@ export function UsageMonitor({
           type="button"
           onClick={() => setDialogOpen(true)}
           aria-label={tooltipText}
-          className="text-muted-foreground relative flex shrink-0 items-center gap-1.5 rounded-md px-1 py-1 font-mono text-[11.5px] whitespace-nowrap tabular-nums after:absolute after:inset-x-0 after:-inset-y-2.5 after:content-['']"
+          className="text-muted-foreground relative flex shrink-0 items-center gap-1.5 rounded-md px-1 py-1 font-mono nx:font-sans text-[11.5px] whitespace-nowrap tabular-nums after:absolute after:inset-x-0 after:-inset-y-2.5 after:content-['']"
         >
           <span>
             5h{" "}

@@ -8,10 +8,12 @@ import {
   nextFilter,
   paletteRows,
   paletteSections,
+  placeResults,
   recentSessionHits,
   resultsCurrent,
   resultKey,
 } from "../../components/Search/palette-model";
+import { placesFor } from "../../lib/places";
 import { searchQueryString } from "../../data/search/queries";
 
 const session = (id: string, name: string, updated: string, extra = {}) =>
@@ -236,4 +238,23 @@ test("resultsCurrent: only the typed query's own, settled results", () => {
   assert.equal(resultsCurrent(res, "deploy", false), false);
   assert.equal(resultsCurrent(res, "dep", true), false);
   assert.equal(resultsCurrent(undefined, "dep", false), false);
+});
+
+test("Go to: places a query names, only with New look or Runs on", () => {
+  const places = placesFor(
+    { runs: true, running: false, runners: false },
+    "palette"
+  );
+  // Off: Find is as before
+  assert.deepEqual(placeResults("runs", places, false), []);
+  assert.deepEqual(placeResults("", places, true), []);
+  const rows = placeResults("run", places, true);
+  assert.deepEqual(
+    rows.map((r) => resultKey(r)),
+    ["place:runs"]
+  );
+  // First in the palette's order
+  const sections = { ...paletteSections(response, "all"), places: rows };
+  assert.equal(resultKey(paletteRows(sections)[0]), "place:runs");
+  assert.deepEqual(paletteSections(undefined, "all").places, []);
 });

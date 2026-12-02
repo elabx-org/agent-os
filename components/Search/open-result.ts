@@ -5,6 +5,7 @@
  * the small rules below.
  */
 
+import type { PlaceId } from "@/lib/places";
 import type { SearchRequest } from "@/stores/searchActions";
 import type { OpenResultOptions, SearchResult } from "./types";
 
@@ -23,6 +24,8 @@ export type OpenStep =
   | { kind: "runScript"; projectId: string; scriptId: string }
   /** The Scripts sheet for another project (or a script not loaded yet) */
   | { kind: "openScripts"; projectId: string }
+  /** Go to a place (lib/places-open.ts openPlace) */
+  | { kind: "place"; placeId: PlaceId }
   /** A slash command or turn action for the session's views */
   | {
       kind: "request";
@@ -80,6 +83,8 @@ export function openSteps(
         { kind: "jump", sessionId, itemId, switchView: !beside },
       ];
     }
+    case "place":
+      return [{ kind: "place", placeId: result.placeId }];
     case "file": {
       const { root, path, line } = result.hit;
       return [{ kind: "file", file: joinPath(root, path), line: line ?? 1 }];

@@ -297,3 +297,11 @@ html[data-look="next"][data-density="desk"] [data-nx-list] .t-sec {
   font-size: var(--nx-fs-sm);
   padding: 0 10px;
 }
+
+/* The session's view switch in the 46px bar */
+html[data-look="next"][data-density="desk"] [data-nx="titlebar"] .seg > button {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 14px;
+  font-size: var(--nx-fs);
+}

@@ -17,7 +17,7 @@ export function SettingGroup({
   return (
     <div
       className={cn(
-        "group-card divide-hair my-2 mr-[var(--settings-gutter-r,20px)] ml-[var(--settings-gutter-l,20px)] divide-y",
+        "group-card divide-hair nx-desk:rounded-[10px] my-2 mr-[var(--settings-gutter-r,20px)] ml-[var(--settings-gutter-l,20px)] divide-y",
         className
       )}
     >
@@ -45,15 +45,18 @@ export function SettingRow({
   as?: "label" | "div";
 }) {
   return (
-    <Tag className="flex min-h-[56px] items-center gap-3 px-3.5 py-2.5">
+    <Tag className="nx-desk:min-h-10 nx-desk:py-1.5 flex min-h-[56px] items-center gap-3 px-3.5 py-2.5">
       <span className="min-w-0 flex-1">
         <span
-          className={cn("block text-[15px]", muted && "text-muted-foreground")}
+          className={cn(
+            "nx-desk:text-[length:var(--nx-fs)] block text-[15px]",
+            muted && "text-muted-foreground"
+          )}
         >
           {label}
         </span>
         {hint && (
-          <span className="text-muted-foreground block text-[13px]">
+          <span className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] block text-[13px]">
             {hint}
           </span>
         )}

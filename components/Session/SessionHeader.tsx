@@ -409,8 +409,10 @@ export function DesktopHeader({
     mode === "preview" ? preview?.onShow() : onViewModeChange(mode);
   return (
     <header
+      // The new look's 46px top bar on the desktop (styles/next.css)
+      data-nx="titlebar"
       className={cn(
-        "kb-compact-hide border-hair bg-background/70 @container/bar flex h-16 shrink-0 items-center gap-3.5 border-b px-6 backdrop-blur-xl",
+        "kb-compact-hide border-hair bg-background/70 nx-desk:gap-2.5 nx-desk:px-4 @container/bar flex h-16 shrink-0 items-center gap-3.5 border-b px-6 backdrop-blur-xl",
         dimmed && "opacity-70"
       )}
     >
@@ -420,7 +422,9 @@ export function DesktopHeader({
         <Avatar {...agentAvatar(info.session.agent_type)} size="sm" />
       </span>
       <div className="mac-hide flex min-w-0 flex-1 flex-col">
-        <span className="t-head truncate leading-tight">{info.title}</span>
+        <span data-nx="title" className="t-head truncate leading-tight">
+          {info.title}
+        </span>
         <Crumb
           info={info}
           extra={[
@@ -428,7 +432,7 @@ export function DesktopHeader({
             count > 0 ? agentsLabel(count) : null,
             startedByText(info.session),
           ]}
-          className="text-[13px]"
+          className="nx-desk:text-[length:var(--nx-fs-xs)] text-[13px]"
         />
       </div>
       <span aria-hidden className="mac-spacer" />

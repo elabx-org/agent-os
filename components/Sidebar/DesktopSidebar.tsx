@@ -9,15 +9,10 @@ import {
 import type { TaggedAgent, TaggedSession } from "@/lib/machine-now";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSnapshot } from "valtio";
-import {
-  Folder,
-  GalleryVerticalEnd,
-  Laptop,
-  LayoutGrid,
-  MonitorPlay,
-  Plus,
-  Search,
-} from "lucide-react";
+import { Folder, Plus, Search } from "lucide-react";
+import { columnIcon } from "@/components/ControlColumn/icons";
+import { placesFor } from "@/lib/places";
+import { placesStore } from "@/stores/places";
 import { AppLogo } from "@/components/SessionList/SessionListHeader";
 import type { Session } from "@/lib/db";
 import type { SessionStatus, ViewProps } from "@/components/views/types";
@@ -254,6 +249,7 @@ export function DesktopSidebar({
   const { open: newOpen } = useSnapshot(newSurfaceStore);
   const { homeTab } = useSnapshot(mobileNavStore);
   const { enabled: running, runners } = useSnapshot(runningStore);
+  const { runs } = useSnapshot(placesStore);
   const mac = useMacApp();
   // The server renders the Mac's; others see their own once mounted
   const [findKey, setFindKey] = useState("⌘K");
@@ -523,65 +519,35 @@ export function DesktopSidebar({
             )}
           </>
         )}
-        {/* Every session on every machine as tiles */}
-        {!newOpen && (
-          <button
-            type="button"
-            onClick={() => openPage({ kind: "all" })}
-            aria-current={page?.kind === "all" ? "page" : undefined}
-            className={cn(
-              "srow hover:bg-foreground/5 mt-2.5 w-full flex-none text-left",
-              page?.kind === "all" && "sel hover:bg-primary/20"
-            )}
-          >
-            <LayoutGrid className="text-muted-foreground h-4 w-4 flex-none" />
-            <span className="min-w-0 flex-1 truncate">All sessions</span>
-          </button>
-        )}
-        {/* Labs' Running: the Duo's More has it; here, every session's */}
-        {!newOpen && running && (
-          <button
-            type="button"
-            onClick={() => openPage({ kind: "running" })}
-            aria-current={page?.kind === "running" ? "page" : undefined}
-            className={cn(
-              "srow hover:bg-foreground/5 w-full flex-none text-left",
-              page?.kind === "running" && "sel hover:bg-primary/20"
-            )}
-          >
-            <MonitorPlay className="text-muted-foreground h-4 w-4 flex-none" />
-            <span className="min-w-0 flex-1 truncate">Running</span>
-          </button>
-        )}
-        {!newOpen && (
-          <button
-            type="button"
-            onClick={() => openPage({ kind: "mocks" })}
-            aria-current={page?.kind === "mocks" ? "page" : undefined}
-            className={cn(
-              "srow hover:bg-foreground/5 w-full flex-none text-left",
-              page?.kind === "mocks" && "sel hover:bg-primary/20"
-            )}
-          >
-            <GalleryVerticalEnd className="text-muted-foreground h-4 w-4 flex-none" />
-            <span className="min-w-0 flex-1 truncate">Mocks</span>
-          </button>
-        )}
-        {/* The linked machines and the jobs chats hand them */}
-        {!newOpen && runners && (
-          <button
-            type="button"
-            onClick={() => openPage({ kind: "runners" })}
-            aria-current={page?.kind === "runners" ? "page" : undefined}
-            className={cn(
-              "srow hover:bg-foreground/5 w-full flex-none text-left",
-              page?.kind === "runners" && "sel hover:bg-primary/20"
-            )}
-          >
-            <Laptop className="text-muted-foreground h-4 w-4 flex-none" />
-            <span className="min-w-0 flex-1 truncate">Runners</span>
-          </button>
-        )}
+        {/* The places (lib/places.ts) but Now, the column's: every
+            session as tiles, Labs' Running, Mocks, the linked machines and
+            their jobs; Labs' Runs first */}
+        {!newOpen &&
+          placesFor({ runs, running, runners }, "sidebar")
+            .filter((place) => place.id !== "now" && place.page)
+            .map((place, i) => {
+              const Icon = columnIcon(place.icon);
+              const kind = place.page!;
+              return (
+                <button
+                  key={place.id}
+                  type="button"
+                  onClick={() =>
+                    openPage({ kind } as Parameters<typeof openPage>[0])
+                  }
+                  aria-current={page?.kind === kind ? "page" : undefined}
+                  className={cn(
+                    "srow hover:bg-foreground/5",
+                    i === 0 && "mt-2.5",
+                    "w-full flex-none text-left",
+                    page?.kind === kind && "sel hover:bg-primary/20"
+                  )}
+                >
+                  <Icon className="text-muted-foreground h-4 w-4 flex-none" />
+                  <span className="min-w-0 flex-1 truncate">{place.label}</span>
+                </button>
+              );
+            })}
       </nav>
 
       {!newOpen && <UsageCard className="flex-none" />}

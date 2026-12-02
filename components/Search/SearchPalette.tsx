@@ -33,6 +33,11 @@ import { useProjectsQuery } from "@/data/projects";
 import { statusKeys } from "@/data/sessions/keys";
 import { useSearch } from "@/data/search";
 import { searchQueryStore } from "@/stores/searchActions";
+import { useSnapshot } from "valtio";
+import { columnIcon } from "@/components/ControlColumn/icons";
+import { placeById, placesFor, type PlaceId } from "@/lib/places";
+import { placesStore } from "@/stores/places";
+import { runningStore } from "@/stores/running";
 import { Highlight } from "./Highlight";
 import { useOpenSearchResult } from "./useOpenSearchResult";
 import {
@@ -42,6 +47,7 @@ import {
   nextFilter,
   paletteRows,
   paletteSections,
+  placeResults,
   recentSessionHits,
   resultKey,
   resultsCurrent,
@@ -180,22 +186,38 @@ function PaletteBody(props: SearchSurfaceProps) {
     !search.isError &&
     (search.isFetching || search.isPlaceholderData || !data);
 
+  // "Go to": the places the query names, with Labs' New look or Runs on
+  const { newLook, runs } = useSnapshot(placesStore);
+  const { enabled: running, runners } = useSnapshot(runningStore);
+  const places = useMemo(
+    () =>
+      shownFilter === "all"
+        ? placeResults(
+            q,
+            placesFor({ runs, running, runners }, "palette"),
+            newLook || runs
+          )
+        : [],
+    [q, shownFilter, newLook, runs, running, runners]
+  );
   const sections = useMemo<PaletteSections>(() => {
-    if (searching) return paletteSections(data, shownFilter);
+    if (searching) return { ...paletteSections(data, shownFilter), places };
     if (shownFilter !== "all" && shownFilter !== "sessions")
       return EMPTY_SECTIONS;
     return {
       ...EMPTY_SECTIONS,
+      places,
       sessions: recentSessionHits(sessions, projectNames, q).map((hit) => ({
         kind: "session",
         hit,
       })),
     };
-  }, [searching, data, shownFilter, sessions, projectNames, q]);
+  }, [searching, data, shownFilter, sessions, projectNames, q, places]);
   const rows = useMemo(() => paletteRows(sections), [sections]);
   const selected = Math.min(index, Math.max(0, rows.length - 1));
 
   const list: Section[] = [
+    { key: "places", label: "Go to", rows: sections.places },
     {
       key: "sessions",
       label: searching ? "Sessions" : "Recent sessions",
@@ -443,6 +465,8 @@ function ResultRow({
       return <FileRow hit={result.hit} />;
     case "command":
       return <CommandRow hit={result.hit} query={query} />;
+    case "place":
+      return <PlaceRow placeId={result.placeId} label={result.label} />;
   }
 }
 
@@ -570,6 +594,20 @@ function CommandRow({ hit, query }: { hit: SearchCommand; query: string }) {
           </span>
         )
       )}
+    </>
+  );
+}
+
+/** A "Go to" row: the place's icon and name */
+function PlaceRow({ placeId, label }: { placeId: PlaceId; label: string }) {
+  const Icon = columnIcon(placeById(placeId).icon);
+  return (
+    <>
+      <span className="bg-secondary text-muted-foreground grid h-8 w-8 flex-none place-items-center rounded-lg">
+        <Icon aria-hidden className="h-4 w-4" />
+      </span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span className="text-muted-foreground flex-none text-xs">Go to</span>
     </>
   );
 }

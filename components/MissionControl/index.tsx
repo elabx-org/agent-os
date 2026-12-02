@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, type ReactNode } from "react";
-import { ChevronLeft, Hand, MonitorPlay, Plus } from "lucide-react";
+import { ChevronLeft, CirclePlay, Hand, MonitorPlay, Plus } from "lucide-react";
 import { FoldSplit } from "@/components/FoldSplit";
 import { AppLogo } from "@/components/SessionList/SessionListHeader";
 import { InboxItem } from "@/components/Inbox";
@@ -83,6 +83,8 @@ interface MissionControlProps {
   onClose?: () => void;
   /** Labs' Running, where no column or sidebar lists it (a phone's tabs) */
   onRunning?: () => void;
+  /** Labs' Runs, where no column or sidebar lists it (a phone's tabs) */
+  onRuns?: () => void;
   /** Projects, the column's item: the session list until M1b's page */
   projectsView?: ReactNode;
   /**
@@ -106,6 +108,7 @@ export function MissionControl({
   onOpenSession,
   onClose,
   onRunning,
+  onRuns,
   projectsView,
   bar = false,
 }: MissionControlProps) {
@@ -170,7 +173,7 @@ export function MissionControl({
       }
     >
       <div className="flex flex-col gap-3.5">
-        {!bar && (onClose || onRunning) && (
+        {!bar && (onClose || onRunning || onRuns) && (
           <div className="-mb-2 flex min-w-0 items-center gap-2">
             {onClose && (
               <button
@@ -193,6 +196,20 @@ export function MissionControl({
               >
                 <MonitorPlay aria-hidden className="h-[18px] w-[18px]" />
                 Running
+              </button>
+            )}
+            {onRuns && (
+              <button
+                type="button"
+                onClick={onRuns}
+                className={cn(
+                  "text-muted-foreground active:bg-accent -mr-2 flex h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-[15px] font-medium",
+                  // Running's -mr-2 would pull it over this one
+                  onRunning ? "ml-2" : "ml-auto"
+                )}
+              >
+                <CirclePlay aria-hidden className="h-[18px] w-[18px]" />
+                Runs
               </button>
             )}
           </div>
