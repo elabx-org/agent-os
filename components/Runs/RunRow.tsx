@@ -47,15 +47,18 @@ export function RunRow({
   onOpen: (run: RunView) => void;
 }) {
   const Machine = machineIcon(run.machine.id);
+  const kind = SOURCE_SHORT[run.source];
   const took = durationCell(run, now);
   const when = whenText(run.startedAt, now);
   const label = `${run.title}, ${SOURCE_WORD[run.source]}, ${runStateWord(run.state)}, ${when}`;
   const title = (
     <span className="flex min-w-0 items-baseline gap-1.5">
       <span className="min-w-0 truncate font-medium">{run.title}</span>
-      <span className="text-muted-foreground flex-none text-[0.85em] font-normal">
-        {SOURCE_SHORT[run.source]}
-      </span>
+      {!run.title.toLowerCase().includes(kind.toLowerCase()) && (
+        <span className="text-muted-foreground flex-none text-[0.85em] font-normal">
+          {kind}
+        </span>
+      )}
     </span>
   );
   if (wide)

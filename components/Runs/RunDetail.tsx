@@ -47,6 +47,20 @@ function Field({
   );
 }
 
+/** "Job: Deploy to live"; just the title when it already says what it is */
+function whatText(run: RunView): string {
+  const kind = SOURCE_WORD[run.source];
+  return run.title.toLowerCase().includes(kind.toLowerCase())
+    ? run.title
+    : `${kind}: ${run.title}`;
+}
+
+/** A script's line is its command, and " · exit N" when it failed */
+function scriptParts(detail: string): { command: string; exit: string | null } {
+  const m = /^([\s\S]*) · exit (\d+)$/.exec(detail);
+  return m ? { command: m[1], exit: m[2] } : { command: detail, exit: null };
+}
+
 /** A few plain lines about what happens next, by kind and state */
 function noteFor(run: RunView): string | null {
   if (inTerminal(run)) return "Running in a terminal. Stop it there.";
@@ -165,6 +179,8 @@ export function RunDetail({
   const note = noteFor(run);
   const { cancel, again } = run.actions;
   const openTo = run.actions.open;
+  const script =
+    run.source === "script" && run.detail ? scriptParts(run.detail) : null;
 
   const buttons = (
     <>
@@ -211,16 +227,18 @@ export function RunDetail({
 
   const facts = (
     <dl className="nx-desk:gap-y-2 nx-desk:text-[length:var(--nx-fs)] grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-[15px]">
-      <Field label="What">
-        {SOURCE_WORD[run.source]}: {run.title}
-      </Field>
+      <Field label="What">{whatText(run)}</Field>
       <Field label="Started by">
         {run.startedBy ? (
           run.actions.open?.kind === "session" ? (
             <button
               type="button"
               onClick={() => open(run.actions.open!)}
-              className="text-nx-ac2 inline-flex max-w-full items-center gap-0.5 text-left font-medium hover:underline"
+              className={cn(
+                "text-nx-ac2 inline-flex max-w-full items-center gap-0.5 text-left font-medium hover:underline",
+                // A target of its own on touch
+                !bar && "-my-[7px] min-h-[38px]"
+              )}
             >
               <span className="truncate">{run.startedBy.name}</span>
               <ChevronRight aria-hidden className="h-3.5 w-3.5 flex-none" />
@@ -278,15 +296,20 @@ export function RunDetail({
         )}
       </div>
       {facts}
-      {run.source === "script" && run.detail && (
+      {script && (
         <div className="flex flex-col gap-1.5">
           <span className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-xs)] text-[13px] font-semibold">
             Command
           </span>
           {/* Code stays in code letters */}
           <pre className="bg-nx-b1 border-border nx-desk:text-[12px] overflow-x-auto rounded-[10px] border px-3 py-2 font-mono text-[13px] [overflow-wrap:anywhere] whitespace-pre-wrap">
-            {run.detail}
+            {script.command}
           </pre>
+          {script.exit && (
+            <span className="text-muted-foreground nx-desk:text-[length:var(--nx-fs)] text-[14px]">
+              It ended with code {script.exit}.
+            </span>
+          )}
         </div>
       )}
     </div>
