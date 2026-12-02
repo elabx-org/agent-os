@@ -76,11 +76,14 @@ function Snoozed() {
           : "A session that has ended";
     return { key, name, until: snoozeShort(m, now, tz) };
   });
-  // Machines whose AgentOS can't hear the snoozes set here (older ones)
-  const behind = olderMachines(
-    snoozed.map((m) => m.machine).filter((id) => id.startsWith("m_")),
-    machines?.machines ?? []
-  );
+  // Machines whose AgentOS can't hear the snoozes set here (older ones);
+  // nothing is said until the machine list has answered
+  const behind = machines
+    ? olderMachines(
+        snoozed.map((m) => m.machine).filter((id) => id.startsWith("m_")),
+        machines.machines
+      )
+    : null;
   const times = attention.times;
   const pick = (change: Partial<SnoozeTimes>) =>
     setTimes({ ...times, ...change });
