@@ -311,7 +311,8 @@ test("a job, a script, a background agent and a workflow", async () => {
   const who = await owner();
   const job = (await (await page(who, "job:job_00000000000b")).json()) as Page;
   assert.equal(job.run.state, "failed");
-  assert.ok(job.steps.work);
+  // A row from before its stages were stored: one step for its send and work
+  assert.ok(job.steps.ready);
   assert.equal(job.logKind, null);
   assert.deepEqual(job.session, { id: "s2", exists: true });
   // Its own session on the machine isn't known: no "Open its chat"
@@ -342,4 +343,60 @@ test("a job, a script, a background agent and a workflow", async () => {
     (await page(who, encodeURIComponent("workflow:s1:wf_none"))).status,
     404
   );
+});
+
+test("a failed workflow says the same where it stands in the list and on its page", async () => {
+  const dir = path.join(
+    process.env.CLAUDE_CONFIG_DIR!,
+    "projects",
+    path.join(tmp, "work").replace(/[^a-zA-Z0-9]/g, "-")
+  );
+  // A run of its own: a finished run's read is kept once made
+  const runDir = path.join(
+    dir,
+    conv("s2"),
+    "subagents",
+    "workflows",
+    "wf_s2fail"
+  );
+  fs.mkdirSync(runDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(runDir, "journal.jsonl"),
+    `${JSON.stringify({ type: "started", agentId: "a1", label: "Plan it", phase: "Plan" })}\n` +
+      `${JSON.stringify({ type: "result", agentId: "a1", result: "ok" })}\n` +
+      `${JSON.stringify({ type: "started", agentId: "a2", label: "Engine", phase: "Build engine" })}\n` +
+      `${JSON.stringify({ type: "failed", agentId: "a2" })}\n`
+  );
+  fs.writeFileSync(
+    path.join(dir, conv("s2"), "workflows", "wf_s2fail.json"),
+    JSON.stringify({
+      status: "failed",
+      workflowName: "Flow s2",
+      phases: [{ title: "Plan" }, { title: "Build engine" }],
+    })
+  );
+  const { listRuns } = await import("../../lib/runs/server");
+  // Whatever an earlier test read is forgotten
+  const g = globalThis as Record<string, unknown>;
+  delete g.__agentosRunWorkflows;
+  delete g.__agentosRunReads;
+  const list = await listRuns(
+    {
+      state: "all",
+      sources: ["workflow"],
+      project: null,
+      machine: null,
+      session: null,
+      limit: 200,
+      before: null,
+      fresh: true,
+    } as Parameters<typeof listRuns>[0],
+    { all: true }
+  );
+  const row = list.runs.find((r) => r.id === "workflow:s2:wf_s2fail")!;
+  const p = (await (
+    await page(await owner(), encodeURIComponent("workflow:s2:wf_s2fail"))
+  ).json()) as Page;
+  assert.equal(p.run.where, "Failed at Build engine");
+  assert.equal(row.where, p.run.where);
 });

@@ -584,8 +584,18 @@ export function jobGraph(j: JobStepInput, now: number): RunGraph {
     pick: { kind: "stage", stage: "work" },
   };
 
+  // An older row that ended before its work began, as far as it says: its
+  // send and its work are one step, so neither is blamed (as a command's
+  // older rows are drawn with one Get ready step)
   const columns: RunColumn[] = old
-    ? [single("queue", queue), single("work", workStep)]
+    ? [
+        single("queue", queue),
+        single("ready", {
+          ...workStep,
+          id: "ready",
+          name: "Send the code and do the task",
+        }),
+      ]
     : [single("queue", queue), single("send", send), single("work", workStep)];
   if (j.state === "waiting") {
     columns.push(
@@ -667,7 +677,10 @@ export function jobWhere(
       return "Cancelled";
     case "failed": {
       const failed = flatSteps(g).find((s) => s.state === "failed");
-      return failed ? `Failed at ${failed.name}` : "Failed";
+      // An older row doesn't say which stage it was
+      return failed && failed.id !== "ready"
+        ? `Failed at ${failed.name}`
+        : "Failed";
     }
   }
 }

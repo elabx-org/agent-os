@@ -455,8 +455,13 @@ test("a job that failed while sending, while working, or was cancelled", () => {
   );
   assert.deepEqual(
     flatSteps(old).map((s) => s.id),
-    ["queue", "work", "changes"]
+    ["queue", "ready", "changes"]
   );
+  assert.equal(flatSteps(old)[1].name, "Send the code and do the task");
+  assert.equal(flatSteps(old)[1].state, "failed");
+  assert.equal(flatSteps(old)[1].line, "x");
+  // Neither stage is blamed
+  assert.equal(old.where, "Failed");
   assert.equal(stepDuration(flatSteps(old)[1], NOW), null);
 });
 
