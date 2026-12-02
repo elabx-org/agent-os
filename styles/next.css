@@ -806,3 +806,36 @@ html[data-look="next"][data-hinge] [data-spread="split"] .activity-strip {
     display: inline;
   }
 }
+
+/* ==== 1E ATTENTION: find in chat, unread and snooze marks ==== */
+/* Find in chat marks every match near the current one, and the current one
+   more strongly (the CSS Custom Highlight API; no change to the text) */
+html[data-look="next"] ::highlight(agentos-find) {
+  background-color: color-mix(in srgb, var(--nx-warn) 28%, transparent);
+  color: inherit;
+}
+html[data-look="next"] ::highlight(agentos-find-current) {
+  background-color: var(--nx-warn);
+  color: #111114;
+}
+/* Without highlights (older web views): the current match's message is
+   outlined, solid and dashed, so it doesn't rest on colour alone */
+html[data-look="next"] [data-find-current] {
+  outline: 2px dashed hsl(var(--primary));
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+@media (forced-colors: active) {
+  html[data-look="next"] ::highlight(agentos-find) {
+    background-color: Mark;
+    color: MarkText;
+  }
+  html[data-look="next"] ::highlight(agentos-find-current) {
+    background-color: Highlight;
+    color: HighlightText;
+  }
+}
+/* The search box's own clear button: the bar has its own close */
+html[data-look="next"] [data-nx="find-bar"] input::-webkit-search-decoration {
+  display: none;
+}

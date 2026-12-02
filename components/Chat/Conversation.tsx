@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ChevronRight, Copy, Pencil } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronRight, Copy, Pencil, Pin, PinOff } from "lucide-react";
 import { toast } from "sonner";
 import { useLongPress } from "@/hooks/useLongPress";
 import { Markdown } from "@/components/Markdown";
@@ -26,6 +26,7 @@ import { AttachedSessionsLine } from "./AttachedSessionsLine";
 import type { ResultItem, Row } from "./rows";
 import { ToolRun } from "./ToolCard";
 import { TurnCard } from "./TurnCard";
+import { cn } from "@/lib/utils";
 
 /** Per turn: its card's Diff and Undo turn */
 export interface TurnActions {
@@ -47,6 +48,8 @@ function RowView({
   quotable,
   onReuse,
   sessionId,
+  pinned,
+  onTogglePin,
 }: {
   row: Row;
   results: Map<string, ResultItem>;
@@ -57,6 +60,8 @@ function RowView({
   quotable?: boolean;
   onReuse?: (text: string) => void;
   sessionId?: string;
+  pinned?: ReadonlySet<string>;
+  onTogglePin?: (row: Row) => void;
 }) {
   if (row.kind === "user") {
     // The undo notice and the attached sessions' block the server put in
@@ -82,6 +87,14 @@ function RowView({
             onReuse={onReuse}
             sessionId={sessionId}
             entryId={row.id}
+            pin={
+              onTogglePin
+                ? {
+                    pinned: !!pinned?.has(row.id),
+                    toggle: () => onTogglePin(row),
+                  }
+                : undefined
+            }
           />
         )}
       </div>
@@ -143,12 +156,15 @@ function UserBubble({
   onReuse,
   sessionId,
   entryId,
+  pin,
 }: {
   text: string;
   onReuse?: (text: string) => void;
   /** The session and transcript entry, for pictures pasted into Claude Code */
   sessionId?: string;
   entryId?: string;
+  /** The new look: Pin message / Unpin message in its menu */
+  pin?: { pinned: boolean; toggle: () => void };
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState(false);
@@ -215,6 +231,17 @@ function UserBubble({
               .then(() => toast("Copied"))
               .catch(() => toast.error("Couldn't copy it"));
           }}
+          pin={
+            pin
+              ? {
+                  pinned: pin.pinned,
+                  toggle: () => {
+                    setMenu(false);
+                    pin.toggle();
+                  },
+                }
+              : undefined
+          }
         />
       )}
     </div>
@@ -226,10 +253,12 @@ function MessageMenu({
   onEdit,
   onCopy,
   onClose,
+  pin,
 }: {
   onEdit?: () => void;
   onCopy: () => void;
   onClose: () => void;
+  pin?: { pinned: boolean; toggle: () => void };
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -265,6 +294,21 @@ function MessageMenu({
           <Copy className="h-4 w-4" />
           Copy
         </button>
+        {pin && (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={pin.toggle}
+            className={item}
+          >
+            {pin.pinned ? (
+              <PinOff className="h-4 w-4" />
+            ) : (
+              <Pin className="h-4 w-4" />
+            )}
+            {pin.pinned ? "Unpin message" : "Pin message"}
+          </button>
+        )}
       </div>
     </>
   );
@@ -344,6 +388,7 @@ function SentImages({ paths }: { paths: string[] }) {
 export function Conversation({
   rows,
   turns,
+  marker,
   ...rest
 }: {
   rows: Row[];
@@ -359,28 +404,58 @@ export function Conversation({
   onReuse?: (text: string) => void;
   /** Whose transcript: pictures pasted into Claude Code load from it */
   sessionId?: string;
+  /**
+   * The new look: what goes above one row (where the part since the owner
+   * last looked starts), inside the row's own element
+   */
+  marker?: { rowId: string; node: ReactNode };
+  /** The new look: the owner's pinned messages, by row id */
+  pinned?: ReadonlySet<string>;
+  /** The new look: Pin message / Unpin message on the owner's messages */
+  onTogglePin?: (row: Row) => void;
 }) {
   return (
     <>
       {rows.map((row) => {
         const cards = turns?.after.get(row.id);
-        if (!cards || !turns)
+        const mark = marker?.rowId === row.id ? marker.node : null;
+        const pin = !!rest.pinned?.has(row.id);
+        if ((!cards || !turns) && !mark && !pin)
           return <RowView key={row.id} row={row} {...rest} />;
         return (
           <div key={row.id} className="flex min-w-0 flex-col gap-3">
+            {mark}
+            {pin && <PinnedLabel mine={row.kind === "user"} />}
             <RowView row={row} {...rest} />
-            {cards.map((turn) => (
-              <TurnCard
-                key={turn.turnNo}
-                turn={turn}
-                diffOpen={turns.diffTurn === turn.turnNo}
-                onDiff={() => turns.onDiff(turn.turnNo)}
-                onUndo={() => turns.onUndo(turn.turnNo)}
-              />
-            ))}
+            {turns &&
+              cards?.map((turn) => (
+                <TurnCard
+                  key={turn.turnNo}
+                  turn={turn}
+                  diffOpen={turns.diffTurn === turn.turnNo}
+                  onDiff={() => turns.onDiff(turn.turnNo)}
+                  onUndo={() => turns.onUndo(turn.turnNo)}
+                />
+              ))}
           </div>
         );
       })}
     </>
+  );
+}
+
+/** A pinned message says so above it, in words and a pin */
+function PinnedLabel({ mine }: { mine: boolean }) {
+  return (
+    <span
+      data-nx="pinned-label"
+      className={cn(
+        "text-nx-t3 -mb-2 flex items-center gap-1 text-[11.5px] font-medium",
+        mine ? "self-end" : "self-start"
+      )}
+    >
+      <Pin aria-hidden className="h-3 w-3" />
+      Pinned
+    </span>
   );
 }
