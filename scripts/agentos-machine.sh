@@ -465,6 +465,8 @@ cmd_run() {
   cd "$REPO_DIR" || exit 1
   export DB_PATH="${DB_PATH:-$AGENT_OS_HOME/agent-os.db}"
   export NODE_ENV=production PORT
+  # A machine is reached through its hub only, linked or not: never the network
+  export AGENTOS_BIND="${AGENTOS_BIND:-127.0.0.1}"
   # A host app that can't be started leaves the service as it always ran
   shopt -s execfail
   if host_ready; then

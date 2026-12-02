@@ -24,6 +24,7 @@ import {
 } from "./lib/pty-foreground";
 import { isDarwin, terminalForeground } from "./lib/proc-darwin";
 import { typedLine } from "./lib/typed-line";
+import { canonicalPath, startDecision } from "./lib/edge-trust";
 import {
   authConfig,
   deny,
@@ -428,7 +429,23 @@ function createPtySession(ws: WebSocket): PtySession | null {
 // --- Server setup ---
 
 // Fail at startup, not on the first request, when sign-in is half-configured
-authConfig();
+const signIn = !!authConfig();
+
+// A linked machine is reached through its hub only: loopback, nothing on the network
+const bind = process.env.AGENTOS_BIND || (isMachineMode() ? "127.0.0.1" : undefined);
+
+// Never on the network with no sign-in: anyone reaching it could run commands
+const decision = startDecision({
+  bind,
+  port,
+  signIn,
+  allowOpen: process.env.AGENTOS_INSECURE_NO_SIGNIN === "1",
+});
+if (!decision.start) {
+  console.error(decision.message);
+  process.exit(1);
+}
+if (decision.warning) console.warn(decision.warning);
 
 app.prepare().then(() => {
   const server = createServer(async (req, res) => {
@@ -436,6 +453,12 @@ app.prepare().then(() => {
       const parsedUrl = parse(req.url!, true);
       const url = new URL(req.url!, "http://localhost");
       if (await proxyRequest(req, res, url, "host")) return;
+      // Every check below and the routing must see the same path
+      if (canonicalPath(req.url) === null) {
+        res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("Bad request path");
+        return;
+      }
       if (applyOriginGate(req, res)) return;
       if (await handleAuthRoute(req, res, url)) return;
       if (!isAllowed(req, url.pathname)) {
@@ -458,12 +481,20 @@ app.prepare().then(() => {
 
   server.on("upgrade", (request, socket, head) => {
     if (proxyUpgrade(request, socket, head, "host")) return;
-    const parsed = parse(request.url || "", true);
+    // The sign-in check, the origin gate, the link and the terminal match
+    // must all see the path routing sees: "/auth/../m/<id>/ws/terminal" is
+    // refused, not checked as public and then forwarded to a machine
+    const pathname = canonicalPath(request.url);
+    if (pathname === null) {
+      socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
     if (proxyUpgrade(request, socket, head, "path")) return;
     // A linked machine dialing in proves itself with its own key, not a cookie
-    if (linkDialIn(request, socket, head, parsed.pathname || "")) return;
+    if (linkDialIn(request, socket, head, pathname)) return;
     // A terminal runs commands: signed in, and only from our own pages
-    if (!isAllowed(request, parsed.pathname || "/") || !isSameOrigin(request) || originGateRefusesUpgrade(request)) {
+    if (!isAllowed(request, pathname) || !isSameOrigin(request) || originGateRefusesUpgrade(request)) {
       socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return;
@@ -472,7 +503,7 @@ app.prepare().then(() => {
     // A socket headed to a linked machine
     if (linkUpgrade(request, socket, head)) return;
 
-    if (parsed.pathname === "/ws/terminal") {
+    if (pathname === "/ws/terminal") {
       terminalWss.handleUpgrade(request, socket, head, (ws) => {
         // Pass query params through emit
         terminalWss.emit("connection", ws, request);
@@ -505,8 +536,6 @@ app.prepare().then(() => {
     attachSession(session, ws);
   });
 
-  // A linked machine is reached through its hub only: loopback, nothing on the network
-  const bind = process.env.AGENTOS_BIND || (isMachineMode() ? "127.0.0.1" : undefined);
   server.listen(port, bind, () => {
     console.log(`> AgentOS ready on http://${bind ?? hostname}:${port}`);
     startMachineLink(port);

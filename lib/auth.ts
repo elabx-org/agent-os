@@ -2,8 +2,9 @@
  * Sign-in through an OpenID Connect provider (Authelia), enforced by
  * server.ts for every request and terminal connection.
  *
- * Off unless configured: with no OIDC settings AgentOS behaves as before
- * and relies on whatever sits in front of it. Settings come from the
+ * Off unless configured: with no OIDC settings AgentOS relies on whatever
+ * sits in front of it, and server.ts won't start it on the network that way
+ * (lib/edge-trust.ts startDecision). Settings come from the
  * environment or $AGENT_OS_HOME/auth.json (mode 600):
  *
  *   issuer        OIDC_ISSUER          https://auth.example.com
@@ -22,6 +23,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import type { IncomingMessage, ServerResponse } from "http";
+import { edgeTrustOf, FOREIGN_HOST_MESSAGE } from "./edge-trust";
 
 const SESSION_COOKIE = "agentos_session";
 const LOGIN_COOKIE = "agentos_login";
@@ -173,40 +175,46 @@ function isPublic(pathname: string): boolean {
   );
 }
 
-/**
- * Same-container callers (the MCP orchestration server, the CLI) reach the
- * server on loopback directly; anything through the reverse proxy doesn't.
- */
-function isLocal(req: IncomingMessage): boolean {
-  const address = req.socket.remoteAddress ?? "";
-  const loopback =
-    address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
-  return (
-    loopback &&
-    !req.headers["x-forwarded-for"] &&
-    !req.headers["x-forwarded-host"] &&
-    !req.headers["x-real-ip"]
-  );
-}
-
 export function currentSession(req: IncomingMessage): Session | null {
   const config = authConfig();
   if (!config) return null;
   return verify<Session>(readCookie(req, SESSION_COOKIE), config.sessionSecret);
 }
 
-export function isAllowed(req: IncomingMessage, pathname: string): boolean {
-  if (!authConfig()) return true;
-  return isPublic(pathname) || isLocal(req) || !!currentSession(req);
+/**
+ * Same-machine callers (the MCP server, the CLI, the watchdog) reach the
+ * server on loopback by one of its own names (lib/edge-trust.ts); the rest
+ * need a session. `hostVerified`: Host is already known to be ours (a port
+ * proxy port host).
+ */
+export function isAllowed(
+  req: IncomingMessage,
+  pathname: string,
+  options: { hostVerified?: boolean } = {}
+): boolean {
+  const trust = edgeTrustOf(req, !!authConfig(), options);
+  if (trust === "foreign_host") return false;
+  if (trust === "loopback" || trust === "open") return true;
+  return isPublic(pathname) || !!currentSession(req);
 }
 
-/** A cross-site page must not open a terminal with the user's cookie */
+/**
+ * A cross-site page must not open a terminal: not with the user's cookie,
+ * and not by riding loopback trust (with or without sign-in)
+ */
 export function isSameOrigin(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
-  if (!authConfig() || !origin) return true;
+  if (!origin) return true;
   try {
-    const host = req.headers["x-forwarded-host"] ?? req.headers.host;
-    return new URL(origin).host === host;
+    const originHost = new URL(origin).host;
+    // Either name the request carries: the front door's (X-Forwarded-Host)
+    // or the one it reached (Host). AgentOS's port proxy sends the app's
+    // own localhost Origin and Host with the public X-Forwarded-Host. A
+    // rebinding page names itself in both, and isAllowed refuses that Host.
+    const names = [req.headers["x-forwarded-host"], req.headers.host]
+      .map((v) => (Array.isArray(v) ? v[0] : v)?.split(",")[0].trim().toLowerCase())
+      .filter(Boolean);
+    return names.includes(originHost);
   } catch {
     return false;
   }
@@ -214,6 +222,15 @@ export function isSameOrigin(req: IncomingMessage): boolean {
 
 /** Answers a request that wasn't allowed: pages go to sign-in, the rest 401 */
 export function deny(req: IncomingMessage, res: ServerResponse): void {
+  if (edgeTrustOf(req, !!authConfig()) === "foreign_host") {
+    // No sign-in to send it to: say what to do instead
+    res.writeHead(421, {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    res.end(FOREIGN_HOST_MESSAGE);
+    return;
+  }
   const wantsPage =
     req.method === "GET" && (req.headers.accept ?? "").includes("text/html");
   if (wantsPage) {
