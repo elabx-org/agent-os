@@ -10,7 +10,7 @@ import path from "path";
 import { randomBytes } from "crypto";
 import { agentOsHome } from "./config";
 import type { PushMessage, SendReport } from "./send";
-import { onRecorded } from "../attention/events";
+import { flagOn, onRecorded } from "../attention/events";
 
 const MAX_ITEMS = 200;
 
@@ -107,14 +107,15 @@ export function setDelivered(id: string, delivered: SendReport): void {
 
 /**
  * Newest first. Entries a snooze quieted are left out unless `quiet`:
- * the Mac app's own alerts read this list and must stay silent for them
+ * the Mac app's own alerts read this list and must stay silent for them.
+ * With the new look off, everything is listed, as without snoozes
  */
 export function listNotifications(
   opts: { since?: number; quiet?: boolean } = {}
 ) {
   const { items: all, lastSeen } = load();
   const since = opts.since ?? 0;
-  const items = opts.quiet ? all : all.filter((i) => !i.quiet);
+  const items = opts.quiet || !flagOn() ? all : all.filter((i) => !i.quiet);
   return {
     items: items.filter((i) => i.at > since),
     unread: items.filter((i) => !i.read).length,

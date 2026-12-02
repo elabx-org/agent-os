@@ -183,5 +183,14 @@ describe("flag on", () => {
       await GET(new NextRequest("https://h/api/notifications?quiet=1"))
     ).json();
     assert.equal(all.items.length, 2);
+
+    // The flag turned off: listed again, as without snoozes
+    flags.setFlags({ newLook: false });
+    try {
+      assert.equal(history.listNotifications().items.length, 2);
+      assert.equal(history.listNotifications().unread, 2);
+    } finally {
+      flags.setFlags({ newLook: true });
+    }
   });
 });

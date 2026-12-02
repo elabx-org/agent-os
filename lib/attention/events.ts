@@ -33,7 +33,7 @@ function keyOf(n: Notice): { machine: string; id: string } | null {
   return { machine, id: n.sessionId };
 }
 
-function flagOn(): boolean {
+export function flagOn(): boolean {
   try {
     return getFlag("newLook");
   } catch {

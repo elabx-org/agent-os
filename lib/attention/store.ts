@@ -86,12 +86,18 @@ const SELECT_MARK = `
            AS pin_count
   FROM session_marks m`;
 
-/** Every mark, most recently touched first */
+/**
+ * Every mark, snoozed and pinned ones first (so a long list never drops a
+ * snooze the server still keeps), then the most recently touched
+ */
 export function listMarks(limit = MARKS_MAX): AttentionMark[] {
   return (
-    stmt(`${SELECT_MARK} ORDER BY m.touched_at DESC LIMIT ?`).all(
-      limit
-    ) as MarkRow[]
+    stmt(
+      `${SELECT_MARK}
+       ORDER BY (m.snoozed_at IS NOT NULL OR m.pinned_at IS NOT NULL) DESC,
+                m.touched_at DESC
+       LIMIT ?`
+    ).all(limit) as MarkRow[]
   ).map(toMark);
 }
 

@@ -222,4 +222,11 @@ describe("keeping the tables honest", () => {
     assert.ok(all.length > 3);
     assert.equal(store.listMarks(2).length, 2);
   });
+
+  test("listMarks: a snooze is never dropped by the cap", () => {
+    store.snooze(M, "long-ago", null, 1);
+    for (let i = 0; i < 5; i++) store.markRead(M, `recent${i}`, Date.now());
+    const two = store.listMarks(2);
+    assert.ok(two.some((m) => m.id === "long-ago" && m.snoozedAt === 1));
+  });
 });
