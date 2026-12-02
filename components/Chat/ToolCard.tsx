@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { useSnapshot } from "valtio";
 import {
   Bot,
   Check,
@@ -16,6 +17,8 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { placesStore } from "@/stores/places";
+import { mobileNavActions } from "@/stores/mobileNav";
 import { ImageThumb } from "@/components/Composer/ImagePill";
 import { imagePaths } from "@/components/Composer/text";
 import { showImage } from "@/lib/client/image-view";
@@ -37,6 +40,13 @@ import {
   type ToolItem,
   type ToolLine,
 } from "./rows";
+import {
+  lineCalls,
+  lineWords,
+  RAW_LINES,
+  type Call,
+  type ResultWords,
+} from "./result-words";
 
 /** Runs longer than this many lines collapse to their last few */
 const TOOL_RUN_VISIBLE = 4;
@@ -62,7 +72,7 @@ function Elapsed({ since }: { since: string }) {
   }, []);
   if (Number.isNaN(start)) return null;
   return (
-    <span className="text-muted-foreground shrink-0 font-mono text-xs">
+    <span className="text-muted-foreground nx:font-sans nx:tabular-nums shrink-0 font-mono text-xs">
       {shortElapsed(now - start)}
     </span>
   );
@@ -290,6 +300,260 @@ function Line({ line }: { line: ToolLine }) {
   }
 }
 
+/** The output under a line, once opened: grey, monospace, cut to a few lines */
+function RawOutput({
+  id,
+  raw,
+  cut,
+  sessionId,
+}: {
+  id: string;
+  raw: string;
+  cut?: boolean;
+  sessionId?: string;
+}) {
+  const [all, setAll] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const lines = raw.split("\n");
+  const long = lines.length > RAW_LINES;
+  const shown = all || !long ? raw : lines.slice(0, RAW_LINES).join("\n");
+  return (
+    <div id={id} data-nx="raw" className="nx-raw">
+      <div data-nx="raw-bar">
+        <span>Output</span>
+        <span className="flex-1" />
+        <button
+          type="button"
+          onClick={() => {
+            navigator.clipboard?.writeText(raw).then(
+              () => {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1500);
+              },
+              () => {}
+            );
+          }}
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <pre className={cn(all && "max-h-[60vh] overflow-y-auto")}>{shown}</pre>
+      {(long || cut) && (
+        <div data-nx="raw-foot">
+          {long && (
+            <button
+              type="button"
+              aria-expanded={all}
+              onClick={() => setAll((v) => !v)}
+            >
+              {all ? "Show less" : `Show all ${lines.length} lines`}
+            </button>
+          )}
+          {cut && (
+            <>
+              <span>
+                This is the start of the output. The rest is in the terminal.
+              </span>
+              {sessionId && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    mobileNavActions.requestViewMode("terminal", sessionId)
+                  }
+                >
+                  Open terminal
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const KIND_ICONS: Partial<Record<ToolLine["kind"], LucideIcon>> = {
+  read: FileText,
+  search: Search,
+  check: SquareTerminal,
+  plan: ListChecks,
+};
+
+/** The sentence: plain words, code chips and file names */
+function Sentence({ words }: { words: ResultWords }) {
+  return (
+    <span
+      className="min-w-0 flex-1 truncate"
+      title={words.parts.map((p) => p.name ?? p.text).join("")}
+    >
+      {words.parts.map((part, i) =>
+        part.code ? (
+          <span key={i} className="nx-code">
+            {part.text}
+          </span>
+        ) : part.quiet ? (
+          <span key={i} className="text-muted-foreground">
+            {part.text}
+          </span>
+        ) : (
+          <span key={i}>{part.text}</span>
+        )
+      )}
+    </span>
+  );
+}
+
+/**
+ * A line of the tool card under the new look: what was done and how it
+ * ended in plain words, the reason under a failed step, the raw output one
+ * tap away
+ */
+function ResultLine({
+  line,
+  calls,
+  sessionId,
+}: {
+  line: ToolLine;
+  calls?: Call[];
+  sessionId?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const rawId = useId();
+  const words = lineWords(line, calls);
+  const { outcome, raw } = words;
+  const pictures = line.kind === "read" ? imagePaths(line.files.join(" ")) : [];
+  const Icon =
+    line.kind === "edit"
+      ? line.verb === "Wrote"
+        ? FilePlus
+        : Pencil
+      : line.kind === "tool" || line.kind === "agent"
+        ? (TOOL_ICONS[line.tool.name] ?? Wrench)
+        : (KIND_ICONS[line.kind] ?? Wrench);
+
+  const lead = pictures.length ? (
+    <span className="flex flex-none -space-x-2">
+      {pictures.slice(0, 3).map((path) => (
+        <span
+          key={path}
+          role="button"
+          tabIndex={0}
+          onClick={(e) => {
+            e.stopPropagation();
+            showImage(e.currentTarget, path);
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" && e.key !== " ") return;
+            e.preventDefault();
+            e.stopPropagation();
+            showImage(e.currentTarget, path);
+          }}
+          aria-label={`View ${baseName(path)}`}
+          className="ring-card relative rounded-md ring-2 after:absolute after:-inset-2 after:content-['']"
+        >
+          <ImageThumb path={path} className="h-6 w-6 rounded-md" />
+        </span>
+      ))}
+    </span>
+  ) : outcome === "running" ? (
+    <span
+      data-nx="lead"
+      className="flex h-4 w-4 shrink-0 items-center justify-center"
+    >
+      <StateDot
+        state="work"
+        className="animate-pulse motion-reduce:animate-none"
+      />
+    </span>
+  ) : outcome === "failed" ? (
+    <X data-nx="lead" aria-hidden="true" className={ICON} strokeWidth={2.6} />
+  ) : line.kind === "check" && outcome === "ok" ? (
+    <Check
+      aria-hidden="true"
+      className={cn(ICON, "text-[var(--add)]")}
+      strokeWidth={2.6}
+    />
+  ) : (
+    <Icon aria-hidden="true" className={cn(ICON, "text-muted-foreground")} />
+  );
+
+  const end =
+    outcome === "running" ? (
+      <Elapsed since={line.ts} />
+    ) : line.kind === "edit" && outcome === "ok" && line.counted ? (
+      <Counts added={line.added} removed={line.removed} />
+    ) : words.end ? (
+      <span data-nx="end" className="max-w-[45%] truncate">
+        {words.end}
+      </span>
+    ) : null;
+
+  const chip =
+    outcome === "failed" ? (
+      <span className="bg-nx-bad-bg text-nx-bad shrink-0 rounded-full px-2 py-px text-xs font-medium">
+        Failed
+      </span>
+    ) : outcome === "stopped" ? (
+      <span className="bg-nx-b3 text-muted-foreground shrink-0 rounded-full px-2 py-px text-xs font-medium">
+        Stopped
+      </span>
+    ) : null;
+
+  const body = (
+    <>
+      {lead}
+      <Sentence words={words} />
+      {end}
+      {chip}
+      {raw && (
+        <ChevronRight
+          aria-hidden="true"
+          className={cn(
+            "text-muted-foreground h-3.5 w-3.5 shrink-0 transition-transform motion-reduce:transition-none",
+            open && "rotate-90"
+          )}
+        />
+      )}
+    </>
+  );
+
+  return (
+    <>
+      {raw ? (
+        <button
+          type="button"
+          data-outcome={outcome}
+          aria-expanded={open}
+          aria-controls={open ? rawId : undefined}
+          aria-label={`${words.text}. ${open ? "Hide" : "Show"} output`}
+          onClick={() => setOpen((o) => !o)}
+          className="tool hover:bg-nx-b3/40 w-full text-left"
+        >
+          {body}
+        </button>
+      ) : (
+        <div className="tool" data-outcome={outcome} aria-label={words.text}>
+          {body}
+        </div>
+      )}
+      {words.reason && (outcome === "failed" || outcome === "stopped") && (
+        <div data-nx="why">{words.reason}</div>
+      )}
+      {line.kind === "edit" && !line.running && line.patch.length > 0 && (
+        <MiniDiff lines={line.patch} />
+      )}
+      {open && raw && (
+        <RawOutput
+          id={rawId}
+          raw={raw}
+          cut={words.rawCut}
+          sessionId={sessionId}
+        />
+      )}
+    </>
+  );
+}
+
 /** A subagent the session started: what it's doing, and a way into it */
 export function SubagentRow({
   agent,
@@ -342,6 +606,7 @@ export function ToolRun({
   onOpenAgent,
   workflows,
   onShowWorkflow,
+  sessionId,
 }: {
   tools: ToolItem[];
   results: Map<string, ResultItem>;
@@ -349,11 +614,17 @@ export function ToolRun({
   onOpenAgent?: (agentId: string) => void;
   workflows?: Map<string, WorkflowInfo>;
   onShowWorkflow?: (runId: string) => void;
+  /** For "Open terminal" under cut output */
+  sessionId?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const { newLook } = useSnapshot(placesStore);
   // The plan chip shows the plan, and a question still open is the
   // needs-you card: neither is a line here
-  const lines = toolLines(tools, results).filter(
+  const all = toolLines(tools, results);
+  // The new look's plain words read each line's own calls
+  const calls = newLook ? lineCalls(tools, results, all) : null;
+  const lines = all.filter(
     (line) =>
       line.kind !== "plan" &&
       !(
@@ -405,9 +676,18 @@ export function ToolRun({
       {blocks.map((block, i) =>
         Array.isArray(block) ? (
           <div key={(block[0] as ToolLine).id} className="tools">
-            {(block as ToolLine[]).map((line) => (
-              <Line key={line.id} line={line} />
-            ))}
+            {(block as ToolLine[]).map((line) =>
+              calls ? (
+                <ResultLine
+                  key={line.id}
+                  line={line}
+                  calls={calls.get(line.id)}
+                  sessionId={sessionId}
+                />
+              ) : (
+                <Line key={line.id} line={line} />
+              )
+            )}
           </div>
         ) : (
           <div key={i}>{block}</div>
