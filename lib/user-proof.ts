@@ -8,6 +8,7 @@
 import { randomBytes, timingSafeEqual } from "crypto";
 import type { IncomingMessage, ServerResponse } from "http";
 import { authConfig, currentSession } from "./auth";
+import { edgeTrustOf } from "./edge-trust";
 
 export const USER_PROOF_COOKIE = "agentos_u";
 
@@ -182,6 +183,8 @@ export function issueUserProof(
   res: ServerResponse
 ): void {
   if (!isUserNavigation(req)) return;
+  // A page on someone else's name that reached this server (DNS rebinding)
+  if (edgeTrustOf(req, !!authConfig()) === "foreign_host") return;
   if (isSecret(readCookies(req.headers.cookie, USER_PROOF_COOKIE))) return;
   const https = isHttps(req);
   // No Max-Age: the secret only lives as long as this server process
