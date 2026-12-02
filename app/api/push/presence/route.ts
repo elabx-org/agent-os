@@ -4,6 +4,7 @@ import { hasAgentMarkers } from "@/lib/agent-actions";
 import { isUserPageRequest } from "@/lib/user-proof";
 import { getFlag } from "@/lib/flags";
 import { stampSeen } from "@/lib/attention/store";
+import { ownerReadRefusal } from "@/lib/attention/http";
 import { isMarkId, isMarkMachine, SEEN_MAX } from "@/lib/attention/types";
 
 /** The new look's `seen`: valid entries only, at most SEEN_MAX; bad ones are ignored */
@@ -47,9 +48,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "clientId required" }, { status: 400 });
   }
   // The new look also says which sessions are on screen: they and the ones
-  // that just left are stamped seen now (lib/attention). Flag off: ignored
+  // that just left are stamped seen now (lib/attention). Flag off, or not
+  // signed in where sign-in is set up (marking read is the owner's): ignored
   const seen =
-    Array.isArray(body.seen) && getFlag("newLook")
+    Array.isArray(body.seen) &&
+    getFlag("newLook") &&
+    ownerReadRefusal(request) === null
       ? seenList(body.seen)
       : undefined;
   const before = setPresence(

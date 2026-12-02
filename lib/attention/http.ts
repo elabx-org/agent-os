@@ -3,7 +3,9 @@
  * reading a body with its size checked before it is parsed. Server only.
  */
 
+import type { IncomingMessage } from "node:http";
 import { NextResponse } from "next/server";
+import { authConfig, currentSession } from "../auth";
 import { getFlag } from "../flags";
 import { hasAgentMarkers } from "../agent-actions";
 import { isUserPageRequest } from "../user-proof";
@@ -29,16 +31,33 @@ export function offResponse(): NextResponse | null {
   return on ? null : json({ error: "off" }, 404);
 }
 
-/** Reads: the owner's own page (a same-origin GET carries no Origin) */
-export function readGuard(request: Request): NextResponse | null {
-  if (isUserPageRequest(request)) return null;
-  return json(
-    {
-      error: "user_only",
-      reason: hasAgentMarkers(request) ? "agent_origin" : "no_proof",
+/**
+ * Why a read is refused, or null: what requireUser checks except the Origin
+ * (a same-origin GET carries none). The proof cookie alone is not enough
+ * when sign-in is set up: a process on this machine can get that cookie,
+ * so the owner must also be signed in, as every change already needs
+ */
+export function ownerReadRefusal(
+  request: Request
+): "agent_origin" | "no_proof" | "no_session" | null {
+  if (!isUserPageRequest(request))
+    return hasAgentMarkers(request) ? "agent_origin" : "no_proof";
+  if (!authConfig()) return null;
+  const headers = request.headers;
+  // currentSession takes Node's request but only reads these two headers
+  const session = currentSession({
+    headers: {
+      cookie: headers.get("cookie") ?? "",
+      "user-agent": headers.get("user-agent") ?? undefined,
     },
-    403
-  );
+  } as IncomingMessage);
+  return session ? null : "no_session";
+}
+
+/** Reads: the owner's own page, signed in when sign-in is set up */
+export function readGuard(request: Request): NextResponse | null {
+  const reason = ownerReadRefusal(request);
+  return reason ? json({ error: "user_only", reason }, 403) : null;
 }
 
 /** Changes: the owner's proof, Origin and all */
