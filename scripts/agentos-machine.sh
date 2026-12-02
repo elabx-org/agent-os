@@ -531,7 +531,9 @@ BUILD_DEPS="better-sqlite3 node-pty ffmpeg-static"
 # an older commit needs the owner, here:  update <commit> --allow-older
 cmd_update() {
   sha="${1:-}"
-  case "$sha" in *[!0-9a-f]*|"") die "update: not a commit" ;; esac
+  # Every character named: a range like a-f also takes capitals in some
+  # locales under the bash a Mac ships (3.2)
+  case "$sha" in *[!0123456789abcdef]*|"") die "update: not a commit" ;; esac
   [ "${#sha}" = 40 ] || die "update: not a commit"
   # No array: an empty one isn't expanded the same way by every bash
   allow_older=""
