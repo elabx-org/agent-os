@@ -778,6 +778,8 @@ export function SessionTitleBar({
                 : "title"
           }
           switcher={switcher}
+          // The open Duo's way to put chat and terminal across its pages
+          split={variant === "large" ? split : undefined}
         />
       </div>
     );

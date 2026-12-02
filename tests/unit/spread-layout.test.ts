@@ -272,3 +272,52 @@ test("Changes reaches the session past Now, Changes and Files (7)", () => {
   assert.equal(spreadLayout({ ...OPEN, hasFolder: false }).changesReach, false);
   assert.equal(spreadLayout({ ...OPEN, pages: false }).changesReach, false);
 });
+
+test("side by side flat open: the session takes both pages, Now and the rest step aside", () => {
+  // Now on the left page, the session on the right: side by side wins
+  const withNow = spreadLayout({ ...OPEN, homeWanted: true, split: true });
+  assert.equal(withNow.homeOpen, false);
+  assert.equal(withNow.paneWide, true);
+  assert.equal(withNow.splitWide, true);
+  // The terminal too; the rail, Changes and the reply context step aside
+  for (const extra of [
+    { viewMode: "terminal" as const },
+    { liveOpen: true },
+    { railByDefault: true },
+    { changesOpen: true },
+    { replying: true },
+  ]) {
+    const l = spreadLayout({ ...OPEN, ...extra, split: true });
+    assert.equal(l.splitWide, true, JSON.stringify(extra));
+    assert.equal(l.showRail || l.changesBeside || l.replyLeft, false);
+  }
+  // Without it, Now keeps the left page as before
+  assert.equal(spreadLayout({ ...OPEN, homeWanted: true }).splitWide, false);
+  assert.equal(spreadLayout({ ...OPEN, homeWanted: true }).homeOpen, true);
+});
+
+test("side by side never splits the book pose, two panes, other views or a page", () => {
+  for (const extra of [
+    { book: true },
+    { paneCount: 2 },
+    { viewMode: "git" as const },
+    { viewMode: "files" as const },
+    { pageOpen: true },
+    { hasSession: false },
+    { reviewOpen: true },
+  ]) {
+    const l = spreadLayout({ ...OPEN, ...extra, split: true });
+    assert.equal(l.splitWide, false, JSON.stringify(extra));
+  }
+  // Not on the desktop either: its pane splits on its own
+  assert.equal(
+    spreadLayout({
+      ...OPEN,
+      duo: false,
+      desktop: true,
+      pages: false,
+      split: true,
+    }).splitWide,
+    false
+  );
+});

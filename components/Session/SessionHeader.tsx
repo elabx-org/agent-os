@@ -137,11 +137,14 @@ export function PageHeader({
   info,
   size = "title",
   switcher,
+  split,
   className,
 }: {
   info: HeaderInfo;
   size?: "title" | "compact" | "large";
   switcher?: SwitchChipState;
+  /** New look, the open Duo: chat and terminal side by side across the pages */
+  split?: { on: boolean; shown: boolean; onToggle: () => void };
   className?: string;
 }) {
   const { session } = info;
@@ -217,6 +220,23 @@ export function PageHeader({
         >
           {info.title}
         </h1>
+        {split && (
+          <button
+            type="button"
+            data-nx="split-toggle"
+            aria-pressed={split.on}
+            title="Chat and terminal side by side"
+            onClick={split.onToggle}
+            className={cn(
+              "pill pill-secondary relative shrink-0 after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']",
+              size === "compact" ? "h-7 px-2.5 text-xs" : "h-8",
+              split.on && "text-primary"
+            )}
+          >
+            <SquareSplitHorizontal aria-hidden className="h-4 w-4" />
+            Side by side
+          </button>
+        )}
         {/* Handed off or settled: no running agent to set a mode on */}
         {!isEnded(session) && (
           <PermissionChip

@@ -517,10 +517,14 @@ export const Pane = memo(function Pane({
   // the keyboard to that side. Only with a fine pointer: on touch focus
   // would bring the keyboard up
   const splitViewRef = useRef(viewMode);
+  // A view picked by where the keyboard went (below) is already focused
+  const followedFocus = useRef(false);
   useEffect(() => {
     const before = splitViewRef.current;
     splitViewRef.current = viewMode;
-    if (!splitShown || before === viewMode) return;
+    const followed = followedFocus.current;
+    followedFocus.current = false;
+    if (!splitShown || before === viewMode || followed) return;
     if (document.documentElement.getAttribute("data-density") !== "desk")
       return;
     const frame = requestAnimationFrame(() => {
@@ -535,6 +539,23 @@ export const Pane = memo(function Pane({
     });
     return () => cancelAnimationFrame(frame);
   }, [viewMode, splitShown, activeTab]);
+
+  // Side by side, the view in front follows the side the keyboard is in, so
+  // Chat or Terminal (the header, ⌘1 and ⌘2) always moves it across
+  const onSplitFocus = useCallback(
+    (e: React.FocusEvent<HTMLDivElement>) => {
+      const target = e.target as HTMLElement;
+      const side = target.closest('[data-nx="split-chat"]')
+        ? "chat"
+        : target.closest('[data-nx="split-term"]')
+          ? "terminal"
+          : null;
+      if (!side || side === splitViewRef.current) return;
+      followedFocus.current = true;
+      setViewMode(side);
+    },
+    [setViewMode]
+  );
 
   const handleFocus = useCallback(() => {
     focusPane(paneId);
@@ -968,6 +989,7 @@ export const Pane = memo(function Pane({
                   ref={contentRef}
                   className={cn("relative h-full", splitShown && "grid")}
                   style={splitGrid}
+                  onFocus={splitShown ? onSplitFocus : undefined}
                 >
                   {/* Terminals - one per tab */}
                   {paneData.tabs.map((tab) => {
@@ -994,6 +1016,9 @@ export const Pane = memo(function Pane({
                         }
                         // Side by side on the desktop: never tell tmux a
                         // size under the terminal side's minimum
+                        data-nx={
+                          splitShown && isActive ? "split-term" : undefined
+                        }
                         data-term-min={
                           split === "desk" && isActive
                             ? Math.floor(minTerm(contentBox.rem)) - 2

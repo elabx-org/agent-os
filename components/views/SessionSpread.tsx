@@ -62,6 +62,8 @@ import { PageEdge } from "@/components/ui/page-edge";
 import { SessionDock } from "@/components/Dock/SessionDock";
 import { placesStore } from "@/stores/places";
 import { splitStore } from "@/stores/split";
+import { splitWanted } from "@/lib/split";
+import { isEnded } from "@/lib/settle-types";
 import { dockStore, setDockOpen, setDockTab } from "@/stores/dock";
 import { dockShown } from "@/lib/dock";
 
@@ -323,6 +325,7 @@ export function SessionSpread({
     paneRight,
     paneWide,
     pageGap,
+    splitWide,
   } = spreadLayout({
     duo,
     desktop,
@@ -342,6 +345,17 @@ export function SessionSpread({
     changesOpen,
     roomForRail,
     reviewOpen,
+    // The same rule the Pane splits by, so the fold is only taken from the
+    // views when the pane really draws the two sides
+    split:
+      paneCount === 1 &&
+      splitWanted({
+        newLook,
+        on: splitOn,
+        hasSession: !!session,
+        paused: !!session && isEnded(session),
+        viewMode,
+      }),
   });
   // The Mac window's inspector button puts the rail away by itself. In a
   // browser the review of changes takes the rail's room: the header's Live
@@ -368,12 +382,7 @@ export function SessionSpread({
   // takes the fold (useSplitFold), so the chat's book layout and the
   // terminal's two-page key row see none. Providers stay in the tree, so a
   // changed value remounts nothing
-  const splitPages =
-    newLook &&
-    splitOn &&
-    paneWide &&
-    !book &&
-    (viewMode === "chat" || viewMode === "terminal");
+  const splitPages = splitWide;
   const paneFold = splitPages ? null : spreadFold;
   const splitFold_ = splitPages ? spreadFold : null;
 
