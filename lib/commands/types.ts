@@ -123,6 +123,8 @@ export interface CommandRun {
   setupAt: number | null;
   /** queue | send | setup | run: where it ended; null while going or on an older row */
   endStage: "queue" | "send" | "setup" | "run" | null;
+  /** The signal that ended it ("SIGKILL"); null when not one or not stored */
+  signal: string | null;
   /** What it was asked to keep when it ends */
   keep: string[];
   /** What it kept: names, sizes and why not (never contents) */
@@ -151,6 +153,8 @@ export interface CommandReport extends JobReport {
   log: { size: number; dropped: number; cutAt: number | null; final: boolean };
   /** The newest output while the middle is being cut; null otherwise */
   tail: string | null;
+  /** The signal that ended it, when its end reason is signal (this build on) */
+  signal?: string | null;
   /**
    * What it kept (a machine on this build always says; an older one never
    * does). Checked against what was asked by the hub (lib/commands/keep.ts)
@@ -319,9 +323,15 @@ export function cleanCommandReport(value: unknown): CommandReport | null {
     endReason: isEndReason(v.endReason) ? v.endReason : null,
     log: { size, dropped, cutAt, final: log.final === true },
     tail,
+    signal: signalName(v.signal),
     // Checked against what was asked where that is known (lib/commands/hub.ts)
     ...(v.kept !== undefined ? { kept: v.kept } : {}),
   };
+}
+
+/** A signal's name as the wrapper records it ("SIGKILL"), or null */
+export function signalName(v: unknown): string | null {
+  return typeof v === "string" && /^SIG[A-Z0-9]{1,10}$/.test(v) ? v : null;
 }
 
 /** "2m 14s", "48s", "1h 3m" */

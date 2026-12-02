@@ -31,6 +31,7 @@ import {
   HERE,
   RUNS_TOTAL,
   endState,
+  signalName,
   type CommandLogMeta,
   type EndReason,
 } from "./types";
@@ -262,6 +263,7 @@ function finishFrom(
       step: null,
       exit_code: st.exitCode,
       end_reason: reason,
+      end_signal: reason === "signal" ? signalName(st.signal) : null,
       error:
         reason === "error"
           ? (st.error ?? "It couldn't start")

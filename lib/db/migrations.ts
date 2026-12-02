@@ -891,6 +891,14 @@ const migrations: Migration[] = [
       );
     }),
   },
+  {
+    id: 61,
+    name: "run_end_signal",
+    up: atomic((db) => {
+      // The signal that ended a command run ("SIGKILL"), when one did
+      addColumnIfMissing(db, "machine_jobs", "end_signal", "TEXT");
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

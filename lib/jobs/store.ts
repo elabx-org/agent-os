@@ -63,6 +63,8 @@ export interface JobRow {
   end_stage?: string | null;
   /** When its end was told to the user */
   notified_at?: number | null;
+  /** The signal that ended a command run ("SIGKILL"), when one did */
+  end_signal?: string | null;
 }
 
 export const newJobId = () => `job_${randomBytes(6).toString("hex")}`;
@@ -136,6 +138,7 @@ const COLUMNS = new Set([
   "sent_at",
   "setup_at",
   "end_stage",
+  "end_signal",
 ]);
 
 /** Sets the named columns; only while the row is in one of `whileIn` if given */

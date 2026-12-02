@@ -350,6 +350,7 @@ test("a command run: its result, its chat, and its actions", async () => {
     sentAt: null,
     setupAt: null,
     endStage: null,
+    signal: null,
     keep: [],
     kept: {
       asked: [],

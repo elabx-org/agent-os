@@ -196,6 +196,7 @@ export async function commandReport(id: string): Promise<CommandReport | null> {
     },
     // The newest output, while what comes after the head is held back
     tail: !final && st && !st.final ? readTailSnapshot(id, TAIL_BYTES) : null,
+    signal: row.end_signal ?? null,
     // Always said by this build, so the hub can tell an older machine
     kept: keptReport(row),
   };

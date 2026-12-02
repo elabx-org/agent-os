@@ -75,6 +75,7 @@ import {
   cleanCommandText,
   cleanTitle,
   defaultTitle,
+  signalName,
   type CodeFrom,
   type CommandLogMeta,
   type CommandReport,
@@ -226,6 +227,7 @@ function toCommand(row: JobRow, ahead = 0): CommandRun {
     sentAt: row.sent_at ?? null,
     setupAt: row.setup_at ?? null,
     endStage: isCommandStage(row.end_stage) ? row.end_stage : null,
+    signal: signalName(row.end_signal),
     keep: parseKeep(row.keep),
     kept: keptView(
       parseKeep(row.keep),
@@ -1032,6 +1034,7 @@ async function followOne(row: JobRow): Promise<void> {
         step: null,
         exit_code: report.exitCode,
         end_reason: report.endReason,
+        end_signal: report.signal ?? null,
         error: report.error,
         started_at: startedAt,
         ended_at: now,
@@ -1058,6 +1061,7 @@ async function followOne(row: JobRow): Promise<void> {
         Object.assign(fields, {
           state: report.state,
           end_reason: report.endReason,
+          end_signal: report.signal ?? null,
           error: report.error,
           ended_at: endedHere(row, report),
         });

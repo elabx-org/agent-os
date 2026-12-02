@@ -230,7 +230,10 @@ async function commandPage(
   const over = isOver(command.state) && command.log.final;
   if (over) {
     const cache = memo();
-    let summary = cache.get(id);
+    // What the summary says turns with what it kept and whether the log is
+    // still there, so those are part of its key
+    const key = `${id}|${command.kept.state}|${command.kept.items.length}|${command.log.gone ? 1 : 0}`;
+    let summary = cache.get(key);
     let lines: string[] | null = null;
     if (summary === undefined) {
       lines = await lastLines(command, SUMMARY_LINES, SUMMARY_BYTES);
@@ -247,12 +250,13 @@ async function commandPage(
         logGone: command.log.gone,
         logSize: command.log.size,
         keptCount: command.kept.items.filter((i) => "n" in i).length,
+        signal: command.signal,
       });
       if (cache.size >= MEMO_MAX) {
         const first = cache.keys().next().value;
         if (first !== undefined) cache.delete(first);
       }
-      cache.set(id, summary);
+      cache.set(key, summary);
     }
     page.summary = summary ?? null;
     if (command.state === "failed") {
