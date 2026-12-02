@@ -21,6 +21,7 @@ import {
   machineNote,
   machinePageNote,
   parseMachineRunId,
+  readCapped,
   type MachineReadState,
   type MachineRef,
 } from "@/lib/runs/machine-workflows";
@@ -263,8 +264,8 @@ async function askMachine(
       signal: AbortSignal.timeout(MACHINE_TIMEOUT_MS),
     });
   const read = async (res: Response) => {
-    const text = await res.text();
-    if (text.length > ANSWER_MAX) return { too: true, json: null };
+    const text = await readCapped(res, ANSWER_MAX);
+    if (text === null) return { too: true, json: null };
     try {
       return { too: false, json: JSON.parse(text) as unknown };
     } catch {

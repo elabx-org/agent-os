@@ -32,7 +32,7 @@ export const MACHINE_SESSION_ID = /^[\w-]{1,100}$/;
 const RUN_ID_MAX = 300;
 const PREFIX = "mworkflow";
 
-/** The most a page reads of one answer, in characters */
+/** The most a page reads of one answer, in bytes */
 export const ANSWER_MAX = 2_000_000;
 export const MACHINE_RUNS_MAX = 100;
 const WHERE_MAX = 200;
@@ -341,6 +341,43 @@ export function checkMachineWorkflowPage(
 }
 
 // ---- how a machine answered, and the one line the page says ----
+
+/**
+ * A machine's answer as text, read no further than `max` bytes: a longer
+ * one (by its stated length, or by what has arrived) is cancelled where it
+ * stands and gives null, so a huge answer never lands in the page
+ */
+export async function readCapped(
+  res: Response,
+  max: number = ANSWER_MAX
+): Promise<string | null> {
+  const stated = Number(res.headers.get("content-length"));
+  if (Number.isFinite(stated) && stated > max) {
+    await res.body?.cancel().catch(() => {});
+    return null;
+  }
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}
 
 export type MachineReadState = "ok" | "offline" | "older" | "refused" | "error";
 

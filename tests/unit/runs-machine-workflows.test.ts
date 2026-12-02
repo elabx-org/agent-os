@@ -18,6 +18,7 @@ import {
   machineRunId,
   mergeRuns,
   parseMachineRunId,
+  readCapped,
 } from "../../lib/runs/machine-workflows";
 import { failureChoice } from "../../lib/runs/screen";
 import type { WorkflowDetail } from "../../lib/runs/steps";
@@ -430,4 +431,48 @@ test("a machine's failed workflow offers no send to a chat here", () => {
     }),
     null
   );
+});
+
+/** An endless answer that counts how much of it was pulled */
+function endless(chunk: number) {
+  const seen = { pulled: 0, cancelled: false };
+  const body = new ReadableStream<Uint8Array>({
+    pull(c) {
+      seen.pulled += chunk;
+      c.enqueue(new Uint8Array(chunk).fill(32));
+    },
+    cancel() {
+      seen.cancelled = true;
+    },
+  });
+  return { res: new Response(body), seen };
+}
+
+test("a machine's answer is read no further than the cap", async () => {
+  const { res, seen } = endless(64 * 1024);
+  assert.equal(await readCapped(res, 1_000_000), null);
+  assert.equal(seen.cancelled, true);
+  // Stopped within one chunk of the cap, not read to the end
+  assert.ok(seen.pulled <= 1_000_000 + 2 * 64 * 1024, String(seen.pulled));
+});
+
+test("a stated length over the cap is refused before reading", async () => {
+  let pulled = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(c) {
+      pulled += 1;
+      c.enqueue(new Uint8Array(1));
+    },
+  });
+  const res = new Response(body, { headers: { "content-length": "5000000" } });
+  assert.equal(await readCapped(res, 1_000_000), null);
+  // At most the stream's own first pull: nothing was read from it
+  assert.ok(pulled <= 1, String(pulled));
+});
+
+test("an answer within the cap is read whole, as text", async () => {
+  const text = JSON.stringify({ v: 1, runs: [], name: "Mac Studio é" });
+  assert.equal(await readCapped(new Response(text), 1000), text);
+  assert.equal(await readCapped(new Response(null), 1000), "");
+  assert.equal(await readCapped(new Response("x".repeat(1001)), 1000), null);
 });
