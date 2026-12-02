@@ -9,7 +9,14 @@ import http, { type IncomingMessage, type ServerResponse } from "http";
 import type { Duplex } from "stream";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { CreditReceiver } from "./flow";
-import { matchCode, newNonce, newPairingCode, verifyProof } from "./keys";
+import {
+  matchCode,
+  newNonce,
+  newPairingCode,
+  signProof,
+  verifyProof,
+  type MachineKey,
+} from "./keys";
 import {
   BIN_BODY,
   BIN_UP,
@@ -23,6 +30,8 @@ import {
   UP_WINDOW,
   decodeBinary,
   encodeBinary,
+  hubProofText,
+  isLinkNonce,
   parseFrame,
   proofText,
   requestHeadersForLink,
@@ -110,6 +119,12 @@ export interface HubDeps {
   onTakenAck?(machine: MachineRow, results: TakenResult[]): void;
   /** It is connected again: a take-over of its sessions stops if it can */
   onMachineBack?(machine: MachineRow): void;
+  /**
+   * This hub's identity key (lib/link/hub-identity.ts), signed with for a
+   * machine that sends hubNonce; absent or null: sign nothing, like an
+   * older hub
+   */
+  hubKey?(): MachineKey | null;
 }
 
 interface PendingResponse {
@@ -501,7 +516,11 @@ export class LinkHub {
           });
         nonce = newNonce();
         stage = "proof";
-        send({ t: "challenge", nonce });
+        send({
+          t: "challenge",
+          nonce,
+          ...this.hubProof(hubHost, frame.hubNonce, nonce, frame.key),
+        });
         return;
       }
 
@@ -547,6 +566,38 @@ export class LinkHub {
       if (tunnel) this.dropTunnel(tunnel);
     });
     ws.on("error", () => ws.terminate());
+  }
+
+  /**
+   * The hub's proof of its identity for one connection; nothing for an
+   * older machine (no hubNonce) or when this hub has no usable key
+   */
+  private hubProof(
+    hubHost: string,
+    machineNonce: unknown,
+    nonce: string,
+    machineKey: unknown
+  ): { hubKey?: string; hubSig?: string } {
+    if (!isLinkNonce(machineNonce) || typeof machineKey !== "string") {
+      return {};
+    }
+    try {
+      const identity = this.deps.hubKey?.();
+      if (!identity) return {};
+      return {
+        hubKey: identity.publicKey,
+        hubSig: signProof(
+          identity.privateKey,
+          hubProofText(hubHost, machineNonce, nonce, machineKey)
+        ),
+      };
+    } catch (error) {
+      console.error(
+        "[link] couldn't sign with this hub's identity key:",
+        (error as Error).message
+      );
+      return {};
+    }
   }
 
   private closeTunnel(tunnel: Tunnel, code: number, reason: string): void {

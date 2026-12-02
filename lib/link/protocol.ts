@@ -7,6 +7,9 @@
  *
  * Handshake: machine "hello" -> hub "challenge" -> machine "proof" -> hub
  * "welcome" (approved, or pending until the user approves it in Settings).
+ * A machine's hello carries a nonce of its own; the hub's challenge then
+ * signs it with the hub's identity key (lib/link/hub-identity.ts), which
+ * the machine pins (lib/link/hub-pin.ts). Older peers leave both out.
  */
 
 export const LINK_PATH = "/api/link/connect";
@@ -16,6 +19,24 @@ export const LINK_VERSION = 1;
 export function proofText(hubHost: string, nonce: string): string {
   return `agentos-link-v${LINK_VERSION}\n${hubHost.toLowerCase()}\n${nonce}`;
 }
+
+/**
+ * What the hub's identity signature covers: the hub the machine meant, the
+ * machine's nonce and the hub's (so it can't be replayed) and the
+ * machine's key (so it can't be relayed to another machine)
+ */
+export function hubProofText(
+  hubHost: string,
+  machineNonce: string,
+  hubNonce: string,
+  machineKey: string
+): string {
+  return `agentos-hub-v${LINK_VERSION}\n${hubHost.toLowerCase()}\n${machineNonce}\n${hubNonce}\n${machineKey}`;
+}
+
+/** A nonce either side accepts from the other: base64url, 16 to 128 */
+export const isLinkNonce = (value: unknown): value is string =>
+  typeof value === "string" && /^[A-Za-z0-9_-]{16,128}$/.test(value);
 
 export type Headers = Record<string, string | string[] | undefined>;
 
@@ -100,6 +121,8 @@ export type MachineFrame =
       code?: string;
       /** What this machine can do (CAP_UP, ...); absent on older machines */
       caps?: string[];
+      /** For the hub to sign with its identity key; absent on older machines */
+      hubNonce?: string;
     }
   | { t: "proof"; sig: string }
   | { t: "res"; id: number; status: number; headers: Headers }
@@ -138,7 +161,17 @@ export type MachineFrame =
 export type LinkNotice = Omit<Extract<MachineFrame, { t: "notify" }>, "t">;
 
 export type HubFrame =
-  | { t: "challenge"; nonce: string }
+  | {
+      t: "challenge";
+      nonce: string;
+      /**
+       * To a machine that sent hubNonce, from a hub with an identity key:
+       * that key (raw Ed25519, base64url) and its signature over
+       * hubProofText. Absent from older hubs.
+       */
+      hubKey?: string;
+      hubSig?: string;
+    }
   | {
       t: "welcome";
       machineId: string;

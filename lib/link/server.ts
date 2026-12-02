@@ -11,6 +11,7 @@ import type { Duplex } from "stream";
 import { getFlag } from "../flags";
 import { hasUserCookie, requireUser } from "../user-proof";
 import { LinkHub } from "./hub";
+import { hubIdentity } from "./hub-identity";
 import { receiveNotice } from "./notices";
 import { LINK_PATH } from "./protocol";
 import * as store from "./store";
@@ -85,6 +86,7 @@ export function linkHub(): LinkHub {
     takenFor: (machine) => takenFor(machine),
     onTakenAck: (machine, results) => onTakenAck(machine, results),
     onMachineBack,
+    hubKey: hubIdentity,
   });
   return shared.__agentosLinkHub;
 }
