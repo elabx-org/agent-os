@@ -12,7 +12,7 @@ import type { RunPageData } from "./page";
 import {
   flatSteps,
   stepDuration,
-  stepStateWord,
+  stepWord,
   tokensText,
   type RunStep,
 } from "./steps";
@@ -47,7 +47,7 @@ export function panelTabs(
 export function stepMeta(step: RunStep, now: number): string {
   const took = stepDuration(step, now);
   return [
-    stepStateWord(step.state),
+    stepWord(step),
     took === null ? null : durationText(took),
     step.tokens ? tokensText(step.tokens) : null,
   ]

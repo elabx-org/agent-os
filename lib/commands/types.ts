@@ -60,8 +60,17 @@ export const END_REASONS = [
   "signal",
   "lost",
   "error",
+  // The hub's own word: Labs' Runs was turned off. Its machine is told
+  // switch_off (the word every build knows)
+  "runs_off",
 ] as const;
 export type EndReason = (typeof END_REASONS)[number];
+
+/** The reason a machine is told when a run is stopped from the hub */
+export const stopWord = (
+  reason: string | null | undefined
+): "cancelled" | "switch_off" =>
+  reason === "switch_off" || reason === "runs_off" ? "switch_off" : "cancelled";
 
 export const isEndReason = (value: unknown): value is EndReason =>
   END_REASONS.includes(value as EndReason);
@@ -414,6 +423,8 @@ export function commandResultText(
       if (run.endReason === "switch_off") {
         return `Cancelled when commands were turned off for ${on}`;
       }
+      if (run.endReason === "runs_off")
+        return "Cancelled when Runs was turned off";
       return run.startedAt
         ? `Cancelled after ${ran}`
         : "Cancelled before it started";
@@ -442,7 +453,12 @@ export function endState(
   reason: EndReason,
   exitCode: number | null
 ): "done" | "failed" | "stopped" {
-  if (reason === "cancelled" || reason === "switch_off") return "stopped";
+  if (
+    reason === "cancelled" ||
+    reason === "switch_off" ||
+    reason === "runs_off"
+  )
+    return "stopped";
   return reason === "exit" && exitCode === 0 ? "done" : "failed";
 }
 

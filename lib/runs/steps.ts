@@ -137,6 +137,26 @@ export function stepStateWord(s: StepState): string {
   }
 }
 
+/**
+ * A step's state in words, by what the step is: a going wait is waiting,
+ * not running ("Waiting its turn", "Waiting for you", "Sending")
+ */
+export function stepWord(s: RunStep): string {
+  if (s.state === "going" && s.pick.kind === "stage") {
+    switch (s.pick.stage) {
+      case "queue":
+        return "Waiting its turn";
+      case "question":
+        return "Waiting for you";
+      case "send":
+        return "Sending";
+      case "setup":
+        return "Setting up";
+    }
+  }
+  return stepStateWord(s.state);
+}
+
 /** Every step in column order, top to bottom: the keyboard's and the narrow list's order */
 export function flatSteps(g: Pick<RunGraph, "columns">): RunStep[] {
   return g.columns.flatMap((c) => c.steps);
@@ -401,6 +421,7 @@ export function commandWhere(
     case "stopped": {
       if (c.endReason === "switch_off")
         return `Cancelled: commands were turned off for ${m}`;
+      if (c.endReason === "runs_off") return "Cancelled: Runs was turned off";
       if (!c.startedAt) return "Cancelled before it started";
       return `Cancelled at ${title}`;
     }

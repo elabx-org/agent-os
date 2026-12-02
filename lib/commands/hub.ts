@@ -76,6 +76,7 @@ import {
   cleanTitle,
   defaultTitle,
   signalName,
+  stopWord,
   type CodeFrom,
   type CommandLogMeta,
   type CommandReport,
@@ -478,7 +479,7 @@ function stopQueued(row: JobRow, reason: "cancelled" | "switch_off"): boolean {
 
 async function tellStop(row: JobRow): Promise<void> {
   if (!machinesOn() || !online(row.machine_id)) return;
-  const reason = row.end_reason === "switch_off" ? "switch_off" : "cancelled";
+  const reason = stopWord(row.end_reason);
   const told = await caller(row.machine_id)
     .raw("DELETE", `/${row.id}?reason=${reason}`)
     .catch(() => null);
@@ -773,8 +774,7 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
       );
     }
     // What it may have made there so far
-    const reason =
-      now?.end_reason === "switch_off" ? "switch_off" : "cancelled";
+    const reason = stopWord(now?.end_reason);
     const told = await call
       .raw("DELETE", `/${id}?reason=${reason}`)
       .catch(() => null);
@@ -1157,6 +1157,8 @@ async function stopAllWhenOff(): Promise<void> {
     await stopCommandRun(row.id, undefined, "switch_off", {
       tell: false,
     }).catch((error) => console.error("[commands] runs off:", error));
+    // Its machine's switch wasn't touched: the run says what was turned off
+    updateJob(row.id, "sent", { end_reason: "runs_off" }, ["stopped"]);
   }
 }
 

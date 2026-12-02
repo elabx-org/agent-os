@@ -260,6 +260,18 @@ test("a command cancelled: in the queue, while running, by the switch", () => {
     NOW
   );
   assert.equal(off.where, "Cancelled: commands were turned off for Mac Studio");
+  // Labs' Runs turned off: the machine's switch is never blamed
+  const runsOff = commandGraph(
+    cmd({
+      state: "stopped",
+      endReason: "runs_off",
+      startedAt: 1_000,
+      endedAt: 2_000,
+      endStage: "run",
+    }),
+    NOW
+  );
+  assert.equal(runsOff.where, "Cancelled: Runs was turned off");
 });
 
 test("an older row: one Get ready step when it ended before running, no stage times when it ran", () => {

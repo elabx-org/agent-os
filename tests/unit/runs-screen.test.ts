@@ -159,6 +159,28 @@ test("a step's words: always the state word, then time and tokens where known", 
   assert.equal(stepLabel(step(), 0), "Unit tests, Failed, 48s");
 });
 
+test("a going wait is said as waiting, never as running", () => {
+  const wait = (stage: "queue" | "question" | "send" | "setup") =>
+    step({
+      state: "going",
+      endedAt: null,
+      pick: { kind: "stage", stage },
+    });
+  assert.equal(stepMeta(wait("queue"), 70_000), "Waiting its turn · 1m 9s");
+  assert.equal(
+    stepLabel(wait("queue"), 70_000),
+    "Unit tests, Waiting its turn, 1m 9s"
+  );
+  assert.equal(stepMeta(wait("question"), 70_000), "Waiting for you · 1m 9s");
+  assert.equal(stepMeta(wait("send"), 70_000), "Sending · 1m 9s");
+  assert.equal(stepMeta(wait("setup"), 70_000), "Setting up · 1m 9s");
+  // Done waiting: the plain state word
+  assert.equal(
+    stepMeta({ ...wait("queue"), state: "passed", endedAt: 49_000 }, 0),
+    "Passed · 48s"
+  );
+});
+
 test("an agent's end in a sentence, saying less where a time isn't stored", () => {
   assert.equal(
     agentEndText(step({ state: "passed", tokens: 980 }), 0),

@@ -105,6 +105,8 @@ function headlineOf(i: CommandSummaryInput): string {
   if (i.state === "stopped") {
     if (i.endReason === "switch_off")
       return `It was cancelled when commands were turned off for ${m}.`;
+    if (i.endReason === "runs_off")
+      return "It was cancelled when Runs was turned off in Labs.";
     return i.startedAt
       ? `You cancelled it${after}.`
       : "You cancelled it before it started.";

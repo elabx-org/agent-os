@@ -7,7 +7,7 @@ import { HUB_TARGET } from "@/lib/machine-marker";
 import { durationText, isLive } from "@/lib/runs/format";
 import type { RunPageData } from "@/lib/runs/page";
 import { panelTabs, type PanelTab } from "@/lib/runs/screen";
-import { stepDuration, stepStateWord, type RunStep } from "@/lib/runs/steps";
+import { stepDuration, stepWord, type RunStep } from "@/lib/runs/steps";
 import type { ScriptRunLogResponse } from "@/lib/project-config-types";
 import { cn } from "@/lib/utils";
 import { KeptFiles } from "./KeptFiles";
@@ -140,10 +140,7 @@ export function StepPanel({
               {step.name}
             </h2>
             <span className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] flex-none text-[13px]">
-              {[
-                stepStateWord(step.state),
-                took === null ? null : durationText(took),
-              ]
+              {[stepWord(step), took === null ? null : durationText(took)]
                 .filter(Boolean)
                 .join(" · ")}
             </span>

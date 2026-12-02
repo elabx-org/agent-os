@@ -491,3 +491,13 @@ test("the other kinds of step say only stored facts", () => {
     { label: "It asks", body: "Which one?" }
   );
 });
+
+test("a run stopped because Runs was turned off says so, not the machine's switch", () => {
+  const s = summarizeCommand(
+    failed("partial", { state: "stopped", endReason: "runs_off" })
+  )!;
+  assert.equal(
+    s.headline,
+    "It was cancelled when Runs was turned off in Labs."
+  );
+});

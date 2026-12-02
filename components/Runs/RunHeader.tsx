@@ -184,7 +184,10 @@ export function FactsLine({
           ? live
             ? durationCell(run, now)
             : null
-          : `${durationText(took)}${live ? " so far" : ""}`,
+          : run.state === "queued"
+            ? // Nothing has run yet: the time is time spent waiting
+              `Waiting for ${durationText(took)}`
+            : `${durationText(took)}${live ? " so far" : ""}`,
         fullWhenText(run.startedAt, now),
       ]
         .filter(Boolean)

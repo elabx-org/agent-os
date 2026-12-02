@@ -796,9 +796,11 @@ test("Runs turned off: what waits never starts, and what runs is stopped", async
     for (const r of [a, b, q]) {
       const v = hub.commandView(r.id)!;
       assert.equal(v.state, "stopped");
-      assert.equal(v.endReason, "switch_off");
+      // The machine's own switch wasn't touched: it says Runs was
+      assert.equal(v.endReason, "runs_off");
     }
-    // The machine is told, with no one left to ask for it
+    // The machine is told, with no one left to ask for it, in the word
+    // every build knows
     await until(
       async () => (
         await hub.tick(),
