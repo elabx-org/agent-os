@@ -186,6 +186,143 @@ describe("session watch: extracted from the push watcher", () => {
   });
 });
 
+type Read = SessionStatus | { status: SessionStatus; prompt: string | null };
+
+/** Feeds one session's reads, one poll each; counts what announces needsYou */
+async function announced(reads: Read[], seed?: Read) {
+  const name = "claude-11111111-1111-4111-8111-111111111111";
+  const tracker = new watch.WatchTracker();
+  const said: { t: number; via: string }[] = [];
+  const gone: number[] = [];
+  const all = seed === undefined ? reads : [seed, ...reads];
+  for (let t = 0; t < all.length; t++) {
+    const read = all[t];
+    await watch.pollOnce(
+      tracker,
+      { list: async () => [name], status: async () => read },
+      (e) => {
+        const kind = push.edgeKind(e, e.promptUp === true);
+        if (kind === "needsYou") said.push({ t, via: "edge" });
+        if (kind === "finished") said.push({ t, via: "finished" });
+      },
+      // From 3 s: a time of 0 reads as never running
+      () => (t + 1) * 3000,
+      (p) => {
+        if (p.kind === "up") said.push({ t, via: "up" });
+        else gone.push(t);
+      }
+    );
+  }
+  return { said, gone };
+}
+
+const R: Read = "running";
+const W: Read = "waiting";
+const I: Read = "idle";
+const WK = (key: string): Read => ({ status: "waiting", prompt: key });
+
+describe("session watch: a prompt is announced once", () => {
+  test("running a while, then a prompt: one, at the edge (as today)", async () => {
+    const { said } = await announced([R, R, R, R, WK("a"), WK("a"), WK("a")]);
+    assert.deepEqual(said, [{ t: 5, via: "edge" }]);
+  });
+
+  test("waiting, a short spell of work, then a prompt: one", async () => {
+    const { said } = await announced([W, W, R, WK("a"), WK("a"), WK("a")]);
+    assert.deepEqual(said, [{ t: 4, via: "up" }]);
+  });
+
+  test("waiting, the work fell between polls, then a prompt: one", async () => {
+    const { said } = await announced([W, W, WK("a"), WK("a")]);
+    assert.deepEqual(said, [{ t: 3, via: "up" }]);
+  });
+
+  test("a different prompt right after the first: two", async () => {
+    const { said } = await announced([
+      R,
+      R,
+      WK("a"),
+      WK("a"),
+      WK("b"),
+      WK("b"),
+      WK("b"),
+    ]);
+    assert.deepEqual(said, [
+      { t: 3, via: "edge" },
+      { t: 5, via: "up" },
+    ]);
+  });
+
+  test("the same prompt up for minutes: one", async () => {
+    const reads: Read[] = [R, R, ...Array(100).fill(WK("a"))];
+    const { said } = await announced(reads);
+    assert.equal(said.length, 1);
+  });
+
+  test("a prompt missing for a single read is not asked again", async () => {
+    const { said } = await announced([
+      W,
+      W,
+      WK("a"),
+      WK("a"),
+      W,
+      WK("a"),
+      WK("a"),
+    ]);
+    assert.deepEqual(said, [{ t: 3, via: "up" }]);
+  });
+
+  test("the same prompt asked again after a gap: two", async () => {
+    const { said, gone } = await announced([
+      W,
+      W,
+      WK("a"),
+      WK("a"),
+      W,
+      W,
+      WK("a"),
+      WK("a"),
+    ]);
+    assert.deepEqual(said, [
+      { t: 3, via: "up" },
+      { t: 7, via: "up" },
+    ]);
+    assert.deepEqual(gone, [5]);
+  });
+
+  test("a prompt up across a server restart: no burst", async () => {
+    const { said } = await announced([WK("a"), WK("a"), WK("a")]);
+    assert.deepEqual(said, []);
+  });
+
+  test("idle, then a prompt: one, through the edge", async () => {
+    const { said } = await announced([I, I, WK("a"), WK("a"), WK("a")]);
+    assert.deepEqual(said, [{ t: 3, via: "edge" }]);
+  });
+
+  test("idle, one read, then a prompt: one", async () => {
+    const { said } = await announced([W, W, I, WK("a"), WK("a")]);
+    assert.deepEqual(said, [{ t: 4, via: "up" }]);
+  });
+
+  test("a finished turn without a prompt says finished, no prompt event", async () => {
+    const reads: Read[] = [...Array(9).fill(R), W, W, W];
+    const { said, gone } = await announced(reads);
+    assert.deepEqual(said, [{ t: 10, via: "finished" }]);
+    assert.deepEqual(gone, []);
+  });
+
+  test("an answered prompt is gone once it reads absent twice", async () => {
+    const { gone } = await announced([R, R, WK("a"), WK("a"), R, R, R]);
+    assert.deepEqual(gone, [5]);
+  });
+
+  test("a bare status reads as no prompt", async () => {
+    const { said } = await announced([W, W, W, W]);
+    assert.deepEqual(said, []);
+  });
+});
+
 describe("session watch: performance budget (plan 0.5)", () => {
   test("a poll of 20 sessions takes < 50ms CPU", async () => {
     const names = Array.from(
@@ -194,7 +331,13 @@ describe("session watch: performance budget (plan 0.5)", () => {
         `claude-${String(i).padStart(8, "0")}-0000-4000-8000-000000000000`
     );
     const tracker = new watch.WatchTracker();
-    const statuses: SessionStatus[] = ["running", "running", "waiting", "idle"];
+    const statuses: Read[] = [
+      "running",
+      "running",
+      { status: "waiting", prompt: "0123456789abcdef" },
+      { status: "waiting", prompt: null },
+      "idle",
+    ];
     let tick = 0;
     const reader = {
       list: async () => names,
@@ -207,8 +350,9 @@ describe("session watch: performance budget (plan 0.5)", () => {
       await watch.pollOnce(
         tracker,
         reader,
-        (e) => push.edgeKind(e, false),
-        () => tick * 3000
+        (e) => push.edgeKind(e, e.promptUp === true),
+        () => tick * 3000,
+        () => {}
       );
       const used = process.cpuUsage(start);
       worst = Math.max(worst, (used.user + used.system) / 1000);

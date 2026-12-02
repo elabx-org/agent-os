@@ -16,7 +16,11 @@
 
 import { exec } from "child_process";
 import { promisify } from "util";
-import { parsePermissionPrompt } from "./permission-prompt";
+import {
+  parsePermissionPrompt,
+  promptKey,
+  type PermissionPrompt,
+} from "./permission-prompt";
 import { parseAskScreen } from "./ask-screen";
 import { resumeIfSuspended } from "./suspended";
 
@@ -174,6 +178,25 @@ export function parseSessionList(stdout: string): Map<string, number> {
 
 export type SessionStatus = "running" | "waiting" | "idle" | "dead";
 
+/** A poll's read: the status, and the key of the permission prompt up */
+export interface StatusRead {
+  status: SessionStatus;
+  /** promptKey of the prompt on screen; null unless the status is waiting */
+  prompt: string | null;
+}
+
+/**
+ * The status and prompt of one captured pane, past the busy check: the
+ * prompt is parsed once and reused for the waiting check
+ */
+export function readPane(content: string): {
+  waiting: boolean;
+  prompt: PermissionPrompt | null;
+} {
+  const prompt = parsePermissionPrompt(content.split("\n"), 1000);
+  return { waiting: checkWaitingPatterns(content, prompt), prompt };
+}
+
 interface StateTracker {
   lastChangeTime: number;
   acknowledged: boolean;
@@ -214,13 +237,18 @@ export function checkBusyIndicators(content: string): boolean {
   return false;
 }
 
-export function checkWaitingPatterns(content: string): boolean {
+export function checkWaitingPatterns(
+  content: string,
+  prompt?: PermissionPrompt | null
+): boolean {
   const lines = content.split("\n");
   const recentLines = lines.slice(-5).join("\n");
   if (WAITING_PATTERNS.some((p) => p.test(recentLines))) return true;
   // Claude Code's selection prompts put the question well above the last
   // five lines; the parser finds the whole block (width only affects wrapping)
-  if (parsePermissionPrompt(lines, 1000) !== null) return true;
+  const parsed =
+    prompt === undefined ? parsePermissionPrompt(lines, 1000) : prompt;
+  if (parsed !== null) return true;
   // AskUserQuestion's screen: its footer can sit above blank rows and the
   // session label, past what the prompt parser reads
   return parseAskScreen(lines) !== null;
@@ -228,6 +256,8 @@ export function checkWaitingPatterns(content: string): boolean {
 
 class SessionStatusDetector {
   private trackers = new Map<string, StateTracker>();
+  /** The last prompt's text and key per session, so it is hashed once */
+  private keys = new Map<string, { text: string; key: string }>();
   private cache: SessionCache = { data: new Map(), updatedAt: 0 };
 
   // Cache management
@@ -340,12 +370,46 @@ class SessionStatusDetector {
   }
 
   async getStatus(sessionName: string): Promise<SessionStatus> {
+    return (await this.read(sessionName)).status;
+  }
+
+  private keyOf(sessionName: string, p: PermissionPrompt): string {
+    const text = [
+      p.title,
+      p.description,
+      p.detail,
+      p.question,
+      ...p.options.map((o) => o.label),
+    ].join("\u0000");
+    const memo = this.keys.get(sessionName);
+    if (memo && memo.text === text) return memo.key;
+    const key = promptKey(p);
+    this.keys.set(sessionName, { text, key });
+    return key;
+  }
+
+  /** The status, plus the key of the permission prompt when one is up */
+  async read(sessionName: string): Promise<StatusRead> {
+    const status = await this.readStatus(sessionName);
+    if (status.status !== "waiting" || !status.prompt)
+      return { status: status.status, prompt: null };
+    return {
+      status: "waiting",
+      prompt: this.keyOf(sessionName, status.prompt),
+    };
+  }
+
+  private async readStatus(sessionName: string): Promise<{
+    status: SessionStatus;
+    prompt?: PermissionPrompt | null;
+  }> {
     await this.refreshCache();
 
     // Dead check
     if (!this.sessionExists(sessionName)) {
       this.trackers.delete(sessionName);
-      return "dead";
+      this.keys.delete(sessionName);
+      return { status: "dead" };
     }
 
     const timestamp = this.getTimestamp(sessionName);
@@ -360,28 +424,31 @@ class SessionStatusDetector {
     if (checkBusyIndicators(content)) {
       tracker.lastChangeTime = Date.now();
       tracker.acknowledged = false;
-      return "running";
+      return { status: "running" };
     }
 
     // 2. Waiting patterns (only if not actively running)
-    if (checkWaitingPatterns(content)) return "waiting";
+    const pane = readPane(content);
+    if (pane.waiting) return { status: "waiting", prompt: pane.prompt };
 
     // 3. Spike detection
     const spikeResult = this.processSpikeDetection(tracker, timestamp);
-    if (spikeResult) return spikeResult;
+    if (spikeResult) return { status: spikeResult };
 
     // 4. During spike window, maintain stable status
     if (this.isInSpikeWindow(tracker)) {
-      return this.isInCooldown(tracker)
-        ? "running"
-        : this.getIdleOrWaiting(tracker);
+      return {
+        status: this.isInCooldown(tracker)
+          ? "running"
+          : this.getIdleOrWaiting(tracker),
+      };
     }
 
     // 5. Cooldown check
-    if (this.isInCooldown(tracker)) return "running";
+    if (this.isInCooldown(tracker)) return { status: "running" };
 
     // 6. Cooldown expired
-    return this.getIdleOrWaiting(tracker);
+    return { status: this.getIdleOrWaiting(tracker) };
   }
 
   acknowledge(sessionName: string): void {
@@ -400,6 +467,9 @@ class SessionStatusDetector {
   cleanup(): void {
     for (const [name] of this.trackers) {
       if (!this.sessionExists(name)) this.trackers.delete(name);
+    }
+    for (const name of this.keys.keys()) {
+      if (!this.sessionExists(name)) this.keys.delete(name);
     }
   }
 }

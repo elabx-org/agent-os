@@ -262,3 +262,20 @@ export function promptFingerprint(p: PermissionPrompt): string {
   ].join("\u0000");
   return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
+
+/**
+ * The same prompt read again, whatever the pane's width did to its wrapping:
+ * promptFingerprint over the text with every space taken out. The session
+ * watch announces a prompt once per key (lib/session-watch.ts)
+ */
+export function promptKey(p: PermissionPrompt): string {
+  const bare = (s: string) => s.replace(/\s+/g, "");
+  return promptFingerprint({
+    ...p,
+    title: bare(p.title),
+    description: bare(p.description),
+    detail: bare(p.detail),
+    question: bare(p.question),
+    options: p.options.map((o) => ({ ...o, label: bare(o.label) })),
+  });
+}
