@@ -88,6 +88,7 @@ export function SessionDock({ session }: { session: Session }) {
         <span className="flex-1" />
         <button
           type="button"
+          data-nx="dock-hide"
           aria-label="Hide side panel"
           title="Hide side panel"
           onClick={() => {

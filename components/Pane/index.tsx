@@ -504,14 +504,15 @@ export const Pane = memo(function Pane({
         : undefined;
   const splitProp = useMemo(
     () =>
-      newLook && session && !isMobile && splitOffered(layoutMode)
+      // A paused session stays one view, so it isn't offered there
+      newLook && session && !sessionPaused && !isMobile && splitOffered(layoutMode)
         ? {
             on: splitOn,
             shown: splitShown,
             onToggle: () => setSplitOn(!splitStore.on),
           }
         : undefined,
-    [newLook, session, isMobile, layoutMode, splitOn, splitShown]
+    [newLook, session, sessionPaused, isMobile, layoutMode, splitOn, splitShown]
   );
   // Side by side, picking Chat or Terminal (the header, ⌘1 and ⌘2) moves
   // the keyboard to that side. Only with a fine pointer: on touch focus

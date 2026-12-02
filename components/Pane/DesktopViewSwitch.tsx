@@ -26,7 +26,16 @@ export function DesktopLiveButton() {
       <button
         type="button"
         data-nx="dock-toggle"
-        onClick={() => setDockOpen(true)}
+        onClick={() => {
+          setDockOpen(true);
+          // This button goes once the dock is up: the keyboard moves to
+          // the dock's own Hide, so the next key still lands somewhere
+          requestAnimationFrame(() =>
+            document
+              .querySelector<HTMLElement>('[data-nx="dock-hide"]')
+              ?.focus({ preventScroll: true })
+          );
+        }}
         aria-label="Show side panel"
         title="Show side panel"
         className="hover:bg-accent hover:text-foreground text-muted-foreground mac-hide flex h-9 w-9 shrink-0 items-center justify-center rounded-full"

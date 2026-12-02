@@ -46,8 +46,27 @@ function save() {
   } catch {}
 }
 
-/** The dock was open when side by side folded it away */
-let dockFolded = false;
+/**
+ * The dock was open when side by side folded it away. Kept with the device
+ * like the choice itself, so turning side by side off after a reload still
+ * brings the dock back
+ */
+const FOLDED_KEY = "agentos:split-folded-dock";
+
+function dockFolded(): boolean {
+  try {
+    return localStorage.getItem(FOLDED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setDockFolded(folded: boolean) {
+  try {
+    if (folded) localStorage.setItem(FOLDED_KEY, "1");
+    else localStorage.removeItem(FOLDED_KEY);
+  } catch {}
+}
 
 /**
  * Turning side by side on folds the side panel away, as the approved mock
@@ -64,10 +83,10 @@ export function setSplitOn(on: boolean) {
   splitStore.on = on;
   save();
   if (on && dockStore.open && dockStore.room) {
-    dockFolded = true;
+    setDockFolded(true);
     setDockOpen(false);
-  } else if (!on && dockFolded) {
-    dockFolded = false;
+  } else if (!on && dockFolded()) {
+    setDockFolded(false);
     if (!dockStore.open) setDockOpen(true);
   }
 }

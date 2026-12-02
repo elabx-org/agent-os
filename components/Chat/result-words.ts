@@ -71,6 +71,8 @@ export function failReason(preview: string): string {
   if (first.length > REASON_MAX) first = `${first.slice(0, REASON_MAX - 1)}…`;
   if (/:$/.test(first)) first = `${first.slice(0, -1)}.`;
   else if (!/[.!?…]$/.test(first)) first = `${first}.`;
+  // A program's own prefix ("curl: (56) …", "fatal: …") keeps its spelling
+  if (/^[a-z][\w.+-]*:/.test(first)) return first;
   return first[0].toUpperCase() + first.slice(1);
 }
 

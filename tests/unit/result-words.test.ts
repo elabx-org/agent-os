@@ -62,7 +62,7 @@ test("Bash: running, ran with exit 0, failed with exit code and reason", () => {
   assert.equal(failed.end, "exit 2");
   assert.equal(
     failed.reason,
-    "Ls: cannot access 'x': No such file or directory."
+    "ls: cannot access 'x': No such file or directory."
   );
 
   // The end says the exit code already: no reason that repeats it
@@ -369,6 +369,10 @@ test("failReason: one short sentence", () => {
   assert.equal(failReason(""), "");
   assert.equal(failReason("\n\n  spaced    out  \nmore"), "Spaced out.");
   assert.equal(failReason("Something failed:"), "Something failed.");
+  assert.equal(
+    failReason("curl: (56) Recv failure: Connection was interrupted"),
+    "curl: (56) Recv failure: Connection was interrupted."
+  );
   const long = failReason("x".repeat(300));
   assert.equal(long.length, 140);
   assert.ok(long.endsWith("…"));
