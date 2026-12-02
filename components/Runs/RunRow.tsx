@@ -1,0 +1,123 @@
+"use client";
+
+import { Laptop, MessageSquare, Server } from "lucide-react";
+import { HUB_TARGET } from "@/lib/machine-marker";
+import {
+  SOURCE_WORD,
+  durationText,
+  runDuration,
+  runStateWord,
+  whenText,
+} from "@/lib/runs/format";
+import type { RunView } from "@/lib/runs/types";
+import { cn } from "@/lib/utils";
+import { RunMark } from "./RunMark";
+
+export const machineIcon = (id: string) =>
+  id === HUB_TARGET ? Server : Laptop;
+
+/** How long, or what it waits for: the duration column's words */
+export function durationCell(run: RunView, now: number): string {
+  if (run.state === "waiting") return "Waiting for you";
+  if (run.state === "queued") return "Queued";
+  const ms = runDuration(run, now);
+  return ms === null ? "" : durationText(ms);
+}
+
+const from = (run: RunView) => run.startedBy?.name ?? "Not from a chat";
+
+/**
+ * One run in the list. Wide: the title and what started it, then the
+ * machine, how long and when in columns (the machine folds into the meta
+ * line when the list is narrow). Narrow: a card with one meta line
+ */
+export function RunRow({
+  run,
+  now,
+  wide,
+  flat,
+  onOpen,
+}: {
+  run: RunView;
+  now: number;
+  wide: boolean;
+  /** The compact desktop's flat rows; else cards */
+  flat: boolean;
+  onOpen: (run: RunView) => void;
+}) {
+  const Machine = machineIcon(run.machine.id);
+  const took = durationCell(run, now);
+  const when = whenText(run.startedAt, now);
+  const label = `${run.title}, ${SOURCE_WORD[run.source]}, ${runStateWord(run.state)}, ${when}`;
+  const title = (
+    <span className="flex min-w-0 items-baseline gap-1.5">
+      <span className="min-w-0 truncate font-medium">{run.title}</span>
+      <span className="text-muted-foreground flex-none text-[0.85em] font-normal">
+        {SOURCE_WORD[run.source]}
+      </span>
+    </span>
+  );
+  if (wide)
+    return (
+      <button
+        type="button"
+        onClick={() => onOpen(run)}
+        aria-label={label}
+        className={cn(
+          "flex w-full min-w-0 items-center gap-3 text-left",
+          flat
+            ? "hover:bg-nx-b3 min-h-[44px] rounded-[8px] px-2.5 py-1.5 text-[length:var(--nx-fs)] focus-visible:outline-offset-[-2px]"
+            : "bg-card hover:bg-accent min-h-[56px] rounded-2xl px-3.5 py-2 text-[15px]"
+        )}
+      >
+        <RunMark state={run.state} />
+        <span className="flex min-w-0 flex-[2.2] flex-col gap-0.5">
+          {title}
+          <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[0.85em]">
+            <MessageSquare aria-hidden className="h-3 w-3 flex-none" />
+            <span className="truncate">{from(run)}</span>
+            <span className="flex min-w-0 items-center gap-1.5 @min-[900px]:hidden">
+              <span aria-hidden>·</span>
+              <span className="truncate">{run.machine.name}</span>
+            </span>
+          </span>
+        </span>
+        <span className="text-muted-foreground hidden w-[120px] min-w-0 flex-none items-center gap-1.5 text-[0.85em] @min-[900px]:flex">
+          <Machine aria-hidden className="h-3.5 w-3.5 flex-none" />
+          <span className="truncate">{run.machine.name}</span>
+        </span>
+        <span
+          className={cn(
+            "w-[100px] flex-none truncate text-[0.85em] tabular-nums",
+            run.state === "waiting" ? "text-nx-warn" : "text-muted-foreground"
+          )}
+        >
+          {took}
+        </span>
+        <span className="text-muted-foreground w-[78px] flex-none truncate text-right text-[0.85em]">
+          {when}
+        </span>
+      </button>
+    );
+  const meta = [run.machine.name, took, from(run)].filter(Boolean).join(" · ");
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(run)}
+      aria-label={label}
+      className="bg-card active:bg-accent flex min-h-[56px] w-full min-w-0 items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-[15px]"
+    >
+      <RunMark state={run.state} />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        {title}
+        <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[13px]">
+          <Machine aria-hidden className="h-3.5 w-3.5 flex-none" />
+          <span className="truncate">{meta}</span>
+        </span>
+      </span>
+      <span className="text-muted-foreground flex-none text-[13px]">
+        {when}
+      </span>
+    </button>
+  );
+}

@@ -1,0 +1,137 @@
+"use client";
+
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSnapshot } from "valtio";
+import { fetchOn } from "@/lib/client/machine";
+import { refusalText, reprove } from "@/lib/client/user-fetch";
+import { HUB_TARGET } from "@/lib/machine-marker";
+import { isLive, runQueryString } from "@/lib/runs/format";
+import type { RunAction, RunQuery, RunsResponse } from "@/lib/runs/types";
+import { placesStore } from "@/stores/places";
+import { jobKeys } from "./jobs";
+
+export const runKeys = {
+  all: ["runs"] as const,
+  list: (query: Partial<RunQuery>) => [...runKeys.all, "list", query] as const,
+  counts: () => [...runKeys.all, "counts"] as const,
+};
+
+/** Why the list couldn't be read: the page says each its own way */
+export class RunsError extends Error {
+  constructor(
+    /** 404: Runs is off on the server; 403: it couldn't tell it was you */
+    readonly status: number
+  ) {
+    super(`runs ${status}`);
+  }
+}
+
+/** Always the server's own list, whichever machine the tab is on */
+async function readRuns(query: Partial<RunQuery>): Promise<RunsResponse> {
+  const path = `/api/runs?${runQueryString(query)}`;
+  let res = await fetchOn(HUB_TARGET, path);
+  if (res.status === 403) {
+    // The per-boot proof went stale: a fresh one, then once more
+    await reprove();
+    res = await fetchOn(HUB_TARGET, path);
+  }
+  if (!res.ok) throw new RunsError(res.status);
+  return res.json();
+}
+
+const busy = (data: RunsResponse | undefined) =>
+  !!data &&
+  (data.runs.some((r) => isLive(r.state)) ||
+    data.counts.running > 0 ||
+    data.counts.waiting > 0);
+
+/**
+ * Runs as the query asks: often while something is going, slowly when
+ * nothing is, never in the background, and not at all with Runs off
+ */
+export function useRuns(query: Partial<RunQuery>, on = true) {
+  const { runs } = useSnapshot(placesStore);
+  const enabled = runs && on;
+  return useQuery({
+    queryKey: runKeys.list(query),
+    queryFn: () => readRuns(query),
+    enabled,
+    staleTime: 1500,
+    retry: (count, error) =>
+      !(error instanceof RunsError && error.status < 500) && count < 2,
+    refetchInterval: (q) =>
+      !enabled ? false : busy(q.state.data) ? 3000 : 15000,
+    refetchIntervalInBackground: false,
+    placeholderData: (previous) => previous,
+  });
+}
+
+/**
+ * The counts alone ("1 running" beside Runs in the sidebar). Asks only
+ * while Runs is on and something shows it
+ */
+export function useRunCounts(on = true) {
+  const { runs } = useSnapshot(placesStore);
+  const enabled = runs && on;
+  const { data } = useQuery({
+    queryKey: runKeys.counts(),
+    queryFn: () => readRuns({ limit: 1 }),
+    enabled,
+    staleTime: 2500,
+    retry: false,
+    refetchInterval: (q) =>
+      !enabled ? false : busy(q.state.data) ? 5000 : 30000,
+    refetchIntervalInBackground: false,
+  });
+  return enabled ? (data?.counts ?? null) : null;
+}
+
+/** A run's action on its own endpoint, as the user: null when done, else why not */
+export function useRunAction() {
+  const client = useQueryClient();
+  return async (action: RunAction): Promise<string | null> => {
+    const init: RequestInit = {
+      method: action.method,
+      ...(action.body
+        ? {
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(action.body),
+          }
+        : {}),
+    };
+    const send = () =>
+      action.hub
+        ? fetchOn(HUB_TARGET, action.path, init)
+        : fetch(action.path, init);
+    let res: Response;
+    try {
+      res = await send();
+      if (res.status === 403) {
+        await reprove();
+        res = await send();
+      }
+    } catch {
+      return "AgentOS could not be reached. Try again.";
+    }
+    await Promise.all([
+      client.invalidateQueries({ queryKey: runKeys.all }),
+      client.invalidateQueries({ queryKey: jobKeys.all }),
+    ]);
+    if (res.ok) return null;
+    return refusalText(
+      (await res.json().catch(() => ({}))) as {
+        error?: string;
+        reason?: string;
+      }
+    );
+  };
+}
+
+/** The few words beside Runs in the sidebar: "1 running", else "1 waiting" */
+export function useRunsPlaceCount(): string | null {
+  const counts = useRunCounts();
+  if (!counts) return null;
+  if (counts.running > 0) return `${counts.running} running`;
+  if (counts.waiting > 0) return `${counts.waiting} waiting`;
+  return null;
+}

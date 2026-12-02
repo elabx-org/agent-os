@@ -1,17 +1,23 @@
 "use client";
 
 import type { PageProps } from "@/components/WorkspacePage/pages";
-import { PageEmpty, PageHeader } from "@/components/WorkspacePage/PageHeader";
+import { RunDetail } from "./RunDetail";
+import { RunList } from "./RunList";
 
 /**
- * Labs' Runs: every run on one page. A seam for now: the list, filters and
- * the run's detail come with the runs read model (lib/runs)
+ * Labs' Runs: everything AgentOS ran or runs for you on one page (jobs on
+ * other machines, project scripts, workflows, background agents), and a
+ * run's detail on the same page (page.runId), so Back returns to the list
  */
-export function RunsPage(_props: PageProps<"runs">) {
-  return (
-    <>
-      <PageHeader title="Runs" />
-      <PageEmpty>Nothing to show yet.</PageEmpty>
-    </>
-  );
+export function RunsPage({ page, view, onOpenSession }: PageProps<"runs">) {
+  if (page.runId)
+    return (
+      <RunDetail
+        key={page.runId}
+        runId={page.runId}
+        view={view}
+        onOpenSession={onOpenSession}
+      />
+    );
+  return <RunList />;
 }

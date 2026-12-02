@@ -30,6 +30,7 @@ import {
   useMachines,
   useTabMachineId,
 } from "@/data/machines";
+import { useRunsPlaceCount } from "@/data/runs";
 import { useNeedsYou } from "@/hooks/useNeedsYou";
 import { displayTitle, useListTitles } from "@/hooks/useSessionTitles";
 import { isMacLike } from "@/hooks/useViewShortcuts";
@@ -305,6 +306,8 @@ export function NextSidebar({
   const { homeTab } = useSnapshot(mobileNavStore);
   const { enabled: running, runners } = useSnapshot(runningStore);
   const { runs } = useSnapshot(placesStore);
+  // Asks only while Runs is on (data/runs.ts)
+  const runsCount = useRunsPlaceCount();
   const mac = useMacApp();
   // The server renders the Mac's; others see their own once mounted
   const [findKey, setFindKey] = useState("⌘K");
@@ -409,7 +412,8 @@ export function NextSidebar({
           {needsCount}
         </span>
       ) : null;
-    const count = counts?.[place.id];
+    const count =
+      counts?.[place.id] ?? (place.id === "runs" ? runsCount : null);
     return count ? <span className="nx-count">{count}</span> : null;
   };
 
