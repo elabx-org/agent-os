@@ -393,7 +393,7 @@ function LinkedRow({
     if (allowed) {
       const ok = await confirmAction({
         title: `Let sessions open a terminal on ${machine.name}?`,
-        message: `Agents on this server, and on your other machines you've let use this server, will be able to open a terminal on ${machine.name}, run any command there, and read, change or delete any file AgentOS on ${machine.name} can reach. Turn this on only if you want sessions to work on ${machine.name} as freely as you do.`,
+        message: `Agents on this server will be able to open a terminal on ${machine.name}, run any command there, and read, change or delete any file AgentOS on ${machine.name} can reach. Sessions on your other machines still only get the short list. Sessions here run as you, so these switches keep them to what you allow but can't stop one that sets out to get around them. Turn this on only if you want sessions here to work on ${machine.name} as freely as you do.`,
         confirmLabel: "Allow",
         cancelLabel: "Not now",
       });
@@ -767,9 +767,9 @@ function RawRow({
         </span>
         <span className="text-muted-foreground block text-[13px]">
           {!agents
-            ? `Needs the switch above. When on, sessions can open a terminal on ${name}, run any command there, and read, change or delete its files.`
+            ? `Needs the switch above. When on, sessions on this server can open a terminal on ${name}, run any command there, and read, change or delete its files.`
             : allowed
-              ? `On: sessions can also open a terminal on ${name}, run any command there, and read, change or delete any file AgentOS there can reach.`
+              ? `On: sessions on this server can also open a terminal on ${name}, run any command there, and read, change or delete any file AgentOS there can reach.`
               : `Off: sessions can't open a terminal on ${name} or touch its files, only work with its sessions.`}
         </span>
       </label>
