@@ -1221,6 +1221,39 @@ function commandOut(data) {
     }
   }
   if (run.log?.gone) out.output_gone = "Its output was cleared to save space.";
+  Object.assign(out, keptOut(run));
+  return out;
+}
+
+/** What it kept, as plain facts (names and sizes only; never the files) */
+function keptOut(run) {
+  const kept = run.kept;
+  if (!kept || kept.state === "none" || !Array.isArray(kept.items)) return {};
+  const out = {};
+  const files = kept.items.filter((i) => typeof i.n === "number");
+  const missed = kept.items.filter((i) => typeof i.n !== "number");
+  if (files.length) {
+    out.kept_files = files.map((i) => ({
+      path: i.path,
+      name: i.name,
+      size_bytes: i.size,
+    }));
+  }
+  if (missed.length) {
+    out.not_kept = missed.map((i) => ({ path: i.path, why: i.text ?? i.why }));
+  }
+  const notes = {
+    pending:
+      "Its files are still being kept. The run page shows them when they are ready.",
+    done: files.length
+      ? `The user can download these from the run page until ${new Date(kept.expiresAt).toISOString().slice(0, 10)}. They don't come back to your folder.`
+      : "Nothing was kept.",
+    removed: "The user removed its kept files.",
+    expired: "Its kept files were removed after 14 days.",
+    failed: "Its files couldn't be kept.",
+    unsupported: `${run.machineName} runs an older AgentOS that can't keep files.`,
+  };
+  if (notes[kept.state]) out.kept_note = notes[kept.state];
   return out;
 }
 
@@ -1273,6 +1306,13 @@ server.registerTool(
         .max(180)
         .optional()
         .describe("It is stopped after this long (default 30, max 180)"),
+      keep: z
+        .array(z.string())
+        .max(5)
+        .optional()
+        .describe(
+          "Up to 5 files or folders it makes, as paths inside the code (e.g. build/Feather.app), to keep when it ends so the user can download them from the run page for 14 days. Only what the user needs to have; nothing comes back to your folder. Not .git, no globs, no paths outside the code. A folder is packed as one .tar.gz"
+        ),
       wait_seconds: z
         .number()
         .int()
@@ -1295,12 +1335,19 @@ server.registerTool(
       command,
       title,
       limit_minutes,
+      keep,
       wait_seconds = 600,
       lines = 60,
     }) => {
       const { command: run } = await commandsApi("/api/commands", {
         method: "POST",
-        body: { machine, command, title, limitMinutes: limit_minutes },
+        body: {
+          machine,
+          command,
+          title,
+          limitMinutes: limit_minutes,
+          ...(keep && keep.length ? { keep } : {}),
+        },
       });
       return commandOut(await waitCommand(run.id, wait_seconds, lines));
     }

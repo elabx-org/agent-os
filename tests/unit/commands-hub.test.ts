@@ -40,6 +40,10 @@ interface FakeRun {
   tail?: string | null;
   /** It had ended by itself: a cancel finds it over and leaves it so */
   keep?: boolean;
+  /** What it says it kept (a machine on an older build says nothing) */
+  kept?: unknown;
+  /** The prepare body it got */
+  prepare?: { run?: { keep?: unknown } };
 }
 const runs = new Map<string, FakeRun>();
 const seen: string[] = [];
@@ -69,6 +73,7 @@ function machineServer(): http.Server {
           final: false,
           exitCode: null,
           endReason: null,
+          prepare: JSON.parse(Buffer.concat(chunks).toString() || "{}"),
         });
         return json(200, { have: [] });
       }
@@ -109,6 +114,7 @@ function machineServer(): http.Server {
           final: run.final,
         },
         tail: run.tail ?? null,
+        ...(run.kept !== undefined ? { kept: run.kept } : {}),
       });
     });
   });
@@ -901,4 +907,99 @@ test("each stage's time is kept, and where a run ended", async () => {
   // One cancelled while it ran there ended running
   await hub.stopCommandRun(b.id);
   assert.equal(store.jobRow(b.id, "sent")!.end_stage, "run");
+});
+
+test("files to keep: sent to the machine, its word checked, an older machine, a run that never ran", async () => {
+  const SHA = "b".repeat(64);
+  const run = hub.createCommand({
+    chat: "s1",
+    machine: "Mac Studio",
+    command: "make",
+    keep: ["build/App.app", "out.txt"],
+    via: "chat",
+  });
+  assert.deepEqual(run.keep, ["build/App.app", "out.txt"]);
+  assert.equal(run.kept.state, "pending");
+  await until(
+    () => runs.get(run.id)?.state,
+    (s) => s === "running"
+  );
+  const fake = runs.get(run.id)!;
+  assert.deepEqual(fake.prepare?.run?.keep, ["build/App.app", "out.txt"]);
+  fake.state = "done";
+  fake.exitCode = 0;
+  fake.endReason = "exit";
+  fake.final = true;
+  fake.kept = { state: "pending", items: [], expiresAt: null };
+  const ended = await until(
+    async () => (await hub.tick(), hub.commandView(run.id)!),
+    (r) => r.state === "done"
+  );
+  assert.equal(ended.kept.state, "pending");
+  // Still followed for its kept files; a path it wasn't asked for is dropped
+  fake.kept = {
+    state: "done",
+    expiresAt: Date.now() + 1000_000,
+    items: [
+      { n: 0, path: "build/App.app", kind: "folder", size: 10, sha256: SHA },
+      { n: 1, path: "/etc/passwd", kind: "file", size: 1, sha256: SHA },
+      { path: "out.txt", why: "missing" },
+    ],
+  };
+  const kept = await until(
+    async () => (await hub.tick(), hub.commandView(run.id)!),
+    (r) => r.kept.state === "done"
+  );
+  assert.equal(kept.kept.items.length, 2);
+  assert.equal(JSON.stringify(kept.kept).includes(SHA), false);
+  assert.equal(
+    (kept.kept.items[1] as { text: string }).text,
+    "It wasn't there when the command ended."
+  );
+
+  // A machine that never says what it kept: an older one
+  const old = hub.createCommand({
+    chat: "s2",
+    machine: "Mac Studio",
+    command: "make",
+    keep: ["out.txt"],
+    via: "chat",
+  });
+  await until(
+    () => runs.get(old.id)?.state,
+    (s) => s === "running"
+  );
+  Object.assign(runs.get(old.id)!, {
+    state: "done",
+    exitCode: 0,
+    endReason: "exit",
+    final: true,
+  });
+  const older = await until(
+    async () => (await hub.tick(), hub.commandView(old.id)!),
+    (r) => r.kept.state === "unsupported"
+  );
+  assert.equal(older.state, "done");
+
+  // Cancelled before it started: it never ran, so nothing was kept
+  const never = hub.createCommand({
+    chat: "s2",
+    machine: "Mac Studio",
+    command: "make",
+    keep: ["out.txt"],
+    via: "chat",
+  });
+  await hub.stopCommandRun(never.id);
+  await hub.tick();
+  const n = await until(
+    async () => (await hub.tick(), hub.commandView(never.id)!),
+    (r) => r.kept.state !== "pending"
+  );
+  assert.equal(n.kept.state, "done");
+  assert.equal((n.kept.items[0] as { why: string }).why, "never_ran");
+  // Again copies the list
+  assert.deepEqual(hub.runCommandAgain(run.id).keep, [
+    "build/App.app",
+    "out.txt",
+  ]);
 });

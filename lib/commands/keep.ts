@@ -262,13 +262,18 @@ export interface KeptView {
   /** What was asked to be kept */
   asked: string[];
   state: KeptState;
-  items: (KeptFileView | KeptMiss)[];
+  items: (KeptFileView | KeptMissView)[];
   expiresAt: number | null;
   machineName: string;
 }
 
+/** One not kept, with why in a sentence */
+export interface KeptMissView extends KeptMiss {
+  text: string;
+}
+
 export const isKeptFileView = (
-  item: KeptFileView | KeptMiss
+  item: KeptFileView | KeptMissView
 ): item is KeptFileView => "n" in item;
 
 /** The view from what the hub holds; sha256 stays on the hub */
@@ -298,7 +303,7 @@ export function keptView(
           changed: item.changed === true,
           leftOut: item.leftOut ?? 0,
         }
-      : { path: item.path, why: item.why }
+      : { path: item.path, why: item.why, text: whyText(item.why, machineName) }
   );
   const expired =
     record.state === "done" &&

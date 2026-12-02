@@ -489,3 +489,25 @@ test("forgetting a machine stops its command runs first", async () => {
   assert.deepEqual(order, ["remove stopped"]);
   assert.equal(jobRow(id, "sent")!.end_reason, "switch_off");
 });
+
+test("a keep list is checked when the run is asked for", async () => {
+  setFlags({ runs: true, machines: true });
+  const who = await owner();
+  for (const keep of [
+    ["../x"],
+    ["/etc"],
+    [".git"],
+    ["a", "b", "c", "d", "e", "f"],
+    "x",
+  ]) {
+    const res = await list.POST(
+      req("/api/commands", who, "POST", {
+        machine: "hub",
+        command: "true",
+        code: { session: "s1" },
+        keep,
+      })
+    );
+    assert.equal(res.status, 400, JSON.stringify(keep));
+  }
+});
