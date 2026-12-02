@@ -165,8 +165,9 @@ function Host() {
       <ActionSheet
         open={sheetFor === true && sheet?.kind === "snooze"}
         onOpenChange={onOpenChange}
-        title="Snooze"
-        description={`No alerts from ${title} until then. A permission request still comes through.`}
+        title={`Snooze ${title}`}
+        // One line in the sheet: the part that matters most
+        description="Permission requests still come through."
         groups={[
           snoozeChoices(Date.now(), deviceZone(), attention.times).map((c) => ({
             label: c.label,

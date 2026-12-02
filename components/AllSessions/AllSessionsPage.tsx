@@ -38,6 +38,7 @@ import {
   PinGlyph,
   useRowMarks,
   type RowMark,
+  usePinnedHere,
 } from "@/components/Attention/RowMarks";
 import { attentionKey, useAttention } from "@/data/attention";
 import { PASSED_SHOWN } from "@/lib/attention/rules";
@@ -77,6 +78,7 @@ export function AllSessionsPage({ view, onOpenSession }: PageProps<"all">) {
   }, [view.sessions, view.sessionStatuses, view.projects, others]);
   // The owner's marks (the new look): Unread and Snoozed, and the Pinned group
   const marksFor = useRowMarks();
+  const pinnedHere = usePinnedHere();
   const attention = useAttention();
   const marksOn = attention.available;
   const tileMark = (tile: Tile) =>
@@ -93,7 +95,7 @@ export function AllSessionsPage({ view, onOpenSession }: PageProps<"all">) {
   const isPinned = (tile: Tile) =>
     tile.tag
       ? attention.pinned(attentionKey(tile.session.id, tile.tag.target))
-      : tile.session.pinned_order != null;
+      : pinnedHere(tile.session);
 
   const [filter, setFilter] = useState<TileFilter>("all");
   // A machine that went offline takes its choice with it

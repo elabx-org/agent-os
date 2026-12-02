@@ -1,5 +1,6 @@
 "use client";
 
+import { tabMachine } from "@/lib/client/machine";
 import {
   BellOff,
   Bell,
@@ -49,7 +50,9 @@ export function sessionAttention(
   opts: { target?: string | null; status?: string | null; onScreen?: boolean }
 ): SessionAttention {
   const key = attentionKey(session.id, opts.target);
-  const local = !opts.target;
+  // This server's own session keeps its pin on the session; any other
+  // machine's (or the tab's machine's) is the owner's mark
+  const local = !opts.target && !tabMachine();
   return {
     available: attention.available,
     key,

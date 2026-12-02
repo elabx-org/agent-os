@@ -42,6 +42,7 @@ import {
   MarkedTitle,
   snoozeSubtitle,
   useRowMarks,
+  usePinnedHere,
 } from "@/components/Attention/RowMarks";
 import { attentionKey } from "@/data/attention";
 import { HoldMenu } from "@/components/a/HoldMenu";
@@ -131,6 +132,7 @@ export function SessionsSection({
   const all = useSessionsQuery().data?.sessions ?? sessions;
   // The owner's marks (the new look): null for every row while off
   const marksFor = useRowMarks();
+  const isPinned = usePinnedHere();
   if (!sessions.length) return null;
   const stateOf = (s: Session) => sessionState(s, statuses[s.id]?.status);
   // Pinned first within a state, as in the project list, then the latest
@@ -208,12 +210,8 @@ export function SessionsSection({
   };
   // The new look: the owner's pinned sessions in their own group on top
   const pinnedFirst = marksFor("") !== null;
-  const pinned = pinnedFirst
-    ? sorted.filter((s) => s.pinned_order != null)
-    : [];
-  const rest = pinnedFirst
-    ? sorted.filter((s) => s.pinned_order == null)
-    : sorted;
+  const pinned = pinnedFirst ? sorted.filter((s) => isPinned(s)) : [];
+  const rest = pinnedFirst ? sorted.filter((s) => !isPinned(s)) : sorted;
   return (
     <>
       {pinned.length > 0 && <Section title="Pinned">{pinned.map(row)}</Section>}

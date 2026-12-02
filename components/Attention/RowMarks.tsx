@@ -26,6 +26,25 @@ import type { MachineTag, StatusLike } from "@/lib/machine-now";
 import { cn } from "@/lib/utils";
 import { attentionStore } from "@/stores/attention";
 
+/**
+ * Whether the tab's own session is pinned: this server keeps its pins on
+ * the session (pinned_order); a machine's, seen from the hub, are the
+ * owner's marks there
+ */
+export function usePinnedHere(): (
+  session: Pick<Session, "id" | "pinned_order">
+) => boolean {
+  const attention = useAttention();
+  const tab = useTabMachineId();
+  return useCallback(
+    (session) =>
+      tab
+        ? attention.pinned(attentionKey(session.id))
+        : session.pinned_order != null,
+    [tab, attention]
+  );
+}
+
 /** The device's time zone, for snooze ends */
 export function deviceZone(): string {
   try {

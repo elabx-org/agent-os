@@ -17,6 +17,7 @@ import {
   useMachineSessions,
   useRowMarks,
   type RowMark,
+  usePinnedHere,
 } from "@/components/Attention/RowMarks";
 import {
   attentionKey,
@@ -412,20 +413,18 @@ export function NextSidebar({
   const { unsnooze } = useAttentionActions();
   const marksOn = attention.available;
   const machineSessions = useMachineSessions();
+  const isPinned = usePinnedHere();
   const pinnedHere = useMemo(
     () =>
       marksOn
-        ? active.filter(
-            (s) => s.pinned_order != null && !s.conductor_session_id
-          )
+        ? active.filter((s) => isPinned(s) && !s.conductor_session_id)
         : [],
-    [marksOn, active]
+    [marksOn, active, isPinned]
   );
   // A pinned session is listed once, in Pinned
   const grouped = useMemo(
-    () =>
-      pinnedHere.length ? active.filter((s) => s.pinned_order == null) : active,
-    [pinnedHere, active]
+    () => (pinnedHere.length ? active.filter((s) => !isPinned(s)) : active),
+    [pinnedHere, active, isPinned]
   );
   const waitingIds = useMemo(
     () => new Set(waiting.map((s) => s.id)),
