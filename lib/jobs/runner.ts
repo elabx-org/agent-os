@@ -78,7 +78,7 @@ const LONG_MS = 180_000;
 const SHA = /^[0-9a-f]{40,64}$/;
 const HAVE_MAX = 400;
 const BUNDLE_MAX = 2 * 1024 * 1024 * 1024;
-const MIN_FREE = 5 * 1024 * 1024 * 1024;
+export const MIN_FREE = 5 * 1024 * 1024 * 1024;
 /** Jobs getting ready or running here at once, whatever the hub asks */
 const ACTIVE_MAX = 4;
 const ROW_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -95,6 +95,8 @@ export class JobRefused extends Error {
 const base = () => path.join(reposBase(), JOBS_FOLDER);
 const workDir = () => path.join(base(), "work");
 const cacheDir = () => path.join(base(), "cache");
+/** A project's kept build output (.jobs/cache/<project>) */
+export const cacheFor = (slug: string) => path.join(cacheDir(), slug);
 const reposDir = () => path.join(base(), "repos");
 const incomingDir = () => path.join(base(), "incoming");
 const bundleFile = (id: string) => path.join(incomingDir(), `${id}.bundle`);
@@ -127,7 +129,7 @@ const has = (repo: string, rev: string) =>
   );
 
 /** The main folder of the repository `top` belongs to (a worktree names its own) */
-async function mainOf(top: string): Promise<string> {
+export async function mainOf(top: string): Promise<string> {
   try {
     const common = (
       await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], {

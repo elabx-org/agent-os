@@ -246,6 +246,14 @@ const shared = globalThis as typeof globalThis & {
 export const hubAgents = (): boolean | null =>
   shared.__agentosLinkClient?.agents ?? null;
 
+/**
+ * Whether the hub's chats may run commands here without asking
+ * (lib/commands): only what a proven hub said on this link; false when not
+ * linked
+ */
+export const hubCommands = (): boolean =>
+  shared.__agentosLinkClient?.commands === true;
+
 /** Asks the hub to change it; false when there's no link to ask over */
 export const setHubAgents = (allowed: boolean): boolean =>
   shared.__agentosLinkClient?.setAgents(allowed) ?? false;
@@ -372,6 +380,12 @@ export function startMachineLink(localPort: number): LinkClient | null {
     userCookie: () => `${USER_PROOF_COOKIE}=${userSecret()}`,
     linkProof,
     onTaken,
+    // The hub turned commands off for this machine: what runs is cancelled
+    onCommandsOff: () => {
+      void import("../commands/machine")
+        .then((m) => m.cancelAllCommands("switch_off"))
+        .catch((error) => console.error("[link] stopping commands:", error));
+    },
     // The hub's identity: checked before anything it asks is answered
     hubPin: () => readHubPin(config.hubUrl),
     onHubKey: (publicKey) => {
