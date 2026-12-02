@@ -13,6 +13,7 @@ import { reviewStore } from "@/lib/review-comments";
 import { parseMovedTo } from "@/lib/session-move-types";
 import { ownerOnly } from "@/lib/owner-only";
 import { isServerCall } from "@/lib/server-call";
+import { forgetSession } from "@/lib/attention/store";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -170,6 +171,12 @@ function dropSessionData(session: Session) {
     forgetSessionSummary(session.id);
   } catch (error) {
     console.error(`Failed to drop the summary of ${session.id}:`, error);
+  }
+  try {
+    // The owner's marks, note and pinned messages go with it
+    forgetSession("", session.id);
+  } catch (error) {
+    console.error(`Failed to drop the marks of ${session.id}:`, error);
   }
   if (keepsWork(session)) return;
   pruneSessionTurns(session).catch((error) =>

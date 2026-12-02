@@ -125,18 +125,38 @@ interface Presence {
   sessionId: string | null;
   visible: boolean;
   at: number;
+  /** The new look: the sessions whose Chat or Terminal is on screen (mark keys) */
+  seen?: PresenceSeen[];
+}
+
+export interface PresenceSeen {
+  machine: string;
+  id: string;
 }
 const shared = globalThis as unknown as {
   __agentosPresence?: Map<string, Presence>;
 };
-const presence = () => (shared.__agentosPresence ??= new Map());
+const presence = (): Map<string, Presence> =>
+  (shared.__agentosPresence ??= new Map());
 
+/**
+ * Records what a page shows. Returns the sessions it said were on screen
+ * at its last beat, so a session that just left is stamped seen as it left
+ */
 export function setPresence(
   clientId: string,
   sessionId: string | null,
-  visible: boolean
-) {
-  presence().set(clientId, { sessionId, visible, at: Date.now() });
+  visible: boolean,
+  seen?: PresenceSeen[]
+): PresenceSeen[] {
+  const before = presence().get(clientId)?.seen ?? [];
+  presence().set(clientId, {
+    sessionId,
+    visible,
+    at: Date.now(),
+    ...(seen && { seen }),
+  });
+  return before;
 }
 
 /** Someone is looking at this session right now, in the app or a browser */
@@ -147,4 +167,15 @@ export function isWatching(sessionId: string): boolean {
     else if (p.visible && p.sessionId === sessionId) return true;
   }
   return false;
+}
+
+/**
+ * Drops a session from every page's on-screen list: marked unread while on
+ * screen, it must not be stamped seen again as it leaves (lib/attention)
+ */
+export function forgetSeen(machine: string, id: string): void {
+  for (const p of presence().values()) {
+    if (p.seen)
+      p.seen = p.seen.filter((s) => s.machine !== machine || s.id !== id);
+  }
 }

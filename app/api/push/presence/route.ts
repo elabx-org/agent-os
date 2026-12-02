@@ -1,7 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import { setPresence } from "@/lib/push/config";
+import { setPresence, type PresenceSeen } from "@/lib/push/config";
 import { hasAgentMarkers } from "@/lib/agent-actions";
 import { isUserPageRequest } from "@/lib/user-proof";
+import { getFlag } from "@/lib/flags";
+import { stampSeen } from "@/lib/attention/store";
+import { isMarkId, isMarkMachine, SEEN_MAX } from "@/lib/attention/types";
+
+/** The new look's `seen`: valid entries only, at most SEEN_MAX; bad ones are ignored */
+function seenList(value: unknown): PresenceSeen[] {
+  if (!Array.isArray(value)) return [];
+  const out: PresenceSeen[] = [];
+  for (const entry of value.slice(0, SEEN_MAX)) {
+    const { machine, id } = (entry ?? {}) as Record<string, unknown>;
+    if (isMarkMachine(machine) && isMarkId(id)) out.push({ machine, id });
+  }
+  return out;
+}
 
 // POST /api/push/presence - { sessionId, visible }: what the app is showing,
 // so a session you are looking at doesn't also buzz your phone. Only the
@@ -20,17 +34,41 @@ export async function POST(request: NextRequest) {
     );
   }
   const text = await request.text();
-  let body: { clientId?: unknown; sessionId?: unknown; visible?: unknown } = {};
+  let body: {
+    clientId?: unknown;
+    sessionId?: unknown;
+    visible?: unknown;
+    seen?: unknown;
+  } = {};
   try {
     body = JSON.parse(text);
   } catch {}
   if (typeof body.clientId !== "string" || body.clientId.length > 64) {
     return NextResponse.json({ error: "clientId required" }, { status: 400 });
   }
-  setPresence(
+  // The new look also says which sessions are on screen: they and the ones
+  // that just left are stamped seen now (lib/attention). Flag off: ignored
+  const seen =
+    Array.isArray(body.seen) && getFlag("newLook")
+      ? seenList(body.seen)
+      : undefined;
+  const before = setPresence(
     body.clientId,
     typeof body.sessionId === "string" ? body.sessionId : null,
-    body.visible === true
+    body.visible === true,
+    seen
   );
+  if (seen) {
+    const union = [...seen];
+    for (const old of before) {
+      if (!union.some((s) => s.machine === old.machine && s.id === old.id))
+        union.push(old);
+    }
+    try {
+      stampSeen(union);
+    } catch (error) {
+      console.error("[attention] seen:", error);
+    }
+  }
   return NextResponse.json({ ok: true });
 }
