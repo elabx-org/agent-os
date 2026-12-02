@@ -8,7 +8,7 @@
  * AgentOS's own, with the per-boot proof, for copies).
  */
 
-import type { UpKind } from "./protocol";
+import { LINK_RELAY_HEADER, type UpKind } from "./protocol";
 import type { MachineRow } from "./store";
 
 export type UpCode =
@@ -262,6 +262,7 @@ export function decideUp(
     headers["x-agentos-from-machine"] = machine.id;
     const chain = frameHeader(frame.headers, "x-agentos-chain");
     if (chain && /^[0-9]$/.test(chain)) headers["x-agentos-chain"] = chain;
+    if (targetMachineId) headers[LINK_RELAY_HEADER] = env.proof;
   } else {
     headers["x-agentos-link-machine"] = machine.id;
     headers["x-agentos-link-proof"] = env.proof;

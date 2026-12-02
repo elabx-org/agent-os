@@ -370,7 +370,11 @@ function LinkedRow({
   };
 
   const patch = async (
-    change: { agents: boolean } | { usesHub: boolean } | { backup: boolean }
+    change:
+      | { agents: boolean }
+      | { agentsRaw: boolean }
+      | { usesHub: boolean }
+      | { backup: boolean }
   ) => {
     const res = await fetchAsUser(`/api/machines/${machine.id}`, {
       method: "PATCH",
@@ -384,6 +388,19 @@ function LinkedRow({
     onChange();
   };
   const allowAgents = (allowed: boolean) => patch({ agents: allowed });
+  const allowRaw = async (allowed: boolean) => {
+    // Turning it off needs no asking
+    if (allowed) {
+      const ok = await confirmAction({
+        title: `Let sessions open a terminal on ${machine.name}?`,
+        message: `Agents on this server will be able to open a terminal on ${machine.name}, run any command there, and read, change or delete any file AgentOS on ${machine.name} can reach. Sessions on your other machines still only get the short list. Sessions here run as you, so these switches keep them to what you allow but can't stop one that sets out to get around them. Turn this on only if you want sessions here to work on ${machine.name} as freely as you do.`,
+        confirmLabel: "Allow",
+        cancelLabel: "Not now",
+      });
+      if (!ok) return;
+    }
+    await patch({ agentsRaw: allowed });
+  };
   const walking = useSnapshot(setupWalkStore).machine === machine.id;
   const { data: all } = useMachines();
   const server = serverNameOr(all?.serverName, "this server");
@@ -421,6 +438,13 @@ function LinkedRow({
         name={machine.name}
         allowed={!!machine.agents}
         onChange={allowAgents}
+      />
+      <RawRow
+        id={machine.id}
+        name={machine.name}
+        agents={!!machine.agents}
+        allowed={!!machine.agentsRaw}
+        onChange={allowRaw}
       />
       {online && machine.agents && machine.sameVersion !== false && (
         <JobModeRow target={machine.id} name={machine.name} />
@@ -631,6 +655,10 @@ function LinkedRow({
                           !!machine.agents,
                         ],
                         [
+                          `They may also open a terminal and read files on ${machine.name}`,
+                          !!machine.agentsRaw,
+                        ],
+                        [
                           `Sessions on ${machine.name} may use ${server}`,
                           !!machine.usesHub,
                         ],
@@ -693,7 +721,7 @@ function AgentsRow({
         </span>
         <span className="text-muted-foreground block text-[13px]">
           {allowed
-            ? `Agents here, and on your other machines you've let use this server, can start sessions on ${name} and give them work.`
+            ? `Agents here, and on your other machines you've let use this server, can list, start, read and message Claude sessions on ${name} that ask you before acting.`
             : `Off: only you can reach ${name}, from the app.`}
         </span>
       </label>
@@ -701,6 +729,55 @@ function AgentsRow({
         id={id}
         checked={allowed}
         disabled={saving}
+        onCheckedChange={async (next) => {
+          setSaving(true);
+          await onChange(next);
+          setSaving(false);
+        }}
+      />
+    </div>
+  );
+}
+
+/**
+ * The second, separate switch: whether those sessions may also do what
+ * the user's own browser can there (a terminal, files, everything else).
+ * Off by default; only while the first switch is on
+ */
+function RawRow({
+  id,
+  name,
+  agents,
+  allowed,
+  onChange,
+}: {
+  id: string;
+  name: string;
+  agents: boolean;
+  allowed: boolean;
+  onChange: (allowed: boolean) => Promise<void>;
+}) {
+  const [saving, setSaving] = useState(false);
+  const switchId = `machine-agents-raw-${id}`;
+  return (
+    <div className="row items-start gap-3 py-3 pl-[68px]">
+      <label htmlFor={switchId} className="min-w-0 flex-1">
+        <span className="block text-[15px]">
+          Also let sessions open a terminal and read files there
+        </span>
+        <span className="text-muted-foreground block text-[13px]">
+          {!agents
+            ? `Needs the switch above. When on, sessions on this server can open a terminal on ${name}, run any command there, and read, change or delete its files.`
+            : allowed
+              ? `On: sessions on this server can also open a terminal on ${name}, run any command there, and read, change or delete any file AgentOS there can reach.`
+              : `Off: sessions can't open a terminal on ${name} or touch its files, only work with its sessions.`}
+        </span>
+      </label>
+      <Switch
+        id={switchId}
+        checked={agents && allowed}
+        // Can always be switched off
+        disabled={saving || (!agents && !allowed)}
         onCheckedChange={async (next) => {
           setSaving(true);
           await onChange(next);

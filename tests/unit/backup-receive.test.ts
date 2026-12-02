@@ -60,6 +60,7 @@ function machine(id: string): MachineRow {
     approved_at: 1,
     last_seen: null,
     agents: 0,
+    agents_raw: 0,
     uses_hub: 0,
     backup: 1,
     caps: null,

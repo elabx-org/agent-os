@@ -49,6 +49,7 @@ const row = (over: Partial<MachineRow> = {}): MachineRow => ({
   approved_at: 1,
   last_seen: 1,
   agents: 0,
+  agents_raw: 0,
   uses_hub: 1,
   backup: 1,
   caps: null,
@@ -214,6 +215,17 @@ test("decideUp: another machine only through relay rules, never itself", () => {
   assert.ok(relay.ok);
   assert.equal(relay.path, `/m/${OTHER}/api/sessions?limit=5`);
   assert.equal(relay.targetMachineId, OTHER);
+  // The hub's proof, so it keeps this call's machine and chain
+  // (lib/link/server.ts agentHeaders); a call to the hub itself has none
+  assert.equal(relay.headers["x-agentos-link-relay"], env.proof);
+  const own = decideUp(
+    [RELAY_RULE],
+    row(),
+    agentGet("/api/sessions?limit=5"),
+    env
+  );
+  assert.ok(own.ok);
+  assert.equal(own.headers["x-agentos-link-relay"], undefined);
 });
 
 test("decideUp: only the rule's query keys stay, and ?machine= can't re-route", () => {

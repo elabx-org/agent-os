@@ -28,6 +28,8 @@ export interface MachineView {
   sameVersion: boolean | null;
   /** Sessions on this server may use it through AgentOS's tools */
   agents?: boolean;
+  /** And they may also open a terminal there and reach its files */
+  agentsRaw?: boolean;
   /** Its sessions may use this server (lib/link/up.ts) */
   usesHub?: boolean;
   /** It can ask this server at all (its version); null while offline */

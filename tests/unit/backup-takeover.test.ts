@@ -54,6 +54,7 @@ const machine = (caps = ["up1", "take1"]): MachineRow => ({
   approved_at: 1,
   last_seen: null,
   agents: 0,
+  agents_raw: 0,
   uses_hub: 0,
   backup: 1,
   caps: JSON.stringify(caps),
