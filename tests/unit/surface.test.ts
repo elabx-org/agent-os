@@ -191,3 +191,10 @@ test("homeAfterSwitch: folding to one page shows the page used last (DPD-12a)", 
   assert.equal(afterSwitch({ home: true, lastPage: "session" }).home, false);
   assert.equal(afterSwitch({ home: true, lastPage: "home" }).home, true);
 });
+
+test("surfaceFor: the new look's Now page and Runs", () => {
+  assert.equal(surface({ page: "now" }), "now");
+  assert.equal(surface({ page: "now", paneCount: 2 }), "now");
+  assert.equal(surface({ page: "runs" }), "runs");
+  assert.equal(surface({ homeOpen: true, page: "runs" }), "runs");
+});

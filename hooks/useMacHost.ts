@@ -69,6 +69,8 @@ const PAGE_TITLE: Record<WorkspacePageKind, string> = {
   mocks: "Mocks",
   runners: "Runners",
   all: "All sessions",
+  now: "Now",
+  runs: "Runs",
 };
 
 const VIEW_MODE = {

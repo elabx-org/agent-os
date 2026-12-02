@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   agentsMoreItem,
+  columnChoices,
+  COLUMN_CHOICES,
   columnFor,
   shortColumn,
   hiddenSlots,
@@ -965,4 +967,41 @@ test("More beside: Close all but this one", () => {
       (it) => it.id === "closeAll"
     )
   );
+});
+
+test("columnChoices: Runs is offered only when passed (its Labs flag)", async () => {
+  const { columnChoices, COLUMN_CHOICES } =
+    await import("../../lib/column-spec");
+  for (const kind of ["session", "beside", "now"] as const) {
+    assert.deepEqual(columnChoices(kind), COLUMN_CHOICES[kind]);
+    assert.deepEqual(columnChoices(kind, ["runs"]), [
+      ...COLUMN_CHOICES[kind],
+      "runs",
+    ]);
+  }
+  // Already a choice, or twice: once
+  assert.deepEqual(columnChoices("now", ["new", "runs", "runs"]), [
+    ...COLUMN_CHOICES.now,
+    "runs",
+  ]);
+  // A saved Runs is dropped while the flag is off, kept while it's on
+  const order: ColumnOrder = { now: ["new", "runs", "search"] };
+  assert.deepEqual(savedOrder("now", order), ["new", "search"]);
+  assert.deepEqual(savedOrder("now", order, ["runs"]), [
+    "new",
+    "runs",
+    "search",
+  ]);
+  assert.deepEqual(hiddenSlots("now", order, ["runs"]), ["inbox", "projects"]);
+  assert.deepEqual(hiddenSlots("now", {}, ["runs"]), ["runs"]);
+  // The arranged column draws it with its flag on, never with it off
+  const ctx = { ...CTX, viewMode: null, order };
+  assert.equal(fmt(columnFor("now", "duo-closed", ctx)), "new* search | more");
+  assert.equal(
+    fmt(columnFor("now", "duo-closed", { ...ctx, extraSlots: ["runs"] })),
+    "new* runs search | more"
+  );
+  // The Runs page's column: back | More, as the other pages
+  assert.equal(fmt(columnFor("runs", "duo-closed", CTX)), "back | more");
+  assert.equal(fmt(columnFor("runs", "phone", CTX)).includes("now"), true);
 });

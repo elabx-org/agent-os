@@ -23,6 +23,7 @@ import {
   type WorkspacePage,
 } from "@/stores/workspacePage";
 import { runningStore } from "@/stores/running";
+import { placesStore } from "@/stores/places";
 import { setMacPreview } from "@/stores/macHost";
 import { previewPlace } from "@/lib/session-preview";
 import { closeNew, newSurfaceStore } from "@/stores/newSurface";
@@ -91,6 +92,7 @@ export const NAV_ACTIONS = [
   "settle",
   "copyId",
   "model",
+  "runs",
 ] as const;
 
 /**
@@ -344,6 +346,10 @@ function pageName(page: WorkspacePage): string {
       return "New session";
     case "agent":
       return "agent";
+    case "now":
+      return "Now";
+    case "runs":
+      return "Runs";
   }
 }
 
@@ -373,6 +379,8 @@ function surfaceName(surface: Surface): string {
       return "Runners";
     case "all":
       return "All sessions";
+    case "runs":
+      return "Runs";
     case "now":
     case "search":
       return "Now";
@@ -669,6 +677,11 @@ export const NAV_ROUTES: Record<NavAction, (leftPage: boolean) => void> = {
     if ((mode === "duo-open" || mode === "book") && !surfaceStore.home)
       navStore.openNow();
     openPage({ kind: "all" });
+  },
+  // Labs' Runs: every run on one page; nothing while the flag is off
+  runs: () => {
+    if (!placesStore.runs) return;
+    openPage({ kind: "runs" });
   },
   // The page the focused session's web server serves: in place of its
   // views on the desktop, the Running page's own preview elsewhere

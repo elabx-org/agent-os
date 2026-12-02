@@ -12,7 +12,11 @@ export type WorkspacePage =
   | { kind: "running"; sessionId?: string; port?: number }
   | { kind: "mocks"; sessionId?: string }
   | { kind: "runners"; sessionId?: string }
-  | { kind: "all" };
+  | { kind: "all" }
+  // Labs' New look: Now as a page beside the desktop's sidebar
+  | { kind: "now" }
+  // Labs' Runs: the list, or one run's detail
+  | { kind: "runs"; runId?: string };
 
 export type WorkspacePageKind = WorkspacePage["kind"];
 

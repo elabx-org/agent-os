@@ -8,6 +8,9 @@ import type { NavAction } from "@/lib/nav-actions";
 import type { LayoutMode } from "@/hooks/useLayoutMode";
 import type { PaneViewMode } from "@/stores/mobileNav";
 import type { Surface } from "@/stores/surface";
+import { MOCKS_FROM, morePlaces, placeById, placeItem } from "@/lib/places";
+
+export { MOCKS_FROM };
 
 export interface ColumnItem {
   id: NavAction;
@@ -82,6 +85,8 @@ export interface ColumnContext {
   backLabel?: string;
   /** Settings opened from Needs you: it closes back to it */
   settingsFrom?: "needs";
+  /** Slots the places add while their Labs flags are on (placeSlots) */
+  extraSlots?: ColumnSlot[];
 }
 
 /**
@@ -102,7 +107,9 @@ export type ColumnSlot =
   | "search"
   | "beside"
   | "swap"
-  | "projects";
+  | "projects"
+  // Labs' Runs: a choice while it is on, never a default
+  | "runs";
 
 export type ColumnOrder = Partial<Record<ColumnKind, ColumnSlot[]>>;
 
@@ -126,14 +133,30 @@ export const COLUMN_CHOICES: Record<ColumnKind, ColumnSlot[]> = {
   now: [...COLUMN_DEFAULTS.now],
 };
 
+/**
+ * Everything a column can hold now: COLUMN_CHOICES, then the slots the
+ * places add while their flags are on (placeSlots)
+ */
+export function columnChoices(
+  kind: ColumnKind,
+  extra: readonly ColumnSlot[] = []
+): ColumnSlot[] {
+  const base = COLUMN_CHOICES[kind];
+  return [
+    ...base,
+    ...extra.filter((s, i) => !base.includes(s) && extra.indexOf(s) === i),
+  ];
+}
+
 /** The saved order for a column, cleaned of anything it can't hold; null: the default */
 export function savedOrder(
   kind: ColumnKind,
-  order: ColumnOrder | undefined
+  order: ColumnOrder | undefined,
+  extra: readonly ColumnSlot[] = []
 ): ColumnSlot[] | null {
   const saved = order?.[kind];
   if (!Array.isArray(saved)) return null;
-  const choices = COLUMN_CHOICES[kind];
+  const choices = columnChoices(kind, extra);
   return saved.filter(
     (slot, i) => choices.includes(slot) && saved.indexOf(slot) === i
   );
@@ -142,10 +165,11 @@ export function savedOrder(
 /** What the column leaves out (the default's too: New and Find), for More to offer */
 export function hiddenSlots(
   kind: ColumnKind,
-  order: ColumnOrder | undefined
+  order: ColumnOrder | undefined,
+  extra: readonly ColumnSlot[] = []
 ): ColumnSlot[] {
-  const shown = savedOrder(kind, order) ?? COLUMN_DEFAULTS[kind];
-  return COLUMN_CHOICES[kind].filter((slot) => !shown.includes(slot));
+  const shown = savedOrder(kind, order, extra) ?? COLUMN_DEFAULTS[kind];
+  return columnChoices(kind, extra).filter((slot) => !shown.includes(slot));
 }
 
 type Base = Pick<ColumnItem, "id" | "symbol" | "icon" | "label">;
@@ -190,30 +214,9 @@ const BASE = {
     label: "Close settings",
   },
   server: { id: "server", symbol: "globe", icon: "Globe", label: "Server" },
-  running: {
-    id: "running",
-    symbol: "play.rectangle",
-    icon: "MonitorPlay",
-    label: "Running",
-  },
-  mocks: {
-    id: "mocks",
-    symbol: "rectangle.on.rectangle",
-    icon: "GalleryVerticalEnd",
-    label: "Mocks",
-  },
-  runners: {
-    id: "runners",
-    symbol: "cpu",
-    icon: "Laptop",
-    label: "Runners",
-  },
-  all: {
-    id: "all",
-    symbol: "square.grid.2x2",
-    icon: "LayoutGrid",
-    label: "All sessions",
-  },
+  // The places (Running, Mocks, Runners, All sessions) come from
+  // lib/places.ts; Runs is a column slot too
+  runs: placeItem(placeById("runs")),
   preview: {
     id: "preview",
     symbol: "macwindow",
@@ -636,6 +639,8 @@ function slotItem(
       return item(BASE.swap);
     case "projects":
       return item(BASE.projects);
+    case "runs":
+      return item(BASE.runs);
   }
 }
 
@@ -669,7 +674,8 @@ export function moreItems(
   order: ColumnOrder | undefined,
   viewMode: ColumnContext["viewMode"] = null,
   keyboardUp = false,
-  wide = true
+  wide = true,
+  extra: readonly ColumnSlot[] = []
 ): ColumnItem[] {
   const ctx: ColumnContext = {
     viewMode,
@@ -682,8 +688,10 @@ export function moreItems(
   };
   const current = viewMode ? VIEW_SLOT[viewMode] : undefined;
   const hidden = keyboardUp
-    ? COLUMN_CHOICES[kind].filter((slot) => !KEYBOARD_SLOTS.includes(slot))
-    : hiddenSlots(kind, order);
+    ? columnChoices(kind, extra).filter(
+        (slot) => !KEYBOARD_SLOTS.includes(slot)
+      )
+    : hiddenSlots(kind, order, extra);
   return (wide ? hidden : onePage(hidden))
     .filter((slot) => slot !== current)
     .map((slot) => {
@@ -697,15 +705,6 @@ export function moreItems(
     });
 }
 
-/** Where More offers the Mocks page (from a session, its own mocks) */
-const MOCKS_FROM: Surface[] = [
-  "session",
-  "beside",
-  "now",
-  "projects",
-  "project",
-];
-
 /** What More adds to what the column leaves out, where it shows */
 export interface MoreSources {
   surface: Surface;
@@ -716,6 +715,8 @@ export interface MoreSources {
   running: boolean;
   /** A machine is linked: the Runners page has something to show */
   runners?: boolean;
+  /** Labs' Runs is on */
+  runs?: boolean;
   /** The focused session started a web server: its page can be previewed */
   preview?: boolean;
   /** Two pages (the open Duo, desktop): a session shows beside Now */
@@ -755,12 +756,9 @@ export function moreExtras(src: MoreSources): Base[] {
   if (src.surface === "beside") out.push(BASE.closeAll);
   // The page the session's own web server serves
   if (inSession && src.preview) out.push(BASE.preview);
-  if (src.running && src.surface !== "running") out.push(BASE.running);
-  // Every session as a tile, then the pages beside it
-  if (MOCKS_FROM.includes(src.surface)) out.push(BASE.all);
-  if (MOCKS_FROM.includes(src.surface)) out.push(BASE.mocks);
-  // Beside Mocks: the machines chats hand work to, and their jobs
-  if (src.runners && MOCKS_FROM.includes(src.surface)) out.push(BASE.runners);
+  // Runs, Running, every session as tiles, Mocks and the machines chats
+  // hand work to (lib/places.ts)
+  out.push(...morePlaces(src));
   return out.filter((it) => !src.shown.includes(it.id));
 }
 
@@ -797,7 +795,7 @@ function sessionColumn(
       changes(ctx),
       item(BASE.more),
     ];
-  const saved = savedOrder("session", ctx.order);
+  const saved = savedOrder("session", ctx.order, ctx.extraSlots);
   const own = saved && closed ? onePage(saved) : saved;
   // N-Queue: while it works, Stop stands before More (never in its place)
   const end = [
@@ -835,7 +833,7 @@ function sessionColumn(
 
 /** Fold-Chat / Fold-Terminal: the view showing, Changes, Files, Agents, Live | Needs you, More */
 function sessionBar(ctx: ColumnContext): ColumnItem[] {
-  const saved = savedOrder("session", ctx.order);
+  const saved = savedOrder("session", ctx.order, ctx.extraSlots);
   const own = saved && onePage(saved);
   if (own) {
     // The bar has no back: the view showing stands where "view" was put
@@ -892,7 +890,7 @@ function tabs(surface: Surface, ctx: ColumnContext): ColumnItem[] {
  * session behind Now, back to it leads
  */
 function nowColumn(ctx: ColumnContext): ColumnItem[] {
-  const own = savedOrder("now", ctx.order);
+  const own = savedOrder("now", ctx.order, ctx.extraSlots);
   const slots = own
     ? arranged("now", own, ctx, false)
     : [
@@ -1026,10 +1024,15 @@ export function columnFor(
         mode === "duo-closed"
       );
     case "beside":
-      if (wide && savedOrder("beside", ctx.order))
+      if (wide && savedOrder("beside", ctx.order, ctx.extraSlots))
         return [
           besideClose(ctx),
-          ...arranged("beside", savedOrder("beside", ctx.order)!, ctx, true),
+          ...arranged(
+            "beside",
+            savedOrder("beside", ctx.order, ctx.extraSlots)!,
+            ctx,
+            true
+          ),
           item(BASE.more, sep),
         ];
       return wide
@@ -1104,6 +1107,7 @@ export function columnFor(
     case "mocks":
     case "runners":
     case "all":
+    case "runs":
       // Its own page, not the session's: back (to the session it was
       // opened from) | More (the list has Show all itself)
       return [back(ctx), item(BASE.more, sep)];

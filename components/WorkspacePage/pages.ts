@@ -63,4 +63,11 @@ export const PAGES: { [K in WorkspacePageKind]: ComponentType<PageProps<K>> } =
         ),
       { ssr: false }
     ),
+    now: dynamic(() => import("./NowPage").then((m) => m.NowPage), {
+      ssr: false,
+    }),
+    runs: dynamic(
+      () => import("@/components/Runs/RunsPage").then((m) => m.RunsPage),
+      { ssr: false }
+    ),
   };
