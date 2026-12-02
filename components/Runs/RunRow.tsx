@@ -1,6 +1,6 @@
 "use client";
 
-import { Laptop, MessageSquare, Server } from "lucide-react";
+import { Laptop, MessageSquare, Server, User } from "lucide-react";
 import { HUB_TARGET } from "@/lib/machine-marker";
 import {
   SOURCE_SHORT,
@@ -25,7 +25,10 @@ export function durationCell(run: RunView, now: number): string {
   return ms === null ? "" : durationText(ms);
 }
 
-const from = (run: RunView) => run.startedBy?.name ?? "Not from a chat";
+const from = (run: RunView) =>
+  run.startedBy?.name ??
+  // A command the person started from Runs
+  (run.source === "command" ? "You" : "Not from a chat");
 
 /**
  * One run in the list. Wide: the title and what started it, then the
@@ -81,7 +84,12 @@ export function RunRow({
         <span className="flex min-w-0 flex-[2.2] flex-col gap-0.5">
           {title}
           <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[length:max(0.85em,11px)]">
-            <MessageSquare aria-hidden className="h-3 w-3 flex-none" />
+            {run.source === "command" && !run.startedBy ? (
+              // The person started it themselves, not a chat
+              <User aria-hidden className="h-3 w-3 flex-none" />
+            ) : (
+              <MessageSquare aria-hidden className="h-3 w-3 flex-none" />
+            )}
             <span className="truncate">{from(run)}</span>
             {project && (
               <span className="flex min-w-0 items-center gap-1.5">

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, CirclePlay } from "lucide-react";
+import { ChevronLeft, CirclePlay, SquareTerminal } from "lucide-react";
 import { ShimmeringLoader } from "@/components/ui/skeleton";
 import { RunsError, useRuns } from "@/data/runs";
 import { useViewport } from "@/hooks/useViewport";
@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { setMacPageDetail } from "@/stores/macHost";
 import { openSettings } from "@/stores/settingsPage";
 import { openPage } from "@/stores/workspacePage";
+import { CommandSheet } from "./CommandSheet";
 import { NO_FILTER, RunMenus, RunSegments, type RunFilter } from "./RunFilters";
 import { RunRow } from "./RunRow";
 import { pagePad, useRunsLayout } from "./layout";
@@ -132,7 +133,12 @@ function Skeleton({ flat }: { flat: boolean }) {
 }
 
 /** Every run, newest first, by project; a run opens its detail here */
-export function RunList() {
+export function RunList({
+  defaultSession = null,
+}: {
+  /** The chat in view (on this server): the default code for a command */
+  defaultSession?: string | null;
+}) {
   const layout = useRunsLayout();
   const { bar, wide, mode } = layout;
   const { isTouch } = useViewport();
@@ -186,6 +192,39 @@ export function RunList() {
         .map(([s]) => SOURCE_PLURAL[s].toLowerCase())
     : [];
   const open = (run: RunView) => openPage({ kind: "runs", runId: run.id });
+  // Run a command: only where the switch is on somewhere (lib/commands)
+  const [sheet, setSheet] = useState(false);
+  const canCommand = (data?.commands?.targetsOn ?? 0) > 0;
+  // "Commands" is a kind to filter by once one can run, or one is listed
+  const hiddenKinds: RunSource[] =
+    canCommand || runs.some((r) => r.source === "command") ? [] : ["command"];
+  const commandButton = canCommand && (
+    <button
+      type="button"
+      onClick={() => setSheet(true)}
+      aria-label="Run a command"
+      title="Run a command"
+      className={cn(
+        "pill pill-secondary flex flex-none items-center gap-1.5 whitespace-nowrap",
+        bar
+          ? // Where the bar is short, its words give way to the filters
+            "h-[var(--nx-btn-sm)] px-2 text-[length:var(--nx-fs-sm)] min-[1200px]:px-3"
+          : "h-[44px] px-4 text-[15px]"
+      )}
+    >
+      <SquareTerminal aria-hidden className="h-4 w-4 flex-none" />
+      <span className={cn(bar && "hidden min-[1200px]:inline")}>
+        Run a command
+      </span>
+    </button>
+  );
+  const commandSheet = canCommand && (
+    <CommandSheet
+      open={sheet}
+      onClose={() => setSheet(false)}
+      defaultSession={defaultSession}
+    />
+  );
 
   const segments = (
     <RunSegments
@@ -203,6 +242,7 @@ export function RunList() {
       onChange={setFilter}
       compact={bar}
       touch={isTouch || !wide}
+      hidden={hiddenKinds}
     />
   );
 
@@ -306,11 +346,13 @@ export function RunList() {
           <div className="ml-1.5 min-w-0 overflow-x-auto">{segments}</div>
           <span className="min-w-0 flex-1" />
           {menus}
+          {commandButton}
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-2 pt-1 pb-6">
           {notes}
           {body}
         </div>
+        {commandSheet}
       </div>
     );
 
@@ -340,8 +382,14 @@ export function RunList() {
               {summary}
             </p>
           </div>
+          {wide && commandButton}
           {!wide && <div className="flex flex-none pb-0.5">{menus}</div>}
         </div>
+        {!wide && commandButton && (
+          <div className="flex min-w-0 [&>button]:w-full min-[440px]:[&>button]:w-auto">
+            {commandButton}
+          </div>
+        )}
         <div className="flex min-w-0 items-center gap-2">
           <div className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
             <div className="w-max">{segments}</div>
@@ -351,6 +399,7 @@ export function RunList() {
       </header>
       {notes}
       {body}
+      {commandSheet}
     </div>
   );
 }

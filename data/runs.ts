@@ -35,6 +35,11 @@ export class RunsError extends Error {
 let freshUntil = 0;
 const FRESH_MS = 3000;
 
+/** Right after an action elsewhere (a command started or cancelled): read anew */
+export function markRunsFresh(): void {
+  freshUntil = Date.now() + FRESH_MS;
+}
+
 /** How many whole (unnarrowed) lists are on screen: their counts are the sidebar's */
 const wholeLists = proxy({ open: 0 });
 
