@@ -72,6 +72,7 @@ import type {
   HelperEvent,
   HelperExit,
   Hello,
+  StillResult,
   StreamConfig,
   VideoConfig,
   VideoFrame,
@@ -286,6 +287,16 @@ export class SimSession {
     this.capStep = maxStep;
     if (this.ctl && this.ctl.setCap(maxStep, this.deps.now()))
       this.reconfigure();
+  }
+
+  /** A full-size still from the live helper; null when it isn't running */
+  async still(format: "png" | "jpeg"): Promise<StillResult | null> {
+    if (!this.helper || this.mode !== "live") return null;
+    try {
+      return await this.helper.still({ format });
+    } catch {
+      return null;
+    }
   }
 
   helperPid(): number | null {

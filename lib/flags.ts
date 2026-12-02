@@ -175,6 +175,7 @@ export function setFlags(patch: Partial<Flags>): Flags {
       .run(FLAGS_PREFERENCE_KEY, JSON.stringify(next));
   })();
   shared.__agentosFlags = undefined;
+  savedListeners(patch);
   return getFlags();
 }
 
@@ -197,4 +198,26 @@ export function setFlagSessions(patch: FlagSessions): FlagSessions {
   })();
   shared.__agentosFlags = undefined;
   return getFlagSessions();
+}
+
+// Who hears that flags were saved (lib/sim/hub-word.ts tells linked Macs).
+// A callback list on globalThis, like the cache: a save from a Next route
+// reaches what server.ts registered. Nothing runs until a flag is saved
+const listeners = globalThis as typeof globalThis & {
+  __agentosFlagListeners?: Set<(patch: Partial<Flags>) => void>;
+};
+
+/** Calls fn after each save, with what was saved */
+export function onFlagsSaved(fn: (patch: Partial<Flags>) => void): void {
+  (listeners.__agentosFlagListeners ??= new Set()).add(fn);
+}
+
+function savedListeners(patch: Partial<Flags>): void {
+  for (const fn of listeners.__agentosFlagListeners ?? []) {
+    try {
+      fn(patch);
+    } catch (error) {
+      console.error("[flags] a listener failed:", error);
+    }
+  }
 }

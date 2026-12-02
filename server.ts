@@ -16,6 +16,7 @@ import { applyOriginGate, originGateRefusesUpgrade } from "./lib/origin-gate";
 import { linkDialIn, linkRequest, linkUpgrade } from "./lib/link/server";
 import { isMachineMode, startMachineLink } from "./lib/link/machine";
 import { simUpgrade } from "./lib/sim/socket";
+import { watchSimFlag } from "./lib/sim/hub-word";
 import {
   isPlainShell,
   isTmuxClient,
@@ -553,6 +554,8 @@ app.prepare().then(() => {
   server.listen(port, bind, () => {
     console.log(`> AgentOS ready on http://${bind ?? hostname}:${port}`);
     startMachineLink(port);
+    // A hub tells its linked Macs when Labs' iOS Simulator changes (a callback, no ticker)
+    if (!isMachineMode()) watchSimFlag();
     scheduleStoreSync();
     startPushWatcher();
     startTickers();

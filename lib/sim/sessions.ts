@@ -94,6 +94,11 @@ export function buildHelper(force = false): Promise<HelperBuild> {
   return p;
 }
 
+/** A helper build is under way */
+export function isBuilding(): boolean {
+  return registry().building !== null;
+}
+
 /** A screenshot as JPEG or PNG bytes, through simctl, in a 0700 folder; null when it failed */
 export async function simctlStill(
   udid: string,
