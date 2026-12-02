@@ -181,13 +181,40 @@ describe("export", () => {
     );
   });
 
+  test("a code block left open in a message is closed at its end", () => {
+    const out = md([
+      user(0, "here is the log:\n```\nERROR boom"),
+      says(1, "Fixed it."),
+      user(2, "thanks"),
+    ]);
+    assert.equal((out.match(/^```/gm) ?? []).length % 2, 0, out);
+    assert.match(out, /^## Claude · /m);
+    assert.match(out, /^## You · 09:16$/m);
+    const closed = md([says(1, "~~~~\ncode ``` inside")]);
+    assert.match(closed, /code ``` inside\n~~~~\n/);
+  });
+
+  test("header fields are one line with no HTML", () => {
+    const out = md([], {
+      title: "t\n# injected <script>",
+      project: "p <b>",
+      machine: "m\nx",
+    });
+    assert.match(out, /^# t # injected &lt;script&gt;$/m);
+    assert.match(out, /^- Project: p &lt;b&gt;$/m);
+    assert.match(out, /^- Machine: m x$/m);
+    assert.ok(!out.includes("<script>"));
+  });
+
   test("the file name", () => {
     const d = new Date(2026, 11, 2);
     assert.equal(
       exportFileName("Fix the Café build!", d),
       "fix-the-cafe-build-chat-2026-12-02.md"
     );
-    assert.equal(exportFileName("???", d), "agentos-chat-chat-2026-12-02.md");
+    assert.equal(exportFileName("???", d), "agentos-chat-2026-12-02.md");
+    assert.equal(exportFileName("Long chat", d), "long-chat-2026-12-02.md");
+    assert.equal(exportFileName("Chatter", d), "chatter-chat-2026-12-02.md");
     assert.ok(exportFileName("x".repeat(100), d).length <= 60 + 19);
   });
 

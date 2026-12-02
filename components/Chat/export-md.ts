@@ -99,6 +99,34 @@ function fence(text: string): string {
   return "`".repeat(longest + 1);
 }
 
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+
+/**
+ * A message's own code blocks closed by its end, so one left open (a pasted
+ * half log) can't swallow every heading after it
+ */
+export function closeFences(text: string): string {
+  let open: string | null = null;
+  for (const line of text.split("\n")) {
+    const m = FENCE.exec(line);
+    if (!m) continue;
+    const run = m[1];
+    if (!open) open = run;
+    else if (run[0] === open[0] && run.length >= open.length) open = null;
+  }
+  return open ? `${text}\n${open}` : text;
+}
+
+/** A header field on one line, with no HTML in it */
+function field(text: string): string {
+  return text
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
 /** The owner's message as the chat shows it, pictures named */
 function userMarkdown(text: string): string {
   const { text: typed } = splitAttachmentBlock(splitUndoNotice(text).text);
@@ -107,7 +135,9 @@ function userMarkdown(text: string): string {
     ...split.images.map((p) => `[Picture: ${imageName(p)}]`),
     ...Array.from({ length: split.pasted }, () => "[Picture]"),
   ];
-  return [split.text, ...pictures].filter(Boolean).join("\n\n");
+  return [split.text && closeFences(split.text), ...pictures]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 function toolsMarkdown(
@@ -178,7 +208,7 @@ function turnBlocks(input: ExportInput): Turn[] {
       }
       parts.push(
         row.kind === "assistant"
-          ? row.text.trim()
+          ? closeFences(row.text.trim())
           : toolsMarkdown(row, results, !!input.includeRaw)
       );
     }
@@ -198,17 +228,17 @@ export function exportMarkdown(input: ExportInput): string {
   const { rows, tz, now } = input;
   const first = rows.map(rowMs).find(Number.isFinite);
   const last = [...rows].reverse().map(rowMs).find(Number.isFinite);
-  const title = input.title.replace(/\s+/g, " ").trim() || "Chat";
+  const title = field(input.title) || "Chat";
   const facts = [
-    input.project && `- Project: ${input.project}`,
-    input.machine && `- Machine: ${input.machine}`,
+    input.project && `- Project: ${field(input.project)}`,
+    input.machine && `- Machine: ${field(input.machine)}`,
     first !== undefined && `- Started: ${stamp(first, tz)}`,
     last !== undefined && `- Last message: ${stamp(last, tz)}`,
     `- Exported from AgentOS: ${stamp(now, tz)}`,
   ].filter(Boolean);
   let header = `# ${title}\n\n${facts.join("\n")}\n`;
   const note = input.note?.trim();
-  if (note) header += `\n## My note\n\n${note}\n`;
+  if (note) header += `\n## My note\n\n${closeFences(note)}\n`;
   header += "\n---\n";
 
   const turns = turnBlocks(input);
@@ -229,7 +259,7 @@ export function exportMarkdown(input: ExportInput): string {
   return `${header}${cut}\n${kept.join("\n\n")}\n`;
 }
 
-/** "<slug>-chat-YYYY-MM-DD.md" */
+/** "<slug>-chat-YYYY-MM-DD.md"; "long-chat-2026-12-02.md", not "chat-chat" */
 export function exportFileName(title: string, date: Date): string {
   const slug =
     title
@@ -243,7 +273,8 @@ export function exportFileName(title: string, date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
   const d = String(date.getDate()).padStart(2, "0");
-  return `${slug}-chat-${y}-${m}-${d}.md`;
+  const name = /(^|-)chat$/.test(slug) ? slug : `${slug}-chat`;
+  return `${name}-${y}-${m}-${d}.md`;
 }
 
 /**

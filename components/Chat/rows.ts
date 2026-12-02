@@ -43,6 +43,14 @@ interface LineBase {
   ts: string;
 }
 
+/** Messages from the owner and Claude: not tool steps or their results */
+export function messageCount(rows: readonly Pick<Row, "kind">[]): number {
+  let n = 0;
+  for (const row of rows)
+    if (row.kind === "user" || row.kind === "assistant") n++;
+  return n;
+}
+
 /** One line of the tool card (Closed-Chat) */
 export type ToolLine =
   | (LineBase & { kind: "read"; files: string[] })

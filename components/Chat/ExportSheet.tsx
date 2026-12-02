@@ -15,7 +15,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { useNote } from "@/data/attention";
-import { useHereName } from "@/data/machines";
+import { useTabMachine } from "@/data/machines";
+import { normalizeServerName } from "@/lib/server-name";
 import { useMacApp } from "@/hooks/useMacHost";
 import { useLayoutMode } from "@/hooks/useLayoutMode";
 import { isNative } from "@/lib/native-bridge";
@@ -28,7 +29,7 @@ import {
   saveMethod,
   type SaveMethod,
 } from "./export-md";
-import { buildRows } from "./rows";
+import { buildRows, messageCount } from "./rows";
 import { LOAD_ALL_PAGES, useTranscript } from "./useTranscript";
 
 /** Whether the system's share sheet takes a file here */
@@ -162,7 +163,11 @@ function ExportBody({
   const [raw, setRaw] = useState(false);
   const [withNote, setWithNote] = useState(false);
   const note = useNote(markKey, withNote);
-  const machine = useHereName();
+  // The machine's own name, or the name this server was given; none, no line
+  const tab = useTabMachine();
+  const machine = tab.id
+    ? (tab.machine?.name ?? null)
+    : normalizeServerName(tab.data?.serverName);
   const mac = useMacApp();
   const [shareFiles] = useState(canShareFiles);
   const method: SaveMethod = saveMethod({
@@ -177,7 +182,9 @@ function ExportBody({
   useEffect(() => {
     if (state === "ready") void loadAll({ maxPages: LOAD_ALL_PAGES });
   }, [state, loadAll]);
-  const loading = !ready || all.running;
+  // Ticked "Include my note": wait for it, so it is never left out unseen
+  const noteLoading = withNote && !note.data && !note.isError;
+  const loading = !ready || all.running || noteLoading;
 
   const { rows, results } = useMemo(() => buildRows(items), [items]);
   const build = () =>
@@ -218,14 +225,19 @@ function ExportBody({
     onDone();
   };
 
-  const count = items.length;
+  // Messages from you and Claude, not every step and result
+  const count = messageCount(rows);
   const progress = !ready
     ? "Loading the conversation…"
     : all.running
       ? `Loading the whole conversation… ${count.toLocaleString("en")} messages`
-      : all.capped
-        ? `The latest ${count.toLocaleString("en")} messages. Earlier ones are left out.`
-        : `${count.toLocaleString("en")} ${count === 1 ? "message" : "messages"}`;
+      : noteLoading
+        ? "Loading your note…"
+        : note.isError && withNote
+          ? "Couldn't load your note. It is left out."
+          : all.capped
+            ? `The latest ${count.toLocaleString("en")} messages. Earlier ones are left out.`
+            : `${count.toLocaleString("en")} ${count === 1 ? "message" : "messages"}`;
 
   const check =
     "border-nx-ln accent-[var(--nx-ac2)] mt-0.5 h-4 w-4 flex-none rounded";
@@ -235,7 +247,7 @@ function ExportBody({
   );
   const button = cn(
     "inline-flex items-center justify-center gap-2 rounded-full px-4 font-medium disabled:opacity-50",
-    touch ? "h-11 text-[15px]" : "h-8 text-[13px]"
+    touch ? "min-h-[44px] py-2 text-[15px]" : "h-8 text-[13px]"
   );
   const content = (
     <div className="flex flex-col gap-2">
