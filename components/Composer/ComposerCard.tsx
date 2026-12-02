@@ -1033,7 +1033,7 @@ function RecentMenu({
       >
         {paths.length > 0 && (
           <>
-            <span className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+            <span className="text-muted-foreground nx:normal-case nx:tracking-normal text-xs font-medium tracking-wide uppercase">
               Recent
             </span>
             <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">

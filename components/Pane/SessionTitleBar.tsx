@@ -983,7 +983,7 @@ export function SessionTitleBar({
               />
             )}
             {replyPage && (
-              <span className="text-muted-foreground shrink-0 text-[10px] font-medium tracking-[0.08em] uppercase">
+              <span className="text-muted-foreground nx:normal-case nx:tracking-normal shrink-0 text-[10px] font-medium tracking-[0.08em] uppercase">
                 Your reply ·
               </span>
             )}

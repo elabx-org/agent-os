@@ -48,7 +48,7 @@ const VIOLET = "text-[#6D28D9] dark:text-[#C4B5FD]";
 
 /** The 24px pill (.chip.pr): 12px words, 13px icon */
 const CHIP =
-  "inline-flex h-6 max-w-full min-w-0 shrink-0 items-center gap-[5px] self-start rounded-[12px] bg-foreground/[0.08] px-[9px] text-[12px] whitespace-nowrap text-foreground/78 dark:bg-[#1C1C20] dark:text-[#C7C7CC]";
+  "inline-flex h-6 max-w-full min-w-0 shrink-0 items-center gap-[5px] self-start rounded-[12px] bg-foreground/[0.08] px-[9px] text-[12px] whitespace-nowrap text-foreground/78 dark:bg-[#1C1C20] dark:text-[#C7C7CC] nx:bg-secondary nx:text-foreground/80";
 
 export function PrChip({ pr, baseBranch, onSettle, className }: PrChipProps) {
   const merged = pr.state === "merged";

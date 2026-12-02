@@ -143,7 +143,7 @@ export function AskCard({ sessionId, questions, maxHeight }: AskCardProps) {
     >
       <div className="flex items-center gap-2">
         <ClaudeMark size={11} />
-        <span className="text-muted-foreground text-[11px] font-semibold tracking-wide uppercase">
+        <span className="text-muted-foreground nx:normal-case nx:tracking-normal text-[11px] font-semibold tracking-wide uppercase">
           Claude asks
         </span>
         {questions.length > 1 && (

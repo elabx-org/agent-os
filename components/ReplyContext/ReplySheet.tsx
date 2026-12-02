@@ -165,7 +165,7 @@ export function ReplySheet({
         <div className="mx-auto flex max-w-3xl flex-col gap-2">
           <div className="flex items-center gap-1.5">
             <ClaudeMark size={11} />
-            <span className="text-muted-foreground min-w-0 flex-1 truncate text-[10px] font-medium tracking-[0.08em] uppercase">
+            <span className="text-muted-foreground nx:normal-case nx:tracking-normal min-w-0 flex-1 truncate text-[10px] font-medium tracking-[0.08em] uppercase">
               {context.label}
             </span>
             {onJump && (

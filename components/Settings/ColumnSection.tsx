@@ -165,7 +165,7 @@ export function ColumnSection() {
       </p>
 
       {pool.length > 0 && kind !== "now" && (
-        <h3 className="text-muted-foreground mr-[var(--settings-gutter-r,20px)] -mb-2 ml-[var(--settings-gutter-l,20px)] pt-2 text-[13px] font-medium uppercase">
+        <h3 className="text-muted-foreground nx:normal-case nx:tracking-normal mr-[var(--settings-gutter-r,20px)] -mb-2 ml-[var(--settings-gutter-l,20px)] pt-2 text-[13px] font-medium uppercase">
           In More
         </h3>
       )}
