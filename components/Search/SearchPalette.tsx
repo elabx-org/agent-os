@@ -97,6 +97,7 @@ import {
   moveSelection,
   nextFilter,
   paletteRows,
+  sectionOrder,
   paletteSections,
   placeResults,
   recentSessionHits,
@@ -272,12 +273,16 @@ function PaletteBody(props: SearchSurfaceProps) {
   );
   const sections = useMemo<PaletteSections>(() => {
     const goto = [...places, ...own.goto];
+    // An action named by its own words goes first only when no place
+    // ("Go to") is named too
+    const appsFirst = own.appsFirst && places.length === 0;
     if (searching)
       return {
         ...paletteSections(data, shownFilter),
         places: goto,
         projects: own.projects,
         apps: own.apps,
+        appsFirst,
       };
     if (shownFilter !== "all" && shownFilter !== "sessions")
       return EMPTY_SECTIONS;
@@ -286,6 +291,7 @@ function PaletteBody(props: SearchSurfaceProps) {
       places: goto,
       projects: own.projects,
       apps: own.apps,
+      appsFirst,
       sessions: recentSessionHits(sessions, projectNames, q).map((hit) => ({
         kind: "session",
         hit,
@@ -295,7 +301,7 @@ function PaletteBody(props: SearchSurfaceProps) {
   const rows = useMemo(() => paletteRows(sections), [sections]);
   const selected = Math.min(index, Math.max(0, rows.length - 1));
 
-  const list: Section[] = [
+  const sectionList: Section[] = [
     {
       key: "sessions",
       label: searching ? "Sessions" : "Recent sessions",
@@ -313,6 +319,10 @@ function PaletteBody(props: SearchSurfaceProps) {
     { key: "commands", label: "Commands", rows: sections.commands },
     { key: "apps", label: "Actions", rows: sections.apps },
   ];
+  // In the order the rows run, so ↑ and ↓ follow what's on screen
+  const list = sectionOrder(sections).map(
+    (key) => sectionList.find((x) => x.key === key)!
+  );
 
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
   useEffect(() => {
@@ -697,7 +707,8 @@ function PlaceRow({ placeId, label }: { placeId: PlaceId; label: string }) {
   const Icon = columnIcon(placeById(placeId).icon);
   return (
     <>
-      <span className="bg-secondary text-muted-foreground grid h-8 w-8 flex-none place-items-center rounded-lg">
+      {/* New look's desk rows share one icon treatment (IconTile's) */}
+      <span className="bg-secondary text-muted-foreground nx-desk:h-6 nx-desk:w-6 nx-desk:bg-transparent nx-desk:text-[color:var(--nx-t2)] grid h-8 w-8 flex-none place-items-center rounded-lg">
         <Icon aria-hidden className="h-4 w-4" />
       </span>
       <span className="min-w-0 flex-1 truncate">{label}</span>

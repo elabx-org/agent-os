@@ -15,6 +15,7 @@ import type {
 import { matchPlaces, type Place } from "@/lib/places";
 import {
   matchItems,
+  matchRank,
   quickItems,
   type PaletteItem,
 } from "@/lib/palette-actions";
@@ -117,6 +118,12 @@ export interface PaletteSections {
   projects: SearchResult[];
   /** New look: actions (New session, side by side, appearance, machines) */
   apps: SearchResult[];
+  /**
+   * New look: an action the query names by its own words comes before Go to
+   * rows found only by a keyword ("light": Use light appearance, then
+   * Display)
+   */
+  appsFirst?: boolean;
 }
 
 export const EMPTY_SECTIONS: PaletteSections = {
@@ -166,16 +173,23 @@ export function paletteSections(
  * after the sessions, so ↵ on a query still opens the top session as before
  */
 export function paletteRows(sections: PaletteSections): SearchResult[] {
-  return [
-    ...sections.sessions,
-    ...sections.projects,
-    ...sections.places,
-    ...sections.messages,
-    ...sections.actions,
-    ...sections.files,
-    ...sections.commands,
-    ...sections.apps,
+  return sectionOrder(sections).flatMap((key) => sections[key]);
+}
+
+export type RowSection = Exclude<keyof PaletteSections, "appsFirst">;
+
+/** The order the sections show in, the same for the rows and the list */
+export function sectionOrder(sections: PaletteSections): RowSection[] {
+  const tail: RowSection[] = [
+    "places",
+    "messages",
+    "actions",
+    "files",
+    "commands",
   ];
+  return sections.appsFirst
+    ? ["sessions", "projects", "apps", ...tail]
+    : ["sessions", "projects", ...tail, "apps"];
 }
 
 /** A row's React key */
@@ -205,18 +219,28 @@ export function itemResults(
   query: string,
   items: readonly PaletteItem[],
   on: boolean
-): { projects: SearchResult[]; goto: SearchResult[]; apps: SearchResult[] } {
-  const none = { projects: [], goto: [], apps: [] };
+): {
+  projects: SearchResult[];
+  goto: SearchResult[];
+  apps: SearchResult[];
+  appsFirst: boolean;
+} {
+  const none = { projects: [], goto: [], apps: [], appsFirst: false };
   if (!on) return none;
   const row = (item: PaletteItem): SearchResult => ({ kind: "item", item });
   const of = (group: PaletteItem["group"]) =>
     items.filter((i) => i.group === group);
   const q = query.trim();
   if (!q) return { ...none, apps: quickItems(items).map(row) };
+  const goto = matchItems(q, of("goto"), 4);
+  const apps = matchItems(q, of("actions"), 5);
+  const best = (list: PaletteItem[]) =>
+    list.length ? (matchRank(q, list[0]) ?? 3) : 3;
   return {
     projects: matchItems(q, of("projects"), 5).map(row),
-    goto: matchItems(q, of("goto"), 4).map(row),
-    apps: matchItems(q, of("actions"), 5).map(row),
+    goto: goto.map(row),
+    apps: apps.map(row),
+    appsFirst: best(apps) === 0 && best(goto) > 0,
   };
 }
 

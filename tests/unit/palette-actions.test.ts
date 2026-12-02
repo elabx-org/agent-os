@@ -135,16 +135,9 @@ import { openSteps } from "../../components/Search/open-result";
 
 test("itemResults: nothing at all while New look is off", () => {
   const items = paletteItems(base);
-  assert.deepEqual(itemResults("", items, false), {
-    projects: [],
-    goto: [],
-    apps: [],
-  });
-  assert.deepEqual(itemResults("side", items, false), {
-    projects: [],
-    goto: [],
-    apps: [],
-  });
+  const none = { projects: [], goto: [], apps: [], appsFirst: false };
+  assert.deepEqual(itemResults("", items, false), none);
+  assert.deepEqual(itemResults("side", items, false), none);
 });
 
 test("itemResults: quick actions with nothing typed, matches by group", () => {
@@ -182,6 +175,32 @@ test("paletteRows: sessions stay first, the new rows add around the old order", 
     paletteRows(old).map((r) => (r as { placeId: string }).placeId),
     ["s", "g", "f"]
   );
+  // An action named by its own words leads the Go to rows
+  assert.deepEqual(
+    paletteRows({ ...sections, appsFirst: true }).map(
+      (r) => (r as { placeId: string }).placeId
+    ),
+    ["s", "p", "a", "g", "f"]
+  );
+});
+
+test("itemResults: 'light' puts Use light appearance before Display", () => {
+  const items = paletteItems({ ...base, mode: "dark" });
+  const light = itemResults("light", items, true);
+  assert.equal(light.appsFirst, true);
+  assert.equal(resultKey(light.apps[0]), "item:appearance:light");
+  // A section named by its own title keeps Go to first
+  assert.equal(itemResults("display", items, true).appsFirst, false);
+});
+
+test("itemResults: a two-letter query doesn't list every Settings section", () => {
+  const items = paletteItems(base);
+  const se = itemResults("se", items, true);
+  assert.ok(
+    se.goto.every((r) => r.kind === "item" && /^se|\sse/i.test(r.item.label))
+  );
+  // Three letters of the word do
+  assert.ok(itemResults("set", items, true).goto.length > 1);
 });
 
 test("openSteps: an item runs what it carries", () => {

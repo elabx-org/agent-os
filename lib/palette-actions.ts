@@ -225,6 +225,21 @@ export function paletteItems(i: PaletteInput): PaletteItem[] {
   return items;
 }
 
+/** A keyword names an item when one of its words starts with the query;
+ *  a group's own word ("settings", "project") needs three letters, so a
+ *  short query doesn't list every one of them */
+function keywordHit(query: string, keyword: string): boolean {
+  const k = keyword.toLowerCase();
+  if (k === query) return true;
+  if (query.length < 3 && (k === "settings" || k === "project")) return false;
+  return k.split(/\s+/).some((w) => w.startsWith(query));
+}
+
+/** How well a query names an item: 0 best, null not at all (see matchItems) */
+export function matchRank(query: string, item: PaletteItem): number | null {
+  return rank(query.trim().toLowerCase(), item);
+}
+
 function rank(query: string, item: PaletteItem): number | null {
   const label = item.label.toLowerCase();
   if (
@@ -234,8 +249,8 @@ function rank(query: string, item: PaletteItem): number | null {
     return 0;
   if (label.includes(query)) return 1;
   if (
-    item.keywords.some((k) => k.toLowerCase().includes(query)) ||
-    (item.detail ?? "").toLowerCase().includes(query)
+    item.keywords.some((k) => keywordHit(query, k)) ||
+    (!!item.detail && keywordHit(query, item.detail))
   )
     return 2;
   return null;
