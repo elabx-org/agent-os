@@ -24,6 +24,7 @@ import {
 } from "./lib/pty-foreground";
 import { isDarwin, terminalForeground } from "./lib/proc-darwin";
 import { typedLine } from "./lib/typed-line";
+import { startDecision } from "./lib/edge-trust";
 import {
   authConfig,
   deny,
@@ -428,7 +429,23 @@ function createPtySession(ws: WebSocket): PtySession | null {
 // --- Server setup ---
 
 // Fail at startup, not on the first request, when sign-in is half-configured
-authConfig();
+const signIn = !!authConfig();
+
+// A linked machine is reached through its hub only: loopback, nothing on the network
+const bind = process.env.AGENTOS_BIND || (isMachineMode() ? "127.0.0.1" : undefined);
+
+// Never on the network with no sign-in: anyone reaching it could run commands
+const decision = startDecision({
+  bind,
+  port,
+  signIn,
+  allowOpen: process.env.AGENTOS_INSECURE_NO_SIGNIN === "1",
+});
+if (!decision.start) {
+  console.error(decision.message);
+  process.exit(1);
+}
+if (decision.warning) console.warn(decision.warning);
 
 app.prepare().then(() => {
   const server = createServer(async (req, res) => {
@@ -505,8 +522,6 @@ app.prepare().then(() => {
     attachSession(session, ws);
   });
 
-  // A linked machine is reached through its hub only: loopback, nothing on the network
-  const bind = process.env.AGENTOS_BIND || (isMachineMode() ? "127.0.0.1" : undefined);
   server.listen(port, bind, () => {
     console.log(`> AgentOS ready on http://${bind ?? hostname}:${port}`);
     startMachineLink(port);
