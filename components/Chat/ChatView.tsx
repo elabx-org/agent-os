@@ -74,6 +74,7 @@ import {
   useChatJump,
 } from "@/components/ReplyContext";
 import { useReplyContext } from "@/hooks/useReplyContext";
+import { replyContextStore } from "@/components/ReplyContext/store";
 import { fetchAsUser } from "@/lib/client/user-fetch";
 import { Conversation, type TurnActions } from "./Conversation";
 import { LimitedCardSlot } from "./LimitedCardSlot";
@@ -83,7 +84,7 @@ import { isImageUrl } from "@/components/Composer/ImagePill";
 import { LastMinePill } from "@/components/LastMinePill";
 import { useImageEvents } from "@/lib/client/image-view";
 import { NeedsYouCard } from "./NeedsYouCard";
-import { buildRows, placeTurns, type Row } from "./rows";
+import { buildRows, messageCount, placeTurns, type Row } from "./rows";
 import { FindBar } from "./FindBar";
 import { NewSinceMarker } from "./RecapCard";
 import { recapFor } from "./recap";
@@ -306,6 +307,9 @@ export function ChatView({
     },
     [rowElement]
   );
+  // A pinned message far back (a deep jump): say it is being found
+  const { jump: jumpNow } = useSnapshot(replyContextStore);
+  const finding = active && !!jumpNow?.deep && jumpNow.sessionId === session.id;
   // A search hit far back: load earlier pages until it's there (M11)
   useChatJump(
     session.id,
@@ -881,7 +885,7 @@ export function ChatView({
               truncated={truncated}
               loadAll={loadAll}
               all={all}
-              loadedCount={items.length}
+              loadedCount={messageCount(rows)}
               touch={mode !== "desktop"}
               onClose={closeFind}
               fallbackFocus={focusComposer}
@@ -898,6 +902,23 @@ export function ChatView({
               <div className={cn("pointer-events-auto mx-auto", column)}>
                 <SentToast sessionId={session.id} />
               </div>
+              {finding && (
+                <div className="flex justify-center">
+                  <p
+                    role="status"
+                    aria-live="polite"
+                    data-nx="jump-progress"
+                    className="bg-nx-b2 border-nx-ln text-nx-t2 inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[13px] shadow-sm"
+                  >
+                    <Loader2
+                      aria-hidden
+                      className="h-3.5 w-3.5 motion-safe:animate-spin"
+                    />
+                    Finding the message… loaded{" "}
+                    {messageCount(rows).toLocaleString("en")} messages
+                  </p>
+                </div>
+              )}
               <div className="mt-2 flex justify-center">
                 <LastMinePill
                   visible={mineAbove}
