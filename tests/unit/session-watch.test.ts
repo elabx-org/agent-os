@@ -400,15 +400,15 @@ describe("session watch: a resize is not a new prompt", () => {
 
   /** Screens to reads the way the status detector makes them */
   async function reads(screens: (string | "R")[]): Promise<Read[]> {
-    const { readPane, paneKey } = await import("../../lib/status-detector");
-    let last: string | null = null;
+    const { readPane, paneSeen } = await import("../../lib/status-detector");
+    let last: ReturnType<typeof paneSeen> = null;
     return screens.map((s) => {
       if (s === "R") {
         last = null;
         return "running" as const;
       }
-      last = paneKey(s, readPane(s).prompt !== null, last);
-      return { status: "waiting" as const, prompt: last };
+      last = paneSeen(s, readPane(s).prompt !== null, last);
+      return { status: "waiting" as const, prompt: last?.key ?? null };
     });
   }
 
