@@ -90,7 +90,13 @@ export function SessionDock({ session }: { session: Session }) {
           type="button"
           aria-label="Hide side panel"
           title="Hide side panel"
-          onClick={() => (mac ? toggleMacInspector() : setDockOpen(false))}
+          onClick={() => {
+            if (mac) toggleMacInspector();
+            else setDockOpen(false);
+            // The button goes with the dock: the keyboard lands on the
+            // header's Show side panel, or the box being typed in
+            requestAnimationFrame(() => focusAfterDock(document));
+          }}
           className="text-muted-foreground hover:text-foreground hover:bg-secondary flex h-[var(--nx-btn-sm)] w-[var(--nx-btn-sm)] shrink-0 items-center justify-center rounded-md"
         >
           <PanelRightClose aria-hidden className="h-4 w-4" />
@@ -106,4 +112,18 @@ export function SessionDock({ session }: { session: Session }) {
       </div>
     </aside>
   );
+}
+
+/** Where the keyboard goes once the dock has gone: its toggle, else the
+ *  composer or terminal on screen */
+function focusAfterDock(root: ParentNode) {
+  const shown = (el: HTMLElement | null) =>
+    !!el && el.offsetParent !== null ? el : null;
+  const pick = (sel: string) =>
+    Array.from(root.querySelectorAll<HTMLElement>(sel)).find((el) => shown(el));
+  const target =
+    pick('[data-nx="dock-toggle"]') ??
+    pick("textarea:not(.xterm-helper-textarea)") ??
+    pick(".xterm-helper-textarea");
+  target?.focus({ preventScroll: true });
 }

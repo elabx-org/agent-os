@@ -17,21 +17,19 @@ export function DesktopLiveButton() {
   const { railShown, liveOpen, viewMode } = useSnapshot(mobileNavStore);
   const { newLook } = useSnapshot(placesStore);
   const dock = useSnapshot(dockStore);
-  // New look: where the dock has room, this shows and hides it (the Mac
+  // New look: where the dock has room and it's hidden, this brings it back
+  // (the dock hides itself from its own bar, so there's one Hide; the Mac
   // window has its own inspector button)
   if (newLook && dock.room) {
-    const label = dock.open ? "Hide side panel" : "Show side panel";
+    if (dock.open) return null;
     return (
       <button
         type="button"
-        onClick={() => setDockOpen(!dock.open)}
-        aria-label={label}
-        aria-pressed={dock.open}
-        title={label}
-        className={cn(
-          "hover:bg-accent hover:text-foreground mac-hide flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
-          dock.open ? "text-foreground" : "text-muted-foreground"
-        )}
+        data-nx="dock-toggle"
+        onClick={() => setDockOpen(true)}
+        aria-label="Show side panel"
+        title="Show side panel"
+        className="hover:bg-accent hover:text-foreground text-muted-foreground mac-hide flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
       >
         <PanelRight className="h-[18px] w-[18px]" />
       </button>
