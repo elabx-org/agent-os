@@ -844,6 +844,31 @@ const migrations: Migration[] = [
       addColumnIfMissing(db, "machines", "identity_seen", "INTEGER");
     },
   },
+  {
+    id: 50,
+    name: "add_command_runs",
+    up: atomic((db) => {
+      // Command runs (lib/commands): one shell command a machine runs by
+      // itself in a throwaway copy of a chat's code. A kind of machine_jobs
+      // row ('agent': a Claude job, as before; 'command'), riding the same
+      // transport. Only adds: an older AgentOS reads every row as before
+      addColumnIfMissing(db, "machine_jobs", "kind", "TEXT NOT NULL DEFAULT 'agent'");
+      addColumnIfMissing(db, "machine_jobs", "command", "TEXT");
+      // JSON { kind: 'session' | 'project', id, name }: whose code ('sent')
+      addColumnIfMissing(db, "machine_jobs", "code_from", "TEXT");
+      addColumnIfMissing(db, "machine_jobs", "exit_code", "INTEGER");
+      addColumnIfMissing(db, "machine_jobs", "end_reason", "TEXT");
+      addColumnIfMissing(db, "machine_jobs", "limit_ms", "INTEGER");
+      // JSON CommandLogMeta: what is known of its output (lib/commands/types.ts)
+      addColumnIfMissing(db, "machine_jobs", "log_meta", "TEXT");
+      // 1: chats on this server may run commands there without asking.
+      // Off for every machine until the user turns it on
+      addColumnIfMissing(db, "machines", "commands", "INTEGER NOT NULL DEFAULT 0");
+      db.exec(
+        `CREATE INDEX IF NOT EXISTS idx_machine_jobs_kind ON machine_jobs(role, kind, state)`
+      );
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

@@ -893,9 +893,12 @@ async function cacheList(): Promise<
   return out;
 }
 
-/** Whether a job that is still going uses this project's kept build output */
+/**
+ * Whether a job or a command run that is still going uses this project's
+ * kept build output
+ */
 const cacheInUse = (dir: string) =>
-  jobsIn("run", ["sending", "running", "waiting"]).some(
+  jobsIn("run", ["sending", "running", "waiting"], undefined, "any").some(
     (row) => row.cache && path.resolve(row.cache) === path.resolve(dir)
   );
 

@@ -10,6 +10,10 @@ import { getDb } from "../db";
 import type { JobChanged, JobCode, JobState, JobVia } from "./types";
 
 export type JobRole = "sent" | "run";
+/** 'agent': a Claude job (lib/jobs); 'command': a command run (lib/commands) */
+export type JobKind = "agent" | "command";
+/** Which kinds a query reads: one, or both ('any') */
+export type KindFilter = JobKind | "any";
 
 export interface JobRow {
   id: string;
@@ -36,6 +40,17 @@ export interface JobRow {
   started_at: number | null;
   ended_at: number | null;
   remove_at: number | null;
+  /** Older rows (before migration 50) read as 'agent' */
+  kind: JobKind;
+  /** The command a command run runs; null for a Claude job */
+  command: string | null;
+  /** JSON CodeFrom (lib/commands/types.ts): whose code; 'sent' rows only */
+  code_from: string | null;
+  exit_code: number | null;
+  end_reason: string | null;
+  limit_ms: number | null;
+  /** JSON CommandLogMeta (lib/commands/types.ts) */
+  log_meta: string | null;
 }
 
 export const newJobId = () => `job_${randomBytes(6).toString("hex")}`;
@@ -60,8 +75,8 @@ export function insertJob(
   db.prepare(
     `INSERT INTO machine_jobs
        (id, role, machine_id, origin_session, origin_name, project_id, title,
-        task, state, step, repo, folder, cache, code, via, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        task, state, step, repo, folder, cache, code, via, created_at        , kind, command, code_from, limit_ms)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     row.id,
     row.role,
@@ -78,7 +93,11 @@ export function insertJob(
     row.cache ?? null,
     row.code ?? null,
     row.via ?? null,
-    row.created_at ?? Date.now()
+    row.created_at ?? Date.now(),
+    row.kind ?? "agent",
+    row.command ?? null,
+    row.code_from ?? null,
+    row.limit_ms ?? null
   );
 }
 
@@ -97,6 +116,9 @@ const COLUMNS = new Set([
   "started_at",
   "ended_at",
   "remove_at",
+  "exit_code",
+  "end_reason",
+  "log_meta",
 ]);
 
 /** Sets the named columns; only while the row is in one of `whileIn` if given */
@@ -123,28 +145,43 @@ export function updateJob(
   );
 }
 
+const kindWhere = (kind: KindFilter) => (kind === "any" ? "" : " AND kind = ?");
+const kindValue = (kind: KindFilter) => (kind === "any" ? [] : [kind]);
+
+/** Claude jobs unless `kind` says otherwise: commands never count as jobs */
 export function jobsIn(
   role: JobRole,
   states: JobState[],
-  db: Database.Database = getDb()
+  db: Database.Database = getDb(),
+  kind: KindFilter = "agent"
 ): JobRow[] {
   return db
     .prepare(
       `SELECT * FROM machine_jobs WHERE role = ? AND state IN (${states
         .map(() => "?")
-        .join(", ")}) ORDER BY created_at`
+        .join(", ")})${kindWhere(kind)} ORDER BY created_at`
     )
-    .all(role, ...states) as JobRow[];
+    .all(role, ...states, ...kindValue(kind)) as JobRow[];
 }
 
-/** Newest first */
+/** Newest first; Claude jobs unless `filter.kind` says otherwise */
 export function recentJobs(
   role: JobRole,
-  filter: { session?: string; machine?: string; limit?: number } = {},
+  filter: {
+    session?: string;
+    machine?: string;
+    limit?: number;
+    kind?: KindFilter;
+  } = {},
   db: Database.Database = getDb()
 ): JobRow[] {
+  const kind = filter.kind ?? "agent";
   const where = ["role = ?"];
   const values: (string | number)[] = [role];
+  if (kind !== "any") {
+    where.push("kind = ?");
+    values.push(kind);
+  }
   if (filter.session) {
     where.push("origin_session = ?");
     values.push(filter.session);
