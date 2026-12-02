@@ -112,7 +112,22 @@ Use [Tailscale](https://tailscale.com) for secure access from your phone:
 
 1. Install Tailscale on your dev machine and phone
 2. Sign in with the same account
-3. Access `http://100.x.x.x:3011` from your phone
+3. Start AgentOS with `AGENTOS_INSECURE_NO_SIGNIN=1` (see below), or set up sign-in
+4. Access `http://100.x.x.x:3011` from your phone
+
+## Who AgentOS Answers To
+
+Anyone who can reach AgentOS can run commands on your machine, so it is careful about who it trusts:
+
+- **No sign-in means this machine only.** With no sign-in set up (no `auth.json` and no `OIDC_*` settings), AgentOS won't start if it would listen on the network. It prints one line saying what to do. Either set up sign-in, set `AGENTOS_BIND=127.0.0.1` to keep it on this machine, or, when something else already keeps strangers out (a reverse proxy that signs people in, or a private network such as Tailscale), set `AGENTOS_INSECURE_NO_SIGNIN=1`.
+- **"This machine" means its own name.** Tools on the same machine (the CLI, the MCP server, hooks) are trusted without signing in only when they use `localhost`, `127.0.0.1` or `[::1]`. A web page that points its own name at your machine is not trusted. If a proxy on the same machine reaches a no-sign-in AgentOS by another name, list that name in `AGENTOS_HOSTS=name1,name2`.
+
+| Setting                        | What it does                                                                                                                                                                                                         |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AGENTOS_BIND`                 | The address AgentOS listens on. `127.0.0.1` keeps it on this machine. A linked machine always uses `127.0.0.1`.                                                                                                      |
+| `AGENTOS_INSECURE_NO_SIGNIN=1` | Lets AgentOS listen on the network with no sign-in. Only use it when something in front of AgentOS already keeps strangers out.                                                                                      |
+| `AGENTOS_HOSTS`                | More names a no-sign-in AgentOS answers to, besides `localhost`, `127.0.0.1` and `[::1]`.                                                                                                                            |
+| `AGENTOS_TRUSTED_PROXIES`      | The addresses of your reverse proxy (for example `172.18.0.0/16,10.0.0.7`). When set, only they may say who signed in (the `Remote-User` header shown in Settings, Machines). When unset, any caller may, as before. |
 
 ## Documentation
 
