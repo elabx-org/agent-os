@@ -10,7 +10,7 @@ import { runNav } from "@/lib/nav-actions";
 import {
   SOURCE_PLURAL,
   countsLine,
-  groupByProject,
+  groupRuns,
   isLive,
 } from "@/lib/runs/format";
 import type { RunSource, RunView } from "@/lib/runs/types";
@@ -179,7 +179,7 @@ export function RunList() {
 
   const filtered =
     filter.state !== "all" || !!filter.source || !!filter.machine;
-  const groups = groupByProject(runs);
+  const groups = groupRuns(runs, filter.state === "all");
   const failedSources = data
     ? (Object.entries(data.sources) as [RunSource, string][])
         .filter(([, s]) => s === "error")
@@ -237,7 +237,7 @@ export function RunList() {
       <div data-nx-runs className="@container flex flex-col">
         {groups.map((g) => (
           <section
-            key={g.id ?? "none"}
+            key={g.live ?? g.id ?? "none"}
             aria-label={g.name}
             className="flex flex-col"
           >
@@ -255,6 +255,7 @@ export function RunList() {
                     now={now}
                     wide={wide}
                     flat={bar}
+                    project={g.live ? run.project?.name : undefined}
                     onOpen={open}
                   />
                 </li>

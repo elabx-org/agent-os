@@ -256,13 +256,20 @@ async function readSources(
   return { runs: all, sources };
 }
 
-/** The user's read, kept a moment so a burst of asks reads the sources once */
+/**
+ * The user's read, kept a moment so a burst of asks reads the sources once.
+ * `fresh` (the page's ask right after it cancelled or started a run) reads
+ * the sources now and drops every kept read, so none of them shows the run
+ * as it was before
+ */
 async function sharedRead(
   ctx: Context,
-  wanted: (source: RunSource) => boolean
+  wanted: (source: RunSource) => boolean,
+  fresh = false
 ): Promise<Read> {
   const key = RUN_SOURCES.filter(wanted).join(",");
   const cache = (shared.__agentosRunReads ??= new Map());
+  if (fresh) cache.clear();
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < READ_TTL_MS) return hit.read;
   const read = await readSources(ctx, { all: true }, wanted);
@@ -282,7 +289,7 @@ export async function listRuns(
   const { runs: all, sources } =
     "agentSession" in scope
       ? await readSources(ctx, scope, wanted)
-      : await sharedRead(ctx, wanted);
+      : await sharedRead(ctx, wanted, query.fresh === true);
 
   // The scope again, whatever a source returned: a session's own only
   const mine =

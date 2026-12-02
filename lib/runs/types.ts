@@ -95,4 +95,6 @@ export interface RunQuery {
   /** 1..200, 50 by default */
   limit: number;
   before: { at: number; id: string } | null;
+  /** Right after an action: read the sources now, not a read kept a moment ago */
+  fresh?: boolean;
 }

@@ -11,6 +11,7 @@ import {
   filterRuns,
   fullWhenText,
   groupByProject,
+  groupRuns,
   pageRuns,
   parseRunQuery,
   projectForCwd,
@@ -225,6 +226,53 @@ test("groups sit where their newest run is, no project too", () => {
       run({ id: "x", project: { id: "p1", name: "One" } }),
     ]).map((g) => g.name),
     ["No project", "One"]
+  );
+});
+
+test("unfiltered, runs still going sit on top whatever their project", () => {
+  const one = { id: "p1", name: "One" };
+  const groups = groupRuns(
+    [
+      run({ id: "new", project: one }),
+      run({ id: "old", project: one, startedAt: 10 }),
+      run({ id: "going", state: "running", project: one }),
+      run({ id: "queued", state: "queued" }),
+      // The reviewer's case: no project, older than fifty finished runs
+      run({ id: "asks", state: "waiting", startedAt: 5 }),
+      run({ id: "loose" }),
+    ],
+    true
+  );
+  assert.deepEqual(
+    groups.map((g) => [g.name, g.live ?? null, g.runs.map((r) => r.id)]),
+    [
+      ["Waiting for you", "waiting", ["asks"]],
+      ["Running", "running", ["going", "queued"]],
+      ["One", null, ["new", "old"]],
+      ["No project", null, ["loose"]],
+    ]
+  );
+  // Nothing going: no empty group on top
+  assert.deepEqual(
+    groupRuns([run({ id: "a" })], true).map((g) => g.name),
+    ["No project"]
+  );
+  // Narrowed to a state, the segment says it: by project alone
+  assert.deepEqual(
+    groupRuns([run({ id: "w", state: "waiting", project: one })], false).map(
+      (g) => [g.name, g.live ?? null]
+    ),
+    [["One", null]]
+  );
+});
+
+test("a fresh ask survives the query string, and only as 1", () => {
+  assert.equal(runQueryString({ limit: 5, fresh: true }), "limit=5&fresh=1");
+  assert.equal(runQueryString({ limit: 5 }), "limit=5");
+  assert.equal(parseRunQuery(new URLSearchParams("fresh=1")).fresh, true);
+  assert.equal(
+    "fresh" in parseRunQuery(new URLSearchParams("fresh=true")),
+    false
   );
 });
 

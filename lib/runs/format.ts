@@ -80,6 +80,7 @@ export function parseRunQuery(params: URLSearchParams): RunQuery {
         ? Math.min(limit, RUN_LIMIT_MAX)
         : RUN_LIMIT_DEFAULT,
     before: decodeCursor(params.get("before")),
+    ...(params.get("fresh") === "1" ? { fresh: true } : {}),
   };
 }
 
@@ -97,6 +98,7 @@ export function runQueryString(q: Partial<RunQuery>): string {
       "before",
       encodeCursor({ startedAt: q.before.at, id: q.before.id })
     );
+  if (q.fresh) params.set("fresh", "1");
   return params.toString();
 }
 
@@ -270,8 +272,10 @@ export function fullWhenText(at: number, now: number): string {
 }
 
 export interface RunGroup {
-  /** The project's id; null for runs outside any project */
+  /** The project's id; null for runs outside any project and for the groups on top */
   id: string | null;
+  /** On the two groups on top: what their runs share is a state, not a project */
+  live?: "waiting" | "running";
   name: string;
   runs: RunView[];
 }
@@ -293,6 +297,32 @@ export function groupByProject(runs: readonly RunView[]): RunGroup[] {
     group.runs.push(run);
   }
   return [...groups.values()];
+}
+
+/**
+ * The list's groups. Unfiltered, the runs still going come first whatever
+ * their project (waiting for you, then running and queued), so one never
+ * sits below a project's older runs; the finished ones follow by project.
+ * Narrowed to a state, by project alone: the segment already says the state
+ */
+export function groupRuns(
+  runs: readonly RunView[],
+  liveFirst: boolean
+): RunGroup[] {
+  if (!liveFirst) return groupByProject(runs);
+  const waiting = runs.filter((r) => r.state === "waiting");
+  const going = runs.filter((r) => r.state !== "waiting" && isLive(r.state));
+  const top: RunGroup[] = [];
+  if (waiting.length)
+    top.push({
+      id: null,
+      live: "waiting",
+      name: "Waiting for you",
+      runs: waiting,
+    });
+  if (going.length)
+    top.push({ id: null, live: "running", name: "Running", runs: going });
+  return [...top, ...groupByProject(runs.filter((r) => !isLive(r.state)))];
 }
 
 export interface ProjectDir {

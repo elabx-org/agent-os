@@ -37,6 +37,7 @@ export function RunRow({
   now,
   wide,
   flat,
+  project,
   onOpen,
 }: {
   run: RunView;
@@ -44,6 +45,8 @@ export function RunRow({
   wide: boolean;
   /** The compact desktop's flat rows; else cards */
   flat: boolean;
+  /** Its project's name, where the group above doesn't already say it */
+  project?: string;
   onOpen: (run: RunView) => void;
 }) {
   const Machine = machineIcon(run.machine.id);
@@ -80,6 +83,12 @@ export function RunRow({
           <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[length:max(0.85em,11px)]">
             <MessageSquare aria-hidden className="h-3 w-3 flex-none" />
             <span className="truncate">{from(run)}</span>
+            {project && (
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span aria-hidden>·</span>
+                <span className="truncate">{project}</span>
+              </span>
+            )}
             <span className="flex min-w-0 items-center gap-1.5 @min-[900px]:hidden">
               <span aria-hidden>·</span>
               <span className="truncate">{run.machine.name}</span>
@@ -103,7 +112,9 @@ export function RunRow({
         </span>
       </button>
     );
-  const meta = [run.machine.name, took, from(run)].filter(Boolean).join(" · ");
+  const meta = [run.machine.name, took, from(run), project]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <button
       type="button"

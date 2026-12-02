@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSnapshot } from "valtio";
+import { proxy, useSnapshot } from "valtio";
 import { fetchOn } from "@/lib/client/machine";
 import { refusalText, reprove } from "@/lib/client/user-fetch";
 import { HUB_TARGET } from "@/lib/machine-marker";
@@ -27,9 +27,21 @@ export class RunsError extends Error {
   }
 }
 
+/**
+ * Until when the page asks the server to read its sources anew: the few
+ * seconds after an action here, so the run shows its new state at once
+ * instead of the read the server kept from just before
+ */
+let freshUntil = 0;
+const FRESH_MS = 3000;
+
+/** How many whole (unnarrowed) lists are on screen: their counts are the sidebar's */
+const wholeLists = proxy({ open: 0 });
+
 /** Always the server's own list, whichever machine the tab is on */
 async function readRuns(query: Partial<RunQuery>): Promise<RunsResponse> {
-  const path = `/api/runs?${runQueryString(query)}`;
+  const fresh = Date.now() < freshUntil;
+  const path = `/api/runs?${runQueryString(fresh ? { ...query, fresh } : query)}`;
   let res = await fetchOn(HUB_TARGET, path);
   if (res.status === 403) {
     // The per-boot proof went stale: a fresh one, then once more
@@ -77,6 +89,14 @@ export function useRuns(query: Partial<RunQuery>, on = true) {
   useEffect(() => {
     if (whole && fresh) client.setQueryData(runKeys.counts(), fresh);
   }, [whole, fresh, client]);
+  // And while one is up, the sidebar's own ask stands down
+  useEffect(() => {
+    if (!whole || !enabled) return;
+    wholeLists.open += 1;
+    return () => {
+      wholeLists.open -= 1;
+    };
+  }, [whole, enabled]);
   return result;
 }
 
@@ -85,19 +105,22 @@ export function useRuns(query: Partial<RunQuery>, on = true) {
  * while Runs is on and something shows it, and slowly: the sidebar is always
  * up, a run waiting for you can stay busy for hours, and each read asks the
  * background-agents CLI once its cache is out. The Runs page itself asks
- * more often while it is open
+ * more often while it is open, and hands its counts over: this asks nothing
+ * then
  */
 export function useRunCounts(on = true) {
   const { runs } = useSnapshot(placesStore);
+  const { open } = useSnapshot(wholeLists);
   const enabled = runs && on;
+  const asking = enabled && open === 0;
   const { data } = useQuery({
     queryKey: runKeys.counts(),
     queryFn: () => readRuns({ limit: 1 }),
-    enabled,
+    enabled: asking,
     staleTime: 10_000,
     retry: false,
     refetchInterval: (q) =>
-      !enabled ? false : busy(q.state.data) ? 15_000 : 60_000,
+      !asking ? false : busy(q.state.data) ? 15_000 : 60_000,
     refetchIntervalInBackground: false,
   });
   return enabled ? (data?.counts ?? null) : null;
@@ -130,6 +153,7 @@ export function useRunAction() {
     } catch {
       return "AgentOS could not be reached. Try again.";
     }
+    freshUntil = Date.now() + FRESH_MS;
     await Promise.all([
       client.invalidateQueries({ queryKey: runKeys.all }),
       client.invalidateQueries({ queryKey: jobKeys.all }),
