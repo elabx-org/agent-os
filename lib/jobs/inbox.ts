@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import { HUB_PEER } from "../link/protocol";
 import { requireLinkMachine } from "../link/up-guard";
 import { JobRefused } from "./runner";
+import { CMD_ID } from "../commands/types";
 import { JOB_ID } from "./types";
 
 const noStore = { "Cache-Control": "no-store" };
@@ -26,6 +27,11 @@ export const jobJson = (body: unknown, status = 200) =>
 
 export function jobId(id: string): string | null {
   return JOB_ID.test(id) ? id : null;
+}
+
+/** A job's id or a command run's (lib/commands): the routes they share */
+export function anyJobId(id: string): string | null {
+  return JOB_ID.test(id) || CMD_ID.test(id) ? id : null;
 }
 
 export function jobFailed(error: unknown, what: string): Response {

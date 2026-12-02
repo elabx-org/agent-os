@@ -24,7 +24,7 @@ import {
   machineCaps,
   type MachineRow,
 } from "../link/store";
-import { moveRepoOf, packBundle } from "../session-move";
+import { packBundle, repoOfFolder } from "../session-move";
 import { parseStartedBy } from "../session-started-by";
 import { sessionCwd } from "../transcript-locate";
 import { git, toplevel } from "../turns-git";
@@ -272,7 +272,7 @@ export function runAgain(id: string): Job {
   });
 }
 
-interface Call {
+export interface Call {
   json<T>(method: string, path: string, body?: unknown): Promise<T>;
   raw(
     method: string,
@@ -290,7 +290,7 @@ const ANSWER_MAX = 1024 * 1024;
 const ANSWER_IDLE_MS = 90_000;
 
 /** This server's own calls to a machine's job inbox */
-function caller(machineId: string): Call {
+export function caller(machineId: string): Call {
   const { upload, seen } = uploader(machineId);
   const raw: Call["raw"] = async (
     method,
@@ -371,7 +371,6 @@ async function send(row: JobRow): Promise<void> {
   const call = caller(machine.id);
   const id = row.id;
   let top: string | null = null;
-  let bundle: string | null = null;
   // Stopped while it was being sent: nothing more goes, and what the
   // machine got so far is taken back (below)
   const wanted = () => {
@@ -390,9 +389,10 @@ async function send(row: JobRow): Promise<void> {
     );
     if (!began) return;
     const cwd = session ? sessionCwd(session) : null;
-    top = cwd && fs.existsSync(cwd) ? await toplevel(cwd) : null;
-    let code: JobCode | null = null;
-    let body: Record<string, unknown> = {
+    const packed = await packCode(cwd, id);
+    top = packed.top;
+    const { code, refs } = packed;
+    const body: Record<string, unknown> = {
       title: row.title,
       task: row.task,
       origin: {
@@ -400,39 +400,8 @@ async function send(row: JobRow): Promise<void> {
         name: row.origin_name,
         from: here().name,
       },
-      repo: null,
+      ...packed.wire,
     };
-    const refs: string[] = [];
-    if (session && cwd && top) {
-      const head = (await git(["rev-parse", "HEAD"], { cwd: top })).trim();
-      const snapshot = await snapshotForMove(cwd, id, {
-        ref: `${refsOf(id)}/snap`,
-        label: `job-${id}`,
-      });
-      await git(["update-ref", `${refsOf(id)}/head`, head], { cwd: top });
-      refs.push(`${refsOf(id)}/head`);
-      const unsaved = snapshot.paths.length;
-      if (unsaved > 0) refs.push(snapshot.ref);
-      const repo = await moveRepoOf(session);
-      code = { head, unsaved, skipped: snapshot.skipped.length };
-      body = {
-        ...body,
-        repo: {
-          name: repo?.name ?? path.basename(top),
-          remote: repo?.remote ?? null,
-          subdir: path.relative(top, fs.realpathSync(cwd)),
-        },
-        head,
-        snapshot:
-          unsaved > 0
-            ? {
-                commit: snapshot.commit,
-                tree: snapshot.tree,
-                paths: snapshot.paths,
-              }
-            : null,
-      };
-    }
     updateJob(id, "sent", { code: code ? JSON.stringify(code) : null });
     wanted();
     const { have } = await call.json<{ have: string[] }>(
@@ -441,21 +410,7 @@ async function send(row: JobRow): Promise<void> {
       body
     );
     wanted();
-    if (top && refs.length > 0) {
-      bundle = await packBundle(top, refs, have, bundlePath(id));
-      if (bundle) {
-        const size = (await fsp.stat(bundle)).size;
-        const sent = await call.raw(
-          "PUT",
-          `/${id}/bundle`,
-          fs.createReadStream(bundle),
-          size
-        );
-        if (sent.status !== 200) {
-          throw new Error(`${machine.name} didn't take the code`);
-        }
-      }
-    }
+    await shipCode(call, id, top, refs, have, machine.name);
     wanted();
     await call.json("POST", `/${id}/start`, {});
     wanted();
@@ -472,11 +427,105 @@ async function send(row: JobRow): Promise<void> {
   }
 }
 
-const bundlePath = (id: string) =>
+/** A chat's code, packed to go: what the machine is told, and the refs it goes from */
+export interface PackedCode {
+  /** The repository's top folder; null when the folder isn't one */
+  top: string | null;
+  code: JobCode | null;
+  /** The prepare body's repo, head and snapshot */
+  wire: {
+    repo: { name: string; remote: string | null; subdir: string } | null;
+    head?: string;
+    snapshot?: { commit: string; tree: string; paths: unknown[] } | null;
+  };
+  /** Made in the chat's repository for this; dropRefs takes them out */
+  refs: string[];
+}
+
+/**
+ * The code in `cwd` as it is now: its commit, and a snapshot of its unsaved
+ * files kept under refs/agent-os/jobs/<id> (a job's or a command run's)
+ */
+export async function packCode(
+  cwd: string | null,
+  id: string
+): Promise<PackedCode> {
+  const top = cwd && fs.existsSync(cwd) ? await toplevel(cwd) : null;
+  if (!cwd || !top)
+    return { top: null, code: null, wire: { repo: null }, refs: [] };
+  try {
+    const refs: string[] = [];
+    const head = (await git(["rev-parse", "HEAD"], { cwd: top })).trim();
+    const snapshot = await snapshotForMove(cwd, id, {
+      ref: `${refsOf(id)}/snap`,
+      label: `job-${id}`,
+    });
+    await git(["update-ref", `${refsOf(id)}/head`, head], { cwd: top });
+    refs.push(`${refsOf(id)}/head`);
+    const unsaved = snapshot.paths.length;
+    if (unsaved > 0) refs.push(snapshot.ref);
+    const repo = await repoOfFolder(cwd);
+    return {
+      top,
+      code: { head, unsaved, skipped: snapshot.skipped.length },
+      wire: {
+        repo: {
+          name: repo?.name ?? path.basename(top),
+          remote: repo?.remote ?? null,
+          subdir: path.relative(top, fs.realpathSync(cwd)),
+        },
+        head,
+        snapshot:
+          unsaved > 0
+            ? {
+                commit: snapshot.commit,
+                tree: snapshot.tree,
+                paths: snapshot.paths,
+              }
+            : null,
+      },
+      refs,
+    };
+  } catch (error) {
+    // Nothing of it stays in the chat's repository
+    await dropRefs(top, id);
+    throw error;
+  }
+}
+
+/** Sends what the machine lacks of the packed code, as a git bundle */
+export async function shipCode(
+  call: Call,
+  id: string,
+  top: string | null,
+  refs: string[],
+  have: string[],
+  machineName: string
+): Promise<void> {
+  if (!top || refs.length === 0) return;
+  try {
+    const bundle = await packBundle(top, refs, have, bundlePath(id));
+    if (!bundle) return;
+    const size = (await fsp.stat(bundle)).size;
+    const sent = await call.raw(
+      "PUT",
+      `/${id}/bundle`,
+      fs.createReadStream(bundle),
+      size
+    );
+    if (sent.status !== 200) {
+      throw new Error(`${machineName} didn't take the code`);
+    }
+  } finally {
+    await fsp.rm(bundlePath(id), { force: true }).catch(() => {});
+  }
+}
+
+export const bundlePath = (id: string) =>
   path.join(os.tmpdir(), `agentos-${id}.bundle`);
 
 /** The refs a job's code was packed from, out of the chat's repository */
-async function dropRefs(top: string, id: string): Promise<void> {
+export async function dropRefs(top: string, id: string): Promise<void> {
   for (const ref of [`${refsOf(id)}/head`, `${refsOf(id)}/snap`]) {
     await git(["update-ref", "-d", ref], { cwd: top }).catch(() => {});
   }

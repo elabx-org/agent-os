@@ -156,7 +156,7 @@ export interface PrepareBody {
   snapshot: MoveSnapshot | null;
 }
 
-interface Kept {
+export interface Kept {
   subdir: string;
   head: string | null;
   snapshot: MoveSnapshot | null;
@@ -199,13 +199,15 @@ function snapshotOf(value: unknown, head: string): MoveSnapshot | null {
   };
 }
 
-export function cleanPrepare(value: unknown): PrepareBody | null {
+const str = (x: unknown, max: number) =>
+  typeof x === "string" && x.trim() ? x.trim().slice(0, max) : null;
+
+/** The code part of a prepare body (a job's or a command run's); null when it is wrong */
+export function cleanCode(
+  value: unknown
+): Pick<PrepareBody, "repo" | "head" | "snapshot"> | null {
   const v = value as Partial<PrepareBody> | null;
-  const str = (x: unknown, max: number) =>
-    typeof x === "string" && x.trim() ? x.trim().slice(0, max) : null;
-  const title = str(v?.title, TITLE_MAX);
-  const task = str(v?.task, TASK_MAX);
-  if (!v || !title || !task) return null;
+  if (!v) return null;
   let repo: RepoIn | null = null;
   let head: string | null = null;
   if (v.repo) {
@@ -227,43 +229,41 @@ export function cleanPrepare(value: unknown): PrepareBody | null {
     };
   }
   return {
-    title,
-    task,
-    origin: {
-      session: str(v.origin?.session, 100),
-      name: str(v.origin?.name, 120),
-      from: str(v.origin?.from, 80) ?? "the server",
-    },
     repo,
     head,
     snapshot: repo && head ? snapshotOf(v.snapshot, head) : null,
   };
 }
 
+/** Who asked, from a prepare body */
+export function cleanOrigin(value: unknown): PrepareBody["origin"] {
+  const v = value as Partial<PrepareBody["origin"]> | null;
+  return {
+    session: str(v?.session, 100),
+    name: str(v?.name, 120),
+    from: str(v?.from, 80) ?? "the server",
+  };
+}
+
+export function cleanPrepare(value: unknown): PrepareBody | null {
+  const v = value as Partial<PrepareBody> | null;
+  const title = str(v?.title, TITLE_MAX);
+  const task = str(v?.task, TASK_MAX);
+  if (!v || !title || !task) return null;
+  const code = cleanCode(v);
+  if (!code) return null;
+  return { title, task, origin: cleanOrigin(v.origin), ...code };
+}
+
 /**
- * Step one: where the job's code will come from here, and what this machine
- * already has of it (so only the rest is sent)
+ * Where code for this machine comes from (a checkout of it here, or a bare
+ * copy kept under .jobs/repos) and the commits it already has, so only the
+ * rest is sent
  */
-export async function prepareJob(
-  id: string,
-  body: PrepareBody
-): Promise<{ have: string[] }> {
-  if (!JOB_ID.test(id)) throw new JobRefused("Not a job");
-  if (hubAgents() === false) {
-    throw new JobRefused(
-      "This machine doesn't take work from sessions on other machines.",
-      403
-    );
-  }
-  if (jobRow(id, "run")) throw new JobRefused("This job is already here", 409);
-  if (jobsIn("run", ["sending", "running", "waiting"]).length >= ACTIVE_MAX) {
-    throw new JobRefused("This machine is busy with other jobs", 429);
-  }
+export async function locateRepo(
+  body: Pick<PrepareBody, "repo" | "head">
+): Promise<{ repo: string | null; have: string[]; slug: string }> {
   await ensureBase();
-  const free = await freeBytes().catch(() => null);
-  if (free !== null && free < MIN_FREE) {
-    throw new JobRefused("This machine is nearly out of disk space", 507);
-  }
   const slug = slugify(body.repo?.name ?? "job") || "job";
   let repo: string | null = null;
   const have: string[] = [];
@@ -297,6 +297,34 @@ export async function prepareJob(
       }
     }
   }
+  return { repo, have, slug };
+}
+
+/**
+ * Step one: where the job's code will come from here, and what this machine
+ * already has of it (so only the rest is sent)
+ */
+export async function prepareJob(
+  id: string,
+  body: PrepareBody
+): Promise<{ have: string[] }> {
+  if (!JOB_ID.test(id)) throw new JobRefused("Not a job");
+  if (hubAgents() === false) {
+    throw new JobRefused(
+      "This machine doesn't take work from sessions on other machines.",
+      403
+    );
+  }
+  if (jobRow(id, "run")) throw new JobRefused("This job is already here", 409);
+  if (jobsIn("run", ["sending", "running", "waiting"]).length >= ACTIVE_MAX) {
+    throw new JobRefused("This machine is busy with other jobs", 429);
+  }
+  await ensureBase();
+  const free = await freeBytes().catch(() => null);
+  if (free !== null && free < MIN_FREE) {
+    throw new JobRefused("This machine is nearly out of disk space", 507);
+  }
+  const { repo, have, slug } = await locateRepo(body);
   const kept: Kept = {
     subdir: body.repo?.subdir ?? "",
     head: body.head,
@@ -475,14 +503,23 @@ async function localApi<T>(
   return data;
 }
 
-async function setUp(row: JobRow): Promise<void> {
+/**
+ * Makes a job's (or a command run's) own folder from its code: a detached
+ * worktree at its commit with its unsaved files on top, or an empty folder
+ * when it came without code. `strip` takes the project's Claude files out
+ * (a job; a command runs the code exactly). Answers the folder, the
+ * chat's folder inside it, and the kept build output
+ */
+export async function makeWorkFolder(
+  row: JobRow,
+  kept: Kept,
+  options: { strip: boolean }
+): Promise<{ dir: string; cwd: string; cache: string; stripped: number }> {
   const id = row.id;
-  const kept = parseJson<Kept>(row.code);
-  if (!kept) throw new Error("The job arrived incomplete");
   await ensureBase();
   // The whole id: two jobs never share a folder
   const dir = path.join(workDir(), `${kept.slug}-${id.slice(4)}`);
-  updateJob(id, "run", { step: "Setting up its folder", folder: dir });
+  updateJob(id, row.role, { step: "Setting up its folder", folder: dir });
   if (row.repo && kept.head) {
     const bundle = bundleFile(id);
     if (fs.existsSync(bundle)) {
@@ -532,7 +569,7 @@ async function setUp(row: JobRow): Promise<void> {
   const now = new Date();
   await fsp.utimes(cache, now, now).catch(() => {});
 
-  const stripped = await stripAgentConfig(dir);
+  const stripped = options.strip ? await stripAgentConfig(dir) : 0;
   const cwd = kept.subdir ? path.join(dir, kept.subdir) : dir;
   await fsp.mkdir(cwd, { recursive: true });
   // The folder the chat was in, followed through any link in the code: it
@@ -542,6 +579,16 @@ async function setUp(row: JobRow): Promise<void> {
   if (realCwd !== realDir && !realCwd.startsWith(realDir + path.sep)) {
     throw new Error("The chat's folder leads outside its code");
   }
+  return { dir, cwd, cache, stripped };
+}
+
+async function setUp(row: JobRow): Promise<void> {
+  const id = row.id;
+  const kept = parseJson<Kept>(row.code);
+  if (!kept) throw new Error("The job arrived incomplete");
+  const { cwd, cache, stripped } = await makeWorkFolder(row, kept, {
+    strip: true,
+  });
   updateJob(id, "run", { step: "Starting" });
   const { session } = await localApi<{ session: Session }>(
     "POST",
@@ -818,7 +865,12 @@ export function jobPatch(id: string): fs.ReadStream | null {
   return fs.existsSync(file) ? fs.createReadStream(file) : null;
 }
 
-async function removeJobFiles(row: JobRow) {
+/**
+ * What a job or a command run left on this machine goes: its session, its
+ * folder (only inside .jobs/work), its refs, bundle and patch. A row of
+ * either role: a command run on this server is its own 'sent' row
+ */
+export async function removeJobFiles(row: JobRow) {
   const session = row.job_session;
   if (session) {
     await localApi("DELETE", `/api/sessions/${session}`).catch(() => {});
@@ -849,7 +901,7 @@ async function removeJobFiles(row: JobRow) {
   }
   await fsp.rm(bundleFile(row.id), { force: true }).catch(() => {});
   await fsp.rm(patchFile(row.id), { force: true }).catch(() => {});
-  updateJob(row.id, "run", {
+  updateJob(row.id, row.role, {
     folder: null,
     job_session: null,
     remove_at: null,
