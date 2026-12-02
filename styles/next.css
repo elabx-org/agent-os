@@ -444,3 +444,116 @@ html[data-look="next"][data-density="desk"] [data-nx="titlebar"] .seg > button {
   border-radius: 14px;
   font-size: var(--nx-fs);
 }
+
+/* ==== 1D LAYOUT ==== */
+/* The chat's reading column and the dock follow the text size */
+html[data-look="next"] {
+  --nx-read: 45rem; /* 720px at the desktop's 16 */
+  --nx-dock: 18.75rem; /* 300px at 16 */
+}
+
+/* Chat and terminal side by side: the captions over each side */
+html[data-look="next"] [data-nx="split-caption"] {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 2rem;
+  min-width: 0;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--nx-ln);
+  background: var(--nx-b1);
+  color: var(--nx-t2);
+  font-size: var(--nx-fs-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+html[data-look="next"] [data-nx="split-caption"] [data-nx="sub"] {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--nx-t3);
+  font-weight: 400;
+}
+
+/* The divider: a hairline with a wider strip to grab */
+html[data-look="next"] [data-nx="split-divider"] {
+  position: relative;
+  z-index: 10;
+  background: var(--nx-ln);
+}
+html[data-look="next"] [data-nx="split-divider"] > [data-nx="grip"] {
+  position: absolute;
+  inset: 0 -4px;
+  cursor: col-resize;
+  touch-action: none;
+}
+html[data-look="next"] [data-nx="split-divider"]:hover,
+html[data-look="next"] [data-nx="split-divider"]:focus-visible {
+  background: hsl(var(--primary) / 0.5);
+}
+html[data-look="next"][data-density="desk"]
+  [data-nx="split-divider"]:focus-visible {
+  outline-offset: -1px;
+}
+/* While dragging: a sheet over both sides so the terminal neither selects
+   nor takes the moves, and a ghost line that follows the pointer */
+html[data-look="next"] [data-nx="split-drag"] {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  cursor: col-resize;
+}
+html[data-look="next"] [data-nx="split-ghost"] {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: hsl(var(--primary) / 0.5);
+  pointer-events: none;
+}
+/* The open Duo: the fold between the two sides */
+html[data-look="next"] [data-nx="split-fold"] {
+  background: hsl(var(--background));
+}
+
+/* The right dock: tabs in the 46px bar */
+html[data-look="next"] [data-nx="dock"] {
+  width: var(--nx-dock);
+}
+html[data-look="next"] [data-nx="dock-bar"] {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--nx-topbar);
+  flex: none;
+  padding: 0 8px 0 10px;
+  border-bottom: 1px solid var(--nx-ln);
+}
+html[data-look="next"] [data-nx="dock-tab"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--nx-btn-sm);
+  padding: 0 10px;
+  border-radius: 13px;
+  color: var(--nx-t2);
+  font-size: var(--nx-fs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+html[data-look="next"] [data-nx="dock-tab"]:hover {
+  color: hsl(var(--foreground));
+}
+html[data-look="next"] [data-nx="dock-tab"][aria-selected="true"] {
+  background: var(--nx-b4);
+  color: hsl(var(--foreground));
+}
+html[data-look="next"] [data-nx="dock-tab"] [data-nx="count"] {
+  color: var(--nx-t3);
+  font-variant-numeric: tabular-nums;
+}
+html[data-look="next"][data-density="touch"] [data-nx="dock-tab"] {
+  min-height: 38px;
+}

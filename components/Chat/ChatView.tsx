@@ -555,7 +555,11 @@ export function ChatView({
   const inset = roomy ? "px-6" : "px-5";
   const controlsPad = roomy ? 24 : 16;
   // Desktop: one centred 672px column for the chat and the composer
-  const column = mode === "desktop" ? "max-w-[672px]" : "max-w-3xl";
+  // New look: the reading column follows the text size (--nx-read)
+  const column =
+    mode === "desktop"
+      ? "max-w-[672px] nx:max-w-[var(--nx-read)]"
+      : "max-w-3xl";
 
   // The answer Claude waits on: the screen's prompt with its options, or
   // what the hook recorded when the screen can't be read
@@ -708,7 +712,12 @@ export function ChatView({
                 />
               </button>
               {agentList && (
-                <div className="mx-auto flex max-h-[40vh] max-w-3xl flex-col gap-1.5 overflow-y-auto pt-1.5 pb-1">
+                <div
+                  className={cn(
+                    "mx-auto flex max-h-[40vh] max-w-3xl flex-col gap-1.5 overflow-y-auto pt-1.5 pb-1",
+                    mode === "desktop" && "nx:max-w-[var(--nx-read)]"
+                  )}
+                >
                   {[
                     ...running,
                     ...agents.filter((a) => a.status !== "running").reverse(),
