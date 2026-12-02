@@ -453,10 +453,19 @@ export function RunDetail({
       closedDuo={mode === "duo-closed"}
     />
   );
+  // A linked machine's workflow that can't be read now: what is shown is
+  // from before, and the page says why it isn't up to date
+  const stale =
+    error instanceof RunPageError && error.plain ? error.message : null;
   const gone =
-    failure?.kind === "gone" ? (
-      <p className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[13px]">
-        The chat that started it is no longer here.
+    failure?.kind === "gone" || stale ? (
+      <p
+        data-run-stale={stale ? "" : undefined}
+        className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[13px]"
+      >
+        {stale
+          ? `Not up to date. ${stale}`
+          : "The chat that started it is no longer here."}
       </p>
     ) : null;
   const panel = (

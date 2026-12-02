@@ -187,6 +187,8 @@
   align-items: center;
   width: 100%;
   min-height: 46px;
+  /* A tall column scrolls; its steps never squeeze a two-line name */
+  flex-shrink: 0;
   padding: 5px 10px;
   border-radius: 8px;
   background: var(--nx-b2);
