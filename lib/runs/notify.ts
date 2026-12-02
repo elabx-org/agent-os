@@ -167,7 +167,23 @@ export function noticeRunEnds(
   now = Date.now(),
   send: (msg: PushMessage) => Promise<unknown> = sendPush
 ): number {
-  if (!getFlag("runs") || isMachineMode()) return 0;
+  if (isMachineMode()) return 0;
+  if (!getFlag("runs")) {
+    // Jobs run with Runs off too: an end seen now is marked as passed by,
+    // so turning Runs on later never tells of it
+    try {
+      getDb()
+        .prepare(
+          `UPDATE machine_jobs SET notified_at = ? WHERE role = 'sent'
+             AND state IN ('done', 'failed', 'stopped')
+             AND notified_at IS NULL AND ended_at > ?`
+        )
+        .run(now, now - NOTICE_WINDOW_MS);
+    } catch (error) {
+      console.error("[runs] notify:", error);
+    }
+    return 0;
+  }
   let told = 0;
   try {
     const settings = readRunNotify();

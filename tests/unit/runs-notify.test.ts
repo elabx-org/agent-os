@@ -172,9 +172,10 @@ test("each end is told once, and only recent ones", async () => {
   assert.ok(!claimed.some((r) => r.id === "cmd_00000000000c"));
 });
 
-test("with Runs off, nothing is told or claimed", () => {
+test("with Runs off, nothing is told, and turning it on never tells of what ended meanwhile", () => {
   flags.setFlags({ runs: false, machines: true });
   insert("cmd_00000000000e");
+  const before = history.listNotifications().items.length;
   assert.equal(
     notify.noticeRunEnds(Date.now(), async () => ({})),
     0
@@ -184,7 +185,14 @@ test("with Runs off, nothing is told or claimed", () => {
       `SELECT notified_at FROM machine_jobs WHERE id = 'cmd_00000000000e'`
     )
     .get() as { notified_at: number | null };
-  assert.equal(r.notified_at, null);
+  // Marked as passed by while off
+  assert.notEqual(r.notified_at, null);
+  flags.setFlags({ runs: true, machines: true });
+  assert.equal(
+    notify.noticeRunEnds(Date.now(), async () => ({})),
+    0
+  );
+  assert.equal(history.listNotifications().items.length, before);
 });
 
 async function owner(): Promise<Record<string, string>> {

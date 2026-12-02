@@ -89,8 +89,9 @@ function Switches() {
         )}
       </SettingGroup>
       <p className="text-muted-foreground px-5 pt-1.5 text-xs">
-        For commands and jobs sent to machines. Never for a run you cancelled.
-        On the iPhone app, it opens the chat that started the run.
+        For commands and jobs, on this server or a linked machine. Never for a
+        run you cancelled. On the iPhone app, it opens the chat that started the
+        run.
       </p>
     </section>
   );
