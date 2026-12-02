@@ -155,6 +155,11 @@ export interface LinkClientOptions {
    */
   onSimWord?: (word: SimWord | null) => void;
   /**
+   * This machine can run the iOS Simulator (a Mac, or the rig's fake):
+   * only then does its hello name CAP_SIM. Absent: it does
+   */
+  simHere?: () => boolean;
+  /**
    * The hub key this machine pinned (lib/link/hub-pin.ts), read at each
    * connection. Absent: never pinned, never pins.
    */
@@ -632,7 +637,7 @@ export class LinkClient {
           CAP_JOBS,
           CAP_COMMANDS,
           CAP_MARKS,
-          CAP_SIM,
+          ...(this.options.simHere?.() === false ? [] : [CAP_SIM]),
         ],
         hubNonce,
         linkKey: linkKey.publicKey,

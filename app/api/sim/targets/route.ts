@@ -52,20 +52,23 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
   if (!hubSimOn()) return refused("not_found", 404);
   const hub = linkHub();
-  const targets: SimTarget[] = listMachines()
-    .filter((m) => m.status === "approved" && m.platform === "darwin")
-    .map((m) => {
-      const cap = hub.hasCap(m.id, CAP_SIM);
-      return {
-        id: m.id,
-        name: m.name,
-        kind: "machine",
-        presence: cap === null ? "offline" : "online",
-        platform: m.platform ?? "",
-        state: cap === null ? "offline" : cap ? "ready" : "older",
-        settings: simSettingsFor(m.id),
-      };
+  // A Mac that can show its simulator names sim1 while linked; an older
+  // Mac doesn't. Other machines (no sim1, not a Mac) aren't listed
+  const targets: SimTarget[] = [];
+  for (const m of listMachines()) {
+    if (m.status !== "approved") continue;
+    const cap = hub.hasCap(m.id, CAP_SIM);
+    if (cap !== true && m.platform !== "darwin") continue;
+    targets.push({
+      id: m.id,
+      name: m.name,
+      kind: "machine",
+      presence: cap === null ? "offline" : "online",
+      platform: m.platform ?? "",
+      state: cap === null ? "offline" : cap ? "ready" : "older",
+      settings: simSettingsFor(m.id),
     });
+  }
   if (simPlatform()) targets.unshift(here());
   const view: SimTargetsView = {
     v: SIM_V,

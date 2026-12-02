@@ -7,6 +7,7 @@
  */
 
 import type { SimWord } from "./sim-word";
+import { simPlatform } from "../sim/platform";
 import { spawn } from "child_process";
 import fs from "fs";
 import path from "path";
@@ -404,6 +405,7 @@ export function startMachineLink(localPort: number): LinkClient | null {
       : undefined,
     userCookie: () => `${USER_PROOF_COOKIE}=${userSecret()}`,
     // The hub's word on the simulator: off ends what the hub's pages watch
+    simHere: () => simPlatform(),
     onSimWord: (word) => {
       void import("../sim/sessions")
         .then((m) =>
