@@ -29,6 +29,7 @@ import { generateMachineKey, isPublicKey, type MachineKey } from "./keys";
 import { home, readSecret, writeSecret } from "./secrets";
 import { ownSha } from "./server";
 import { linkProof } from "./up-guard";
+import { readRefusedUpdate } from "./update-rules";
 import { signInHeaders, type SignInConfig } from "./signin";
 
 export interface LinkConfig {
@@ -180,10 +181,16 @@ function writeState(
 
 let updating = false;
 
-/** The hub runs another commit: switch this copy to it (scripts/agentos-machine.sh) */
+/**
+ * The hub runs another commit: switch this copy to it
+ * (scripts/agentos-machine.sh, which moves forward only). Only the commit
+ * id goes to the script, as one argument.
+ */
 function matchHub(sha: string): void {
   if (updating || !/^[0-9a-f]{40}$/.test(sha)) return;
   if (process.env.AGENTOS_LINK_NO_UPDATE === "1") return;
+  // Already found to be older than this copy: not fetched again
+  if (readRefusedUpdate()?.sha === sha) return;
   updating = true;
   const script = path.join(process.cwd(), "scripts", "agentos-machine.sh");
   try {
