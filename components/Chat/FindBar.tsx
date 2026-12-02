@@ -178,7 +178,7 @@ export function FindBar({
     ).matches;
   }, []);
   const show = useCallback(
-    (match: FindMatch | undefined) => {
+    (match: FindMatch | undefined, instant = false) => {
       if (!match) return;
       setCurrent(match);
       const el = findItem(match.rowId);
@@ -190,7 +190,7 @@ export function FindBar({
       });
       el.scrollIntoView({
         block: "center",
-        behavior: reduced.current ? "auto" : "smooth",
+        behavior: reduced.current || instant ? "auto" : "smooth",
       });
     },
     [findItem]
@@ -203,9 +203,9 @@ export function FindBar({
     if (!fresh && (hasCurrent || !result.matches.length)) return;
     shownFor.current = query;
     const last = result.matches[result.matches.length - 1];
-    if (last) show(last);
+    if (last) show(last, all.running);
     else setCurrent(null);
-  }, [query, result, show, hasCurrent]);
+  }, [query, result, show, hasCurrent, all.running]);
 
   // Earlier pages arriving keep the chat's place at the bottom: until the
   // owner steps, bring the latest match back into view as they land
@@ -221,7 +221,8 @@ export function FindBar({
     if (stepped.current || !count) return;
     const timer = setTimeout(() => {
       const { matches, show: showMatch } = latest.current;
-      showMatch(matches[matches.length - 1]);
+      // At once: a smooth scroll is cut short by the next page landing
+      showMatch(matches[matches.length - 1], true);
     }, 120);
     return () => clearTimeout(timer);
   }, [count, loading]);
