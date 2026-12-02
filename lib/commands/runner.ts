@@ -113,11 +113,20 @@ function fail(row: JobRow, error: string, reason: EndReason = "error"): void {
  * Sets up the run's folder and starts it, in the background. `logPath`: the
  * hub's own log file, for a run on this server
  */
-export function startRun(row: JobRow, logPath?: string): void {
+export interface StartOptions {
+  /** Where the output goes; the run folder's own log.out unless given */
+  logPath?: string;
+  /** Where its code is; read from the row (a linked machine's 'run' row) unless given */
+  kept?: () => Promise<Kept>;
+  /** After its folder is made, or it failed: whatever the code left to tidy */
+  cleanup?: () => Promise<void>;
+}
+
+export function startRun(row: JobRow, options: StartOptions = {}): void {
   const s = state();
   if (s.starting.has(row.id)) return;
   s.starting.add(row.id);
-  void setUp(row, logPath)
+  void setUp(row, options)
     .catch((error) =>
       fail(
         row,
@@ -125,6 +134,7 @@ export function startRun(row: JobRow, logPath?: string): void {
       )
     )
     .finally(async () => {
+      await options.cleanup?.().catch(() => {});
       s.starting.delete(row.id);
       // Stopped while it was being set up: what was made so far goes
       const now = rowOf(row);
@@ -140,13 +150,16 @@ const rowOf = (row: Pick<JobRow, "id" | "role">): JobRow | null =>
     .prepare(`SELECT * FROM machine_jobs WHERE id = ? AND role = ?`)
     .get(row.id, row.role) as JobRow | undefined) ?? null;
 
-async function setUp(row: JobRow, logPath?: string): Promise<void> {
+async function setUp(row: JobRow, options: StartOptions): Promise<void> {
   if (!CMD_ID.test(row.id) || !row.command) {
     throw new Error("The run arrived incomplete");
   }
-  const kept = parseJson<Kept>(row.code);
+  const kept = options.kept ? await options.kept() : parseJson<Kept>(row.code);
   if (!kept) throw new Error("The run arrived incomplete");
-  const { cwd, cache } = await makeWorkFolder(row, kept, { strip: false });
+  if (rowOf(row)?.state !== "sending") return;
+  const fresh = rowOf(row) ?? row;
+  const { cwd, cache } = await makeWorkFolder(fresh, kept, { strip: false });
+  await options.cleanup?.().catch(() => {});
   if (rowOf(row)?.state !== "sending") return;
   updateJob(row.id, row.role, { step: "Starting" }, ["sending"]);
   await startWrapper({
@@ -155,7 +168,7 @@ async function setUp(row: JobRow, logPath?: string): Promise<void> {
     cwd,
     cache,
     limitMs: row.limit_ms ?? 30 * 60_000,
-    logPath,
+    logPath: options.logPath,
   });
   const began = updateJob(
     row.id,

@@ -212,16 +212,16 @@ function main() {
   // Its own session: a terminal hanging up or AgentOS's group ending is not its end
   process.on("SIGHUP", () => {});
   process.on("SIGINT", () => {});
-  process.on("SIGTERM", () => {
-    let why = "cancelled";
+  const cancelReason = () => {
     try {
       const said = JSON.parse(fs.readFileSync(spec.cancelPath, "utf8"));
-      if (said?.reason === "switch_off") why = "switch_off";
+      return said?.reason === "switch_off" ? "switch_off" : "cancelled";
     } catch {
       // A cancel without a reason is a cancel
+      return "cancelled";
     }
-    stop(why);
-  });
+  };
+  process.on("SIGTERM", () => stop(cancelReason()));
 
   try {
     child = spawn(spec.shell, [...spec.args, spec.command], {
@@ -242,6 +242,9 @@ function main() {
   if (!child.pid) return;
   childStart = processStart(child.pid);
   state();
+  // Cancelled before its state was written: the canceller found nothing to
+  // signal, so it is seen here (it writes the cancel, then reads the state)
+  if (fs.existsSync(spec.cancelPath)) stop(cancelReason());
 
   child.stdout.on("data", take);
   child.stderr.on("data", take);

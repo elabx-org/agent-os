@@ -749,6 +749,10 @@ export function startJobs(): void {
            WHERE role = 'sent' AND ended_at IS NOT NULL AND ended_at < ?`
         )
         .run(before);
+      // Command runs' logs whose rows just went (lib/commands)
+      void import("../commands/hub")
+        .then((m) => m.sweepCommandLogs())
+        .catch((error) => console.error("[jobs] command logs:", error));
     },
     6 * 60 * 60 * 1000
   ).unref();

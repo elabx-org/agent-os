@@ -6,6 +6,7 @@
 import { startJobs } from "./jobs/hub";
 import { sweepJobs } from "./jobs/runner";
 import { resumeCommands, sweepCommandRuns } from "./commands/machine";
+import { startCommands } from "./commands/hub";
 import { startSetupFollow } from "./claude-setup/hub";
 import { getDb, queries, type Session } from "./db";
 import {
@@ -124,6 +125,11 @@ export function startTickers(): void {
     startHubSend();
     // Jobs chats here hand to linked machines (lib/jobs/hub.ts)
     startJobs();
+    // Command runs (lib/commands): those cut off by a restart are settled
+    // and those still going followed; no ticker unless one is
+    startCommands().catch((error) =>
+      console.error("[tickers] commands:", error)
+    );
   }
 
   // The end of a turn: Codex/Gemini post snapshots, Claude's turn journal
