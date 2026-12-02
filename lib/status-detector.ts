@@ -17,8 +17,10 @@
 import { exec } from "child_process";
 import { promisify } from "util";
 import {
+  keyOfText,
   parsePermissionPrompt,
-  promptKey,
+  promptText,
+  samePromptText,
   type PermissionPrompt,
 } from "./permission-prompt";
 import { parseAskScreen } from "./ask-screen";
@@ -197,21 +199,41 @@ export function readPane(content: string): {
   return { waiting: checkWaitingPatterns(content, prompt), prompt };
 }
 
+/** The prompt read last on a pane: its key, and the fullest text seen of it */
+export interface PromptSeen {
+  key: string;
+  text: string;
+}
+
 /**
- * The key of the permission prompt on a waiting pane (promptKey), given
- * whether the parser read a prompt on it and the key read last. A prompt
- * the parser can't read at this width (a pane squeezed by a phone) whose
- * block is still drawn letter for letter as the one read last keeps its
- * key: it is the same prompt, still up, not answered
+ * The permission prompt on a waiting pane, given whether the parser read a
+ * prompt on it and the one read last. Its key is promptKey of the block
+ * when it was first read.
+ *
+ * A prompt the parser can't read at this width (a pane squeezed by a phone)
+ * whose block is still drawn letter for letter as the one read last keeps
+ * its key: it is the same prompt, still up, not answered.
+ *
+ * So does a prompt taller than its pane. It is drawn with its top cut off,
+ * by a different amount at every pane size, so its block changes each time
+ * the owner opens it on another screen. A block that is the end of the one
+ * read last (or the other way round, when the pane grew) is the same
+ * prompt; the fullest text is kept, so every later cut still matches it
  */
-export function paneKey(
+export function paneSeen(
   content: string,
   parsed: boolean,
-  last: string | null
-): string | null {
+  last: PromptSeen | null
+): PromptSeen | null {
   if (!parsed && !last) return null;
-  const key = promptKey(content.split("\n"));
-  return parsed || key === last ? key : null;
+  const text = promptText(content.split("\n"));
+  if (text === null) return null;
+  if (last && samePromptText(text, last.text))
+    return {
+      key: last.key,
+      text: text.length > last.text.length ? text : last.text,
+    };
+  return parsed ? { key: keyOfText(text), text } : null;
 }
 
 interface StateTracker {
@@ -274,7 +296,7 @@ export function checkWaitingPatterns(
 class SessionStatusDetector {
   private trackers = new Map<string, StateTracker>();
   /** The key of the prompt last read up, per session */
-  private keys = new Map<string, string>();
+  private keys = new Map<string, PromptSeen>();
   private cache: SessionCache = { data: new Map(), updatedAt: 0 };
 
   // Cache management
@@ -395,10 +417,10 @@ class SessionStatusDetector {
     content: string,
     parsed: boolean
   ): string | null {
-    const key = paneKey(content, parsed, this.keys.get(sessionName) ?? null);
-    if (key) this.keys.set(sessionName, key);
+    const seen = paneSeen(content, parsed, this.keys.get(sessionName) ?? null);
+    if (seen) this.keys.set(sessionName, seen);
     else this.keys.delete(sessionName);
-    return key;
+    return seen?.key ?? null;
   }
 
   /** The status, plus the key of the permission prompt when one is up */

@@ -6,8 +6,10 @@ import {
   parsePermissionPrompt,
   promptFingerprint,
   promptKey,
+  samePromptText,
 } from "../../lib/permission-prompt";
-import { paneKey, readPane } from "../../lib/status-detector";
+import { paneSeen, readPane, type PromptSeen } from "../../lib/status-detector";
+import { WatchTracker, type PromptEvent } from "../../lib/session-watch";
 import { agentOnce, BLOCKED_FALLBACK } from "../../lib/push/agent-once";
 
 const PROMPT = [
@@ -142,9 +144,10 @@ describe("prompt key", () => {
   });
 });
 
-describe("paneKey: a prompt the parser loses at a narrow width", () => {
+describe("paneSeen: a prompt the parser loses at a narrow width", () => {
   const wide = PROMPT.join("\n");
   const squeezed = hardWrapped(PROMPT, 30).join("\n");
+  const seen = paneSeen(wide, true, null)!;
 
   test("the column-0 wrap is not parsed, but its block is the same prompt", () => {
     assert.equal(readPane(squeezed).prompt, null);
@@ -152,26 +155,141 @@ describe("paneKey: a prompt the parser loses at a narrow width", () => {
   });
 
   test("parsed: the key of the screen", () => {
-    assert.equal(paneKey(wide, true, null), promptKey(PROMPT));
+    assert.equal(seen.key, promptKey(PROMPT));
   });
 
   test("not parsed, nothing read before: no prompt (nothing hashed)", () => {
-    assert.equal(paneKey(squeezed, false, null), null);
+    assert.equal(paneSeen(squeezed, false, null), null);
   });
 
   test("not parsed but the same block as last read: still up, same key", () => {
-    const key = promptKey(PROMPT);
-    assert.equal(paneKey(squeezed, false, key), key);
+    assert.equal(paneSeen(squeezed, false, seen)?.key, seen.key);
   });
 
   test("not parsed and another block, or none: no prompt", () => {
-    const key = promptKey(PROMPT);
     const other = hardWrapped(
       PROMPT.map((l) => l.replace("touch", "rm")),
       30
     ).join("\n");
-    assert.equal(paneKey(other, false, key), null);
-    assert.equal(paneKey("I made the file.\n\n> ", false, key), null);
+    assert.equal(paneSeen(other, false, seen), null);
+    assert.equal(paneSeen("I made the file.\n\n> ", false, seen), null);
+  });
+});
+
+describe("paneSeen: a prompt taller than its pane", () => {
+  // An edit with a 24-line diff, wrapped with an indent as Claude Code does
+  const diff = Array.from(
+    { length: 24 },
+    (_, i) =>
+      ` ${100 + i}  +  const value${i} = computeSomethingRatherLong(input${i}, options); // line ${i}`
+  );
+  const block = (width: number, name = "SnoozedSettings.tsx"): string[] => {
+    const rows = [
+      "─".repeat(width),
+      " Edit file",
+      ` components/Attention/${name}`,
+      "╌".repeat(width - 2),
+      ...diff,
+      "╌".repeat(width - 2),
+      ` Do you want to make this edit to ${name}?`,
+      " ❯ 1. Yes",
+      "   2. Yes, allow all edits during this session (shift+tab)",
+      "   3. No, and tell Claude what to do differently (esc)",
+      "",
+      " Esc to cancel",
+    ];
+    const out: string[] = [];
+    for (const row of rows) {
+      if (row.length <= width) {
+        out.push(row);
+        continue;
+      }
+      const indent = row.match(/^\s*/)![0].length + 3;
+      out.push(row.slice(0, width));
+      for (let rest = row.slice(width); rest; rest = rest.slice(width - indent))
+        out.push(" ".repeat(indent) + rest.slice(0, width - indent));
+    }
+    return out;
+  };
+  const screen = (width: number, height: number, name?: string): string =>
+    ["earlier conversation", "⏺ I'll edit the file.", ...block(width, name)]
+      .slice(-height)
+      .join("\n");
+
+  test("its block hashes differently once its top is cut off", () => {
+    assert.notEqual(
+      promptKey(screen(120, 40).split("\n")),
+      promptKey(screen(60, 40).split("\n"))
+    );
+  });
+
+  test("cut by a narrower or a shorter pane, and whole again: one key", () => {
+    let seen = paneSeen(screen(120, 40), true, null)!;
+    const key = seen.key;
+    for (const [w, h] of [
+      [60, 40],
+      [120, 8],
+      [160, 50],
+      [120, 40],
+      [60, 20],
+    ]) {
+      const s = screen(w, h);
+      seen = paneSeen(s, !!readPane(s).prompt, seen)!;
+      assert.equal(seen.key, key, `${w}x${h}`);
+    }
+  });
+
+  test("first read cut, then whole: one key", () => {
+    const cut = paneSeen(screen(60, 40), true, null)!;
+    assert.equal(paneSeen(screen(160, 50), true, cut)?.key, cut.key);
+  });
+
+  test("another prompt gets its own key, cut or whole", () => {
+    const seen = paneSeen(screen(120, 40), true, null)!;
+    assert.notEqual(
+      paneSeen(screen(120, 40, "RowMarks.tsx"), true, seen)?.key,
+      seen.key
+    );
+    assert.notEqual(
+      paneSeen(screen(60, 40, "RowMarks.tsx"), true, seen)?.key,
+      seen.key
+    );
+  });
+
+  test("a few characters at the end of a prompt are not that prompt", () => {
+    assert.equal(samePromptText("x".repeat(40) + "3.No", "3.No"), false);
+    assert.equal(samePromptText("abc", "abc"), true);
+  });
+
+  test("the watch announces it once while it is read at three sizes", () => {
+    const tracker = new WatchTracker();
+    const events: string[] = [];
+    let now = 0;
+    let seen: PromptSeen | null = null;
+    const poll = (status: "running" | "waiting", content?: string) => {
+      seen = content
+        ? paneSeen(content, !!readPane(content).prompt, seen)
+        : null;
+      const out: PromptEvent[] = [];
+      const edge = tracker.observe(
+        "claude-s1",
+        status,
+        (now += 3000),
+        seen?.key ?? null,
+        out
+      );
+      if (edge) events.push(`edge:${edge.to}:${edge.promptUp}`);
+      for (const event of out) events.push(`prompt:${event.kind}`);
+    };
+    for (let i = 0; i < 3; i++) poll("running");
+    for (const [w, h] of [
+      [120, 40],
+      [60, 40],
+      [120, 8],
+      [120, 40],
+    ])
+      for (let i = 0; i < 3; i++) poll("waiting", screen(w, h));
+    assert.deepEqual(events, ["edge:waiting:true"]);
   });
 });
 

@@ -285,14 +285,39 @@ export function promptFingerprint(p: PermissionPrompt): string {
  * once per key (lib/session-watch.ts)
  */
 export function promptKey(lines: string[]): string | null {
+  const text = promptText(lines);
+  return text === null ? null : keyOfText(text);
+}
+
+/** The text promptKey hashes: the prompt block with no spaces or rules */
+export function promptText(lines: string[]): string | null {
   const bounds = blockBounds(lines);
   if (!bounds) return null;
-  const text = lines
+  return lines
     .slice(bounds.start, bounds.footer)
     .filter((l) => !DASHED.test(l))
     .join("")
     .split(CURSOR)
     .join("")
     .replace(/\s+/g, "");
+}
+
+export function keyOfText(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 16);
+}
+
+/** A cut this short could end any prompt: never taken as "the same one" */
+const SAME_PROMPT_MIN = 24;
+
+/**
+ * Whether two prompt texts are one prompt drawn in panes of different
+ * sizes. A prompt taller than its pane loses its top rows (the rule, the
+ * title, the start of a diff), and how many depends on the pane's width and
+ * height, so what is left is the end of the whole text. Two different
+ * prompts never end in each other's whole text
+ */
+export function samePromptText(a: string, b: string): boolean {
+  if (a === b) return true;
+  const [short, long] = a.length < b.length ? [a, b] : [b, a];
+  return short.length >= SAME_PROMPT_MIN && long.endsWith(short);
 }
