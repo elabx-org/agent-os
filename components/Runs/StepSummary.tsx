@@ -142,7 +142,7 @@ function CommandEnd({
   );
 }
 
-/** "Asked" in one line, the whole on asking */
+/** "Asked": a short one in full, a long one in one line with the whole on asking */
 function Asked({ prompt }: { prompt: string }) {
   const [all, setAll] = useState(false);
   const long = prompt.length > 140 || prompt.includes("\n");
@@ -153,7 +153,7 @@ function Asked({ prompt }: { prompt: string }) {
         className={cn(
           TEXT,
           "[overflow-wrap:anywhere]",
-          all ? "whitespace-pre-wrap" : "truncate"
+          all || !long ? "whitespace-pre-wrap" : "truncate"
         )}
       >
         {prompt}
