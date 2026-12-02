@@ -13,6 +13,7 @@ import {
 import { useGitStatus } from "@/data/git/queries";
 import { dockStore, setDockOpen, setDockTab } from "@/stores/dock";
 import { toggleMacInspector, useMacApp } from "@/hooks/useMacHost";
+import { useAttention } from "@/data/attention";
 import { DOCK_BODIES } from "./tabs";
 
 /**
@@ -24,7 +25,9 @@ export function SessionDock({ session }: { session: Session }) {
   const { tab: saved } = useSnapshot(dockStore);
   const mac = useMacApp();
   const folder = session.working_directory ?? "";
-  const tabs = dockTabs({ folder: !!folder });
+  // Notes only while the owner's marks are there (the new look, 1E)
+  const { available } = useAttention();
+  const tabs = dockTabs({ folder: !!folder, attention: available });
   const tab = pickDockTab(saved, tabs);
   const { data } = useGitStatus(folder);
   const changes = changedFiles(data).length;

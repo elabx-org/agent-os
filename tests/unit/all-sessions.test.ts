@@ -95,8 +95,38 @@ test("tiles: filtered by state and by machine", () => {
     all: 6,
     needs: 2,
     working: 2,
+    unread: 0,
+    snoozed: 0,
     machines: 2,
   });
+  // Without the owner's marks, Unread and Snoozed find nothing
+  assert.equal(filterTiles(tiles, "unread", null).length, 0);
+  assert.equal(filterTiles(tiles, "snoozed", null).length, 0);
+});
+
+test("tiles: the owner's marks give Unread and Snoozed; a snoozed one doesn't need you", () => {
+  const tiles = allTiles([here, mac]);
+  const needs = filterTiles(tiles, "needs", null);
+  const snoozedKey = needs[0].key;
+  const unreadKey = tiles[tiles.length - 1].key;
+  const marks = (t: { key: string }) => ({
+    unread: t.key === unreadKey,
+    snoozed: t.key === snoozedKey,
+  });
+  assert.deepEqual(
+    filterTiles(tiles, "snoozed", null, marks).map((t) => t.key),
+    [snoozedKey]
+  );
+  assert.deepEqual(
+    filterTiles(tiles, "unread", null, marks).map((t) => t.key),
+    [unreadKey]
+  );
+  assert.equal(filterTiles(tiles, "needs", null, marks).length, 1);
+  const counts = tileCounts(tiles, marks);
+  assert.equal(counts.needs, 1);
+  assert.equal(counts.unread, 1);
+  assert.equal(counts.snoozed, 1);
+  assert.equal(counts.all, 6);
 });
 
 test("tiles: the last lines, without Claude's frame", () => {

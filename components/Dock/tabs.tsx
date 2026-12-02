@@ -7,6 +7,9 @@ import { changedFiles, type DockTabId } from "@/lib/dock";
 import { runNav } from "@/lib/nav-actions";
 import { useGitStatus } from "@/data/git/queries";
 import { FileRow, LiveActivity } from "@/components/Session/LiveActivity";
+import { NotesPanel } from "@/components/Attention/NotesPanel";
+import { attentionKey } from "@/data/attention";
+import { jumpTo } from "@/components/ReplyContext/store";
 
 /** What the Activity tab shows: Live activity without its heading */
 function ActivityTab({ session }: { session: Session }) {
@@ -54,6 +57,24 @@ function ChangesTab({ session }: { session: Session }) {
   );
 }
 
+/** The owner's note and pinned messages (the new look's marks) */
+function NotesTab({ session }: { session: Session }) {
+  return (
+    <div
+      data-nx-page=""
+      className="flex min-h-0 flex-1 flex-col px-[18px] py-4"
+    >
+      <NotesPanel
+        markKey={attentionKey(session.id)}
+        touch={false}
+        onJump={(itemId) =>
+          jumpTo(session.id, itemId, { deep: true, switchView: true })
+        }
+      />
+    </div>
+  );
+}
+
 /**
  * Each dock tab's body. Exhaustive over DockTabId, so a tab added to
  * lib/dock.ts needs its body here (Run, Simulator, Browser, Files come later)
@@ -64,4 +85,5 @@ export const DOCK_BODIES: Record<
 > = {
   activity: ActivityTab,
   changes: ChangesTab,
+  notes: NotesTab,
 };

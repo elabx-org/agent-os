@@ -32,6 +32,15 @@ import { nativeCaps } from "@/lib/native-bridge";
 import { runNav } from "@/lib/nav-actions";
 import { cn } from "@/lib/utils";
 import { setMacPageDetail } from "@/stores/macHost";
+import {
+  EndSnoozeButton,
+  MarkedTitle,
+  PinGlyph,
+  useRowMarks,
+  type RowMark,
+} from "@/components/Attention/RowMarks";
+import { attentionKey, useAttention } from "@/data/attention";
+import { PASSED_SHOWN } from "@/lib/attention/rules";
 
 const DOT = { needs: "needs", working: "work", idle: "idle" } as const;
 const WORD = { needs: "Needs you", working: "Working", idle: "Idle" } as const;
@@ -66,7 +75,25 @@ export function AllSessionsPage({ view, onOpenSession }: PageProps<"all">) {
     };
     return allTiles([here, ...others]);
   }, [view.sessions, view.sessionStatuses, view.projects, others]);
-  const counts = tileCounts(tiles);
+  // The owner's marks (the new look): Unread and Snoozed, and the Pinned group
+  const marksFor = useRowMarks();
+  const attention = useAttention();
+  const marksOn = attention.available;
+  const tileMark = (tile: Tile) =>
+    marksFor(attentionKey(tile.session.id, tile.tag?.target), {
+      status: tile.state === "needs" ? "waiting" : null,
+    });
+  const marks = marksOn
+    ? (tile: Tile) => {
+        const m = tileMark(tile);
+        return { unread: !!m?.unread, snoozed: m?.snooze === "snoozed" };
+      }
+    : undefined;
+  const counts = tileCounts(tiles, marks);
+  const isPinned = (tile: Tile) =>
+    tile.tag
+      ? attention.pinned(attentionKey(tile.session.id, tile.tag.target))
+      : tile.session.pinned_order != null;
 
   const [filter, setFilter] = useState<TileFilter>("all");
   // A machine that went offline takes its choice with it
@@ -75,7 +102,9 @@ export function AllSessionsPage({ view, onOpenSession }: PageProps<"all">) {
     picked !== null && tiles.some((t) => (t.tag?.target ?? "") === picked)
       ? picked
       : null;
-  const shown = filterTiles(tiles, filter, machine);
+  const shown = filterTiles(tiles, filter, machine, marks);
+  const pinned = marksOn ? shown.filter(isPinned) : [];
+  const unpinned = pinned.length ? shown.filter((t) => !isPinned(t)) : shown;
   const summary = allSummary(counts.all, counts.machines);
 
   // The Mac window's toolbar says the same under its title
@@ -146,6 +175,15 @@ export function AllSessionsPage({ view, onOpenSession }: PageProps<"all">) {
               ["all", "Everything", 0],
               ["needs", "Needs you", counts.needs],
               ["working", "Working", counts.working],
+              ...(marksOn
+                ? ([
+                    ["unread", "Unread", counts.unread],
+                    // Shown while something is snoozed, or picked
+                    ...(counts.snoozed > 0 || filter === "snoozed"
+                      ? ([["snoozed", "Snoozed", counts.snoozed]] as const)
+                      : []),
+                  ] as const)
+                : []),
             ] as const
           ).map(([id, label, count]) => (
             <button
@@ -173,26 +211,49 @@ export function AllSessionsPage({ view, onOpenSession }: PageProps<"all">) {
               ? "Nothing needs you."
               : filter === "working"
                 ? "Nothing is working right now."
-                : "No sessions on this machine."}
+                : filter === "unread"
+                  ? "Nothing new since you last looked."
+                  : filter === "snoozed"
+                    ? "Nothing is snoozed."
+                    : "No sessions on this machine."}
         </p>
       ) : (
-        <ul className="grid flex-none grid-cols-[repeat(auto-fill,minmax(270px,1fr))] items-start gap-3">
-          {shown.map((tile) => (
-            <SessionTile
-              key={tile.key}
-              tile={tile}
-              title={
-                tile.tag
-                  ? tile.session.name
-                  : displayTitle(tile.session, titles).title
-              }
-              machine={
-                counts.machines > 1 ? (tile.tag?.name ?? hereName) : null
-              }
-              onOpen={() => open(tile)}
-            />
-          ))}
-        </ul>
+        <>
+          {pinned.length > 0 && (
+            <h2 className="text-muted-foreground -mb-2 flex flex-none items-center gap-1.5 text-[13px] font-semibold">
+              <PinGlyph />
+              Pinned
+            </h2>
+          )}
+          {[pinned, unpinned].map((list, i) =>
+            list.length === 0 ? null : (
+              <ul
+                key={i}
+                aria-label={
+                  pinned.length ? (i ? "Sessions" : "Pinned") : undefined
+                }
+                className="grid flex-none grid-cols-[repeat(auto-fill,minmax(270px,1fr))] items-start gap-3"
+              >
+                {list.map((tile) => (
+                  <SessionTile
+                    key={tile.key}
+                    tile={tile}
+                    title={
+                      tile.tag
+                        ? tile.session.name
+                        : displayTitle(tile.session, titles).title
+                    }
+                    machine={
+                      counts.machines > 1 ? (tile.tag?.name ?? hereName) : null
+                    }
+                    mark={tileMark(tile)}
+                    onOpen={() => open(tile)}
+                  />
+                ))}
+              </ul>
+            )
+          )}
+        </>
       )}
     </div>
   );
@@ -202,15 +263,21 @@ function SessionTile({
   tile,
   title,
   machine,
+  mark = null,
   onOpen,
 }: {
   tile: Tile;
   title: string;
   /** Named only when there is more than one machine */
   machine: string | null;
+  /** The owner's marks (the new look) */
+  mark?: RowMark | null;
   onOpen: () => void;
 }) {
-  const { session, state, lines, tag } = tile;
+  const { session, lines, tag } = tile;
+  // Snoozed: quiet, not "needs you"; a permission request passes over it
+  const snoozed = mark?.snooze === "snoozed";
+  const state = snoozed && tile.state === "needs" ? "idle" : tile.state;
   const where = [timeAgo(session.updated_at), tile.project]
     .filter(Boolean)
     .join(" · ");
@@ -230,7 +297,7 @@ function SessionTile({
         <StateDot state={DOT[state]} />
         <span className="sr-only">{WORD[state]}:</span>
         <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">
-          {title}
+          <MarkedTitle title={title} mark={mark} />
         </span>
         {machine && (
           <span className="text-muted-foreground flex-none text-[12px]">
@@ -239,7 +306,22 @@ function SessionTile({
         )}
       </button>
 
-      {state === "needs" && !tag ? (
+      {mark?.snooze === "passed" && (
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="dark:text-needs min-w-0 flex-1 text-[13px] text-amber-600">
+            {PASSED_SHOWN}
+          </span>
+          <EndSnoozeButton title={title} markKey={mark.key} />
+        </div>
+      )}
+      {snoozed && mark ? (
+        <div className="flex min-h-0 flex-1 items-end gap-2">
+          <span className="text-muted-foreground min-w-0 flex-1 text-[13px]">
+            {mark.long}
+          </span>
+          <EndSnoozeButton title={title} markKey={mark.key} />
+        </div>
+      ) : state === "needs" && !tag ? (
         // Answered here: the card is the same one the chat shows
         <NeedsYouCard
           session={session}

@@ -8,7 +8,7 @@
  * DOCK_BODIES (the typecheck asks for it). Nothing else.
  */
 
-export type DockTabId = "activity" | "changes";
+export type DockTabId = "activity" | "changes" | "notes";
 
 export interface DockTab {
   id: DockTabId;
@@ -16,22 +16,30 @@ export interface DockTab {
   label: string;
   /** A lucide icon name */
   icon: string;
-  /** Shown only when the session has a folder */
-  needs?: "folder";
+  /** Shown only when the session has a folder, or the owner's marks are on */
+  needs?: "folder" | "attention";
 }
 
 export const DOCK_TABS: readonly DockTab[] = [
   { id: "activity", label: "Activity", icon: "Activity" },
   { id: "changes", label: "Changes", icon: "GitBranch", needs: "folder" },
+  // The owner's note and pinned messages (the new look's marks, 1E)
+  { id: "notes", label: "Notes", icon: "NotebookPen", needs: "attention" },
 ];
 
 export interface DockContext {
   folder: boolean;
+  /** The owner's marks are available (data/attention.ts) */
+  attention?: boolean;
 }
 
 /** The tabs this session offers, in registry order */
 export function dockTabs(ctx: DockContext): DockTab[] {
-  return DOCK_TABS.filter((t) => t.needs !== "folder" || ctx.folder);
+  return DOCK_TABS.filter(
+    (t) =>
+      (t.needs !== "folder" || ctx.folder) &&
+      (t.needs !== "attention" || !!ctx.attention)
+  );
 }
 
 /** The saved tab when it is offered, else the first one */

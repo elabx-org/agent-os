@@ -66,6 +66,7 @@ import { runningStore } from "@/stores/running";
 import { macHostStore } from "@/stores/macHost";
 import { useBackLabel } from "@/components/ControlColumn/columnState";
 import { DesktopLiveButton } from "./DesktopViewSwitch";
+import { AttentionMenuItems } from "@/components/Attention/menus";
 import { BesideItems } from "@/components/BesideItems";
 import { useReplyPage } from "@/components/ReplyContext/store";
 import {
@@ -654,6 +655,14 @@ export function SessionTitleBar({
             <Copy className="h-4 w-4" />
             Copy session ID
           </DropdownMenuItem>
+        )}
+        {/* The owner's marks (the new look): nothing while they're off */}
+        {session && (
+          <AttentionMenuItems
+            session={session}
+            status={statuses[session.id]?.status}
+            chat={(session.agent_type || "claude") === "claude"}
+          />
         )}
         {hasAttachedTmux && (
           <DropdownMenuItem onSelect={onDetach}>
