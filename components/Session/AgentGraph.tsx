@@ -391,7 +391,7 @@ function GraphCard({
         <span
           className={cn(
             "block truncate font-semibold",
-            kind === "workflow" ? "font-mono text-xs" : "text-sm"
+            kind === "workflow" ? "nx:font-sans font-mono text-xs" : "text-sm"
           )}
         >
           {node.title}

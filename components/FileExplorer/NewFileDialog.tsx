@@ -99,7 +99,7 @@ export function NewFileDialog({
           <DialogHeader>
             <DialogTitle>New file</DialogTitle>
             <DialogDescription>
-              In <span className="font-mono">{folderLabel}</span>
+              In <span className="nx:font-sans font-mono">{folderLabel}</span>
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-1.5">
@@ -110,7 +110,7 @@ export function NewFileDialog({
               autoCapitalize="off"
               autoCorrect="off"
               spellCheck={false}
-              className="font-mono"
+              className="nx:font-sans font-mono"
               value={name}
               onChange={(e) => {
                 setName(e.target.value);

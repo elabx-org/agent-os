@@ -89,7 +89,9 @@ export function FileDiffCard({
             />
           )}
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate font-mono text-[13px]">{name}</span>
+            <span className="nx:font-sans truncate font-mono text-[13px]">
+              {name}
+            </span>
             {folder && (
               <span className="text-muted-foreground truncate text-[13px]">
                 {folder}

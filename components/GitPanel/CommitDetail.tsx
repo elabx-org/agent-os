@@ -124,7 +124,7 @@ function CommitFileCard({
       className="group-card row min-h-[48px] w-full min-w-0 py-0 text-left active:opacity-80"
     >
       <span className={`git-letter ${gitBadgeClass(badge)}`}>{badge}</span>
-      <span className="min-w-0 flex-1 truncate font-mono text-[13px]">
+      <span className="nx:font-sans min-w-0 flex-1 truncate font-mono text-[13px]">
         {file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
       </span>
       {!!file.additions && (

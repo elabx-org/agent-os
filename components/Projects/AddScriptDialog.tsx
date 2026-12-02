@@ -327,7 +327,7 @@ export function AddScriptDialog({
                     "flex items-center gap-2 pr-10 text-left focus-visible:ring-[3px]"
                   )}
                 >
-                  <span className="font-mono text-[14px]">
+                  <span className="nx:font-sans font-mono text-[14px]">
                     {shortcut ? shortcutLabel(shortcut) : "None"}
                   </span>
                   {/* With a shortcut set, its clear button takes the hint's room */}
@@ -394,7 +394,7 @@ export function AddScriptDialog({
 
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-muted-foreground mr-auto text-[13px]">
-            Saves to <span className="font-mono">{CONFIG_FILE}</span>
+            Saves to <span className="nx-code font-mono">{CONFIG_FILE}</span>
           </span>
           {editing && onDelete && (
             <button

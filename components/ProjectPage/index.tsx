@@ -243,7 +243,7 @@ function ProjectWorkspace({
   // The mono path, then the branch as a chip
   const subtitle = (
     <>
-      <span className="min-w-0 truncate font-mono text-[13px]">
+      <span className="nx:font-sans min-w-0 truncate font-mono text-[13px]">
         {home(project.working_directory)}
       </span>
       {git?.branch && (

@@ -777,7 +777,7 @@ export function ProjectSettingsForm({
             <summary className="text-primary cursor-pointer py-1 text-sm">
               Preview what sessions see
             </summary>
-            <pre className="bg-secondary/60 mt-2 max-h-72 overflow-auto rounded-xl p-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap">
+            <pre className="bg-secondary/60 nx-raw mt-2 max-h-72 overflow-auto rounded-xl p-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap">
               {form.note}
             </pre>
             <p className="text-muted-foreground mt-1 text-xs">

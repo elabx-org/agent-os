@@ -214,7 +214,7 @@ function BranchInput({
       autoCorrect="off"
       size={Math.max(8, form.branchInput.length)}
       className={cn(
-        "text-muted-foreground focus:text-foreground max-w-full min-w-0 bg-transparent font-mono text-[12px] outline-none",
+        "text-muted-foreground focus:text-foreground nx:font-sans max-w-full min-w-0 bg-transparent font-mono text-[12px] outline-none",
         className
       )}
     />
@@ -722,7 +722,7 @@ export function NewForm({
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-muted-foreground min-w-0 flex-1 text-[13px] leading-relaxed">
             Starts in{" "}
-            <span className="font-mono text-[12px] break-all">
+            <span className="nx:font-sans font-mono text-[12px] break-all">
               {form.workingDirectory}
             </span>
             {form.worktree && form.branch ? (
@@ -734,7 +734,7 @@ export function NewForm({
               <>
                 {" "}
                 on{" "}
-                <span className="font-mono text-[12px]">
+                <span className="nx:font-sans font-mono text-[12px]">
                   {form.gitInfo.currentBranch}
                 </span>
               </>
@@ -758,7 +758,7 @@ export function NewForm({
           >
             {form.busy && <Loader2 className="h-4 w-4 animate-spin" />}
             {startLabel(form, true)}
-            <kbd className="font-mono text-[12px] font-normal opacity-80">
+            <kbd className="nx:font-sans font-mono text-[12px] font-normal opacity-80">
               ⌘↵
             </kbd>
           </button>

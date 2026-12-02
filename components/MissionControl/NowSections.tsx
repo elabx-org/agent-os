@@ -265,7 +265,10 @@ function NeedsRow({
   ) : prompt.detail ? (
     <>
       Allow{" "}
-      <span className="font-mono text-xs">{prompt.detail.split("\n")[0]}</span>?
+      <span className="nx-code font-mono text-xs">
+        {prompt.detail.split("\n")[0]}
+      </span>
+      ?
     </>
   ) : (
     askLabel(prompt.title)

@@ -75,7 +75,7 @@ export function AttachedSessionsLine({
         ))}
       </div>
       {shown !== undefined && (
-        <div className="text-muted-foreground bg-foreground/[0.04] max-h-60 w-full overflow-y-auto rounded-xl border border-[var(--hair)] px-3 py-2 font-mono text-xs [overflow-wrap:anywhere] whitespace-pre-wrap">
+        <div className="text-muted-foreground bg-foreground/[0.04] nx-raw max-h-60 w-full overflow-y-auto rounded-xl border border-[var(--hair)] px-3 py-2 font-mono text-xs [overflow-wrap:anywhere] whitespace-pre-wrap">
           {shown || "(empty)"}
         </div>
       )}

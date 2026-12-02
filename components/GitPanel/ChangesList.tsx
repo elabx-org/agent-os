@@ -133,7 +133,7 @@ function FileRow({
     >
       <span className={cn("git-letter", gitBadgeClass(badge))}>{badge}</span>
       <span
-        className="min-w-0 flex-1 truncate font-mono text-[13px]"
+        className="nx:font-sans min-w-0 flex-1 truncate font-mono text-[13px]"
         title={file.path}
       >
         {file.path}

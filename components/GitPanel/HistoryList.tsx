@@ -98,7 +98,7 @@ export function HistoryList({
                   {c.author} · {shortAge(c.timestamp * 1000)}
                 </span>
               </span>
-              <span className="text-muted-foreground flex-none font-mono text-[13px]">
+              <span className="text-muted-foreground nx-code flex-none font-mono text-[13px]">
                 {c.shortHash}
               </span>
             </button>

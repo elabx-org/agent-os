@@ -184,7 +184,7 @@ export function PermissionCard({
     return (
       <div className="grid gap-1.5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="text-foreground/90 line-clamp-2 min-w-0 flex-1 font-mono text-[13px] break-words">
+          <span className="text-foreground/90 nx-code line-clamp-2 min-w-0 flex-1 font-mono text-[13px] break-words">
             {prompt.detail?.split("\n")[0] || summary || prompt.question}
           </span>
           {split.main.map((option) => (
@@ -297,7 +297,7 @@ export function PermissionCard({
       {prompt?.detail ? (
         <pre
           className={cn(
-            "bg-background font-mono text-xs whitespace-pre-wrap",
+            "bg-background nx-raw font-mono text-xs whitespace-pre-wrap",
             card
               ? "border-border line-clamp-3 rounded-[9px] border px-2.5 py-2 break-all"
               : "max-h-40 overflow-auto rounded-lg px-3 py-2 leading-relaxed"
@@ -307,7 +307,7 @@ export function PermissionCard({
         </pre>
       ) : (
         summary && (
-          <p className="bg-background truncate rounded-lg px-3 py-2 font-mono text-xs">
+          <p className="bg-background nx-raw truncate rounded-lg px-3 py-2 font-mono text-xs">
             {summary}
           </p>
         )

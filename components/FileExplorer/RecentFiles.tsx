@@ -60,7 +60,7 @@ export function RecentFiles({
         <button
           key={file}
           type="button"
-          className="chip flex-none font-mono text-[12px]"
+          className="chip nx:font-sans flex-none font-mono text-[12px]"
           title={file}
           onClick={() => onOpen(file)}
         >

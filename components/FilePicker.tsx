@@ -301,7 +301,7 @@ export function FilePicker({
 
       {/* File browser — select from server filesystem */}
       <div className="border-border mt-3 border-t px-3 py-2">
-        <p className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
+        <p className="text-muted-foreground text-xs font-medium uppercase nx:normal-case nx:tracking-normal tracking-wide">
           {isInDestination
             ? "Current folder"
             : "Browse and copy from server filesystem"}
@@ -372,7 +372,7 @@ export function FilePicker({
       <div className="border-border border-t p-3 text-center">
         <p className="text-muted-foreground text-xs">
           Click a file to copy it into{" "}
-          <span className="font-mono">{destinationDir.split("/").pop()}/</span>,
+          <span className="font-mono nx:font-sans">{destinationDir.split("/").pop()}/</span>,
           or upload from your device above
         </p>
       </div>

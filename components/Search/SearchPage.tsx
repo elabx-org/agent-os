@@ -502,7 +502,7 @@ function FileRow({ hit, onOpen }: { hit: SearchFileHit; onOpen: () => void }) {
       <Highlight
         text={hit.path}
         ranges={hit.pathRanges}
-        className="min-w-0 flex-1 truncate font-mono text-[13px]"
+        className="nx:font-sans min-w-0 flex-1 truncate font-mono text-[13px]"
       />
       {hit.hits > 0 && (
         <span className="text-muted-foreground flex-none text-[13px]">
@@ -542,7 +542,7 @@ function CommandRow({
           <span
             className={cn(
               "text-muted-foreground truncate text-[12px]",
-              hit.kind === "script" && "font-mono"
+              hit.kind === "script" && "nx-code font-mono"
             )}
           >
             {hit.detail}
@@ -550,7 +550,7 @@ function CommandRow({
         )}
       </span>
       {hit.kind === "action" && (hit.added || hit.removed) ? (
-        <span className="flex-none font-mono text-[12px]">
+        <span className="nx:font-sans nx:tabular-nums flex-none font-mono text-[12px]">
           {hit.added ? <span className="n-add">+{hit.added}</span> : null}{" "}
           {hit.removed ? <span className="n-del">−{hit.removed}</span> : null}
         </span>

@@ -62,7 +62,7 @@ export function ConfigPreview({
     >
       <div className="flex min-w-0 items-center gap-2.5 pr-5 pl-3">
         <Code aria-hidden className="text-muted-foreground h-4 w-4 flex-none" />
-        <span className="min-w-0 flex-1 truncate font-mono text-[14px]">
+        <span className="nx:font-sans min-w-0 flex-1 truncate font-mono text-[14px]">
           {CONFIG_FILE}
         </span>
         {chip && (

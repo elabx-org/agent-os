@@ -89,7 +89,7 @@ function OutputPage({
           <ChevronLeft className="h-5 w-5" />
         </button>
         <div className="min-w-0 flex-1">{title(entry.script.name)}</div>
-        <span className="text-muted-foreground truncate font-mono text-[12px]">
+        <span className="text-muted-foreground nx-code truncate font-mono text-[12px]">
           {entry.script.command}
         </span>
         {dismiss}
@@ -97,7 +97,7 @@ function OutputPage({
       <pre
         ref={scroller}
         aria-label={`${entry.script.name} output`}
-        className="min-h-[12rem] flex-1 overflow-auto rounded-xl bg-[var(--block)] px-3 py-2 font-mono text-[12px] leading-[1.6] whitespace-pre text-[#3A3A3C] dark:text-[#C7C7CC]"
+        className="nx-raw min-h-[12rem] flex-1 overflow-auto rounded-xl bg-[var(--block)] px-3 py-2 font-mono text-[12px] leading-[1.6] whitespace-pre text-[#3A3A3C] dark:text-[#C7C7CC]"
       >
         {data?.length
           ? data.map(stripAnsi).join("\n")
@@ -153,7 +153,8 @@ function RunningCard({
                   {i > 0 && " · "}
                   <span
                     className={cn(
-                      part.startsWith(":") && "font-mono text-[12px]"
+                      part.startsWith(":") &&
+                        "nx:font-sans nx:tabular-nums font-mono text-[12px]"
                     )}
                   >
                     {part}
@@ -332,7 +333,7 @@ function ScriptsPanel({
                       {last}
                     </span>
                   ) : (
-                    <span className="font-mono text-[12px]">
+                    <span className="nx-code font-mono text-[12px]">
                       {script.command}
                     </span>
                   )
@@ -340,7 +341,7 @@ function ScriptsPanel({
                 trailing={
                   <>
                     {spec && (
-                      <span className="text-muted-foreground hidden font-mono text-[12px] [@media(pointer:fine)]:inline">
+                      <span className="text-muted-foreground nx:font-sans hidden font-mono text-[12px] [@media(pointer:fine)]:inline">
                         {formatShortcut(spec, mac)}
                       </span>
                     )}
@@ -379,7 +380,7 @@ function ScriptsPanel({
 
       <div className="text-muted-foreground -mt-1 flex items-center justify-center gap-1 text-[13px]">
         {empty ? "Kept in" : "From"}
-        <span className="font-mono text-[12px]">{CONFIG_FILE}</span>·
+        <span className="nx-code font-mono text-[12px]">{CONFIG_FILE}</span>·
         <button
           type="button"
           onClick={edit}

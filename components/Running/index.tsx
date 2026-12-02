@@ -261,7 +261,9 @@ function ServerList({
                     }
                     title={
                       <span className="flex min-w-0 items-baseline gap-2">
-                        <span className="font-mono">:{s.port}</span>
+                        <span className="nx:font-sans nx:tabular-nums font-mono">
+                          :{s.port}
+                        </span>
                         <span className="text-muted-foreground truncate text-[13px]">
                           {s.name}
                         </span>
@@ -362,7 +364,7 @@ export function Preview({
           </IconButton>
         )}
         <div
-          className="bg-muted text-muted-foreground min-w-0 flex-1 truncate rounded-full px-3 py-2 font-mono text-[13px]"
+          className="bg-muted text-muted-foreground nx:font-sans min-w-0 flex-1 truncate rounded-full px-3 py-2 font-mono text-[13px]"
           aria-label="Address"
         >
           {server.url}

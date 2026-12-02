@@ -171,7 +171,7 @@ function AgentLine({
     <>
       <AgentMark status={agent.status} />
       <span className="min-w-0 flex-1">
-        <span className="block font-mono leading-5 break-all">
+        <span className="nx-raw block font-mono leading-5 break-all">
           {agent.label}
         </span>
         {(agent.model || agent.tokens) && (
@@ -239,7 +239,9 @@ export function WorkflowCard({
       <div className="flex min-w-0 items-center gap-2.5 px-3 pt-2.5">
         <KindBadge kind="subagent" state={state} icon={Workflow} />
         <div className="min-w-0 flex-1">
-          <div className="truncate font-mono text-[13px]">{run.name}</div>
+          <div className="nx:font-sans truncate font-mono text-[13px]">
+            {run.name}
+          </div>
           <div className="text-muted-foreground truncate text-xs">
             <StateWord state={state} />
             {run.status === "failed" && " (failed)"}
@@ -331,7 +333,7 @@ export function WorkflowPanel({
           <ChevronLeft className="h-5 w-5" />
         </button>
         <div className="min-w-0 flex-1">
-          <div className="truncate font-mono text-sm font-medium">
+          <div className="nx:font-sans truncate font-mono text-sm font-medium">
             {run.name}
           </div>
           <div className="text-muted-foreground truncate text-xs">

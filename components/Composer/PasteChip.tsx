@@ -61,7 +61,7 @@ export function PasteChip({
           ? `Pasted text #${chip.n} · ${lineCount(chip.text)} lines · ${size(chip.text)}`
           : `Image #${chip.n}`}
       </div>
-      <pre className="text-foreground/85 mx-1 my-1 max-h-40 overflow-auto rounded-[10px] bg-black/25 px-2.5 py-2 font-mono text-[11px] leading-4 break-all whitespace-pre-wrap">
+      <pre className="text-foreground/85 nx:bg-[var(--code-bg)] nx-raw mx-1 my-1 max-h-40 overflow-auto rounded-[10px] bg-black/25 px-2.5 py-2 font-mono text-[11px] leading-4 break-all whitespace-pre-wrap">
         {shown}
         {paste && more > 0 && `\n… ${more} more lines`}
       </pre>

@@ -190,7 +190,7 @@ export function DirectoryPicker({
           >
             <ChevronUp className="h-4 w-4" />
           </Button>
-          <span className="text-muted-foreground flex-1 truncate font-mono text-sm">
+          <span className="text-muted-foreground nx:font-sans flex-1 truncate font-mono text-sm">
             {currentPath}
           </span>
           <Button

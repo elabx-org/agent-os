@@ -97,7 +97,7 @@ export function ShellDrawer({
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-1.5">
         <div className="flex items-center gap-2">
-          <span className="text-muted-foreground font-mono text-sm">
+          <span className="text-muted-foreground nx:font-sans font-mono text-sm">
             {">_"}
           </span>
           <span className="text-muted-foreground truncate text-xs">

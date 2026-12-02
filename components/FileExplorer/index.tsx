@@ -429,7 +429,7 @@ export function FileExplorer({
   const crumbTrail = (
     <nav
       aria-label="Folder"
-      className="text-muted-foreground flex min-w-0 items-center overflow-hidden font-mono text-[13px] whitespace-nowrap"
+      className="text-muted-foreground nx:font-sans flex min-w-0 items-center overflow-hidden font-mono text-[13px] whitespace-nowrap"
     >
       {crumbs.map((c, i) => {
         const last = i === crumbs.length - 1;
@@ -487,7 +487,7 @@ export function FileExplorer({
           <div className="flex min-w-0 items-center justify-between gap-2 px-2">
             <span className="t-head truncate">{baseName(projectRoot)}</span>
             {gitStatus?.branch && (
-              <span className="chip h-6 min-w-0 truncate font-mono text-[11px]">
+              <span className="chip nx:font-sans h-6 min-w-0 truncate font-mono text-[11px]">
                 {gitStatus.branch}
               </span>
             )}

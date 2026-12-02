@@ -148,7 +148,7 @@ export function SnippetsModal({
                   <div className="truncate text-sm font-medium">
                     {snippet.name}
                   </div>
-                  <div className="text-muted-foreground truncate font-mono text-xs">
+                  <div className="text-muted-foreground nx-code nx:w-fit nx:max-w-full truncate font-mono text-xs">
                     {snippet.content}
                   </div>
                 </button>

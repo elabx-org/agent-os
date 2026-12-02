@@ -267,7 +267,7 @@ export function ChangesPage({
                       )}
                     />
                     <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate font-mono text-[13px]">
+                      <span className="nx:font-sans truncate font-mono text-[13px]">
                         {f.name}
                       </span>
                       {f.folder && (

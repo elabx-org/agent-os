@@ -76,7 +76,7 @@ export function FileTabs({
               isActive ? "on" : "hover:text-foreground"
             )}
           >
-            <span className="max-w-[180px] min-w-0 truncate font-mono">
+            <span className="nx:font-sans max-w-[180px] min-w-0 truncate font-mono">
               {fileName}
             </span>
             {dot && (

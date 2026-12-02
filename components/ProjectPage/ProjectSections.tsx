@@ -343,7 +343,7 @@ export function RunningSection({
                   }
                   title={server.name}
                   subtitle={
-                    <span className="font-mono text-[13px]">
+                    <span className="nx-code font-mono text-[13px]">
                       {serverDetail(server, port)}
                     </span>
                   }
@@ -415,7 +415,7 @@ export function MergedTodaySection({ prs }: { prs: MergedPr[] }) {
           rel="noopener noreferrer"
           className="row active:bg-accent [@media(pointer:fine)]:hover:bg-accent/50 min-h-12"
         >
-          <span className="flex-none font-mono text-[13px] text-violet-700 dark:text-violet-300">
+          <span className="nx-code flex-none font-mono text-[13px] text-violet-700 dark:text-violet-300">
             #{pr.number}
           </span>
           <span className="min-w-0 flex-1 truncate text-[16px]">

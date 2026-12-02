@@ -343,7 +343,7 @@ function Body({
                   <>
                     {cap(target.name)} doesn&apos;t have this repository yet: it
                     will be put in{" "}
-                    <span className="text-foreground font-mono text-[12px]">
+                    <span className="text-foreground nx:font-sans font-mono text-[12px]">
                       {landing.folder}
                     </span>
                     . Change the folder in Settings, Machines.
@@ -351,7 +351,7 @@ function Body({
                 ) : landing.mode === "return" ? (
                   <>
                     It goes back to its folder,{" "}
-                    <span className="text-foreground font-mono text-[12px]">
+                    <span className="text-foreground nx:font-sans font-mono text-[12px]">
                       {landing.folder}
                     </span>
                     .
@@ -359,7 +359,7 @@ function Body({
                 ) : (
                   <>
                     It will use the repository already on {target.name}, in{" "}
-                    <span className="text-foreground font-mono text-[12px]">
+                    <span className="text-foreground nx:font-sans font-mono text-[12px]">
                       {landing.folder}
                     </span>
                     , working in its own folder so your files there aren&apos;t
