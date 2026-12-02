@@ -628,6 +628,7 @@ export class LinkHub {
           CAP_HELD,
           CAP_COMMANDS,
           CAP_MARKS,
+          CAP_SIM,
         ],
         ...(t.caps.has(CAP_UP) ? { up: this.upAllowed(machine) } : {}),
         ...identity(),

@@ -625,7 +625,15 @@ export class LinkClient {
         sha: this.options.sha,
         hubHost: this.hub.host,
         code: this.options.code,
-        caps: [CAP_UP, CAP_TAKE, CAP_PEER, CAP_JOBS, CAP_COMMANDS, CAP_MARKS],
+        caps: [
+          CAP_UP,
+          CAP_TAKE,
+          CAP_PEER,
+          CAP_JOBS,
+          CAP_COMMANDS,
+          CAP_MARKS,
+          CAP_SIM,
+        ],
         hubNonce,
         linkKey: linkKey.publicKey,
       });
