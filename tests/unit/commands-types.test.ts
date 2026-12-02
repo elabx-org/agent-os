@@ -181,7 +181,14 @@ const base: CommandRun = {
   endedAt: null,
   ahead: 0,
   offline: false,
-  log: { size: 0, final: false, dropped: 0, cutAt: null, gone: false },
+  log: {
+    size: 0,
+    final: false,
+    dropped: 0,
+    cutAt: null,
+    gone: false,
+    held: false,
+  },
 };
 const at = (over: Partial<CommandRun>, now = 1_000 + 134_000) =>
   commandResultText({ ...base, ...over }, now);

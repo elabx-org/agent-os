@@ -60,6 +60,8 @@ export interface CommandFacts {
     cutAt: number | null;
     /** Cleared to save space */
     gone: boolean;
+    /** Running past the kept start: the newest output is shown apart */
+    held: boolean;
   };
   limitMs: number;
   /** Whose code it got */

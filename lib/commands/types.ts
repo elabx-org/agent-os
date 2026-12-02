@@ -116,6 +116,11 @@ export interface CommandRun {
     dropped: number;
     cutAt: number | null;
     gone: boolean;
+    /**
+     * It runs and its output is past the kept start: the newest output is
+     * held back (and shown apart) until it ends
+     */
+    held: boolean;
   };
 }
 
@@ -292,7 +297,8 @@ export function cleanCommandReport(value: unknown): CommandReport | null {
 
 /** "2m 14s", "48s", "1h 3m" */
 function took(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000));
+  if (ms < 1000) return "less than a second";
+  const s = Math.round(ms / 1000);
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);
   if (m < 60) return `${m}m ${s % 60}s`;

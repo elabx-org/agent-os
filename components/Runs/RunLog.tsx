@@ -126,7 +126,7 @@ export function RunLog({
   id,
   live,
   size,
-  dropped,
+  held,
   gone,
   touch,
   short,
@@ -137,7 +137,8 @@ export function RunLog({
   live: boolean;
   /** Bytes the hub has, from the run's facts */
   size: number;
-  dropped: number;
+  /** Its newest output is held back past the kept start (shown apart) */
+  held: boolean;
   gone: boolean;
   touch: boolean;
   /** A short screen (the closed Duo): a shorter block */
@@ -150,7 +151,7 @@ export function RunLog({
     // An ended run's last output still comes in
     paused: paused && live,
   });
-  const latest = useCommandLive(id, open && live && dropped > 0);
+  const latest = useCommandLive(id, open && live && held);
   const { copy } = useCopyToClipboard();
   const box = useRef<HTMLDivElement>(null);
   /** Kept from the bottom while earlier lines go in above */
@@ -211,6 +212,13 @@ export function RunLog({
       -200
     );
   }, [latest.data?.live]);
+
+  // The newest lines stay in view as they change
+  const latestBox = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = latestBox.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [latestLines]);
 
   const shownSize = Math.max(size, log.size);
   const hasLines = win.lines.length > 0;
@@ -281,16 +289,19 @@ export function RunLog({
           )}
         </Dark>
         {log.status === "error" && <LogError retry={log.retry} />}
-        {live && dropped > 0 && latestLines && (
+        {live && held && latestLines && (
           <section className="flex flex-col gap-1.5">
             <h4 className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-xs)] text-[13px] font-semibold">
               Latest output
             </h4>
             <p className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[13px]">
-              Its middle is being left out. The newest lines show here and join
-              the log when it ends.
+              The log keeps the start and the end of a long output. While it
+              runs, the newest lines show here.
             </p>
-            <Dark className="max-h-[30vh] overflow-x-hidden overflow-y-auto">
+            <Dark
+              ref={latestBox}
+              className="max-h-[30vh] overflow-x-hidden overflow-y-auto"
+            >
               {latestLines.map((line, i) => (
                 <Line
                   key={i}

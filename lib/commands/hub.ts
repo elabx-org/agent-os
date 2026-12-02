@@ -42,7 +42,7 @@ import {
   type MachineRow,
 } from "../link/store";
 import { parseStartedBy } from "../session-started-by";
-import { readTailSnapshot } from "./exec";
+import { readTailSnapshot, runPaths } from "./exec";
 import { codeFolder, startHere } from "./local";
 import { appendAt, logSize, logsRoot, readTail, sweepLogs } from "./log-store";
 import { tailLines } from "./log-text";
@@ -204,8 +204,19 @@ function toCommand(row: JobRow, ahead = 0): CommandRun {
       dropped: meta.dropped,
       cutAt: meta.cutAt,
       gone: meta.gone === true,
+      held: !over && heldBack(row),
     },
   };
+}
+
+/** Its newest output is held back past the kept start (lib/commands/exec.ts) */
+function heldBack(row: JobRow): boolean {
+  if (row.machine_id !== HERE) return state().live.has(row.id);
+  try {
+    return fs.existsSync(runPaths(row.id).tail);
+  } catch {
+    return false;
+  }
 }
 
 const commandRows = (states: JobRow["state"][]) =>

@@ -379,7 +379,7 @@ export function RunDetail({
       id={run.sourceId}
       live={isLive(run.state)}
       size={facts.log.size}
-      dropped={facts.log.dropped}
+      held={facts.log.held}
       gone={facts.log.gone}
       touch={!bar && isTouch}
       short={mode === "duo-closed"}

@@ -347,7 +347,14 @@ test("a command run: its result, its chat, and its actions", async () => {
     endedAt: null,
     ahead: 0,
     offline: false,
-    log: { size: 10, final: false, dropped: 0, cutAt: null, gone: false },
+    log: {
+      size: 10,
+      final: false,
+      dropped: 0,
+      cutAt: null,
+      gone: false,
+      held: false,
+    },
   };
   const names = new Map([["p1", "agent-os"]]);
   const going = commandToRun(base, names, HUB, 62_000);
