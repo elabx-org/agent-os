@@ -109,6 +109,7 @@ void cap_ack(int stream, uint32_t seq);
 void cap_still(uint32_t id, int format, int quality, int longSide);
 void cap_status(NSMutableDictionary *d);
 void cap_poll(void);
+bool cap_no_surface(void);
 void cap_tick_soon(void);
 NSArray<NSString *> *cap_h264_encoders(void);
 

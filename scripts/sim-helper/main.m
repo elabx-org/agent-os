@@ -128,17 +128,41 @@ static void send_status(uint32_t id) {
   out_json(SIM_T_STATUS_OUT, id, d);
 }
 
-// ---------- the device poll (gCtlQ) ----------
+// ---------- the device poll (its own queue, results on gCtlQ) ----------
+//
+// Asking CoreSimulator could block while a device shuts down, so the poll
+// runs on its own queue. A poll stuck for 5 s while the screen is gone counts
+// as the device going away.
 
-static void poll_device(void) {
-  NSString *s = dev_state();
-  if (gLastState && ![s isEqualToString:gLastState]) out_json(SIM_T_EVENT, 0, @{@"event" : @"device", @"state" : s});
+static dispatch_queue_t gDevQ;
+static _Atomic double gPollStarted;  // 0 when no poll is running
+
+static void poll_result(NSString *s) {
+  if (gLastState && ![s isEqualToString:gLastState]) {
+    LOGI("device state %s", s.UTF8String);
+    out_json(SIM_T_EVENT, 0, @{@"event" : @"device", @"state" : s});
+  }
   gLastState = s;
   if ([s isEqualToString:@"Booted"]) {
     gNotBooted = 0;
   } else if (++gNotBooted >= 2) {
     helper_exit(SIM_EXIT_DEVICE, "device_shutdown", @"The simulator was shut down.");
   }
+}
+
+static void poll_device(void) {
+  double started = atomic_load(&gPollStarted);
+  if (started > 0) {
+    if (mono_ms() - started > 5000 && cap_no_surface())
+      helper_exit(SIM_EXIT_DEVICE, "device_shutdown", @"The simulator stopped answering and its screen is gone.");
+    return;
+  }
+  atomic_store(&gPollStarted, mono_ms());
+  dispatch_async(gDevQ, ^{
+    NSString *s = dev_state();
+    atomic_store(&gPollStarted, 0);
+    dispatch_async(gCtlQ, ^{ poll_result(s); });
+  });
 }
 
 void device_poll_now(void) {
@@ -310,6 +334,7 @@ int main(int argc, char **argv) {
     slog_init(udid);
 
     gCtlQ = dispatch_queue_create("simhelper.ctl", DISPATCH_QUEUE_SERIAL);
+    gDevQ = dispatch_queue_create("simhelper.dev", DISPATCH_QUEUE_SERIAL);
     gCapQ = dispatch_queue_create("simhelper.cap", DISPATCH_QUEUE_SERIAL);
     gJpgQ = dispatch_queue_create("simhelper.jpg", DISPATCH_QUEUE_SERIAL);
     gHidQ = dispatch_queue_create("simhelper.hid",
@@ -397,11 +422,16 @@ int main(int argc, char **argv) {
     in_start(^(uint8_t type, uint8_t flags, uint16_t reserved, uint32_t id, const uint8_t *body, uint32_t len) {
       on_frame(type, flags, reserved, id, body, len);
     });
-    dispatch_source_t t = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, gCtlQ);
+    // Kept in a global: under ARC a local source is released at the end of
+    // this block and the timer stops.
+    static dispatch_source_t t;
+    t = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, gCtlQ);
     dispatch_source_set_timer(t, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), NSEC_PER_SEC, 100 * NSEC_PER_MSEC);
     dispatch_source_set_event_handler(t, ^{ every_second(); });
     dispatch_resume(t);
     LOGI("ready: %s", [deviceInfo isKindOfClass:NSDictionary.class] ? [deviceInfo[@"name"] UTF8String] : "?");
   }
-  dispatch_main();
+  // The main run loop serves the main queue too, and anything in the
+  // private frameworks that expects a run loop.
+  for (;;) CFRunLoopRun();
 }

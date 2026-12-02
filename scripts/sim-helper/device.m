@@ -29,7 +29,7 @@ typedef struct {
   const char *buttons;
 } Shape;
 static const Shape SHAPES[] = {
-    {"27B52", "home"},
+    {"27B52", "home,lock"},  // side and siri changed nothing on 27B52; siri may upset SpringBoard
 };
 
 typedef void *(*ButtonFn)(int source, int direction, int target);
