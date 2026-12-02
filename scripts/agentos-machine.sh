@@ -345,7 +345,7 @@ cmd_app() {
       case "$from" in *.app) ;; *) from="$from/AgentOS.app" ;; esac
       [ -d "$from" ] || die "There's no app at $from"
       hash=$(plist_get "$from" AgentOSSourceHash)
-      case "$hash" in *[!0-9a-f]* | "") die "That app has no source hash." ;; esac
+      case "$hash" in *[!0123456789abcdef]* | "") die "That app has no source hash." ;; esac
       [ "${#hash}" = 16 ] || die "That app has no source hash."
       why=$(app_verify "$from" "$hash") || die "That app was refused: $why"
       mkdir -p "$MACAPP"
