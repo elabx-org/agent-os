@@ -286,7 +286,7 @@ export function SessionSpread({
   const reviewOpen = !!review && review.sessionId === session?.id;
   const roomForRail = useMinWidth(RAIL_MIN_VIEWPORT);
   const { newLook } = useSnapshot(placesStore);
-  const { on: splitOn } = useSnapshot(splitStore);
+  const { on: splitOn, still: splitStill } = useSnapshot(splitStore);
   const { open: dockOpen } = useSnapshot(dockStore);
 
   // Two pages either side of the fold: the left one's width, then the gap
@@ -596,6 +596,8 @@ export function SessionSpread({
         data-open={homeOpen ? "true" : "false"}
         className={cn(
           "kb-compact-hide bg-sidebar-background relative flex-shrink-0 overflow-hidden transition-all duration-200",
+          // Side by side just turned on or off: no slide (lib/split.ts)
+          newLook && splitStill && "transition-none",
           !homeWidth && "shadow-xl shadow-black/10 dark:shadow-black/30",
           homeOpen && !pages && !homeWidth && (duo ? "w-1/2" : "w-[22rem]"),
           homeOpen && duo && !book && "border-border border-r"
@@ -675,7 +677,11 @@ export function SessionSpread({
 
       <div
         // A spread page keeps its controls on its own pages
-        data-spread={paneWide && !pageWide ? "wide" : undefined}
+        // Side by side across the pages: each side lays out its own
+        // controls on its own page, so they don't step right of the fold
+        data-spread={
+          paneWide && !pageWide ? (splitPages ? "split" : "wide") : undefined
+        }
         data-mac-pane={desktop ? "main" : undefined}
         className={cn("flex min-w-0", paneLeft ? "flex-shrink-0" : "flex-1")}
         style={paneLeft ? { width: leftPage } : undefined}

@@ -16,7 +16,14 @@ export const splitStore = proxy({
   on: false,
   ratio: SPLIT_DEFAULT,
   loaded: false,
+  /**
+   * Just turned on or off: the open Duo's pages change without their slide,
+   * so the terminal sizes itself once, not at every step of it
+   */
+  still: false,
 });
+
+let stillTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function loadSplit() {
   if (splitStore.loaded) return;
@@ -48,6 +55,12 @@ let dockFolded = false;
  * was open before
  */
 export function setSplitOn(on: boolean) {
+  splitStore.still = true;
+  if (stillTimer) clearTimeout(stillTimer);
+  stillTimer = setTimeout(() => {
+    splitStore.still = false;
+    stillTimer = null;
+  }, 400);
   splitStore.on = on;
   save();
   if (on && dockStore.open && dockStore.room) {

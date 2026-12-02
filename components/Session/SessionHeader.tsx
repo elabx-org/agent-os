@@ -475,7 +475,7 @@ export function DesktopHeader({
         viewMode={preview?.shown ? "preview" : viewMode}
         onViewModeChange={pickTab}
         isPressed={isPressed}
-        className="bg-card mac-hide @min-[640px]/bar:hidden"
+        className="bg-card mac-hide nx-seg-narrow @min-[640px]/bar:hidden"
         views={CHAT_TERMINAL}
       />
       <ViewSeg<PaneViewMode | "preview">
@@ -483,7 +483,7 @@ export function DesktopHeader({
         viewMode={tab}
         onViewModeChange={pickTab}
         isPressed={isPressed}
-        className="bg-card mac-hide @max-[640px]/bar:hidden"
+        className="bg-card mac-hide nx-seg-wide @max-[640px]/bar:hidden"
         views={[
           ...CHAT_TERMINAL,
           {

@@ -713,7 +713,7 @@ export function SessionTitleBar({
                   session={session}
                   open={switchOpen}
                   onOpen={switcher.onOpen}
-                  className="max-w-[320px] @max-[640px]/bar:hidden"
+                  className="nx-model-chip max-w-[320px] @max-[640px]/bar:hidden"
                 />
               )}
               {/* The branch's PR; merged and still running, Settle */}
@@ -726,7 +726,7 @@ export function SessionTitleBar({
                       ? () => void settle(info.session, info.title)
                       : undefined
                   }
-                  className="shrink-0 self-center @max-[900px]/bar:hidden"
+                  className="nx-pr-chip shrink-0 self-center @max-[900px]/bar:hidden"
                 />
               )}
               {/* Handed off or settled: no running agent to set a mode on */}

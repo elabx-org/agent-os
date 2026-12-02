@@ -753,3 +753,46 @@ html[data-look="next"]
 html[data-look="next"] [data-nx="split-term"] .terminal-container .xterm {
   padding-left: 10px;
 }
+/* Side by side across the open Duo's pages: the activity strip under the
+   title stays on the left page, as it does with the pane across the fold */
+html[data-look="next"][data-hinge] [data-spread="split"] .activity-strip {
+  padding-right: calc(
+    100vw - var(--hinge-x) + var(--fold-clear) + 0.5rem
+  ) !important;
+}
+/* Text size: the session's bar folds by rem, so at a bigger text size it
+   folds sooner and its last buttons stay on screen (the same widths in px
+   at the default size: 1100, 900 and 640) */
+@container bar (max-width: 68.75rem) {
+  html[data-look="next"][data-density="desk"]
+    [data-nx="titlebar"]
+    .pill-sm
+    > span {
+    display: none;
+  }
+}
+@container bar (max-width: 56.25rem) {
+  html[data-look="next"][data-density="desk"] [data-nx="titlebar"] .nx-pr-chip,
+  html[data-look="next"][data-density="desk"]
+    [data-nx="titlebar"]
+    [data-chip-label] {
+    display: none;
+  }
+}
+@container bar (max-width: 40rem) {
+  html[data-look="next"][data-density="desk"]
+    [data-nx="titlebar"]
+    :is(.nx-seg-wide, .nx-model-chip) {
+    display: none;
+  }
+  html[data-look="next"][data-density="desk"]:not([data-mac])
+    [data-nx="titlebar"]
+    .nx-seg-narrow {
+    display: flex;
+  }
+  html[data-look="next"][data-density="desk"]
+    [data-nx="titlebar"]
+    > div:has(> [data-nx="title"]) {
+    min-width: 6rem;
+  }
+}
