@@ -1,0 +1,253 @@
+/**
+ * Runs (Labs' Runs): reads every source the hub already keeps and maps each
+ * to a RunView (lib/runs/sources). No table of its own and no call to a
+ * linked machine: jobs come from the hub's machine_jobs, script runs from
+ * script_runs, workflows from this server's Claude transcripts and
+ * background agents from the cached `claude agents` list. Server only.
+ */
+
+import os from "os";
+import { cachedBackgroundAgents } from "../claude-background";
+import { listWorkflows } from "../claude-workflows";
+import { getDb, type Session } from "../db";
+import { here } from "../backup/peer";
+import { jobsView } from "../jobs/hub";
+import { isMachineMode } from "../link/machine";
+import { machinesOn } from "../link/server";
+import { HUB_TARGET } from "../machine-marker";
+import { readProjectConfigSync } from "../project-config";
+import type { ScriptRun } from "../project-config-types";
+import { getAllProjects } from "../projects";
+import { reconcileRuns } from "../script-runs";
+import { locateTranscript } from "../transcript-locate";
+import {
+  countRuns,
+  filterRuns,
+  pageRuns,
+  scopeRuns,
+  sqliteTime,
+} from "./format";
+import { agentToRun } from "./sources/agents";
+import { jobToRun } from "./sources/jobs";
+import { scriptToRun } from "./sources/scripts";
+import { workflowToRun } from "./sources/workflows";
+import {
+  RUN_SOURCES,
+  type RunQuery,
+  type RunSource,
+  type RunsResponse,
+  type RunView,
+  type SourceStatus,
+} from "./types";
+
+/**
+ * Who asks. The user's page sees every run; a session's tool only the runs
+ * it started (its jobs and its workflows), which it can read today through
+ * GET /api/jobs and its own /api/sessions/[id]/subagents
+ */
+export type RunScope = { all: true } | { agentSession: string };
+
+const SCRIPT_ROWS = 500;
+const WORKFLOW_SESSIONS = 30;
+const WORKFLOW_WINDOW_MS = 48 * 3_600_000;
+const TRANSCRIPT_TTL_MS = 60_000;
+const WORKFLOWS_TTL_MS = 10_000;
+
+// On globalThis: a live lookup asks tmux, and the page asks every few
+// seconds while a run is going
+const shared = globalThis as unknown as {
+  __agentosRunTranscripts?: Map<string, { file: string | null; at: number }>;
+  __agentosRunWorkflows?: Map<string, { runs: RunView[]; at: number }>;
+};
+
+interface Context {
+  hub: { id: string; name: string };
+  projectNames: Map<string, string>;
+  projects: { id: string; name: string; working_directory: string }[];
+}
+
+function context(): Context {
+  const projects = getAllProjects()
+    .filter((p) => !p.is_uncategorized)
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      working_directory: p.working_directory,
+    }));
+  return {
+    hub: { id: HUB_TARGET, name: here().name },
+    projectNames: new Map(projects.map((p) => [p.id, p.name])),
+    projects,
+  };
+}
+
+function jobRuns(ctx: Context, scope: RunScope): RunView[] | "off" {
+  if (isMachineMode() || !machinesOn()) return "off";
+  const session = "agentSession" in scope ? scope.agentSession : undefined;
+  return jobsView({ limit: 200, session }).jobs.map((job) =>
+    jobToRun(job, ctx.projectNames)
+  );
+}
+
+async function scriptRuns(ctx: Context): Promise<RunView[]> {
+  await reconcileRuns();
+  const rows = getDb()
+    .prepare(`SELECT * FROM script_runs ORDER BY started_at DESC LIMIT ?`)
+    .all(SCRIPT_ROWS) as ScriptRun[];
+  // Each project's scripts are read once for their names
+  const names = new Map<string, Map<string, string>>();
+  const nameOf = (projectId: string, scriptId: string): string | null => {
+    let scripts = names.get(projectId);
+    if (!scripts) {
+      scripts = new Map();
+      const dir = ctx.projects.find(
+        (p) => p.id === projectId
+      )?.working_directory;
+      try {
+        for (const s of dir
+          ? (readProjectConfigSync(dir).effective.scripts ?? [])
+          : []) {
+          if (s?.id && s.name) scripts.set(s.id, s.name);
+        }
+      } catch {
+        // No names: the script's id stands in
+      }
+      names.set(projectId, scripts);
+    }
+    return scripts.get(scriptId) ?? null;
+  };
+  return rows.map((row) =>
+    scriptToRun(
+      row,
+      nameOf(row.project_id, row.script_id),
+      ctx.projectNames.get(row.project_id) ?? null,
+      ctx.hub
+    )
+  );
+}
+
+async function transcriptOf(session: Session): Promise<string | null> {
+  const cache = (shared.__agentosRunTranscripts ??= new Map());
+  const hit = cache.get(session.id);
+  if (hit && Date.now() - hit.at < TRANSCRIPT_TTL_MS) return hit.file;
+  let file: string | null = null;
+  try {
+    file = (await locateTranscript(session))?.file ?? null;
+  } catch {
+    file = null;
+  }
+  cache.set(session.id, { file, at: Date.now() });
+  return file;
+}
+
+async function workflowRuns(ctx: Context, scope: RunScope): Promise<RunView[]> {
+  const key = "agentSession" in scope ? `s:${scope.agentSession}` : "all";
+  const cache = (shared.__agentosRunWorkflows ??= new Map());
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < WORKFLOWS_TTL_MS) return hit.runs;
+
+  const db = getDb();
+  const sessions = (
+    "agentSession" in scope
+      ? db
+          .prepare(
+            `SELECT * FROM sessions WHERE id = ?
+             AND COALESCE(agent_type, 'claude') = 'claude'`
+          )
+          .all(scope.agentSession)
+      : db
+          .prepare(
+            `SELECT * FROM sessions WHERE COALESCE(agent_type, 'claude') = 'claude'
+             ORDER BY updated_at DESC LIMIT ?`
+          )
+          .all(WORKFLOW_SESSIONS)
+  ) as Session[];
+  const since = Date.now() - WORKFLOW_WINDOW_MS;
+  const runs: RunView[] = [];
+  for (const session of sessions) {
+    if (
+      (sqliteTime(session.updated_at) ?? 0) < since &&
+      !("agentSession" in scope)
+    )
+      continue;
+    try {
+      const file = await transcriptOf(session);
+      if (!file) continue;
+      for (const info of listWorkflows(file)) {
+        const run = workflowToRun(
+          info,
+          session,
+          session.project_id
+            ? (ctx.projectNames.get(session.project_id) ?? null)
+            : null,
+          ctx.hub
+        );
+        if (run) runs.push(run);
+      }
+    } catch {
+      // One unreadable transcript skips that session only
+    }
+  }
+  cache.set(key, { runs, at: Date.now() });
+  return runs;
+}
+
+async function agentRuns(ctx: Context): Promise<RunView[]> {
+  const agents = await cachedBackgroundAgents();
+  const home = process.env.HOME || os.homedir();
+  return agents
+    .map((a) => agentToRun(a, ctx.projects, ctx.hub, home))
+    .filter((r): r is RunView => r !== null);
+}
+
+/** The runs a query asks for, as the scope allows */
+export async function listRuns(
+  query: RunQuery,
+  scope: RunScope
+): Promise<RunsResponse> {
+  const ctx = context();
+  const agent = "agentSession" in scope;
+  const wanted = (source: RunSource) =>
+    !query.sources || query.sources.includes(source);
+  const sources = Object.fromEntries(
+    RUN_SOURCES.map((s) => [s, "off"])
+  ) as Record<RunSource, SourceStatus>;
+  const all: RunView[] = [];
+
+  const take = async (
+    source: RunSource,
+    read: () => RunView[] | "off" | Promise<RunView[]>
+  ) => {
+    if (!wanted(source)) return;
+    try {
+      const runs = await read();
+      if (runs === "off") return;
+      sources[source] = "ok";
+      all.push(...runs);
+    } catch (error) {
+      console.error(`[runs] ${source}:`, error);
+      sources[source] = "error";
+    }
+  };
+
+  await take("job", () => jobRuns(ctx, scope));
+  // A session's tool sees no script runs or background agents: no chat is
+  // stored with either, so none of them is its own
+  if (!agent) await take("script", () => scriptRuns(ctx));
+  await take("workflow", () => workflowRuns(ctx, scope));
+  if (!agent) await take("agent", () => agentRuns(ctx));
+
+  // The scope again, whatever a source returned: a session's own only
+  const mine = agent
+    ? all.filter((r) => r.startedBy?.sessionId === scope.agentSession)
+    : all;
+  const scoped = scopeRuns(mine, { ...query, state: "all" });
+  const page = pageRuns(filterRuns(scoped, query), query);
+  return {
+    runs: page.runs,
+    next: page.next,
+    counts: countRuns(scoped),
+    sources,
+    here: ctx.hub.name,
+  };
+}
