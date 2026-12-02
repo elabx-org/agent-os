@@ -799,27 +799,29 @@ export function moreExtras(src: MoreSources): Base[] {
     if (src.session.scripts) out.push({ ...BASE.scripts, label: "Scripts" });
     if (src.session.settle) out.push(BASE.settle);
     if (src.session.copyId) out.push(BASE.copyId);
-    const marks = src.session.attention;
-    if (marks) {
-      out.push(marks.unread ? BASE.markRead : BASE.markUnread);
-      out.push(
-        marks.snoozed
-          ? {
-              ...BASE.snooze,
-              symbol: "bell",
-              icon: "Bell",
-              label: "End snooze",
-            }
-          : BASE.snooze
-      );
-      out.push(
-        marks.pinned
-          ? { ...BASE.pin, symbol: "pin.slash", icon: "PinOff", label: "Unpin" }
-          : BASE.pin
-      );
-      out.push(BASE.notes);
-      if (marks.chat) out.push(BASE.findInChat, BASE.exportChat);
-    }
+  }
+  // The owner's marks for the session on screen: beside Now too, as that
+  // header has no menu of its own
+  const marks = src.session.attention;
+  if (marks && (inSession || (src.wide && src.surface === "now"))) {
+    out.push(marks.unread ? BASE.markRead : BASE.markUnread);
+    out.push(
+      marks.snoozed
+        ? {
+            ...BASE.snooze,
+            symbol: "bell",
+            icon: "Bell",
+            label: "End snooze",
+          }
+        : BASE.snooze
+    );
+    out.push(
+      marks.pinned
+        ? { ...BASE.pin, symbol: "pin.slash", icon: "PinOff", label: "Unpin" }
+        : BASE.pin
+    );
+    out.push(BASE.notes);
+    if (marks.chat) out.push(BASE.findInChat, BASE.exportChat);
   }
   // Two or more side by side: back to the one being typed into, alone
   if (src.surface === "beside") out.push(BASE.closeAll);

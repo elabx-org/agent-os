@@ -856,11 +856,12 @@ test("moreExtras: the owner's marks on the session, only while they're on (1E)",
   assert.ok(
     !marked.some((i) => i.id === "findInChat" || i.id === "exportChat")
   );
-  // Off a session: none of them
-  assert.ok(
-    !moreExtras({
+  // Now alone: none of them; beside a session (wide), that session's
+  const nowWith = (wide: boolean) =>
+    moreExtras({
       ...base,
       surface: "now",
+      wide,
       session: {
         model: false,
         scripts: false,
@@ -868,8 +869,9 @@ test("moreExtras: the owner's marks on the session, only while they're on (1E)",
         copyId: false,
         attention: { unread: true, snoozed: false, pinned: false, chat: true },
       },
-    }).some((i) => i.id === "markRead")
-  );
+    }).some((i) => i.id === "markRead");
+  assert.ok(!nowWith(false));
+  assert.ok(nowWith(true));
 });
 
 test("More offers a session's agents while the column leaves them out", () => {

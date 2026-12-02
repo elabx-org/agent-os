@@ -126,6 +126,17 @@ export function FindBar({
     const prev = document.activeElement;
     returnTo.current = prev instanceof HTMLElement ? prev : null;
     inputRef.current?.focus({ preventScroll: true });
+    // Opened from a sheet: the sheet hands focus back to its trigger as it
+    // closes, after this. Take it once more unless the owner moved on
+    const again = setTimeout(() => {
+      const now = document.activeElement;
+      const typing =
+        now instanceof HTMLElement &&
+        (now.isContentEditable ||
+          /^(INPUT|TEXTAREA|SELECT)$/.test(now.tagName));
+      if (!typing) inputRef.current?.focus({ preventScroll: true });
+    }, 450);
+    return () => clearTimeout(again);
   }, []);
   const close = useCallback(() => {
     onClose();
@@ -184,17 +195,40 @@ export function FindBar({
     },
     [findItem]
   );
+  // (or the first matches, when earlier pages bring them in later)
   const shownFor = useRef("");
+  const hasCurrent = current != null;
   useEffect(() => {
-    if (query === shownFor.current) return;
+    const fresh = query !== shownFor.current;
+    if (!fresh && (hasCurrent || !result.matches.length)) return;
     shownFor.current = query;
     const last = result.matches[result.matches.length - 1];
     if (last) show(last);
     else setCurrent(null);
-  }, [query, result, show]);
+  }, [query, result, show, hasCurrent]);
+
+  // Earlier pages arriving keep the chat's place at the bottom: until the
+  // owner steps, bring the latest match back into view as they land
+  const stepped = useRef(false);
+  useEffect(() => {
+    stepped.current = false;
+  }, [query]);
+  const count = result.matches.length;
+  const loading = all.running;
+  const latest = useRef({ matches: result.matches, show });
+  latest.current = { matches: result.matches, show };
+  useEffect(() => {
+    if (stepped.current || !count) return;
+    const timer = setTimeout(() => {
+      const { matches, show: showMatch } = latest.current;
+      showMatch(matches[matches.length - 1]);
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [count, loading]);
 
   const go = (dir: 1 | -1) => {
     const next = step(result.matches.length, at, dir);
+    stepped.current = true;
     if (next >= 0) show(result.matches[next]);
   };
 

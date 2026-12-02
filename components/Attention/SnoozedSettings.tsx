@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { SectionHeader } from "@/components/rows/AgentRow";
 import { SettingGroup, SettingRow } from "@/components/Settings/SettingGroup";
 import {
+  attentionKey,
   useAttention,
   useAttentionActions,
   type SnoozeTimes,
@@ -13,6 +14,7 @@ import { useSessionsQuery } from "@/data/sessions/queries";
 import { displayTitle, useListTitles } from "@/hooks/useSessionTitles";
 import { clockText, snoozeShort } from "@/lib/attention/rules";
 import { hhmmMinutes, markKey } from "@/lib/attention/types";
+import { tabMachine } from "@/lib/client/machine";
 import { HUB_TARGET } from "@/lib/machine-marker";
 import { serverNameOr } from "@/lib/server-name";
 import { EndSnoozeButton, deviceZone, useMachineSessions } from "./RowMarks";
@@ -47,30 +49,29 @@ function Snoozed() {
   const machineRows = useMachineSessions();
   const { data: machines } = useMachines();
   const snoozed = attention.snoozed;
-  const local = useMemo(
-    () =>
-      (sessions ?? []).filter((s) =>
-        snoozed.some((m) => !m.machine && m.id === s.id)
-      ),
-    [sessions, snoozed]
-  );
+  // The tab's own list: keyed for the tab's machine (attentionKey)
+  const local = useMemo(() => {
+    const keys = new Set(snoozed.map((m) => markKey(m.machine, m.id)));
+    return (sessions ?? []).filter((s) => keys.has(attentionKey(s.id)));
+  }, [sessions, snoozed]);
   const titles = useListTitles(local);
   const now = Date.now();
   const tz = deviceZone();
+  const tab = tabMachine();
   const machineName = (machine: string) =>
-    machine === HUB_TARGET
+    machine === HUB_TARGET || (machine === "" && tab)
       ? serverNameOr(machines?.serverName, "the server")
       : (machines?.machines.find((m) => m.id === machine)?.name ??
         "another machine");
   const rows = snoozed.map((m) => {
     const key = markKey(m.machine, m.id);
-    const here = !m.machine ? local.find((s) => s.id === m.id) : undefined;
-    const there = m.machine ? machineRows.get(key) : undefined;
+    const here = local.find((s) => attentionKey(s.id) === key);
+    const there = here ? undefined : machineRows.get(key);
     const name = here
       ? displayTitle(here, titles).title
       : there
         ? `${displayTitle(there.session, {}).title} on ${there.tag.name}`
-        : m.machine
+        : m.machine || tab
           ? `A session on ${machineName(m.machine)}`
           : "A session that has ended";
     return { key, name, until: snoozeShort(m, now, tz) };

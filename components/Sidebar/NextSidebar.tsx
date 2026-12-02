@@ -365,6 +365,8 @@ interface OtherRow {
   title: string;
   state: RowState;
   open: () => void;
+  /** Its machine's name after it: in Pinned, away from its machine's group */
+  where?: string;
 }
 
 export interface NextSidebarProps extends DesktopSidebarProps {
@@ -591,6 +593,14 @@ export function NextSidebar({
         >
           {r.title}
         </span>
+        {r.where && (
+          <span
+            aria-hidden
+            className="text-nx-t3 max-w-[40%] flex-none truncate"
+          >
+            {r.where}
+          </span>
+        )}
         {mark?.unread && <UnreadDot />}
       </>
     );
@@ -750,6 +760,7 @@ export function NextSidebar({
                         ? "needs"
                         : "idle",
                   open: () => openOnMachine(r.tag, { session: r.session.id }),
+                  where: r.tag.name,
                 },
                 r.tag.name
               )
