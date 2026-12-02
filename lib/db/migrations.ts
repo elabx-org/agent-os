@@ -802,6 +802,16 @@ const migrations: Migration[] = [
       db.exec(`ALTER TABLE projects ADD COLUMN job_rule TEXT`);
     },
   },
+  {
+    id: 47,
+    name: "add_machines_agents_raw",
+    up: (db) => {
+      // 1: sessions on this server may also open a terminal on the machine
+      // and reach its files (lib/link/agent-routes.ts). Off for every
+      // machine, existing ones included, until the user turns it on
+      addColumnIfMissing(db, "machines", "agents_raw", "INTEGER NOT NULL DEFAULT 0");
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

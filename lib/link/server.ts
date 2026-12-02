@@ -23,6 +23,12 @@ import { OWN_PROOF_HEADER, isOwnCall } from "./own-proof";
 import { allowStartDown, beforeUp } from "./up-policy";
 import { CHAIN_HEADER } from "./from-machine";
 import {
+  AGENT_LIMITED,
+  FROM_MACHINE,
+  agentRoute,
+  markAgent,
+} from "./agent-routes";
+import {
   SETUP_PATH,
   SETUP_PROOF_HEADER,
   isSetupProof,
@@ -203,19 +209,46 @@ function fromBrowser(req: IncomingMessage): boolean {
   return hasUserCookie(new Request("http://hub/", { headers }));
 }
 
-type Entry = "ok" | "unknown" | "agents_off";
+/**
+ * "ok": as it came. "limited": a session's call on the short list
+ * (lib/link/agent-routes.ts), sent as `path` and marked as an agent's
+ * from another machine. "raw_off": a session's call that needs the
+ * owner's second switch.
+ */
+export type Entry =
+  | { kind: "ok" }
+  | { kind: "limited"; path: string }
+  | { kind: "unknown" }
+  | { kind: "agents_off" }
+  | { kind: "raw_off" };
+
+/** What is being asked of the machine: a request, or a socket */
+export interface MachineAsk {
+  method: string;
+  /** The path on the machine, with its query */
+  path: string;
+  socket?: boolean;
+}
 
 /**
- * Whether a request may go to a machine: it must be approved, and anything
- * that isn't the user's browser (a session's tool, a script on this server)
- * only when the user has let this server's sessions use that machine
+ * Whether a request may go to a machine: it must be approved. Anything
+ * that isn't the user's browser (a session's tool, a script on this
+ * server) only when the user has let this server's sessions use that
+ * machine, and then only the short list of session calls unless they
+ * also turned on "Also let sessions open a terminal and read files there"
  */
 export function machineEntry(
-  machine: Pick<store.MachineRow, "status" | "agents"> | null,
-  browser: boolean
+  machine: Pick<store.MachineRow, "status" | "agents" | "agents_raw"> | null,
+  browser: boolean,
+  ask: MachineAsk
 ): Entry {
-  if (machine?.status !== "approved") return "unknown";
-  return browser || machine.agents === 1 ? "ok" : "agents_off";
+  if (machine?.status !== "approved") return { kind: "unknown" };
+  if (browser) return { kind: "ok" };
+  if (machine.agents !== 1) return { kind: "agents_off" };
+  if (machine.agents_raw === 1) return { kind: "ok" };
+  if (ask.socket) return { kind: "raw_off" };
+  const route = agentRoute(ask.method, ask.path);
+  return route.ok ? { kind: "limited", path: route.path } : { kind: "raw_off" };
 }
 
 /**
@@ -229,10 +262,13 @@ const ownSetupCall = (req: IncomingMessage, path: string) =>
 const ownInboxCall = (req: IncomingMessage, path: string) =>
   isOwnCall(path, first(req.headers[OWN_PROOF_HEADER]));
 
-const entryOf = (machineId: string, req: IncomingMessage, path: string) =>
+const entryOf = (machineId: string, req: IncomingMessage, ask: MachineAsk) =>
   machineEntry(
     store.machineById(machineId),
-    fromBrowser(req) || ownSetupCall(req, path) || ownInboxCall(req, path)
+    fromBrowser(req) ||
+      (!ask.socket &&
+        (ownSetupCall(req, ask.path) || ownInboxCall(req, ask.path))),
+    ask
   );
 
 /**
@@ -246,6 +282,8 @@ const AGENTS_OFF = JSON.stringify({
   reason: "no_proof",
 });
 
+const LIMITED = JSON.stringify(AGENT_LIMITED);
+
 /**
  * server.ts, after the sign-in check: answers from a machine when the
  * request is headed to one. Returns false to carry on here.
@@ -258,8 +296,11 @@ export function linkRequest(
   if (!machinesOn()) return false;
   const target = targetOf(req, url);
   if (!target) return false;
-  const entry = entryOf(target.machineId, req, target.path);
-  if (entry === "unknown") {
+  const entry = entryOf(target.machineId, req, {
+    method: req.method ?? "GET",
+    path: target.path,
+  });
+  if (entry.kind === "unknown") {
     res.writeHead(404, {
       "Content-Type": "application/json",
       "Cache-Control": "no-store",
@@ -269,20 +310,31 @@ export function linkRequest(
     );
     return true;
   }
-  if (entry === "agents_off") {
+  if (entry.kind === "agents_off" || entry.kind === "raw_off") {
     res.writeHead(403, {
       "Content-Type": "application/json",
       "Cache-Control": "no-store",
     });
-    res.end(AGENTS_OFF);
+    res.end(entry.kind === "agents_off" ? AGENTS_OFF : LIMITED);
     return true;
+  }
+  let path = target.path;
+  if (entry.kind === "limited") {
+    // Exactly what the list allows, and the machine's session routes
+    // treat it as a call from another machine (Claude sessions that ask
+    // first, plain text), as the machine itself does for an older hub
+    path = entry.path;
+    Object.assign(
+      req.headers,
+      markAgent({ [FROM_MACHINE]: req.headers[FROM_MACHINE] })
+    );
   }
   if (!fromBrowser(req)) {
     // A start that isn't the user's: the same limits a machine's starts
     // have here (lib/link/up-policy.ts)
     if (
       req.method === "POST" &&
-      /^\/api\/sessions(\?|$)/.test(target.path) &&
+      /^\/api\/sessions(\?|$)/.test(path) &&
       !allowStartDown(target.machineId)
     ) {
       res.writeHead(429, {
@@ -307,9 +359,10 @@ export function linkRequest(
     }
   }
   linkHub().forwardRequest(target.machineId, req, res, {
-    path: target.path,
+    path,
     user: isUser(req),
-    own: ownInboxCall(req, target.path),
+    own: ownInboxCall(req, path),
+    setup: !fromBrowser(req) && ownSetupCall(req, path),
   });
   return true;
 }
@@ -332,6 +385,10 @@ export function linkDialIn(
   return true;
 }
 
+/** A socket turned away with the same words a request gets */
+const refusedUpgrade = (json: string) =>
+  `HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: ${Buffer.byteLength(json)}\r\nConnection: close\r\n\r\n${json}`;
+
 /** server.ts upgrade handler, after the sign-in check: a socket headed to a machine */
 export function linkUpgrade(
   request: IncomingMessage,
@@ -342,12 +399,16 @@ export function linkUpgrade(
   const url = new URL(request.url ?? "/", "http://hub");
   const target = targetOf(request, url);
   if (!target) return false;
-  const entry = entryOf(target.machineId, request, "");
-  if (entry !== "ok") {
+  const entry = entryOf(target.machineId, request, {
+    method: "GET",
+    path: target.path,
+    socket: true,
+  });
+  if (entry.kind !== "ok") {
     socket.write(
-      entry === "unknown"
+      entry.kind === "unknown"
         ? "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n"
-        : "HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"
+        : refusedUpgrade(entry.kind === "raw_off" ? LIMITED : AGENTS_OFF)
     );
     socket.destroy();
     return true;

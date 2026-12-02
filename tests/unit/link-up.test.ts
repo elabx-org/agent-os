@@ -49,6 +49,7 @@ const row = (over: Partial<MachineRow> = {}): MachineRow => ({
   approved_at: 1,
   last_seen: 1,
   agents: 0,
+  agents_raw: 0,
   uses_hub: 1,
   backup: 1,
   caps: null,

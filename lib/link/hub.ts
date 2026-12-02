@@ -317,7 +317,11 @@ export class LinkHub {
     const tunnel = this.tunnels.get(id);
     const machine = this.deps.machineById(id);
     if (!tunnel || !machine) return;
-    const frame: HubFrame = { t: "agents", allowed: machine.agents === 1 };
+    const frame: HubFrame = {
+      t: "agents",
+      allowed: machine.agents === 1,
+      raw: machine.agents === 1 && machine.agents_raw === 1,
+    };
     tunnel.ws.send(JSON.stringify(frame));
   }
 
@@ -450,6 +454,7 @@ export class LinkHub {
         sha: this.deps.sha(),
         code: matchCode(machine.public_key),
         agents: machine.agents === 1,
+        agentsRaw: machine.agents === 1 && machine.agents_raw === 1,
         caps: [CAP_UP, CAP_TAKE],
         ...(t.caps.has(CAP_UP) ? { up: this.upAllowed(machine) } : {}),
       });
@@ -1124,7 +1129,7 @@ export class LinkHub {
     machineId: string,
     req: IncomingMessage,
     res: ServerResponse,
-    options: { path: string; user: boolean; own?: boolean }
+    options: { path: string; user: boolean; own?: boolean; setup?: boolean }
   ): void {
     const tunnel = this.tunnels.get(machineId);
     if (!tunnel || tunnel.ws.readyState !== WebSocket.OPEN) {
@@ -1167,6 +1172,7 @@ export class LinkHub {
       headers: requestHeadersForLink(req.headers),
       user: options.user,
       ...(options.own ? { own: true } : {}),
+      ...(options.setup ? { setup: true } : {}),
     });
     req.on("data", (chunk: Buffer) => {
       if (tunnel.ws.readyState !== WebSocket.OPEN) return;

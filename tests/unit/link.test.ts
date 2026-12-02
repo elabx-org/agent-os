@@ -121,19 +121,67 @@ test("requests and sockets cross the link; removing the machine cuts it off", as
     body: "hello there",
   });
 
-  // An agent's call: marked as an agent, no proof cookie
-  const agent = await fetch(`${base}/m/api/x`, {
+  // An agent's call while the owner hasn't let sessions use it: refused by
+  // the machine itself, whatever the hub sent
+  const off = await fetch(`${base}/m/api/sessions`, {
+    headers: { "x-agentos-origin": "agent" },
+  });
+  assert.equal(off.status, 403);
+  assert.equal(
+    ((await off.json()) as { code: string }).code,
+    "machine_agents_off"
+  );
+
+  // Allowed: the short list only, marked as an agent, no proof cookie
+  r.deps.setMachineAgents(MACHINE_ID, true);
+  r.hub.tellAgents(MACHINE_ID);
+  for (let i = 0; i < 200 && c.agents !== true; i++) {
+    await new Promise((done) => setTimeout(done, 10));
+  }
+  const agent = await fetch(`${base}/m/api/sessions?settled=1&x=2`, {
     headers: { "x-agentos-origin": "agent" },
   });
   const body = (await agent.json()) as {
+    url: string;
     cookie: string | null;
     agent: string | null;
   };
+  assert.equal(body.url, "/api/sessions?settled=1");
   assert.equal(body.cookie, null);
   assert.equal(body.agent, "agent");
+  // Files, anything off the list: refused with the switch that allows it
+  const file = await fetch(`${base}/m/api/files/image?path=~/x.png`);
+  assert.equal(file.status, 403);
+  assert.equal(
+    ((await file.json()) as { code: string }).code,
+    "machine_agent_limited"
+  );
+  // The owner's second switch: as it came
+  r.deps.rows.get(MACHINE_ID)!.agents_raw = 1;
+  r.hub.tellAgents(MACHINE_ID);
+  for (let i = 0; i < 200 && !c.agentsRaw; i++) {
+    await new Promise((done) => setTimeout(done, 10));
+  }
+  const raw = await fetch(`${base}/m/api/files/image?path=x`);
+  assert.equal(raw.status, 200);
+  assert.equal(
+    ((await raw.json()) as { url: string }).url,
+    "/api/files/image?path=x"
+  );
+  // Off again with the first switch
+  r.deps.setMachineAgents(MACHINE_ID, false);
+  r.hub.tellAgents(MACHINE_ID);
+  for (let i = 0; i < 200 && c.agentsRaw; i++) {
+    await new Promise((done) => setTimeout(done, 10));
+  }
+  assert.equal(c.agentsRaw, false);
 
   // Status codes pass through
-  assert.equal((await fetch(`${base}/m/api/missing`)).status, 404);
+  assert.equal(
+    (await fetch(`${base}/m/api/missing`, { headers: { "x-test-user": "1" } }))
+      .status,
+    404
+  );
 
   // A socket: both directions, text and binary
   const socket = new WebSocket(

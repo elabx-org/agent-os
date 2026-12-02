@@ -50,6 +50,7 @@ export function memoryDeps(): HubDeps & {
         approved_at: null,
         last_seen: null,
         agents: 0,
+        agents_raw: 0,
         uses_hub: 0,
         backup: 0,
         caps: null,
@@ -67,6 +68,7 @@ export function memoryDeps(): HubDeps & {
     setMachineAgents: (id: string, allowed: boolean) => {
       const row = rows.get(id);
       if (row) row.agents = allowed ? 1 : 0;
+      if (row && !allowed) row.agents_raw = 0;
     },
     setMachineCaps: (id: string, caps: string[]) => {
       const row = rows.get(id);

@@ -149,13 +149,18 @@ export type HubFrame =
       code: string;
       /** Approved only: whether the hub's sessions may use this machine */
       agents?: boolean;
+      /**
+       * Approved only: whether they may also open a terminal and reach its
+       * files (lib/link/agent-routes.ts); absent on older hubs: no
+       */
+      agentsRaw?: boolean;
       /** What this hub can do; absent on older hubs */
       caps?: string[];
       /** Approved, to a machine that named CAP_UP: what it may ask */
       up?: UpAllowed;
     }
-  /** That setting, when it changes on either side */
-  | { t: "agents"; allowed: boolean }
+  /** That setting, when it changes on either side; raw: the second switch */
+  | { t: "agents"; allowed: boolean; raw?: boolean }
   | { t: "refused"; reason: string }
   | {
       t: "req";
@@ -167,6 +172,8 @@ export type HubFrame =
       user: boolean;
       /** The hub's own call to this machine's inbox (lib/link/own-proof.ts) */
       own?: boolean;
+      /** The hub's own "keep matching" call (lib/claude-setup/proof.ts) */
+      setup?: boolean;
     }
   | { t: "req-end"; id: number }
   | { t: "abort"; id: number }
