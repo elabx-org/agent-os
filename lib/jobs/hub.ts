@@ -8,6 +8,7 @@
  * ("sessions on this server may use it") is on. Hub only. Server only.
  */
 
+import { noticeRunEnds } from "../runs/notify";
 import fs from "fs";
 import fsp from "fs/promises";
 import os from "os";
@@ -707,6 +708,7 @@ async function tick(): Promise<void> {
   s.working = true;
   try {
     await follow();
+    noticeRunEnds();
     await pump();
   } catch (error) {
     console.error("[jobs] tick:", error);

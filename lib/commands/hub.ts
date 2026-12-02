@@ -45,6 +45,7 @@ import {
 import { parseStartedBy } from "../session-started-by";
 import { isCommandStage, stageOf, type CommandStage } from "../runs/steps";
 import { readTailSnapshot, runPaths, runsRoot } from "./exec";
+import { noticeRunEnds } from "../runs/notify";
 import {
   cleanKeepList,
   cleanKeptReport,
@@ -1175,6 +1176,8 @@ async function round(): Promise<void> {
     await follow();
     pump();
     settleKept();
+    // Before the busy check: an end recorded by now is told in this round
+    noticeRunEnds();
     if (Date.now() - s.swept > LOG_SWEEP_MS) await sweepCommandLogs();
     if (!busy() && s.sending.size === 0 && s.timer) {
       clearInterval(s.timer);
