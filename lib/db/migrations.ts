@@ -844,6 +844,55 @@ const migrations: Migration[] = [
       addColumnIfMissing(db, "machines", "identity_seen", "INTEGER");
     },
   },
+  {
+    id: 55,
+    name: "add_session_marks",
+    up: (db) => {
+      // The owner's marks on a session (lib/attention/store.ts), keyed on
+      // the server whose page the owner looks at. machine_id: '' this
+      // server's own session, 'hub' the hub's (on a linked machine's own
+      // server), 'm_…' a linked machine's. Times in ms. pinned_at is for
+      // machine keys only: this server's pins stay in sessions.pinned_order
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS session_marks (
+          machine_id TEXT NOT NULL DEFAULT '',
+          session_id TEXT NOT NULL,
+          seen_at INTEGER,
+          unread_at INTEGER,
+          event_at INTEGER,
+          event_kind TEXT,
+          asking INTEGER NOT NULL DEFAULT 0,
+          snoozed_at INTEGER,
+          snooze_until INTEGER,
+          pinned_at INTEGER,
+          note TEXT,
+          note_at INTEGER,
+          touched_at INTEGER NOT NULL,
+          PRIMARY KEY (machine_id, session_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_session_marks_touched ON session_marks(touched_at);
+      `);
+    },
+  },
+  {
+    id: 56,
+    name: "add_pinned_messages",
+    up: (db) => {
+      // Messages the owner pinned in a chat, by the transcript entry's uuid
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS pinned_messages (
+          machine_id TEXT NOT NULL DEFAULT '',
+          session_id TEXT NOT NULL,
+          item_id TEXT NOT NULL,
+          role TEXT NOT NULL,
+          excerpt TEXT NOT NULL,
+          item_ts TEXT,
+          pinned_at INTEGER NOT NULL,
+          PRIMARY KEY (machine_id, session_id, item_id)
+        );
+      `);
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {
