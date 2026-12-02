@@ -22,6 +22,7 @@ import {
   Keyboard,
   Laptop,
   PanelRight,
+  Smartphone,
   Terminal,
   Video,
   X,
@@ -68,6 +69,8 @@ import { UploadsSection } from "./UploadsSection";
 import { LabsSection } from "./LabsSection";
 import { MachinesSection, machinesSummary } from "./MachinesSection";
 import { useMachines } from "@/data/machines";
+import { useDevices } from "@/data/devices";
+import { DevicesSection, devicesSummary } from "./DevicesSection";
 import { Chevron, SettingGroup } from "./SettingGroup";
 import { PageEdge } from "@/components/ui/page-edge";
 
@@ -82,6 +85,7 @@ const SECTION_TITLE: Record<SettingsSection, string> = {
   sessions: "Sessions",
   uploads: "Uploads",
   server: "Server",
+  devices: "Devices",
   machines: "Machines",
   labs: "Labs",
 };
@@ -98,6 +102,7 @@ const SECTION_TILE = {
   sessions: { icon: Terminal, color: "#3F3F46" },
   uploads: { icon: Video, color: "#047857" },
   server: { icon: Globe, color: "#0284C7" },
+  devices: { icon: Smartphone, color: "#BE185D" },
   machines: { icon: Laptop, color: "#475569" },
   labs: { icon: FlaskConical, color: "#A16207" },
 } satisfies Record<
@@ -243,6 +248,7 @@ function SettingsLayer(props: NotificationsSectionProps) {
   }, [detail, section, split]);
 
   const { data: machines } = useMachines();
+  const { data: devices } = useDevices();
 
   // The list. Usage is the card above it; iPhone Duo and Server are the iOS
   // app's (Server in its column once it has one); Keys are touch keys
@@ -256,6 +262,8 @@ function SettingsLayer(props: NotificationsSectionProps) {
     "uploads",
     "sessions",
     ...(native && !serverInColumn ? (["server"] as const) : []),
+    // Who is signed in; says so in a line when sign-in isn't set up
+    "devices",
     // Linked machines: only while the Labs flag is on
     ...(machines?.enabled ? (["machines"] as const) : []),
     ...(labs ? (["labs"] as const) : []),
@@ -281,6 +289,7 @@ function SettingsLayer(props: NotificationsSectionProps) {
     uploads: <UploadsSection />,
     labs: <LabsSection />,
     machines: <MachinesSection />,
+    devices: <DevicesSection />,
     server: (
       <SettingGroup className="divide-y-0 p-1">
         <ServerRow />
@@ -299,6 +308,7 @@ function SettingsLayer(props: NotificationsSectionProps) {
     sessions: running === null ? undefined : `${running} running`,
     server: typeof window !== "undefined" ? window.location.host : undefined,
     machines: machines ? machinesSummary(machines.machines) : undefined,
+    devices: devicesSummary(devices),
   };
 
   const open = (s: SettingsSection) => {
