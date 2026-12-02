@@ -392,6 +392,8 @@ function pageName(page: WorkspacePage): string {
       return "Now";
     case "runs":
       return "Runs";
+    case "simulator":
+      return "Simulator";
   }
 }
 

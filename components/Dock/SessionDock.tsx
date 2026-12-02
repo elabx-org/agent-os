@@ -14,6 +14,8 @@ import { useGitStatus } from "@/data/git/queries";
 import { dockStore, setDockOpen, setDockTab } from "@/stores/dock";
 import { toggleMacInspector, useMacApp } from "@/hooks/useMacHost";
 import { useAttention } from "@/data/attention";
+import { useSimTargets } from "@/data/simulator";
+import { useFlag } from "@/hooks/useFlags";
 import { DOCK_BODIES } from "./tabs";
 
 /**
@@ -27,7 +29,15 @@ export function SessionDock({ session }: { session: Session }) {
   const folder = session.working_directory ?? "";
   // Notes only while the owner's marks are there (the new look, 1E)
   const { available } = useAttention();
-  const tabs = dockTabs({ folder: !!folder, attention: available });
+  // Simulator while Labs' iOS Simulator is on and a Mac can show one (the
+  // query runs only with the flag on)
+  const simOn = useFlag("simulator");
+  const sim = useSimTargets();
+  const tabs = dockTabs({
+    folder: !!folder,
+    attention: available,
+    simulator: simOn && !!sim.data?.targets.length,
+  });
   const tab = pickDockTab(saved, tabs);
   const { data } = useGitStatus(folder);
   const changes = changedFiles(data).length;

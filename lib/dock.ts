@@ -8,7 +8,7 @@
  * DOCK_BODIES (the typecheck asks for it). Nothing else.
  */
 
-export type DockTabId = "activity" | "changes" | "notes";
+export type DockTabId = "activity" | "changes" | "notes" | "simulator";
 
 export interface DockTab {
   id: DockTabId;
@@ -16,8 +16,11 @@ export interface DockTab {
   label: string;
   /** A lucide icon name */
   icon: string;
-  /** Shown only when the session has a folder, or the owner's marks are on */
-  needs?: "folder" | "attention";
+  /**
+   * Shown only when the session has a folder, the owner's marks are on, or
+   * Labs' iOS Simulator is on with a Mac to show
+   */
+  needs?: "folder" | "attention" | "simulator";
 }
 
 export const DOCK_TABS: readonly DockTab[] = [
@@ -25,12 +28,21 @@ export const DOCK_TABS: readonly DockTab[] = [
   { id: "changes", label: "Changes", icon: "GitBranch", needs: "folder" },
   // The owner's note and pinned messages (the new look's marks, 1E)
   { id: "notes", label: "Notes", icon: "NotebookPen", needs: "attention" },
+  // The live iOS Simulator of a linked Mac (Labs' iOS Simulator)
+  {
+    id: "simulator",
+    label: "Simulator",
+    icon: "Smartphone",
+    needs: "simulator",
+  },
 ];
 
 export interface DockContext {
   folder: boolean;
   /** The owner's marks are available (data/attention.ts) */
   attention?: boolean;
+  /** Labs' iOS Simulator is on and a Mac can show one (data/simulator.ts) */
+  simulator?: boolean;
 }
 
 /** The tabs this session offers, in registry order */
@@ -38,7 +50,8 @@ export function dockTabs(ctx: DockContext): DockTab[] {
   return DOCK_TABS.filter(
     (t) =>
       (t.needs !== "folder" || ctx.folder) &&
-      (t.needs !== "attention" || !!ctx.attention)
+      (t.needs !== "attention" || !!ctx.attention) &&
+      (t.needs !== "simulator" || !!ctx.simulator)
   );
 }
 

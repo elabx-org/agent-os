@@ -70,4 +70,11 @@ export const PAGES: { [K in WorkspacePageKind]: ComponentType<PageProps<K>> } =
       () => import("@/components/Runs/RunsPage").then((m) => m.RunsPage),
       { ssr: false }
     ),
+    simulator: dynamic(
+      () =>
+        import("@/components/Simulator/SimulatorPage").then(
+          (m) => m.SimulatorPage
+        ),
+      { ssr: false }
+    ),
   };

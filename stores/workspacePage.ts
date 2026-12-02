@@ -16,7 +16,10 @@ export type WorkspacePage =
   // Labs' New look: Now as a page beside the desktop's sidebar
   | { kind: "now" }
   // Labs' Runs: the list, or one run's detail
-  | { kind: "runs"; runId?: string };
+  | { kind: "runs"; runId?: string }
+  // Labs' iOS Simulator: a Mac's simulator, live (the phone, the closed
+  // Duo, the desktop without the dock)
+  | { kind: "simulator"; target?: string; udid?: string };
 
 export type WorkspacePageKind = WorkspacePage["kind"];
 

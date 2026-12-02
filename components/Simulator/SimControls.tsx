@@ -1,0 +1,349 @@
+"use client";
+
+import type { ReactNode } from "react";
+import {
+  Camera,
+  Check,
+  Circle,
+  Hand,
+  House,
+  Keyboard,
+  Lock,
+  Square,
+  TriangleAlert,
+} from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { PAGE_TEXT, qualityLine, type ChipTone } from "@/lib/sim/client/view";
+import {
+  SIM_TEXT,
+  type DriverView,
+  type QualityView,
+  type SimNotice,
+  type SimPref,
+} from "@/lib/sim/protocol";
+import { cn } from "@/lib/utils";
+
+const TONE: Record<ChipTone, string> = {
+  ok: "bg-nx-ok-bg text-nx-ok",
+  warn: "bg-nx-warn-bg text-nx-warn",
+  run: "bg-nx-run-bg text-nx-run",
+  q: "bg-foreground/10 text-muted-foreground",
+};
+
+/** "Live", "Still picture", "Reconnecting": a dot and the word, never colour alone */
+export function LiveChip({ label, tone }: { label: string; tone: ChipTone }) {
+  return (
+    <span
+      data-sim-chip={label}
+      role="status"
+      className={cn(
+        "nx-desk:h-[22px] nx-desk:text-[length:var(--nx-fs-xs)] inline-flex h-[26px] flex-none items-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium whitespace-nowrap",
+        TONE[tone]
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "h-1.5 w-1.5 flex-none rounded-full bg-current",
+          tone === "ok" && "animate-pulse motion-reduce:animate-none"
+        )}
+      />
+      {label}
+    </span>
+  );
+}
+
+/** Who is driving: the machine's words, a hand when it is you or your device */
+export function DriverBar({
+  driver,
+  lookOnly,
+  className,
+}: {
+  driver: DriverView | null;
+  lookOnly: boolean;
+  className?: string;
+}) {
+  const owner = driver?.kind === "owner";
+  const label = lookOnly
+    ? SIM_TEXT.lookOnlyBar
+    : (driver?.label ?? "No one is driving");
+  const hint = lookOnly ? null : (driver?.hint ?? null);
+  const Icon = owner ? Hand : Circle;
+  return (
+    <div
+      data-sim-driver={driver?.kind ?? "none"}
+      aria-live="polite"
+      className={cn(
+        "bg-card border-border nx-desk:min-h-[34px] nx-desk:rounded-[9px] nx-desk:text-[length:var(--nx-fs-sm)] flex min-h-[40px] min-w-0 flex-none items-center gap-2 rounded-2xl border px-3 py-1.5 text-[14px]",
+        className
+      )}
+    >
+      <Icon
+        aria-hidden
+        className={cn(
+          "h-4 w-4 flex-none",
+          owner && driver?.you ? "text-nx-ac2" : "text-muted-foreground"
+        )}
+      />
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        <span className="font-semibold">{label}</span>
+        {hint && <span className="text-muted-foreground"> · {hint}</span>}
+      </span>
+    </div>
+  );
+}
+
+export interface SimButton {
+  id: "home" | "lock" | "screenshot" | "stop" | "keyboard";
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  busy?: boolean;
+}
+
+const ICONS = {
+  home: House,
+  lock: Lock,
+  screenshot: Camera,
+  stop: Square,
+  keyboard: Keyboard,
+};
+
+/** Home, Lock, Screenshot, Stop and (on touch) Keyboard: an icon and its word */
+export function SimButtons({
+  buttons,
+  touch,
+  compact,
+}: {
+  buttons: SimButton[];
+  /** Touch sizes (40px) */
+  touch: boolean;
+  /** The dock's narrow column: icons over small words */
+  compact: boolean;
+}) {
+  return (
+    <div
+      role="toolbar"
+      aria-label="Simulator buttons"
+      className={cn(
+        "flex flex-none flex-wrap items-start justify-center",
+        compact ? "gap-1" : "gap-x-2 gap-y-1"
+      )}
+    >
+      {buttons.map((b) => {
+        const Icon = ICONS[b.id];
+        const danger = b.id === "stop";
+        return (
+          <button
+            key={b.id}
+            type="button"
+            data-sim-button={b.id}
+            aria-label={b.label}
+            title={b.label}
+            disabled={b.disabled || b.busy}
+            // The keyboard opens only when the field is focused inside the tap
+            onPointerDown={
+              b.id === "keyboard" ? (e) => e.preventDefault() : undefined
+            }
+            onClick={b.onClick}
+            className={cn(
+              "group flex min-w-0 flex-col items-center gap-1 rounded-lg disabled:opacity-45",
+              compact ? "min-h-[48px] flex-1 px-1 py-1" : "w-[68px]",
+              danger ? "text-nx-bad" : "text-foreground/80",
+              compact && "hover:bg-secondary"
+            )}
+          >
+            {compact ? (
+              <Icon aria-hidden className="h-[18px] w-[18px]" />
+            ) : (
+              <span
+                className={cn(
+                  "grid place-items-center rounded-full border",
+                  touch ? "h-11 w-11" : "h-[38px] w-[38px]",
+                  danger
+                    ? "border-nx-bad/40"
+                    : "border-border bg-card group-hover:bg-secondary"
+                )}
+              >
+                <Icon aria-hidden className="h-[18px] w-[18px]" />
+              </span>
+            )}
+            <span
+              className={cn(
+                "max-w-full truncate",
+                compact ? "text-[11px]" : "text-[12px]"
+              )}
+            >
+              {b.busy ? `${b.label}…` : b.label}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+const PREFS: { value: SimPref; label: string; line: string }[] = [
+  { value: "auto", label: "Auto", line: "Sharpest your connection allows" },
+  {
+    value: "sharp",
+    label: "Sharp",
+    line: "Full size. Can be less smooth on a slow connection",
+  },
+  { value: "saver", label: "Data saver", line: "Small and light on data" },
+];
+
+/** "Sharp · 42 fps · 38 ms": a button for the Picture menu; slow in words */
+export function QualityLine({
+  quality,
+  pref,
+  onPref,
+  jpeg,
+  keyboard,
+  mac,
+  home,
+}: {
+  quality: QualityView | null;
+  pref: SimPref;
+  onPref: (p: SimPref) => void;
+  /** This page shows the lighter picture */
+  jpeg: boolean;
+  keyboard: boolean;
+  mac: boolean;
+  home: boolean;
+}) {
+  const q = qualityLine(quality, { keyboard, mac, home });
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          data-sim-quality={q.slow ? "slow" : "ok"}
+          aria-label={`Picture: ${q.text}${q.slow ? `. ${PAGE_TEXT.slow}` : ""}. Change the picture`}
+          className={cn(
+            "hover:bg-secondary nx-desk:min-h-[30px] nx-desk:text-[length:var(--nx-fs-xs)] flex min-h-[38px] w-full min-w-0 flex-none flex-col items-start justify-center rounded-lg px-2 py-1 text-left text-[12.5px] tabular-nums",
+            q.slow ? "text-nx-warn" : "text-muted-foreground"
+          )}
+        >
+          <span className="flex max-w-full min-w-0 items-center gap-1.5">
+            {q.slow && (
+              <TriangleAlert aria-hidden className="h-3.5 w-3.5 flex-none" />
+            )}
+            <span className="truncate">{q.text}</span>
+          </span>
+          {q.slow && <span className="font-medium">{PAGE_TEXT.slow}</span>}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-[260px]">
+        <DropdownMenuLabel>Picture</DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={pref}
+          onValueChange={(v) => onPref(v as SimPref)}
+        >
+          {PREFS.map((p) => (
+            <DropdownMenuRadioItem key={p.value} value={p.value}>
+              <span className="flex flex-col">
+                <span>{p.label}</span>
+                <span className="text-muted-foreground text-[12px]">
+                  {p.line}
+                </span>
+              </span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+        {jpeg && (
+          <p className="text-muted-foreground px-2 pt-1 pb-1.5 text-[12px]">
+            {PAGE_TEXT.jpegNote}
+          </p>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** The machine's notice over the picture, with its one action */
+export function NoticeLine({
+  notice,
+  action,
+}: {
+  notice: SimNotice | { code: "local"; text: string };
+  action?: { label: string; onClick: () => void } | null;
+}) {
+  const warn =
+    notice.code === "lost" ||
+    notice.code === "busy" ||
+    notice.code === "failed" ||
+    notice.code === "look_only" ||
+    notice.code === "input_failed";
+  return (
+    <div
+      role="status"
+      data-sim-notice={notice.code}
+      className={cn(
+        "nx-desk:text-[length:var(--nx-fs-sm)] flex min-w-0 flex-none flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-3 py-2 text-[13.5px]",
+        warn ? "bg-nx-warn-bg text-foreground" : "bg-secondary text-foreground"
+      )}
+    >
+      {warn && (
+        <TriangleAlert aria-hidden className="text-nx-warn h-4 w-4 flex-none" />
+      )}
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        {notice.text}
+      </span>
+      {action && (
+        <button
+          type="button"
+          onClick={action.onClick}
+          className="pill pill-secondary nx-desk:h-[var(--nx-btn-sm)] h-[38px] flex-none px-3 text-[13px]"
+        >
+          {action.label}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A tick or a cross, and the words: a check in Settings */
+export function CheckRow({
+  ok,
+  title,
+  detail,
+}: {
+  ok: boolean;
+  title: string;
+  detail?: ReactNode;
+}) {
+  return (
+    <li className="flex min-w-0 items-start gap-2.5 py-1.5">
+      <span
+        aria-hidden
+        className={cn(
+          "mt-0.5 grid h-[18px] w-[18px] flex-none place-items-center rounded-full",
+          ok ? "bg-nx-ok-bg text-nx-ok" : "bg-nx-bad-bg text-nx-bad"
+        )}
+      >
+        {ok ? (
+          <Check className="h-3 w-3" strokeWidth={3} />
+        ) : (
+          <span className="text-[11px] leading-none font-bold">×</span>
+        )}
+      </span>
+      <span className="min-w-0">
+        <span className="sr-only">{ok ? "Done: " : "Missing: "}</span>
+        <span className="block text-[15px]">{title}</span>
+        {detail && (
+          <span className="text-muted-foreground block text-[13px] [overflow-wrap:anywhere]">
+            {detail}
+          </span>
+        )}
+      </span>
+    </li>
+  );
+}

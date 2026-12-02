@@ -1,6 +1,7 @@
 "use client";
 
 import type { ComponentType } from "react";
+import dynamic from "next/dynamic";
 import { ChevronRight } from "lucide-react";
 import type { Session } from "@/lib/db";
 import { changedFiles, type DockTabId } from "@/lib/dock";
@@ -10,6 +11,15 @@ import { FileRow, LiveActivity } from "@/components/Session/LiveActivity";
 import { NotesPanel } from "@/components/Attention/NotesPanel";
 import { attentionKey } from "@/data/attention";
 import { jumpTo } from "@/components/ReplyContext/store";
+
+// Labs' iOS Simulator: loaded when the tab is first opened
+const SimulatorDockTab = dynamic(
+  () =>
+    import("@/components/Simulator/SimulatorDockTab").then(
+      (m) => m.SimulatorDockTab
+    ),
+  { ssr: false }
+);
 
 /** What the Activity tab shows: Live activity without its heading */
 function ActivityTab({ session }: { session: Session }) {
@@ -86,4 +96,5 @@ export const DOCK_BODIES: Record<
   activity: ActivityTab,
   changes: ChangesTab,
   notes: NotesTab,
+  simulator: SimulatorDockTab,
 };
