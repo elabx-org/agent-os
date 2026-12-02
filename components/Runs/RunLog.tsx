@@ -1,0 +1,400 @@
+"use client";
+
+import {
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { toast } from "sonner";
+import { useCommandLog } from "@/data/command-log";
+import { useCommandLive } from "@/data/commands";
+import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
+import {
+  clipLine,
+  parseLog,
+  type LogLine,
+  type Tone,
+} from "@/lib/commands/log-text";
+import {
+  COPY_LINES,
+  LINE_SHOW,
+  bytesText,
+  cutText,
+} from "@/lib/commands/log-view";
+import { cn } from "@/lib/utils";
+
+/** The few colours a command's output may use, fixed: nothing else gets through */
+const TONE: Record<Tone, string> = {
+  red: "text-[#ff7b72]",
+  green: "text-[#7ee787]",
+  yellow: "text-[#e3b341]",
+  blue: "text-[#79c0ff]",
+  magenta: "text-[#d2a8ff]",
+  cyan: "text-[#76e3ea]",
+  dim: "text-[#9a9aa3]",
+};
+
+const TOOL =
+  "nx-desk:h-[var(--nx-btn-sm)] nx-desk:text-[length:var(--nx-fs-sm)] h-[38px] rounded-full px-3 text-[14px] font-medium focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50";
+
+/** One line of output, as text nodes only */
+const Line = memo(function Line({
+  line,
+  open,
+  lineKey,
+  onOpen,
+}: {
+  line: LogLine;
+  open: boolean;
+  lineKey: string;
+  onOpen: (key: string) => void;
+}) {
+  if (line.kind === "cut")
+    return (
+      <div
+        role="separator"
+        className="my-2 flex items-center gap-3 font-sans text-[13px] text-[#a1a1aa]"
+      >
+        <span aria-hidden className="h-px flex-1 bg-[#3f3f46]" />
+        <span className="min-w-0 text-center">{cutText(line.dropped)}</span>
+        <span aria-hidden className="h-px flex-1 bg-[#3f3f46]" />
+      </div>
+    );
+  const { spans, more } = open
+    ? { spans: line.spans, more: 0 }
+    : clipLine(line, LINE_SHOW);
+  return (
+    <div className="min-h-[1.45em]">
+      {spans.map((s, i) => (
+        <span
+          key={i}
+          className={cn(s.tone && TONE[s.tone], s.bold && "font-semibold")}
+        >
+          {s.text}
+        </span>
+      ))}
+      {more > 0 && (
+        <button
+          type="button"
+          onClick={() => onOpen(lineKey)}
+          className="mx-1 rounded px-1 font-sans text-[12px] text-[#93c5fd] underline underline-offset-2 hover:text-white focus-visible:ring-2 focus-visible:ring-[#93c5fd] focus-visible:outline-none"
+        >
+          Show the rest of this line ({more.toLocaleString("en-GB")} more
+          characters)
+        </button>
+      )}
+    </div>
+  );
+});
+
+/** Text on the dark block: never a terminal, only the output the person opened */
+function Dark({
+  children,
+  className,
+  ...rest
+}: {
+  children: ReactNode;
+  className?: string;
+  ref?: React.Ref<HTMLDivElement>;
+} & React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      {...rest}
+      className={cn(
+        "nx-desk:text-[12.5px] rounded-[10px] bg-[#111113] px-3 py-2.5 font-mono text-[13px] leading-[1.45] [overflow-wrap:anywhere] whitespace-pre-wrap text-[#e6e6e6]",
+        className
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A command run's output, opened by the person: its end first, following
+ * live while it runs (paused by scrolling up), earlier output on asking,
+ * the cut where its middle was left out, and the newest output while that
+ * middle is held back. Text only: colours map to a few fixed tones,
+ * everything else in it is dropped (lib/commands/log-text.ts)
+ */
+export function RunLog({
+  id,
+  live,
+  size,
+  dropped,
+  gone,
+  touch,
+  short,
+}: {
+  /** The cmd_ id */
+  id: string;
+  /** Still going: open at first, and it follows */
+  live: boolean;
+  /** Bytes the hub has, from the run's facts */
+  size: number;
+  dropped: number;
+  gone: boolean;
+  touch: boolean;
+  /** A short screen (the closed Duo): a shorter block */
+  short: boolean;
+}) {
+  const [open, setOpen] = useState(live);
+  const [paused, setPaused] = useState(false);
+  const log = useCommandLog(id, {
+    open: open && !gone,
+    // An ended run's last output still comes in
+    paused: paused && live,
+  });
+  const latest = useCommandLive(id, open && live && dropped > 0);
+  const { copy } = useCopyToClipboard();
+  const box = useRef<HTMLDivElement>(null);
+  /** Kept from the bottom while earlier lines go in above */
+  const keep = useRef<number | null>(null);
+  const [opened, setOpened] = useState<Set<string>>(() => new Set());
+  const openLine = useCallback(
+    (key: string) => setOpened((s) => new Set(s).add(key)),
+    []
+  );
+
+  const view = log.view;
+  const win = useMemo(
+    () => (view ? view.window() : { lines: [], above: 0 }),
+    // The view changes in place; its version says when
+    [view, log.version]
+  );
+  const following = live && !paused && !log.done;
+
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    if (keep.current !== null) {
+      el.scrollTop = el.scrollHeight - keep.current;
+      keep.current = null;
+    } else if (following) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [win, following]);
+
+  const toEnd = () => {
+    const el = box.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    if (live) setPaused(false);
+  };
+  const onScroll = () => {
+    const el = box.current;
+    if (!el || !following) return;
+    // Scrolled up to read: it stops following until asked
+    if (el.scrollHeight - el.scrollTop - el.clientHeight > 48) setPaused(true);
+  };
+  const earlier = async () => {
+    const el = box.current;
+    if (el) keep.current = el.scrollHeight - el.scrollTop;
+    await log.earlier();
+  };
+  const copyLast = async () => {
+    const text = view?.lastText(COPY_LINES) ?? "";
+    if (!text) return;
+    const ok = await copy(text);
+    if (ok) toast.success(`Copied the last ${COPY_LINES} lines`);
+    else toast.error("Couldn't copy. Select the text instead.");
+  };
+
+  const latestLines = useMemo(() => {
+    const text = latest.data?.live;
+    if (!text) return null;
+    return parseLog(new TextEncoder().encode(text), { final: true }).slice(
+      -200
+    );
+  }, [latest.data?.live]);
+
+  const shownSize = Math.max(size, log.size);
+  const hasLines = win.lines.length > 0;
+  const more = !!view && (win.above > 0 || view.earlier);
+
+  let body: ReactNode;
+  if (gone || log.status === "gone")
+    body = (
+      <p className="text-muted-foreground text-[14px]">
+        The log was removed to save space.
+      </p>
+    );
+  else if (!view && log.status === "error")
+    body = <LogError retry={log.retry} />;
+  else if (!view)
+    body = (
+      <p className="text-muted-foreground text-[14px]" aria-busy>
+        Loading the log…
+      </p>
+    );
+  else
+    body = (
+      <>
+        <Dark
+          ref={box}
+          role="log"
+          aria-live="off"
+          aria-label="Output"
+          tabIndex={0}
+          onScroll={onScroll}
+          className={cn(
+            "focus-visible:ring-ring overflow-x-hidden overflow-y-auto overscroll-contain focus-visible:ring-2 focus-visible:outline-none",
+            short ? "max-h-[50vh]" : "max-h-[60vh]"
+          )}
+        >
+          {more && (
+            <div className="mb-2 font-sans">
+              <button
+                type="button"
+                disabled={log.loadingEarlier}
+                onClick={() => void earlier()}
+                className={cn(
+                  TOOL,
+                  "bg-white/10 text-[#e6e6e6] hover:bg-white/15"
+                )}
+              >
+                {log.loadingEarlier ? "Loading…" : "Show earlier output"}
+              </button>
+            </div>
+          )}
+          {hasLines ? (
+            win.lines.map((line, i) => {
+              const key = `${view.start}:${win.above + i}`;
+              return (
+                <Line
+                  key={key}
+                  line={line}
+                  open={opened.has(key)}
+                  lineKey={key}
+                  onOpen={openLine}
+                />
+              );
+            })
+          ) : (
+            <p className="font-sans text-[14px] text-[#a1a1aa]">
+              {log.done ? "It printed nothing." : "No output yet."}
+            </p>
+          )}
+        </Dark>
+        {log.status === "error" && <LogError retry={log.retry} />}
+        {live && dropped > 0 && latestLines && (
+          <section className="flex flex-col gap-1.5">
+            <h4 className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-xs)] text-[13px] font-semibold">
+              Latest output
+            </h4>
+            <p className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[13px]">
+              Its middle is being left out. The newest lines show here and join
+              the log when it ends.
+            </p>
+            <Dark className="max-h-[30vh] overflow-x-hidden overflow-y-auto">
+              {latestLines.map((line, i) => (
+                <Line
+                  key={i}
+                  line={line}
+                  open={opened.has(`latest:${i}`)}
+                  lineKey={`latest:${i}`}
+                  onOpen={openLine}
+                />
+              ))}
+            </Dark>
+          </section>
+        )}
+      </>
+    );
+
+  return (
+    <section aria-label="Log" className="flex min-w-0 flex-col gap-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className={cn(
+          "focus-visible:ring-ring -mx-1 flex items-center gap-1.5 self-start rounded-md px-1 text-left focus-visible:ring-2 focus-visible:outline-none",
+          touch ? "min-h-[44px]" : "min-h-[30px]"
+        )}
+      >
+        {open ? (
+          <ChevronDown aria-hidden className="h-4 w-4 flex-none" />
+        ) : (
+          <ChevronRight aria-hidden className="h-4 w-4 flex-none" />
+        )}
+        <span className="nx-desk:text-[length:var(--nx-fs)] text-[16px] font-semibold">
+          Log
+        </span>
+        <span className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[14px]">
+          {gone ? "removed" : shownSize > 0 ? bytesText(shownSize) : "empty"}
+        </span>
+        {live && (
+          <span className="text-nx-run bg-nx-run-bg rounded-full px-2 text-[12px] font-semibold">
+            Live
+          </span>
+        )}
+      </button>
+      {open && (
+        <>
+          {view && !gone && log.status !== "gone" && (
+            <div
+              role="toolbar"
+              aria-label="Log"
+              className="flex flex-wrap items-center gap-2"
+            >
+              {live && !log.done && (
+                <button
+                  type="button"
+                  aria-pressed={!paused}
+                  onClick={() => (paused ? toEnd() : setPaused(true))}
+                  className={cn(TOOL, "pill-secondary pill")}
+                >
+                  {paused ? "Follow" : "Pause"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={toEnd}
+                disabled={!hasLines}
+                className={cn(TOOL, "pill-secondary pill")}
+              >
+                Jump to end
+              </button>
+              <button
+                type="button"
+                onClick={() => void copyLast()}
+                disabled={!hasLines}
+                className={cn(TOOL, "pill-secondary pill")}
+              >
+                {`Copy last ${COPY_LINES} lines`}
+              </button>
+              {paused && live && !log.done && (
+                <span className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[13px]">
+                  Paused. New output waits.
+                </span>
+              )}
+            </div>
+          )}
+          {body}
+        </>
+      )}
+    </section>
+  );
+}
+
+function LogError({ retry }: { retry: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <p className="text-muted-foreground text-[14px]">
+        Could not load the log.
+      </p>
+      <button
+        type="button"
+        onClick={retry}
+        className={cn(TOOL, "pill pill-secondary")}
+      >
+        Try again
+      </button>
+    </div>
+  );
+}

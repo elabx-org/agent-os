@@ -1,6 +1,7 @@
 "use client";
 
 import type { PageProps } from "@/components/WorkspacePage/pages";
+import { useTabMachineId } from "@/data/machines";
 import { RunDetail } from "./RunDetail";
 import { RunList } from "./RunList";
 
@@ -10,6 +11,7 @@ import { RunList } from "./RunList";
  * run's detail on the same page (page.runId), so Back returns to the list
  */
 export function RunsPage({ page, view, onOpenSession }: PageProps<"runs">) {
+  const tab = useTabMachineId();
   if (page.runId)
     return (
       <RunDetail
@@ -19,5 +21,8 @@ export function RunsPage({ page, view, onOpenSession }: PageProps<"runs">) {
         onOpenSession={onOpenSession}
       />
     );
-  return <RunList />;
+  // The chat in view is the default code for a new command, when it is here
+  return (
+    <RunList defaultSession={tab ? null : (view.activeSession?.id ?? null)} />
+  );
 }

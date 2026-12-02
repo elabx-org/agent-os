@@ -34,6 +34,7 @@ import { activityLine, activitySummary } from "./machine-activity";
 import { fetchAsUser, refusalText, reprove } from "@/lib/client/user-fetch";
 import { JobModeRow } from "@/components/Jobs/JobModeRow";
 import { AbilitiesRow } from "./AbilitiesRow";
+import { HereCommandsRow, MachineCommandsRow } from "./CommandsRow";
 import { fetchOn, switchMachine } from "@/lib/client/machine";
 import {
   HUB_TARGET,
@@ -168,7 +169,11 @@ export function MachinesSection() {
     <div className="flex flex-col pb-4">
       <Heading>Linked</Heading>
       <Card>
-        <ServerRow name={data.serverName ?? null} onChange={refresh} />
+        <ServerRow
+          name={data.serverName ?? null}
+          commandsHere={!!data.commandsHere}
+          onChange={refresh}
+        />
         {linked.map((m) => (
           <LinkedRow
             key={m.id}
@@ -197,9 +202,11 @@ export function MachinesSection() {
 /** "This server": where AgentOS is open; tapping it comes back here */
 function ServerRow({
   name,
+  commandsHere,
   onChange,
 }: {
   name: string | null;
+  commandsHere: boolean;
   onChange: () => void;
 }) {
   const tab = useTabMachineId();
@@ -294,6 +301,11 @@ function ServerRow({
       />
       <ReposFolderRow target={HUB_TARGET} name={name ?? "this server"} />
       <AbilitiesRow target={HUB_TARGET} name={name ?? "this server"} />
+      <HereCommandsRow
+        on={commandsHere}
+        name={name ?? "this server"}
+        onChange={onChange}
+      />
     </>
   );
 }
@@ -448,6 +460,15 @@ function LinkedRow({
         agents={!!machine.agents}
         allowed={!!machine.agentsRaw}
         onChange={allowRaw}
+      />
+      <MachineCommandsRow
+        id={machine.id}
+        name={machine.name}
+        agents={!!machine.agents}
+        allowed={!!machine.commands}
+        online={online}
+        ready={machine.commandsReady ?? null}
+        onChange={onChange}
       />
       {online && machine.agents && machine.sameVersion !== false && (
         <JobModeRow target={machine.id} name={machine.name} />

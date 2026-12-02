@@ -59,6 +59,13 @@ export interface MachineView {
   unconfirmed?: number;
   /** Its version can pause what was continued here (caps take1) */
   canTakeOver?: boolean;
+  /**
+   * Chats here may run commands there without asking (needs agents). Only
+   * with Labs' Runs on
+   */
+  commands?: boolean;
+  /** Its AgentOS can run commands (caps cmd1); null while offline */
+  commandsReady?: boolean | null;
 }
 
 export interface MachinesResponse {
@@ -66,6 +73,8 @@ export interface MachinesResponse {
   machines: MachineView[];
   /** The user's name for this server; null or absent when it has none */
   serverName?: string | null;
+  /** Chats may run commands on this server itself; only with Labs' Runs on */
+  commandsHere?: boolean;
 }
 
 export const machineKeys = {

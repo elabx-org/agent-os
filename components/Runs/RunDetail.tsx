@@ -1,12 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { confirmAction } from "@/components/ui/confirm";
 import type { PageProps } from "@/components/WorkspacePage/pages";
 import { useTabMachineId } from "@/data/machines";
-import { useRunAction, useRuns } from "@/data/runs";
+import { runCommandAgain } from "@/data/commands";
+import { runKeys, useRunAction, useRuns } from "@/data/runs";
+import { useViewport } from "@/hooks/useViewport";
 import { switchMachine } from "@/lib/client/machine";
 import { HUB_TARGET } from "@/lib/machine-marker";
 import {
@@ -21,6 +24,8 @@ import { inTerminal } from "@/lib/runs/sources/scripts";
 import type { RunAction, RunOpen, RunView } from "@/lib/runs/types";
 import { cn } from "@/lib/utils";
 import { backPage, openPage } from "@/stores/workspacePage";
+import { CommandFactsList, CommandSummary } from "./CommandFacts";
+import { RunLog } from "./RunLog";
 import { RunMark, RunStateChip } from "./RunMark";
 import { NoteButton, useRunClock } from "./RunList";
 import { durationCell, machineIcon } from "./RunRow";
@@ -91,14 +96,45 @@ export function RunDetail({
   const act = useRunAction();
   const tab = useTabMachineId();
   const [busy, setBusy] = useState<"cancel" | "again" | null>(null);
+  const client = useQueryClient();
+  const { isTouch } = useViewport();
+
+  /** A command once more: asked first, then its own new page */
+  const commandAgain = async (current: RunView) => {
+    const whose =
+      current.command?.codeFrom?.kind === "project"
+        ? "the project's code"
+        : "the chat's code";
+    const ok = await confirmAction({
+      title: "Run it again?",
+      message: `Run this command again on ${current.machine.name} with ${whose} as it is now?`,
+      confirmLabel: "Run again",
+      cancelLabel: "Not now",
+    });
+    if (!ok) return;
+    setBusy("again");
+    try {
+      const next = await runCommandAgain(current.sourceId);
+      await client.refetchQueries({ queryKey: runKeys.all });
+      toast.success(`Started on ${current.machine.name}`);
+      openPage({ kind: "runs", runId: `command:${next.id}` });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "It didn't start.");
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const doAction = async (kind: "cancel" | "again", action: RunAction) => {
+    if (kind === "again" && run?.command) return commandAgain(run);
     if (kind === "cancel") {
       const ok = await confirmAction({
-        title: "Cancel this run?",
-        message: run?.actions.again
-          ? "It stops now. You can run it again later."
-          : "It stops now.",
+        title: run?.command ? "Cancel this command?" : "Cancel this run?",
+        message: run?.command
+          ? "It stops now, with everything it started. Its output so far is kept."
+          : run?.actions.again
+            ? "It stops now. You can run it again later."
+            : "It stops now.",
         confirmLabel: "Cancel run",
         cancelLabel: "Keep it",
         destructive: true,
@@ -231,7 +267,7 @@ export function RunDetail({
     </>
   );
 
-  const facts = (
+  const fields = (
     <dl className="nx-desk:gap-y-2 nx-desk:text-[length:var(--nx-fs)] grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-[15px]">
       <Field label="What">{whatText(run)}</Field>
       <Field label="Started by">
@@ -279,7 +315,23 @@ export function RunDetail({
     </dl>
   );
 
-  const content = (
+  const facts = run.command;
+  const content = facts ? (
+    <div className="nx-desk:gap-4 flex flex-col gap-5">
+      <CommandSummary run={run} facts={facts} now={now} />
+      <CommandFactsList
+        run={run}
+        facts={facts}
+        now={now}
+        bar={bar}
+        onOpenChat={
+          run.actions.open?.kind === "session"
+            ? () => open(run.actions.open!)
+            : null
+        }
+      />
+    </div>
+  ) : (
     <div className="nx-desk:gap-4 flex flex-col gap-5">
       <div className="flex min-w-0 flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -301,7 +353,7 @@ export function RunDetail({
           </p>
         )}
       </div>
-      {facts}
+      {fields}
       {script && (
         <div className="flex flex-col gap-1.5">
           <span className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-xs)] text-[13px] font-semibold">
@@ -319,6 +371,19 @@ export function RunDetail({
         </div>
       )}
     </div>
+  );
+
+  // A command's output, opened by the person (one tap; open while it runs)
+  const log = facts && (
+    <RunLog
+      id={run.sourceId}
+      live={isLive(run.state)}
+      size={facts.log.size}
+      dropped={facts.log.dropped}
+      gone={facts.log.gone}
+      touch={!bar && isTouch}
+      short={mode === "duo-closed"}
+    />
   );
 
   if (bar)
@@ -346,6 +411,7 @@ export function RunDetail({
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-8">
           <div className="max-w-[640px]">{content}</div>
+          {log && <div className="mt-5 max-w-[880px]">{log}</div>}
         </div>
       </div>
     );
@@ -377,6 +443,11 @@ export function RunDetail({
         <div className={cn(mode === "desktop" && "max-w-[640px]")}>
           {content}
         </div>
+        {log && (
+          <div className={cn("min-w-0", mode === "desktop" && "max-w-[880px]")}>
+            {log}
+          </div>
+        )}
       </div>
       {(cancel || again || openTo) && (
         <div

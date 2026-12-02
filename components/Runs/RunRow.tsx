@@ -25,7 +25,10 @@ export function durationCell(run: RunView, now: number): string {
   return ms === null ? "" : durationText(ms);
 }
 
-const from = (run: RunView) => run.startedBy?.name ?? "Not from a chat";
+const from = (run: RunView) =>
+  run.startedBy?.name ??
+  // A command the person started from Runs
+  (run.source === "command" ? "You" : "Not from a chat");
 
 /**
  * One run in the list. Wide: the title and what started it, then the
