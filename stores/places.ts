@@ -2,9 +2,16 @@ import { proxy } from "valtio";
 
 /**
  * Labs' New look and Runs, mirrored from the flags (hooks/useLookFlags.ts)
- * for what reads stores outside React: nav, the iOS app's column and More
+ * for what reads stores outside React: nav, the iOS app's column and More.
+ * flagsKnown: the flags have loaded (until then newLook is the boot
+ * script's guess, so nothing new is asked of the server on a guess)
  */
-export const placesStore = proxy<{ newLook: boolean; runs: boolean }>({
+export const placesStore = proxy<{
+  newLook: boolean;
+  runs: boolean;
+  flagsKnown: boolean;
+}>({
   newLook: false,
   runs: false,
+  flagsKnown: false,
 });

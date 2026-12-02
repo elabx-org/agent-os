@@ -32,7 +32,9 @@ const EMPTY_ITEMS: NotificationEntry[] = [];
 
 // The new look also lists what a snooze held back ("Not sent: snoozed")
 const historyUrl = () =>
-  placesStore.newLook ? "/api/notifications?quiet=1" : "/api/notifications";
+  placesStore.newLook && placesStore.flagsKnown
+    ? "/api/notifications?quiet=1"
+    : "/api/notifications";
 
 async function fetchHistory(): Promise<NotificationHistory> {
   const res = await fetch(historyUrl());
