@@ -22,6 +22,7 @@ import { diffReviewStore } from "@/stores/diffReview";
 import { focusStore } from "@/stores/focus";
 import { isNative } from "@/lib/native-bridge";
 import { useRunningFlag } from "@/hooks/useRunningFlag";
+import { useLookFlags } from "@/hooks/useLookFlags";
 import { useIsNative } from "@/hooks/useIsNative";
 import type { Session } from "@/lib/db";
 import { besidePills, SessionSpread } from "./SessionSpread";
@@ -84,6 +85,7 @@ export function DesktopView(props: ViewProps) {
   // Needs you: a page across the open Duo, a dialog on the web
   useNeedsYouPage(!desktop);
   useRunningFlag();
+  useLookFlags();
 
   // A page covers the pane, so the column selects no view
   useEffect(() => {

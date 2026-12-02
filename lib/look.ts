@@ -205,3 +205,15 @@ function bootLook(toLook: typeof legacyThemeToLook) {
 
 /** Inlined in app/layout.tsx's <head>; dark + purple if anything throws */
 export const LOOK_BOOT_SCRIPT = `try{(${bootLook.toString()})(${legacyThemeToLook.toString()})}catch(e){var r=document.documentElement;r.classList.remove("light");r.classList.add("dark");r.setAttribute("data-accent","purple")}`;
+
+/** localStorage key: "1" while Labs' New look is on (hooks/useLookFlags.ts) */
+export const NEW_LOOK_STORAGE_KEY = "agentos:new-look";
+
+/**
+ * Before the first paint, Labs' New look: html[data-look="next"] and its
+ * density, only where this device saw the flag on before. With no key it
+ * does nothing. The density here is a first guess (a wide window with a fine
+ * pointer, outside the iOS app); hooks/useLookFlags.ts corrects it from the
+ * layout once it's known
+ */
+export const NEXT_BOOT_SCRIPT = `(function(){try{if(localStorage.getItem("${NEW_LOOK_STORAGE_KEY}")!=="1")return;var d=document.documentElement;d.setAttribute("data-look","next");d.setAttribute("data-density",innerWidth>=768&&matchMedia("(pointer: fine)").matches&&!window.agentosNative?"desk":"touch")}catch(e){}})()`;

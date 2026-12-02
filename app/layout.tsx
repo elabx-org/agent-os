@@ -4,7 +4,7 @@ import { AppToaster } from "@/components/AppToaster";
 import { Providers } from "@/components/Providers";
 import { DENSITY_BOOT_SCRIPT } from "@/lib/display-density";
 import { BACKGROUND_BOOT_SCRIPT } from "@/lib/background";
-import { LOOK_BOOT_SCRIPT } from "@/lib/look";
+import { LOOK_BOOT_SCRIPT, NEXT_BOOT_SCRIPT } from "@/lib/look";
 import { MAC_BOOT_SCRIPT } from "@/lib/mac-host";
 import "./globals.css";
 
@@ -66,6 +66,8 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: DENSITY_BOOT_SCRIPT }} />
         {/* Mode class and accent before paint; maps pre-redesign themes */}
         <script dangerouslySetInnerHTML={{ __html: LOOK_BOOT_SCRIPT }} />
+        {/* Labs' New look, where this device had it on: before paint */}
+        <script dangerouslySetInnerHTML={{ __html: NEXT_BOOT_SCRIPT }} />
         {/* This device's own background, if any, over the theme's */}
         <script dangerouslySetInnerHTML={{ __html: BACKGROUND_BOOT_SCRIPT }} />
         {/* Inside the Mac app: the floating-pane layout, before paint */}
