@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { finishMoveOut } from "@/lib/session-move";
 import { moveError, userOnly } from "@/lib/session-move-guard";
+import { flagOn } from "@/lib/attention/events";
+import { carryMarks } from "@/lib/attention/store";
+import { isMarkId, isMarkMachine } from "@/lib/attention/types";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +30,15 @@ export async function POST(request: Request, { params }: Context) {
       machine: body.to.machine,
       name: body.to.name,
     });
+    // The owner's note and pinned messages follow it there (the new look)
+    const to = body.to.machine;
+    if (flagOn() && to && isMarkMachine(to) && isMarkId(id)) {
+      try {
+        carryMarks("", to, id);
+      } catch (error) {
+        console.error("[attention] carrying marks:", error);
+      }
+    }
     return NextResponse.json({ success: true });
   } catch (error) {
     return moveError(error);

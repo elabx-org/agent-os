@@ -223,6 +223,28 @@ describe("keeping the tables honest", () => {
     assert.equal(store.listMarks(2).length, 2);
   });
 
+  test("a moved session's note and pins follow it to the machine", () => {
+    store.setNote("", "mv", "check the deploy");
+    store.addPin("", "mv", {
+      itemId: "u1",
+      role: "user",
+      excerpt: "hello",
+      ts: null,
+    });
+    store.carryMarks("", M, "mv");
+    assert.equal(store.getNote(M, "mv").text, "check the deploy");
+    assert.deepEqual(
+      store.listPins(M, "mv").map((p) => p.itemId),
+      ["u1"]
+    );
+    // The old row keeps its own; a note already there is kept
+    assert.equal(store.getNote("", "mv").text, "check the deploy");
+    store.setNote(M, "mv", "mine");
+    store.carryMarks("", M, "mv");
+    assert.equal(store.getNote(M, "mv").text, "mine");
+    assert.equal(store.listPins(M, "mv").length, 1);
+  });
+
   test("listMarks: a snooze is never dropped by the cap", () => {
     store.snooze(M, "long-ago", null, 1);
     for (let i = 0; i < 5; i++) store.markRead(M, `recent${i}`, Date.now());

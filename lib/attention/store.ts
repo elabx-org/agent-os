@@ -358,6 +358,38 @@ export function forgetSession(machine: MarkMachine, id: string): void {
   })();
 }
 
+/**
+ * A session moved to another machine goes on there under the same id: the
+ * note and pinned messages come along to its key there (the old row keeps
+ * its own, as a settled session does). A note already there is kept
+ */
+export function carryMarks(
+  from: MarkMachine,
+  to: MarkMachine,
+  id: string,
+  now = Date.now()
+): void {
+  if (from === to) return;
+  const db = getDb();
+  db.transaction(() => {
+    const note = getNote(from, id);
+    if (note.text && !getNote(to, id).text) {
+      ensure(to, id, now);
+      stmt(
+        `UPDATE session_marks SET note = ?, note_at = ?
+         WHERE machine_id = ? AND session_id = ?`
+      ).run(note.text, note.updatedAt ?? now, to, id);
+    }
+    const pins = stmt(
+      `INSERT OR IGNORE INTO pinned_messages
+         (machine_id, session_id, item_id, role, excerpt, item_ts, pinned_at)
+       SELECT ?, session_id, item_id, role, excerpt, item_ts, pinned_at
+       FROM pinned_messages WHERE machine_id = ? AND session_id = ?`
+    ).run(to, from, id);
+    if (pins.changes) ensure(to, id, now);
+  })();
+}
+
 /** This server's rows whose session no longer exists */
 export function sweepLocal(): number {
   const db = getDb();
