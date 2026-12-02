@@ -557,3 +557,9 @@ html[data-look="next"] [data-nx="dock-tab"] [data-nx="count"] {
 html[data-look="next"][data-density="touch"] [data-nx="dock-tab"] {
   min-height: 38px;
 }
+/* A narrow chat side keeps the composer's hint on one line */
+html[data-look="next"] [data-nx="split-chat"] textarea::placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
