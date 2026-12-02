@@ -3,11 +3,15 @@ import { exec } from "child_process";
 import { promisify } from "util";
 import { getDb, queries, type Session } from "@/lib/db";
 import { forgetSessionSummary } from "@/lib/session-summaries";
+import { ownerOnly } from "@/lib/owner-only";
 
 const execAsync = promisify(exec);
 
-// POST /api/tmux/kill-all - Kill all AgentOS tmux sessions and remove from database
-export async function POST() {
+// POST /api/tmux/kill-all - Kill all AgentOS tmux sessions and remove from
+// database. The user's alone (Settings, Sessions): no session may end them all
+export async function POST(request: Request) {
+  const refused = ownerOnly(request);
+  if (refused) return refused;
   try {
     const db = getDb();
 

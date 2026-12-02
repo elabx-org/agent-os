@@ -25,7 +25,8 @@ export function linkProof(): string {
   return shared.__agentosLinkProof;
 }
 
-function isProof(value: string | null): boolean {
+/** The hub's own proof, as lib/link/up.ts puts it on a call it built */
+export function isProof(value: string | null | undefined): boolean {
   if (!value) return false;
   const expected = Buffer.from(linkProof());
   const given = Buffer.from(value);
@@ -56,6 +57,7 @@ export function hubPeerRow(): MachineRow {
     approved_at: 0,
     last_seen: null,
     agents: 0,
+    agents_raw: 0,
     uses_hub: 0,
     backup: 1,
     caps: null,

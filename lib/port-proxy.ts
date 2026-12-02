@@ -167,8 +167,11 @@ function resolveTarget(
     if (port === null) return null;
     const c = config();
     if (!c.enabled) return { kind: "disabled" };
-    // Port hosts have no public paths: "/" makes /auth/* and /_next/* gated too
-    if (!isAllowed(req, "/")) return { kind: "sign_in", port };
+    // Port hosts have no public paths: "/" makes /auth/* and /_next/* gated too.
+    // Host is one of ours (the configured base), so loopback trust holds
+    if (!isAllowed(req, "/", { hostVerified: true })) {
+      return { kind: "sign_in", port };
+    }
     return {
       port,
       mode: "subdomain",

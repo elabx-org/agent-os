@@ -25,6 +25,12 @@ export interface MachineRow {
   last_seen: number | null;
   /** 1: sessions on this server may use it through AgentOS's tools */
   agents: number;
+  /**
+   * 1: and they may also open a terminal and reach its files (everything
+   * the user's own browser may); 0: only lib/link/agent-routes.ts.
+   * Never 1 while agents is 0.
+   */
+  agents_raw: number;
   /** 1: its sessions may use this server (lib/link/up.ts) */
   uses_hub: number;
   /** 1: it may keep copies of its sessions on this server */
@@ -105,11 +111,35 @@ export function renameMachine(id: string, name: string): MachineRow | null {
   return machineById(id);
 }
 
-/** Whether sessions on this server may use the machine */
+/**
+ * Whether sessions on this server may use the machine. Off takes the
+ * terminal-and-files switch with it, so turning it on again never brings
+ * that back unasked.
+ */
 export function setMachineAgents(id: string, allowed: boolean): void {
   getDb()
-    .prepare(`UPDATE machines SET agents = ? WHERE id = ?`)
-    .run(allowed ? 1 : 0, id);
+    .prepare(
+      allowed
+        ? `UPDATE machines SET agents = 1 WHERE id = ?`
+        : `UPDATE machines SET agents = 0, agents_raw = 0 WHERE id = ?`
+    )
+    .run(id);
+}
+
+/**
+ * Whether those sessions may also open a terminal and reach the machine's
+ * files. Only while they may use it at all; false when that's off.
+ */
+export function setMachineAgentsRaw(id: string, on: boolean): boolean {
+  if (!on) {
+    getDb().prepare(`UPDATE machines SET agents_raw = 0 WHERE id = ?`).run(id);
+    return true;
+  }
+  return (
+    getDb()
+      .prepare(`UPDATE machines SET agents_raw = 1 WHERE id = ? AND agents = 1`)
+      .run(id).changes > 0
+  );
 }
 
 /** Whether the machine's sessions may use this server */

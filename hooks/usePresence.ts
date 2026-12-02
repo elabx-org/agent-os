@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 const CLIENT_KEY = "agentos:client-id";
 const BEAT_MS = 20_000;
@@ -34,6 +35,16 @@ export function usePresence(sessionId: string | undefined) {
         sessionId: current.current ?? null,
         visible: document.visibilityState === "visible",
       });
+      // On screen: as the user, re-proving a cookie a server restart made
+      // stale, since only the user's page counts as watching
+      if (document.visibilityState === "visible") {
+        fetchAsUser("/api/push/presence", {
+          method: "POST",
+          body,
+          keepalive: true,
+        }).catch(() => {});
+        return;
+      }
       // A beacon still goes out as the app moves to the background
       if (!navigator.sendBeacon?.("/api/push/presence", body)) {
         fetch("/api/push/presence", {
@@ -59,7 +70,7 @@ export function usePresence(sessionId: string | undefined) {
   // Report a session switch straight away
   useEffect(() => {
     if (document.visibilityState !== "visible") return;
-    fetch("/api/push/presence", {
+    fetchAsUser("/api/push/presence", {
       method: "POST",
       body: JSON.stringify({
         clientId: clientId(),

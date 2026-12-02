@@ -211,8 +211,12 @@ export function SkillStore({
         } else {
           toast.error("Failed to install MCP server via claude mcp add");
         }
-      } catch {
-        toast.error("Failed to install MCP server");
+      } catch (err) {
+        toast.error(
+          err instanceof Error && err.message
+            ? err.message
+            : "Failed to install MCP server"
+        );
       } finally {
         setMcpInstalling(false);
       }
@@ -223,14 +227,20 @@ export function SkillStore({
   // Custom sources CRUD
   const handleAddSource = useCallback(
     async (source: { repo: string; type: "skill" | "agent"; label: string; branch?: string }) => {
-      await addSourceMutation.mutateAsync(source);
+      // Refused or failed: says why, and the form keeps what was typed
+      await addSourceMutation.mutateAsync(source).catch((err: Error) => {
+        toast.error(err.message);
+        throw err;
+      });
     },
     [addSourceMutation]
   );
 
   const handleRemoveSource = useCallback(
     async (id: string) => {
-      await removeSourceMutation.mutateAsync(id);
+      await removeSourceMutation.mutateAsync(id).catch((err: Error) => {
+        toast.error(err.message);
+      });
     },
     [removeSourceMutation]
   );

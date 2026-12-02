@@ -254,6 +254,8 @@ export function upstreamRequestHeaders(
       continue;
     }
     if (HOP_BY_HOP.has(name) || IDENTITY_HEADERS.has(name)) continue;
+    // AgentOS's own proofs (the link's mark and proof) never reach an app
+    if (name.startsWith("x-agentos-link")) continue;
     if (REPLACED_HEADERS.has(name)) continue;
     if (
       listed.has(name) &&

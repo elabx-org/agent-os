@@ -1,3 +1,4 @@
+import { randomBytes } from "crypto";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -128,18 +129,30 @@ ${cdLine(cwd)}${attachLines(agentCommand)}exec ${agentCommand}
 }
 
 /**
+ * Writes a launch script to the temp folder and returns its path. The name
+ * is random and the file is new (never one already there) and 0700 from the
+ * start: on a machine other users share, none of them can guess it ahead and
+ * slip their own commands in before tmux runs it.
+ */
+export function writeLaunchScript(kind: string, content: string): string {
+  const scriptPath = path.join(
+    os.tmpdir(),
+    `agent-os-${kind}-${randomBytes(12).toString("hex")}.sh`
+  );
+  fs.writeFileSync(scriptPath, content, { mode: 0o700, flag: "wx" });
+  return scriptPath;
+}
+
+/**
  * Writes a script that opens the user's login shell in `cwd`, for a shell
  * session the page starts by typing a tmux line (where quoting a folder's
  * name can't be trusted); returns what tmux runs
  */
 export function writeShellScript(cwd: string): string {
-  const scriptPath = path.join(
-    os.tmpdir(),
-    `agent-os-shell-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.sh`
+  const scriptPath = writeLaunchScript(
+    "shell",
+    `#!/bin/bash\n${shellIn(cwd)}\n`
   );
-  fs.writeFileSync(scriptPath, `#!/bin/bash\n${shellIn(cwd)}\n`, {
-    mode: 0o755,
-  });
   return `bash ${scriptPath}`;
 }
 
@@ -148,16 +161,9 @@ export function writeShellScript(cwd: string): string {
  * what tmux runs
  */
 export function writeInitScript(agentCommand: string, cwd?: string): string {
-  const scriptPath = path.join(
-    os.tmpdir(),
-    `agent-os-init-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.sh`
-  );
-  fs.writeFileSync(
-    scriptPath,
-    generateInitScript(agentCommand, sessionBrowserEnv(), cwd),
-    {
-      mode: 0o755,
-    }
+  const scriptPath = writeLaunchScript(
+    "init",
+    generateInitScript(agentCommand, sessionBrowserEnv(), cwd)
   );
   return `bash ${scriptPath}`;
 }

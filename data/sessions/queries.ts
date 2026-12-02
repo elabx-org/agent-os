@@ -42,11 +42,16 @@ export function useDeleteSession() {
 
   return useMutation({
     mutationFn: async (sessionId: string) => {
-      const res = await fetch(`/api/sessions/${sessionId}`, {
+      // As the user: deleting a session is theirs alone. Refused, it comes
+      // back in the list saying why (lib/undo.ts)
+      const res = await fetchAsUser(`/api/sessions/${sessionId}`, {
         method: "DELETE",
         keepalive: true,
       });
-      if (!res.ok) throw new Error("Failed to delete session");
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ? refusalText(body) : "Couldn't delete it");
+      }
       return res.json();
     },
     onSuccess: () => {

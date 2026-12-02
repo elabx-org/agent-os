@@ -33,8 +33,10 @@ fn start_server() -> Option<Child> {
     println!("Starting AgentOS server...");
     println!("Working dir: {:?}", working_dir);
 
+    // No sign-in in the desktop app: AgentOS listens on this machine only
     let child = Command::new(cmd)
         .args(&args)
+        .env("AGENTOS_BIND", "127.0.0.1")
         .current_dir(&working_dir)
         .spawn()
         .ok()?;

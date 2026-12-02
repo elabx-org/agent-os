@@ -81,6 +81,8 @@ Object.assign(hubEnv, {
   NEXT_TELEMETRY_DISABLED: "1",
   AGENTOS_DISABLE_PUSH: "1",
   AGENTOS_MCP_REGISTER: "0",
+  // The hub is opened at this machine's network address with no sign-in
+  AGENTOS_INSECURE_NO_SIGNIN: "1",
 });
 const hubLog = fs.createWriteStream(path.join(ARTIFACTS, "hub.log"));
 const hub = spawn(path.join(APP, "node_modules/.bin/tsx"), ["server.ts"], { cwd: APP, env: hubEnv });

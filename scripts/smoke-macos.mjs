@@ -133,6 +133,8 @@ Object.assign(env, {
   NEXT_TELEMETRY_DISABLED: "1",
   AGENTOS_DISABLE_PUSH: "1",
   AGENTOS_MCP_REGISTER: "0",
+  // No sign-in: it may only listen on this machine
+  AGENTOS_BIND: "127.0.0.1",
   AGENTOS_URL: BASE,
 });
 

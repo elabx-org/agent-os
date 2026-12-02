@@ -3,11 +3,19 @@
  * per-boot secret in an HttpOnly cookie that server.ts issues only on
  * same-origin page navigations. Agents run as the same Unix user, so this
  * raises the bar to deliberate header forgery; it isn't isolation.
+ *
+ * Without sign-in (a Mac in machine mode, a LAN server) it is only that
+ * bar: a loopback GET that looks like a plain-http navigation gets the
+ * cookie (the Mac app's own menu asks for it that way,
+ * mac/Sources/Backend.swift userCall), and any process of the same user
+ * can send the same headers. With sign-in set up, every owner-only call
+ * also needs the user's sign-in cookie, which sessions don't have.
  */
 
 import { randomBytes, timingSafeEqual } from "crypto";
 import type { IncomingMessage, ServerResponse } from "http";
 import { authConfig, currentSession } from "./auth";
+import { edgeTrustOf } from "./edge-trust";
 
 export const USER_PROOF_COOKIE = "agentos_u";
 
@@ -95,6 +103,21 @@ function insecureBrowser(site: string | null, proto: HeaderValue): boolean {
 
 /** For route handlers (Web Request / NextRequest); fails closed */
 export function requireUser(req: Request): UserProof {
+  return checkUser(req, true);
+}
+
+/**
+ * requireUser without the per-boot proof cookie, for the one call that
+ * can't re-prove: the iOS app registering its phone (a fetch it injects
+ * into its page, which outlives a server restart and never loads the
+ * proof page). Still refuses an agent's marker and another site, and
+ * with sign-in set up still needs the user signed in.
+ */
+export function requireUserPage(req: Request): UserProof {
+  return checkUser(req, false);
+}
+
+function checkUser(req: Request, proofCookie: boolean): UserProof {
   const headers = req.headers;
   if (headers.get("x-agentos-origin")?.toLowerCase() === "agent") {
     return { ok: false, reason: "agent_origin" };
@@ -112,14 +135,19 @@ export function requireUser(req: Request): UserProof {
     return { ok: false, reason: "cross_site" };
   }
   const cookies = headers.get("cookie");
-  if (!isSecret(readCookies(cookies, USER_PROOF_COOKIE))) {
+  if (proofCookie && !isSecret(readCookies(cookies, USER_PROOF_COOKIE))) {
     return { ok: false, reason: "no_proof" };
   }
   // currentSession takes Node's request but only reads its cookie header
-  if (
-    authConfig() &&
-    !currentSession({ headers: { cookie: cookies ?? "" } } as IncomingMessage)
-  ) {
+  // (and the user agent, to name a device it adopts)
+  const session = () =>
+    currentSession({
+      headers: {
+        cookie: cookies ?? "",
+        "user-agent": headers.get("user-agent") ?? undefined,
+      },
+    } as IncomingMessage);
+  if (authConfig() && !session()) {
     return { ok: false, reason: "no_session" };
   }
   return { ok: true };
@@ -182,6 +210,13 @@ export function issueUserProof(
   res: ServerResponse
 ): void {
   if (!isUserNavigation(req)) return;
+  // Only to whoever may use this server: this machine by its own name, an
+  // open server, or someone signed in. Never to a page on someone else's
+  // name (DNS rebinding), and never to an anonymous caller fetching a
+  // public path (the proof lets a browser past a machine's "agents off")
+  const trust = edgeTrustOf(req, !!authConfig());
+  if (trust === "foreign_host") return;
+  if (trust === "sign_in" && !currentSession(req)) return;
   if (isSecret(readCookies(req.headers.cookie, USER_PROOF_COOKIE))) return;
   const https = isHttps(req);
   // No Max-Age: the secret only lives as long as this server process

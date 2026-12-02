@@ -427,15 +427,58 @@ describe("the server agrees", () => {
 });
 
 describe("who may reach a linked machine", () => {
+  const SID = "0123abcd-0000-4000-8000-0123456789ab";
+  const mac = (
+    agents: number,
+    raw = 0,
+    status: "approved" | "pending" = "approved"
+  ) => ({ status, agents, agents_raw: raw }) as const;
+  const get = (path: string) => ({ method: "GET", path });
+  const files = get("/api/files/image?path=~/x.png");
+
   test("the user's browser always; a tool only when the user allowed it", async () => {
     const { machineEntry } = await import("../../lib/link/server");
-    const mac = (agents: number, status: "approved" | "pending" = "approved") =>
-      ({ status, agents }) as const;
-    assert.equal(machineEntry(mac(0), true), "ok");
-    assert.equal(machineEntry(mac(0), false), "agents_off");
-    assert.equal(machineEntry(mac(1), false), "ok");
-    assert.equal(machineEntry(mac(1, "pending"), true), "unknown");
-    assert.equal(machineEntry(mac(1, "pending"), false), "unknown");
-    assert.equal(machineEntry(null, true), "unknown");
+    const sessions = get("/api/sessions");
+    assert.deepEqual(machineEntry(mac(0), true, files), { kind: "ok" });
+    assert.deepEqual(machineEntry(mac(0), false, sessions), {
+      kind: "agents_off",
+    });
+    assert.deepEqual(machineEntry(mac(1), false, sessions), {
+      kind: "limited",
+      path: "/api/sessions",
+    });
+    assert.deepEqual(machineEntry(mac(1, 0, "pending"), true, sessions), {
+      kind: "unknown",
+    });
+    assert.deepEqual(machineEntry(mac(1, 0, "pending"), false, sessions), {
+      kind: "unknown",
+    });
+    assert.deepEqual(machineEntry(null, true, sessions), { kind: "unknown" });
+  });
+
+  test("a tool gets the short list unless the second switch is on", async () => {
+    const { machineEntry } = await import("../../lib/link/server");
+    const terminal = { method: "GET", path: "/ws/terminal", socket: true };
+    // Off: files, a terminal and anything else are refused
+    assert.deepEqual(machineEntry(mac(1), false, files), { kind: "raw_off" });
+    assert.deepEqual(machineEntry(mac(1), false, terminal), {
+      kind: "raw_off",
+    });
+    assert.deepEqual(
+      machineEntry(mac(1), false, {
+        method: "POST",
+        path: `/api/sessions/${SID}/send-keys`,
+      }),
+      { kind: "limited", path: `/api/sessions/${SID}/send-keys` }
+    );
+    // On: as it came, sockets too
+    assert.deepEqual(machineEntry(mac(1, 1), false, files), { kind: "ok" });
+    assert.deepEqual(machineEntry(mac(1, 1), false, terminal), { kind: "ok" });
+    // The second switch alone does nothing
+    assert.deepEqual(machineEntry(mac(0, 1), false, files), {
+      kind: "agents_off",
+    });
+    // The user's browser is never limited
+    assert.deepEqual(machineEntry(mac(1), true, terminal), { kind: "ok" });
   });
 });

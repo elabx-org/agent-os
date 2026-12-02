@@ -30,6 +30,11 @@ export interface PushConfig {
   };
   /** Where notification links open, e.g. https://agent.example.com */
   publicUrl: string;
+  /**
+   * Phone notifications carry only their title: the text a session wrote
+   * never goes through ntfy or Apple (lib/push/send.ts titleOnly)
+   */
+  titleOnly: boolean;
   ntfy: { enabled: boolean; server: string; topic: string; token: string };
   apns: {
     enabled: boolean;
@@ -60,6 +65,7 @@ function defaults(): PushConfig {
       settled: true,
     },
     publicUrl: "",
+    titleOnly: false,
     ntfy: {
       enabled: false,
       server: "https://ntfy.sh",
@@ -90,6 +96,7 @@ export function readPushConfig(): PushConfig {
   return {
     ...base,
     ...stored,
+    titleOnly: stored.titleOnly === true,
     events: { ...base.events, ...stored.events },
     ntfy: { ...base.ntfy, ...stored.ntfy },
     apns: { ...base.apns, ...stored.apns },

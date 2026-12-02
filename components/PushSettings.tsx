@@ -7,12 +7,14 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { PushSettingsView } from "@/app/api/push/route";
+import { fetchAsUser, refusalText } from "@/lib/client/user-fetch";
 
 export type { PushSettingsView };
 
 /** What PUT /api/push takes: any part, merged on the server */
 export interface PushPatch {
   events?: Partial<PushSettingsView["events"]>;
+  titleOnly?: boolean;
   ntfy?: Partial<{
     enabled: boolean;
     server: string;
@@ -48,14 +50,17 @@ export function usePushSettings() {
 
   const save = useCallback(
     async (patch: PushPatch): Promise<PushSettingsView> => {
-      const res = await fetch("/api/push", {
+      // As the user: only they may change where notifications go
+      const res = await fetchAsUser("/api/push", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         // Where notification links open: wherever settings were last saved
         body: JSON.stringify({ publicUrl: window.location.origin, ...patch }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error ?? "Couldn't save");
+      if (!res.ok) {
+        throw new Error(data.error ? refusalText(data) : "Couldn't save");
+      }
       queryClient.setQueryData(PUSH_KEY, data);
       return data;
     },

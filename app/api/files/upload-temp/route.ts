@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import os from "os";
-import crypto from "crypto";
+import { PrivateDirError, saveTempUpload } from "@/lib/private-files";
 
 export async function POST(request: Request) {
   try {
@@ -37,21 +37,15 @@ export async function POST(request: Request) {
         finalName = `${base}(${counter})${ext}`;
       }
     } else {
-      // Save to temp directory (default — for image picker)
-      targetDir = path.join(os.tmpdir(), "agent-os-screenshots");
-      if (!fs.existsSync(targetDir)) {
-        fs.mkdirSync(targetDir, { recursive: true });
-      }
-      const ext = mimeType?.split("/")[1] || "png";
-      const safeName =
-        filename?.replace(/[^a-zA-Z0-9._-]/g, "_") || "screenshot";
-      // Random suffix: parallel uploads of two "image.png" can land in the
-      // same millisecond and would otherwise overwrite each other
-      const uniqueName = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}-${safeName}`;
-      // A name with its own extension keeps it (notes.txt, not notes.txt.plain)
-      finalName = /\.[a-zA-Z0-9]{1,8}$/.test(safeName)
-        ? uniqueName
-        : `${uniqueName}.${ext}`;
+      // Save to temp directory (default — for image picker): 0700 folder,
+      // 0600 file, so other users on the machine can't read it; in
+      // AgentOS's own folder when another user holds the temp one
+      const filePath = saveTempUpload(
+        Buffer.from(base64, "base64"),
+        filename,
+        mimeType
+      );
+      return NextResponse.json({ path: filePath });
     }
 
     const filePath = path.join(targetDir, finalName);
@@ -61,6 +55,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ path: filePath });
   } catch (error) {
     console.error("Upload error:", error);
+    // Says which folder and why, not a bare failure
+    if (error instanceof PrivateDirError)
+      return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json(
       { error: "Failed to save file" },
       { status: 500 }

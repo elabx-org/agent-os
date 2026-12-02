@@ -4,6 +4,7 @@ import { UP_LOCAL_ERRORS, UP_ERRORS } from "@/lib/link/up";
 import { CHAIN_HEADER } from "@/lib/link/from-machine";
 import { getDb } from "@/lib/db";
 import { ownDepth } from "@/lib/session-started-by";
+import { isLoopbackName } from "@/lib/edge-trust";
 
 export const dynamic = "force-dynamic";
 
@@ -21,14 +22,15 @@ const local = (code: keyof typeof UP_LOCAL_ERRORS) =>
   );
 
 /**
- * Only a caller on this machine: the Host must be this server's loopback
- * address. That blocks DNS rebinding, and requests that came down the
- * link from the server (those carry the server's host)
+ * Only a caller on this machine: the Host must be one of this server's
+ * loopback names on its port. That blocks DNS rebinding, and requests that
+ * came down the link from the server (those carry the server's host, which
+ * the general loopback check accepts but this one must not)
  */
 function isLocalHost(request: Request): boolean {
   const port = process.env.PORT || "3011";
-  const host = request.headers.get("host");
-  return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
+  const host = request.headers.get("host") ?? "";
+  return isLoopbackName(host) && host.endsWith(`:${port}`);
 }
 
 /** The body, or null when it is over the cap */

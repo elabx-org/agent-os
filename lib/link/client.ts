@@ -8,12 +8,23 @@
 import http from "http";
 import { Readable } from "stream";
 import { WebSocket, type RawData } from "ws";
+import { LINK_LOCAL_HEADER, linkLocalMark } from "../edge-trust";
+import { SETUP_PATH } from "../claude-setup/proof";
+import {
+  AGENT_LIMITED,
+  AGENT_LIMITED_CODE,
+  agentRoute,
+  markAgent,
+} from "./agent-routes";
 import { CreditSender } from "./flow";
+import { OWN_PATH } from "./own-proof";
 import { signProof, type MachineKey } from "./keys";
 import {
   BIN_BODY,
   BIN_UP,
   BIN_WS,
+  CAP_AGENT_LIST,
+  CAP_HELD,
   CAP_JOBS,
   CAP_PEER,
   HUB_PEER,
@@ -156,6 +167,86 @@ export function isForwardablePath(path: unknown): path is string {
   );
 }
 
+/** The hub's word on a request or socket it sends down */
+export interface ForwardFrame {
+  method?: unknown;
+  path: string;
+  headers?: unknown;
+  user?: unknown;
+  browser?: unknown;
+  own?: unknown;
+  setup?: unknown;
+}
+
+/** What this machine knows of who may use it, and what the hub can say */
+export interface ForwardAllowed {
+  agents: boolean | null;
+  raw: boolean;
+  /**
+   * The hub named CAP_AGENT_LIST: it marks the user's browser (`browser`)
+   * and its own calls, so everything else is a session's or a tool's
+   */
+  hubLists: boolean;
+}
+
+/** The caller said it is an agent (scripts/agentos-mcp.mjs, hooks, jobs) */
+function saysAgent(headers: unknown): boolean {
+  if (!headers || typeof headers !== "object") return false;
+  for (const [name, value] of Object.entries(headers)) {
+    if (name.toLowerCase() !== "x-agentos-origin") continue;
+    const text = Array.isArray(value) ? value.join(",") : String(value);
+    if (/(^|,)\s*agent\s*(,|$)/i.test(text)) return true;
+  }
+  return false;
+}
+
+/**
+ * How this machine treats a call the hub sent down. The user's own
+ * browser, the hub's own inbox and "keep matching" calls go as they came.
+ * Anything else is a session's (or a tool's) on the hub: refused when the
+ * owner has said no, as it came when they allowed a terminal and files,
+ * and otherwise only the short list (lib/link/agent-routes.ts), marked as
+ * an agent's from another machine.
+ *
+ * An older hub can't tell the user's browser apart (a same-origin GET
+ * carries no Origin, so `user` is false for it), so from one only a call
+ * that says it is an agent's is held to the list. Nothing here can hold a
+ * hub that lies: the browser's word is the hub's.
+ */
+export type Forwarded =
+  | { kind: "as-is"; path: string }
+  | { kind: "limited"; path: string }
+  | { kind: "refused"; code: "machine_agents_off" | typeof AGENT_LIMITED_CODE };
+
+export function forwardedAs(
+  frame: ForwardFrame,
+  allowed: ForwardAllowed,
+  socket = false
+): Forwarded {
+  const asIs = { kind: "as-is", path: frame.path } as const;
+  if (frame.user === true || frame.browser === true) return asIs;
+  if (!socket && frame.own === true && OWN_PATH.test(frame.path)) return asIs;
+  if (!socket && frame.setup === true && SETUP_PATH.test(frame.path)) {
+    return asIs;
+  }
+  if (!allowed.hubLists && !saysAgent(frame.headers)) return asIs;
+  if (allowed.agents === false) {
+    return { kind: "refused", code: "machine_agents_off" };
+  }
+  if (allowed.raw && allowed.agents === true) return asIs;
+  if (socket) return { kind: "refused", code: AGENT_LIMITED_CODE };
+  const route = agentRoute(frame.method, frame.path);
+  return route.ok
+    ? { kind: "limited", path: route.path }
+    : { kind: "refused", code: AGENT_LIMITED_CODE };
+}
+
+const AGENTS_OFF_HERE = {
+  error:
+    "Sessions on the server aren't allowed to use this machine. The user can allow it in AgentOS: Settings, Machines.",
+  code: "machine_agents_off",
+};
+
 /** The hub's word on what this machine may ask, checked field by field */
 function upAllowedOf(value: unknown): UpAllowed | null {
   if (!value || typeof value !== "object") return null;
@@ -180,6 +271,8 @@ export class LinkClient {
   state: LinkState = { status: "connecting" };
   /** Whether the hub's sessions may use this machine; null when unknown */
   agents: boolean | null = null;
+  /** And whether they may also open a terminal and reach its files */
+  agentsRaw = false;
   /** What the hub said it can do in its welcome; empty on an older hub */
   hubCaps = new Set<string>();
   /** What the hub lets this machine ask; null when unknown */
@@ -204,6 +297,18 @@ export class LinkClient {
     if (this.quiet) clearTimeout(this.quiet);
     this.ws?.close(1000);
     this.dropAll();
+  }
+
+  /**
+   * Tells the hub this machine stays on its own, newer version rather than
+   * go back to the hub's `sha`; false when the hub can't hear it
+   */
+  tellHeld(sha: string | null): boolean {
+    if (this.state.status !== "linked") return false;
+    if (!this.hubCaps.has(CAP_HELD)) return false;
+    if (this.ws?.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify({ t: "held", sha } as MachineFrame));
+    return true;
   }
 
   /** Tells the hub; false when there's no link to tell it over */
@@ -443,6 +548,8 @@ export class LinkClient {
           });
         case "agents":
           this.agents = frame.allowed === true;
+          // An older hub never says: no
+          this.agentsRaw = frame.allowed === true && frame.raw === true;
           return;
         case "up-allowed":
           return this.setUpAllowed(upAllowedOf(frame));
@@ -459,6 +566,10 @@ export class LinkClient {
             frame.status === "approved" && typeof frame.agents === "boolean"
               ? frame.agents
               : null;
+          this.agentsRaw =
+            frame.status === "approved" &&
+            frame.agents === true &&
+            frame.agentsRaw === true;
           this.hubCaps = new Set(
             frame.status === "approved" && Array.isArray(frame.caps)
               ? frame.caps.filter((c) => typeof c === "string")
@@ -509,6 +620,7 @@ export class LinkClient {
       if (this.quiet) clearTimeout(this.quiet);
       if (this.ws === ws) this.ws = null;
       this.agents = null;
+      this.agentsRaw = false;
       this.hubCaps = new Set();
       this.takenSeen = false;
       this.dropAll();
@@ -563,9 +675,10 @@ export class LinkClient {
   private localHeaders(
     headers: Headers,
     user: boolean,
-    own = false
+    own = false,
+    limited = false
   ): http.OutgoingHttpHeaders {
-    const out: http.OutgoingHttpHeaders = {};
+    let out: http.OutgoingHttpHeaders = {};
     for (const [name, value] of Object.entries(headers ?? {})) {
       const key = name.toLowerCase();
       if (value === undefined || key === "cookie" || key === "host") continue;
@@ -574,13 +687,25 @@ export class LinkClient {
       if (key.startsWith("x-agentos-link")) continue;
       out[key] = value;
     }
+    if (limited) out = markAgent(out);
     out.host = this.hub.host;
+    // Tells this machine's server the call came down the link, not from a
+    // page that pointed the hub's name at 127.0.0.1 (lib/edge-trust.ts)
+    out[LINK_LOCAL_HEADER] = linkLocalMark();
     if (user) out.cookie = this.options.userCookie();
     if (own && this.options.linkProof) {
       out[LINK_PROOF_HEADER] = this.options.linkProof();
       out[LINK_MACHINE_HEADER] = HUB_PEER;
     }
     return out;
+  }
+
+  private forwardAllowed(): ForwardAllowed {
+    return {
+      agents: this.agents,
+      raw: this.agentsRaw,
+      hubLists: this.hubCaps.has(CAP_AGENT_LIST),
+    };
   }
 
   private request(ws: WebSocket, frame: Extract<HubFrame, { t: "req" }>): void {
@@ -591,16 +716,39 @@ export class LinkClient {
     if (!isForwardablePath(frame.path)) {
       return send({ t: "res-error", id, message: "path not allowed" });
     }
+    const as = forwardedAs(frame, this.forwardAllowed());
+    if (as.kind === "refused") {
+      const body = Buffer.from(
+        JSON.stringify(
+          as.code === "machine_agents_off" ? AGENTS_OFF_HERE : AGENT_LIMITED
+        )
+      );
+      send({
+        t: "res",
+        id,
+        status: 403,
+        headers: {
+          "content-type": "application/json",
+          "cache-control": "no-store",
+          "content-length": String(body.length),
+        },
+      });
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(encodeBinary(id, BIN_BODY, body));
+      }
+      return send({ t: "res-end", id });
+    }
     const request = http.request(
       {
         host: "127.0.0.1",
         port: this.options.localPort,
         method: frame.method,
-        path: frame.path,
+        path: as.path,
         headers: this.localHeaders(
           frame.headers,
           frame.user === true,
-          frame.own === true
+          frame.own === true && as.kind === "as-is",
+          as.kind === "limited"
         ),
       },
       (response) => {
@@ -674,6 +822,10 @@ export class LinkClient {
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(out));
     };
     if (!isForwardablePath(frame.path)) return send({ t: "ws-close", id });
+    const as = forwardedAs(frame, this.forwardAllowed(), true);
+    if (as.kind !== "as-is") {
+      return send({ t: "ws-close", id, code: 4403 });
+    }
     const local = new WebSocket(
       `ws://127.0.0.1:${this.options.localPort}${frame.path}`,
       { headers: this.localHeaders(frame.headers, frame.user === true) }

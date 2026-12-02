@@ -1,5 +1,7 @@
 import { useState, useCallback, useEffect } from "react";
+import { toast } from "sonner";
 import type { FileNode } from "@/lib/file-utils";
+import { fetchAsUser, refusalText } from "@/lib/client/user-fetch";
 import {
   type ExtensionItem,
   type ConfigScope,
@@ -58,14 +60,20 @@ async function writeFile(path: string, content: string): Promise<boolean> {
   }
 }
 
+// As the user: deleting files is theirs alone. Says why when refused
 async function deleteFileOrDir(path: string): Promise<boolean> {
   try {
-    const res = await fetch(
+    const res = await fetchAsUser(
       `/api/files/content?path=${encodeURIComponent(path)}`,
       { method: "DELETE" }
     );
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      toast.error(refusalText(body));
+    }
     return res.ok;
   } catch {
+    toast.error("Couldn't reach AgentOS");
     return false;
   }
 }

@@ -2,8 +2,9 @@
  * Sign-in through an OpenID Connect provider (Authelia), enforced by
  * server.ts for every request and terminal connection.
  *
- * Off unless configured: with no OIDC settings AgentOS behaves as before
- * and relies on whatever sits in front of it. Settings come from the
+ * Off unless configured: with no OIDC settings AgentOS relies on whatever
+ * sits in front of it, and server.ts won't start it on the network that way
+ * (lib/edge-trust.ts startDecision). Settings come from the
  * environment or $AGENT_OS_HOME/auth.json (mode 600):
  *
  *   issuer        OIDC_ISSUER          https://auth.example.com
@@ -22,6 +23,17 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import type { IncomingMessage, ServerResponse } from "http";
+import { edgeTrustOf, FOREIGN_HOST_MESSAGE } from "./edge-trust";
+import type { Duplex } from "stream";
+import {
+  createDevice,
+  deviceActive,
+  deviceLabel,
+  deviceSeen,
+  endDevices,
+  legacyDevice,
+  trackDeviceSocket,
+} from "./devices";
 
 const SESSION_COOKIE = "agentos_session";
 const LOGIN_COOKIE = "agentos_login";
@@ -41,6 +53,8 @@ interface Session {
   sub: string;
   name: string;
   exp: number;
+  /** Its device (lib/devices.ts); absent on cookies from before devices */
+  did?: string;
 }
 
 interface LoginState {
@@ -119,10 +133,16 @@ function verify<T extends { exp: number }>(
   secret: string
 ): T | null {
   if (!token) return null;
-  const [body, mac] = token.split(".");
+  // Exactly as sign() wrote it: base64url decoding forgives padding, stray
+  // characters and spare bits, so one signature has many spellings
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [body, mac] = parts;
   if (!body || !mac) return null;
-  const expected = createHmac("sha256", secret).update(body).digest();
-  const given = Buffer.from(mac, "base64url");
+  const expected = Buffer.from(
+    createHmac("sha256", secret).update(body).digest("base64url")
+  );
+  const given = Buffer.from(mac);
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
     return null;
   }
@@ -136,6 +156,12 @@ function verify<T extends { exp: number }>(
 
 const sha256 = (value: string) =>
   createHash("sha256").update(value).digest("base64url");
+
+/**
+ * An old cookie's key in auth_devices: its signed body, which the
+ * signature pins, never the cookie's raw text
+ */
+const legacyKey = (token: string) => sha256(token.split(".")[0]);
 
 // --- Cookies ---
 
@@ -151,13 +177,9 @@ function cookie(name: string, value: string, maxAge: number): string {
   return `${name}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
 }
 
-function sessionCookie(config: AuthConfig, sub: string, name: string): string {
-  const maxAge = SESSION_DAYS * 86400;
-  const value = sign(
-    { sub, name, exp: Math.floor(Date.now() / 1000) + maxAge },
-    config.sessionSecret
-  );
-  return cookie(SESSION_COOKIE, value, maxAge);
+function sessionCookie(config: AuthConfig, session: Session): string {
+  const maxAge = Math.max(0, session.exp - Math.floor(Date.now() / 1000));
+  return cookie(SESSION_COOKIE, sign(session, config.sessionSecret), maxAge);
 }
 
 // --- The gate ---
@@ -174,39 +196,116 @@ function isPublic(pathname: string): boolean {
 }
 
 /**
- * Same-container callers (the MCP orchestration server, the CLI) reach the
- * server on loopback directly; anything through the reverse proxy doesn't.
+ * A cookie from before devices, as its device: adopted on first use (one
+ * row per cookie, found again by its hash), so the update signs nobody
+ * out. undefined: the row couldn't be saved, and the cookie still works
+ * as it did; null: the devices can't be read, so it's refused.
  */
-function isLocal(req: IncomingMessage): boolean {
-  const address = req.socket.remoteAddress ?? "";
-  const loopback =
-    address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
+function adoptLegacy(
+  req: IncomingMessage,
+  token: string,
+  session: Session
+): string | null | undefined {
+  const hash = legacyKey(token);
+  const found = legacyDevice(hash);
+  if (found.kind === "device") return found.id;
+  if (found.kind === "unreadable") return null;
   return (
-    loopback &&
-    !req.headers["x-forwarded-for"] &&
-    !req.headers["x-forwarded-host"] &&
-    !req.headers["x-real-ip"]
+    createDevice({
+      sub: session.sub,
+      label: deviceLabel(req.headers["user-agent"]),
+      expiresAt: session.exp * 1000,
+      legacyHash: hash,
+    }) ?? undefined
   );
 }
 
-export function currentSession(req: IncomingMessage): Session | null {
+/** The signed cookie, checked against its device; did filled in when adopted */
+function resolveSession(req: IncomingMessage, adopt: boolean): Session | null {
   const config = authConfig();
   if (!config) return null;
-  return verify<Session>(readCookie(req, SESSION_COOKIE), config.sessionSecret);
+  const token = readCookie(req, SESSION_COOKIE);
+  const session = verify<Session>(token, config.sessionSecret);
+  if (!session || !token) return null;
+  let did: string | null | undefined = session.did;
+  if (!did) {
+    if (!adopt) {
+      const found = legacyDevice(legacyKey(token));
+      if (found.kind === "unknown") return session;
+      did = found.kind === "device" ? found.id : null;
+    } else {
+      did = adoptLegacy(req, token, session);
+      if (did === undefined) return session;
+    }
+  }
+  if (!did || !deviceActive(did)) return null;
+  deviceSeen(did);
+  return { ...session, did };
 }
 
-export function isAllowed(req: IncomingMessage, pathname: string): boolean {
-  if (!authConfig()) return true;
-  return isPublic(pathname) || isLocal(req) || !!currentSession(req);
+export function currentSession(req: IncomingMessage): Session | null {
+  return resolveSession(req, true);
 }
 
-/** A cross-site page must not open a terminal with the user's cookie */
+/**
+ * server.ts, on a request that passed the gate: a cookie from before
+ * devices that has been adopted gets its device id, keeping its expiry
+ */
+export function sessionCookieUpdate(req: IncomingMessage): string | null {
+  const config = authConfig();
+  if (!config) return null;
+  const token = readCookie(req, SESSION_COOKIE);
+  const session = verify<Session>(token, config.sessionSecret);
+  if (!session || session.did) return null;
+  const current = resolveSession(req, false);
+  if (!current?.did) return null;
+  return sessionCookie(config, current);
+}
+
+/**
+ * server.ts, on every socket upgrade: a signed-in device's socket is kept,
+ * so signing that device out closes it. An old cookie seen first here is
+ * adopted now, as the gate would, so its socket has a device to close with
+ */
+export function watchDeviceSocket(req: IncomingMessage, socket: Duplex): void {
+  const did = resolveSession(req, true)?.did;
+  if (did) trackDeviceSocket(did, socket);
+}
+
+/**
+ * Same-machine callers (the MCP server, the CLI, the watchdog) reach the
+ * server on loopback by one of its own names (lib/edge-trust.ts); the rest
+ * need a session. `hostVerified`: Host is already known to be ours (a port
+ * proxy port host).
+ */
+export function isAllowed(
+  req: IncomingMessage,
+  pathname: string,
+  options: { hostVerified?: boolean } = {}
+): boolean {
+  const trust = edgeTrustOf(req, !!authConfig(), options);
+  if (trust === "foreign_host") return false;
+  if (trust === "loopback" || trust === "open") return true;
+  return isPublic(pathname) || !!currentSession(req);
+}
+
+/**
+ * A cross-site page must not open a terminal: not with the user's cookie,
+ * and not by riding loopback trust (with or without sign-in)
+ */
 export function isSameOrigin(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
-  if (!authConfig() || !origin) return true;
+  if (!origin) return true;
   try {
-    const host = req.headers["x-forwarded-host"] ?? req.headers.host;
-    return new URL(origin).host === host;
+    const originHost = new URL(origin).host;
+    // Either name the request carries: the front door's (X-Forwarded-Host)
+    // or the one it reached (Host). AgentOS's port proxy sends the app's
+    // own localhost Origin and Host with the public X-Forwarded-Host. A
+    // rebinding page names itself in both, and isAllowed refuses that Host.
+    const names = [req.headers["x-forwarded-host"], req.headers.host]
+      .map((v) => (Array.isArray(v) ? v[0] : v)?.split(",")[0].trim().toLowerCase())
+      .filter(Boolean);
+    return names.includes(originHost);
   } catch {
     return false;
   }
@@ -214,6 +313,15 @@ export function isSameOrigin(req: IncomingMessage): boolean {
 
 /** Answers a request that wasn't allowed: pages go to sign-in, the rest 401 */
 export function deny(req: IncomingMessage, res: ServerResponse): void {
+  if (edgeTrustOf(req, !!authConfig()) === "foreign_host") {
+    // No sign-in to send it to: say what to do instead
+    res.writeHead(421, {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    res.end(FOREIGN_HOST_MESSAGE);
+    return;
+  }
   const wantsPage =
     req.method === "GET" && (req.headers.accept ?? "").includes("text/html");
   if (wantsPage) {
@@ -271,13 +379,23 @@ export async function handleAuthRoute(
         await callback(config, req, res, url);
         return true;
       case "GET /auth/logout":
-      case "POST /auth/logout":
+      case "POST /auth/logout": {
+        // This device's row ends too: its cookie is refused even if kept
+        const session = resolveSession(req, false);
+        if (session?.did) {
+          try {
+            endDevices(session.sub, (row) => row.id === session.did);
+          } catch (error) {
+            console.error("[auth] sign-out not saved:", error);
+          }
+        }
         res.writeHead(302, {
           "Set-Cookie": cookie(SESSION_COOKIE, "", 0),
           Location: "/auth/signed-out",
         });
         res.end();
         return true;
+      }
       case "GET /auth/signed-out":
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         res.end(
@@ -412,8 +530,18 @@ async function callback(
   const clearLogin = cookie(LOGIN_COOKIE, "", 0);
   logSignIn(claims.sub);
 
+  const exp = Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400;
+  // Not saved (database busy): a cookie without a device, adopted later
+  const did = createDevice({
+    sub: claims.sub,
+    label: deviceLabel(req.headers["user-agent"]),
+    expiresAt: exp * 1000,
+  });
+  const session: Session = { sub: claims.sub, name, exp };
+  if (did) session.did = did;
+
   res.writeHead(302, {
-    "Set-Cookie": [sessionCookie(config, claims.sub, name), clearLogin],
+    "Set-Cookie": [sessionCookie(config, session), clearLogin],
     Location: login.returnTo,
   });
   res.end();

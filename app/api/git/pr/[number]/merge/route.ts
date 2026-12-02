@@ -3,14 +3,18 @@ import { isGitRepo, expandPath } from "@/lib/git-status";
 import { checkGhCli, mergePR } from "@/lib/pr";
 import { getFlags } from "@/lib/flags";
 import { settlePrOwner } from "@/lib/settle";
-import { requireUser } from "@/lib/user-proof";
+import { ownerOnly } from "@/lib/owner-only";
 
 interface RouteParams {
   params: Promise<{ number: string }>;
 }
 
-// POST /api/git/pr/[number]/merge - Merge a PR
+// POST /api/git/pr/[number]/merge - Merge a PR. The user's alone: only the
+// PR view calls it (data/git/queries.ts useMergePR, as the user); no session
+// tool, hook or job merges through here
 export async function POST(request: NextRequest, { params }: RouteParams) {
+  const refused = ownerOnly(request);
+  if (refused) return refused;
   try {
     const { number: numStr } = await params;
     const prNumber = parseInt(numStr, 10);
@@ -56,9 +60,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     mergePR(expanded, prNumber, method);
     // M8: the session whose branch it was shows "merged"; it settles now
-    // only when the user merged it (not an agent), autoSettle is on and it
-    // is idle with nothing queued
-    const settle = getFlags().autoSettle && requireUser(request).ok;
+    // (the user merged it) when autoSettle is on and it is idle with
+    // nothing queued
+    const settle = getFlags().autoSettle;
     const settled = await settlePrOwner(expanded, prNumber, {
       settle,
     }).catch((error) => {

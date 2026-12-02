@@ -1,12 +1,18 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {
   attachLines,
   backgroundJobId,
   cdLine,
   generateInitScript,
   shellIn,
+  writeLaunchScript,
+  writeShellScript,
 } from "../../lib/init-script";
+import { wrapWithBanner } from "../../lib/banner";
 
 const ID = "66f433db-1097-4137-83a6-fa823fded280";
 
@@ -70,3 +76,69 @@ test("a shell session: the login shell, in its folder", () => {
     `cd -- '/a/b c' 2>/dev/null || cd -- "$HOME" 2>/dev/null; exec "\${SHELL:-/bin/sh}" -l`
   );
 });
+
+/** Runs `fn` with a temp folder of its own */
+function inTemp<T>(fn: (dir: string) => T): T {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agentos-launch-"));
+  const saved = process.env.TMPDIR;
+  process.env.TMPDIR = dir;
+  try {
+    return fn(dir);
+  } finally {
+    process.env.TMPDIR = saved;
+    if (saved === undefined) delete process.env.TMPDIR;
+  }
+}
+const made: string[] = [];
+after(() => {
+  for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
+});
+const scriptOf = (command: string) => command.replace(/^bash /, "");
+
+test("launch scripts: random names, 0700 from the start, never over a file", () =>
+  inTemp((dir) => {
+    made.push(dir);
+    const old = process.umask(0);
+    let scripts: string[];
+    try {
+      scripts = [
+        writeLaunchScript("init", "echo hi\n"),
+        writeLaunchScript("init", "echo hi\n"),
+        scriptOf(writeShellScript("/tmp")),
+        scriptOf(wrapWithBanner("claude")),
+      ];
+    } finally {
+      process.umask(old);
+    }
+    assert.equal(new Set(scripts).size, scripts.length);
+    for (const file of scripts) {
+      assert.equal(path.dirname(file), dir);
+      assert.match(
+        path.basename(file),
+        /^agent-os-(init|shell)-[0-9a-f]{24}\.sh$/
+      );
+      assert.equal(fs.statSync(file).mode & 0o777, 0o700, file);
+    }
+    // One planted ahead under a guessed name is never written into
+    const realWrite = fs.writeFileSync;
+    const planted = path.join(dir, "planted.sh");
+    fs.writeFileSync(planted, "theirs");
+    const calls: unknown[] = [];
+    (fs as { writeFileSync: unknown }).writeFileSync = (
+      _file: string,
+      data: string,
+      options: unknown
+    ) => {
+      calls.push(options);
+      return realWrite(planted, data, options as fs.WriteFileOptions);
+    };
+    try {
+      assert.throws(() => writeLaunchScript("init", "mine"), {
+        code: "EEXIST",
+      });
+    } finally {
+      (fs as { writeFileSync: unknown }).writeFileSync = realWrite;
+    }
+    assert.equal(fs.readFileSync(planted, "utf8"), "theirs");
+    assert.equal(calls.length, 1);
+  }));

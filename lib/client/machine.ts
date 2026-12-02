@@ -28,11 +28,12 @@ import {
   type SwitchOpen,
 } from "@/lib/machine-marker";
 import { reprove } from "@/lib/client/user-fetch";
+import { AGENT_LIMITED_CODE } from "@/lib/link/agent-routes";
 
 /**
  * A call to a machine the server took for a tool's, not this page's: the
  * proof cookie went stale (the server restarted). A fresh one, then once
- * more. Nothing else answers 403 with this code.
+ * more. Nothing else answers 403 with these codes.
  */
 async function withProof(
   res: Response,
@@ -43,7 +44,12 @@ async function withProof(
     .clone()
     .json()
     .catch(() => null)) as { code?: string } | null;
-  if (body?.code !== "machine_agents_off") return res;
+  if (
+    body?.code !== "machine_agents_off" &&
+    body?.code !== AGENT_LIMITED_CODE
+  ) {
+    return res;
+  }
   await reprove();
   return again();
 }

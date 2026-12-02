@@ -5,6 +5,7 @@ import { Loader2, ChevronDown, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { McpServerConfig } from "./ClaudeConfigDialog.types";
+import { fetchAsUser, refusalText } from "@/lib/client/user-fetch";
 
 interface EnvVarSpec {
   name: string;
@@ -24,12 +25,13 @@ interface McpInstallFormProps {
   installing: boolean;
 }
 
-// Install an MCP server via the claude-cli API
+// Install an MCP server via the claude-cli API, as the user (theirs alone).
+// Throws with the reason when it isn't taken as theirs
 export async function installMcpServer(
   name: string,
   config: McpServerConfig
 ): Promise<boolean> {
-  const res = await fetch("/api/claude-cli", {
+  const res = await fetchAsUser("/api/claude-cli", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -44,6 +46,7 @@ export async function installMcpServer(
     }),
   });
   const data = await res.json();
+  if (data.error === "user_only") throw new Error(refusalText(data));
   return data.success;
 }
 

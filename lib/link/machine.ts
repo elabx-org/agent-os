@@ -29,6 +29,7 @@ import { generateMachineKey, isPublicKey, type MachineKey } from "./keys";
 import { home, readSecret, writeSecret } from "./secrets";
 import { ownSha } from "./server";
 import { linkProof } from "./up-guard";
+import { heldBackFrom, readRefusedUpdate } from "./update-rules";
 import { signInHeaders, type SignInConfig } from "./signin";
 
 export interface LinkConfig {
@@ -180,21 +181,42 @@ function writeState(
 
 let updating = false;
 
-/** The hub runs another commit: switch this copy to it (scripts/agentos-machine.sh) */
+/**
+ * The hub runs another commit: switch this copy to it
+ * (scripts/agentos-machine.sh, which moves forward only). Only the commit
+ * id goes to the script, as one argument.
+ */
 function matchHub(sha: string): void {
   if (updating || !/^[0-9a-f]{40}$/.test(sha)) return;
   if (process.env.AGENTOS_LINK_NO_UPDATE === "1") return;
+  // Already refused (older than this copy, or not in the repository yet):
+  // not fetched again, and the hub hears why this machine stays put
+  if (readRefusedUpdate()?.sha === sha) return tellHeld(sha);
   updating = true;
   const script = path.join(process.cwd(), "scripts", "agentos-machine.sh");
   try {
-    spawn("/bin/bash", [script, "update", sha], {
+    const child = spawn("/bin/bash", [script, "update", sha], {
       detached: true,
       stdio: "ignore",
-    }).unref();
+    });
+    // A good update restarts this process. A refused one leaves it
+    // running: a later hub version is still tried, and the hub is told
+    child.on("exit", () => {
+      if (readRefusedUpdate()?.sha !== sha) return;
+      updating = false;
+      tellHeld(sha);
+    });
+    child.unref();
     console.log(`[link] updating to the hub's version ${sha.slice(0, 7)}`);
   } catch {
     updating = false;
   }
+}
+
+/** Shows on the hub's Machines page: this machine runs a newer version */
+function tellHeld(sha: string): void {
+  if (heldBackFrom() !== sha) return;
+  shared.__agentosLinkClient?.tellHeld(sha);
 }
 
 // server.ts and the Next route bundles are separate module graphs in one

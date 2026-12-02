@@ -10,11 +10,14 @@ import type { Duplex } from "stream";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { CreditReceiver } from "./flow";
 import { matchCode, newNonce, newPairingCode, verifyProof } from "./keys";
+import { proxyUser } from "../edge-trust";
 import {
   BIN_BODY,
   BIN_UP,
   BIN_WS,
+  CAP_HELD,
   CAP_TAKE,
+  CAP_AGENT_LIST,
   CAP_UP,
   LINK_MAX_FRAME,
   LINK_VERSION,
@@ -156,6 +159,8 @@ interface Tunnel {
   /** What the machine said it can do in its hello */
   caps: Set<string>;
   ups: Map<number, UpPending>;
+  /** The hub commit it said it won't go back to (shown only) */
+  held: string | null;
 }
 
 export type MachinePresence = "online" | "offline" | "waiting";
@@ -317,7 +322,11 @@ export class LinkHub {
     const tunnel = this.tunnels.get(id);
     const machine = this.deps.machineById(id);
     if (!tunnel || !machine) return;
-    const frame: HubFrame = { t: "agents", allowed: machine.agents === 1 };
+    const frame: HubFrame = {
+      t: "agents",
+      allowed: machine.agents === 1,
+      raw: machine.agents === 1 && machine.agents_raw === 1,
+    };
     tunnel.ws.send(JSON.stringify(frame));
   }
 
@@ -372,6 +381,14 @@ export class LinkHub {
     }
   }
 
+  /**
+   * The hub commit a connected machine said it won't go back to by itself
+   * (it runs a newer one); null when it said nothing or is offline
+   */
+  heldBack(id: string): string | null {
+    return this.tunnels.get(id)?.held ?? null;
+  }
+
   /** Whether a connected machine named a cap in its hello; null when offline */
   hasCap(id: string, cap: string): boolean | null {
     const tunnel = this.tunnels.get(id);
@@ -410,7 +427,8 @@ export class LinkHub {
       first(request.headers.host) ??
       ""
     ).toLowerCase();
-    const signedInAs = first(request.headers["remote-user"]);
+    // Only a label for the user; from a trusted proxy when that is set
+    const signedInAs = proxyUser(request);
 
     let stage: "hello" | "proof" | "waiting" | "open" = "hello";
     let machine: MachineRow | null = null;
@@ -434,6 +452,7 @@ export class LinkHub {
         relays: new Map(),
         caps: new Set(capsOf(hello?.caps)),
         ups: new Map(),
+        held: null,
         alive: true,
         ping: setInterval(() => {
           if (!t.alive) return ws.terminate();
@@ -450,7 +469,8 @@ export class LinkHub {
         sha: this.deps.sha(),
         code: matchCode(machine.public_key),
         agents: machine.agents === 1,
-        caps: [CAP_UP, CAP_TAKE],
+        agentsRaw: machine.agents === 1 && machine.agents_raw === 1,
+        caps: [CAP_UP, CAP_TAKE, CAP_AGENT_LIST, CAP_HELD],
         ...(t.caps.has(CAP_UP) ? { up: this.upAllowed(machine) } : {}),
       });
       // Before anything else on this connection: a take-over still under
@@ -615,6 +635,12 @@ export class LinkHub {
     switch (frame.t) {
       case "pong":
         tunnel.alive = true;
+        return;
+      case "held":
+        tunnel.held =
+          typeof frame.sha === "string" && /^[0-9a-f]{40}$/.test(frame.sha)
+            ? frame.sha
+            : null;
         return;
       case "notify": {
         const { t: _t, ...notice } = frame;
@@ -1124,7 +1150,13 @@ export class LinkHub {
     machineId: string,
     req: IncomingMessage,
     res: ServerResponse,
-    options: { path: string; user: boolean; own?: boolean }
+    options: {
+      path: string;
+      user: boolean;
+      browser?: boolean;
+      own?: boolean;
+      setup?: boolean;
+    }
   ): void {
     const tunnel = this.tunnels.get(machineId);
     if (!tunnel || tunnel.ws.readyState !== WebSocket.OPEN) {
@@ -1166,7 +1198,9 @@ export class LinkHub {
       path: options.path,
       headers: requestHeadersForLink(req.headers),
       user: options.user,
+      ...(options.browser ? { browser: true } : {}),
       ...(options.own ? { own: true } : {}),
+      ...(options.setup ? { setup: true } : {}),
     });
     req.on("data", (chunk: Buffer) => {
       if (tunnel.ws.readyState !== WebSocket.OPEN) return;
@@ -1198,7 +1232,7 @@ export class LinkHub {
     request: IncomingMessage,
     socket: Duplex,
     head: Buffer,
-    options: { path: string; user: boolean }
+    options: { path: string; user: boolean; browser?: boolean }
   ): void {
     const tunnel = this.tunnels.get(machineId);
     if (!tunnel || tunnel.ws.readyState !== WebSocket.OPEN) {
@@ -1223,6 +1257,7 @@ export class LinkHub {
           path: options.path,
           headers: requestHeadersForLink(request.headers),
           user: options.user,
+          ...(options.browser ? { browser: true } : {}),
         } satisfies HubFrame)
       );
       browser.on("message", (data, isBinary) => {

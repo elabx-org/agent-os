@@ -11,6 +11,8 @@ import { forgetSessionSummary } from "@/lib/session-summaries";
 import { pruneSessionTurns } from "@/lib/turns";
 import { reviewStore } from "@/lib/review-comments";
 import { parseMovedTo } from "@/lib/session-move-types";
+import { ownerOnly } from "@/lib/owner-only";
+import { isServerCall } from "@/lib/server-call";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -175,8 +177,17 @@ function dropSessionData(session: Session) {
   );
 }
 
-// DELETE /api/sessions/[id] - Delete session
+// DELETE /api/sessions/[id] - Delete session (and its AgentOS worktree).
+// The user's alone, as Kill all is: the session list and the clean-up of
+// untouched new sessions call it as the user (data/sessions/queries.ts).
+// The only other caller is this server's jobs runner removing a job's
+// session (lib/jobs/runner.ts localApi, lib/server-call.ts). No MCP tool
+// deletes sessions; stop_session only ends one (POST .../stop)
 export async function DELETE(request: NextRequest, { params }: RouteParams) {
+  if (!isServerCall(request)) {
+    const refused = ownerOnly(request);
+    if (refused) return refused;
+  }
   try {
     const { id } = await params;
     const db = getDb();
