@@ -138,7 +138,10 @@ export interface FindResult {
   capped: boolean;
 }
 
-/** Every match in row order, at most FIND_CAP */
+/**
+ * Every match in row order, at most FIND_CAP. Past the cap the newest are
+ * kept (the ones usually wanted): the search runs from the end
+ */
 export function findMatches(
   index: FindIndex,
   rows: readonly Pick<Row, "id">[],
@@ -146,21 +149,21 @@ export function findMatches(
 ): FindResult {
   const q = fold(query.trim());
   if (q.length < FIND_MIN) return { matches: [], capped: false };
-  const matches: FindMatch[] = [];
-  for (const row of rows) {
+  const newestFirst: FindMatch[] = [];
+  for (let r = rows.length - 1; r >= 0; r--) {
+    const row = rows[r];
     const text = index.get(row.id)?.text;
     if (!text) continue;
-    let from = 0;
-    let n = 0;
-    for (;;) {
-      const at = text.indexOf(q, from);
-      if (at < 0) break;
-      if (matches.length >= FIND_CAP) return { matches, capped: true };
-      matches.push({ rowId: row.id, n: n++ });
-      from = at + q.length;
+    let count = 0;
+    for (let at = text.indexOf(q); at >= 0; at = text.indexOf(q, at + q.length))
+      count++;
+    for (let n = count - 1; n >= 0; n--) {
+      if (newestFirst.length >= FIND_CAP)
+        return { matches: newestFirst.reverse(), capped: true };
+      newestFirst.push({ rowId: row.id, n });
     }
   }
-  return { matches, capped: false };
+  return { matches: newestFirst.reverse(), capped: false };
 }
 
 /**
@@ -198,7 +201,9 @@ export function findStatus(
   if (fold(query.trim()).length < FIND_MIN) return "";
   const total = result.matches.length;
   if (!total) return "No matches";
-  const all = `${total.toLocaleString("en")}${result.capped ? "+" : ""}`;
+  const all = result.capped
+    ? `the latest ${total.toLocaleString("en")}`
+    : total.toLocaleString("en");
   if (total === 1 && !result.capped) return "1 match";
   return `${(index + 1).toLocaleString("en")} of ${all}`;
 }

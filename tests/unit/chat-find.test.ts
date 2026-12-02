@@ -107,7 +107,20 @@ describe("matching", () => {
     const lots = find([says("xy ".repeat(3000))], "xy");
     assert.equal(lots.matches.length, FIND_CAP);
     assert.equal(lots.capped, true);
-    assert.equal(findStatus(lots, 2, "xy"), "3 of 2,000+");
+    assert.equal(findStatus(lots, 2, "xy"), "3 of the latest 2,000");
+  });
+
+  test("past the cap, the newest matches are the ones kept", () => {
+    const rows = [says("xy ".repeat(3000)), says("the newest xy")];
+    const r = find(rows, "xy");
+    assert.equal(r.capped, true);
+    assert.equal(r.matches.length, FIND_CAP);
+    const last = r.matches[r.matches.length - 1];
+    assert.equal(last.n, 0);
+    assert.notEqual(last.rowId, r.matches[0].rowId);
+    // In order, and the oldest of the first row are the ones left out
+    assert.equal(r.matches[0].n, 3000 - (FIND_CAP - 1));
+    assert.equal(r.matches[FIND_CAP - 2].n, 2999);
   });
 
   test("under two characters searches nothing", () => {
