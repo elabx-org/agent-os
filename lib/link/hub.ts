@@ -10,6 +10,7 @@ import type { Duplex } from "stream";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { CreditReceiver } from "./flow";
 import { matchCode, newNonce, newPairingCode, verifyProof } from "./keys";
+import { proxyUser } from "../edge-trust";
 import {
   BIN_BODY,
   BIN_UP,
@@ -410,7 +411,8 @@ export class LinkHub {
       first(request.headers.host) ??
       ""
     ).toLowerCase();
-    const signedInAs = first(request.headers["remote-user"]);
+    // Only a label for the user; from a trusted proxy when that is set
+    const signedInAs = proxyUser(request);
 
     let stage: "hello" | "proof" | "waiting" | "open" = "hello";
     let machine: MachineRow | null = null;
