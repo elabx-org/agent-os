@@ -183,6 +183,44 @@ test("getClaudeUsage: a 401 waits for Claude Code; never renews or writes", asyn
   assert.ok(calls.every((c) => !/oauth\/token/.test(c.url)));
 });
 
+test("getClaudeUsage: a refused token is tried again, read only, after 20 minutes", async () => {
+  const { client, replies, calls, clock, credentialsPath } = setup();
+  const before = fs.readFileSync(credentialsPath, "utf8");
+  replies.push(status(401));
+  await client.get();
+  assert.equal(calls.length, 1);
+
+  // Under 20 minutes: still waiting, nothing sent
+  clock.t += 19 * 60_000;
+  const waiting = await client.get();
+  assert.ok(!("data" in waiting) && waiting.signIn === "waiting");
+  assert.equal(calls.length, 1);
+
+  // A one-off refusal of a good token: asked again, and the meters come back
+  clock.t += 2 * 60_000;
+  replies.push(ok);
+  const fresh = await client.get();
+  assert.ok("data" in fresh && !fresh.data.stale && !fresh.data.signIn);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].auth, "Bearer tok-a");
+  assert.ok(calls.every((c) => /oauth\/usage$/.test(c.url)));
+  assert.equal(fs.readFileSync(credentialsPath, "utf8"), before);
+});
+
+test("getClaudeUsage: a token refused again waits another 20 minutes", async () => {
+  const { client, replies, calls, clock } = setup();
+  replies.push(status(401));
+  await client.get();
+  clock.t += 21 * 60_000;
+  replies.push(status(401));
+  const again = await client.get();
+  assert.ok(!("data" in again) && again.signIn === "waiting");
+  assert.equal(calls.length, 2);
+  clock.t += 19 * 60_000;
+  await client.get();
+  assert.equal(calls.length, 2);
+});
+
 test("getClaudeUsage: a 401 with figures shows them, stale, waiting", async () => {
   const { client, replies, clock } = setup();
   replies.push(ok, status(401));

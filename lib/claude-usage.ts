@@ -58,6 +58,10 @@ const MIN_INTERVAL = 60_000;
 const BACKOFF = 5 * 60_000;
 // An hour old is still useful; older could show a window that has reset
 const STALE_MAX = 60 * 60_000;
+// A refused token is sent again (a read, never a renewal) after this long:
+// one refusal of a good token mustn't hide the meters until Claude Code next
+// renews. A token that changed is tried at once.
+const RETRY_REFUSED = 20 * 60_000;
 
 const TIER_MAP: Record<string, string> = {
   default_claude_pro: "Pro",
@@ -103,8 +107,8 @@ export function createUsageClient(options: UsageClientOptions = {}) {
   /** What the last real request failed with, served until the next one */
   let lastError: { error: string; status: number; signIn?: "waiting" } | null =
     null;
-  /** The access token the usage API refused: not sent again */
-  let refusedToken: string | null = null;
+  /** The access token the usage API refused, and when: not sent again soon */
+  let refused: { token: string; at: number } | null = null;
   let inflight: Promise<UsageResult> | null = null;
 
   function readCache(): Cached | null {
@@ -184,7 +188,7 @@ export function createUsageClient(options: UsageClientOptions = {}) {
 
       // Expired or revoked: never renewed here (see the top of the file)
       if (res.status === 401) {
-        refusedToken = creds.accessToken;
+        refused = { token: creds.accessToken, at: now() };
         return waiting();
       }
 
@@ -241,8 +245,13 @@ export function createUsageClient(options: UsageClientOptions = {}) {
       if (!creds) {
         return { status: 404, error: "No Claude credentials found" };
       }
-      // Still the token that was refused: Claude Code hasn't renewed it yet
-      if (creds.accessToken === refusedToken) return waiting();
+      // Still the token that was refused, lately: Claude Code hasn't renewed it
+      if (
+        refused &&
+        creds.accessToken === refused.token &&
+        now() - refused.at < RETRY_REFUSED
+      )
+        return waiting();
       inflight = request(creds).finally(() => {
         inflight = null;
       });
