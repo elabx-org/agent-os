@@ -11,6 +11,7 @@
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import path from "node:path";
+import { KEYMAP } from "./keymap";
 import { classifyExit } from "./restart";
 import type {
   ButtonName,
@@ -30,6 +31,10 @@ import type {
 } from "./types";
 import {
   FrameReader,
+  SIM_DRAG_SPACING_MS,
+  SIM_HOLD_MS_DEFAULT,
+  SIM_KEY_EVENT_MS,
+  SIM_INPUT_QUEUE_MS_MAX,
   SIM_MAX_OUT_BODY,
   SIM_PROTO,
   SIM_T_ENDED,
@@ -78,6 +83,8 @@ export class SimHelperStartError extends Error {
   readonly text: string;
   readonly exitCode: number | null;
   readonly stderrTail: string;
+  /** For "busy": the pid the device lock names, if any. */
+  readonly holderPid: number | null;
 
   constructor(o: {
     reason: StartErrorReason;
@@ -85,6 +92,7 @@ export class SimHelperStartError extends Error {
     missing?: string[];
     exitCode?: number | null;
     stderrTail?: string;
+    holderPid?: number | null;
   }) {
     super(o.text);
     this.name = "SimHelperStartError";
@@ -93,6 +101,7 @@ export class SimHelperStartError extends Error {
     this.missing = o.missing ?? [];
     this.exitCode = o.exitCode ?? null;
     this.stderrTail = o.stderrTail ?? "";
+    this.holderPid = o.holderPid ?? null;
   }
 }
 
@@ -117,6 +126,9 @@ export interface SimHelperOptions {
   requestTimeoutMs?: number;
   /** Ack every frame as soon as it is read (stills-only and test use). */
   autoAck?: boolean;
+  /** How long an input request may wait before its own time starts
+   * (default 2 s plus SIM_INPUT_QUEUE_MS_MAX). Tests shorten it. */
+  inputWaitMs?: number;
   spawn?: typeof nodeSpawn;
 }
 
@@ -125,6 +137,15 @@ const UDID_RE =
 const STDERR_CAP = 64 * 1024;
 const QUEUE_CAP = 256;
 const STOPPED = "The simulator helper stopped";
+
+/** An input request may wait behind up to SIM_INPUT_QUEUE_MS_MAX of other
+ * queued input, then takes its own time, plus 2 s. */
+export function inputTimeout(
+  ownMs: number,
+  waitMs = 2000 + SIM_INPUT_QUEUE_MS_MAX
+): number {
+  return waitMs + Math.ceil(ownMs);
+}
 
 export function validDeveloperDir(d: string): boolean {
   return (
@@ -285,6 +306,22 @@ export class SimHelper extends EventEmitter {
           if (!settled) {
             if (f.type === SIM_T_HELLO) {
               const h = parseHello(decodeJson(f));
+              if (
+                h &&
+                h.proto === SIM_PROTO &&
+                h.device?.udid !== this.opts.udid
+              ) {
+                // A helper (or a stale binary) answering for another device.
+                this.write(encodeBye(0), false);
+                fail(
+                  new SimHelperStartError({
+                    reason: "proto",
+                    text: "The simulator helper answered for a different simulator.",
+                  }),
+                  true
+                );
+                return;
+              }
               if (!h || h.proto !== SIM_PROTO) {
                 this.write(encodeBye(0), false);
                 fail(
@@ -309,6 +346,7 @@ export class SimHelper extends EventEmitter {
                   reason: s?.reason ?? "proto",
                   text: s?.text ?? "The simulator helper couldn't start.",
                   missing: s?.missing,
+                  holderPid: s?.holderPid,
                 }),
                 false
               );
@@ -511,7 +549,8 @@ export class SimHelper extends EventEmitter {
   private request<T>(
     make: (id: number) => Uint8Array,
     kind: Pending["kind"],
-    timeoutMs?: number
+    timeoutMs?: number,
+    cancelOnTimeout = false
   ): Promise<T> {
     let id: number;
     let bytes: Uint8Array;
@@ -525,6 +564,9 @@ export class SimHelper extends EventEmitter {
       const timer = setTimeout(
         () => {
           this.pending.delete(id);
+          // An input request that timed out must not happen later: the
+          // helper drops everything still queued (the caller may retry).
+          if (cancelOnTimeout) this.cancelInput().catch(() => {});
           reject(
             new SimHelperError(
               "timeout",
@@ -608,7 +650,11 @@ export class SimHelper extends EventEmitter {
     return this.request<unknown>(
       (id) => encodeSwipe(id, s),
       "ok",
-      2000 + s.durationMs * 2
+      inputTimeout(
+        Math.max(s.durationMs, (s.steps + 2) * SIM_DRAG_SPACING_MS),
+        this.opts.inputWaitMs
+      ),
+      true
     ).then(() => undefined);
   }
 
@@ -620,25 +666,39 @@ export class SimHelper extends EventEmitter {
     return this.request<unknown>(
       (id) => encodeButton(id, name, action, holdMs),
       "ok",
-      3000 + holdMs
+      inputTimeout(
+        action === "press" ? holdMs || SIM_HOLD_MS_DEFAULT : 0,
+        this.opts.inputWaitMs
+      ),
+      true
     ).then(() => undefined);
   }
 
   key(usage: number, action: KeyAction = "press", mods = 0): Promise<void> {
     return this.request<unknown>(
       (id) => encodeHidKey(id, usage, action, mods),
-      "ok"
+      "ok",
+      inputTimeout(100, this.opts.inputWaitMs),
+      true
     ).then(() => undefined);
   }
 
   /** Types text with the US layout. Each character is 2 to 4 key events at
    * most 240 a second, so the timeout grows with the text. */
   text(s: string): Promise<void> {
-    const chars = Array.from(s).length;
+    const events = Array.from(s).reduce(
+      (n, ch) => n + (KEYMAP.get(ch)?.shift ? 4 : 2),
+      0
+    );
     return this.request<unknown>(
       (id) => encodeText(id, s),
       "ok",
-      2000 + 20 * chars
+      inputTimeout(
+        // twice the usual time per key event, for a slow simulator
+        events * SIM_KEY_EVENT_MS * 2,
+        this.opts.inputWaitMs
+      ),
+      true
     ).then(() => undefined);
   }
 

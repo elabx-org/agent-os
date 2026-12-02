@@ -13,6 +13,10 @@
 //   proto2     HELLO with protocol 2, then waits
 //   noread     HELLO, then never reads its input
 //   garbage    HELLO, then a frame with an impossible length
+//   otherudid  a valid HELLO that names another device, then waits
+//   hangterm   never says anything and ignores SIGTERM
+//   silent     HELLO, then answers nothing; logs "got <type> <id>" to stderr
+//   reserved   HELLO, then an OK whose reserved header bytes aren't 0
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -123,6 +127,45 @@ switch (mode) {
     const bad = Buffer.alloc(12);
     bad.writeUInt32LE(0xffffffff, 0);
     setTimeout(() => out(bad), 50);
+    readInput(
+      () => {},
+      () => process.exit(0)
+    );
+    break;
+  }
+  case "otherudid": {
+    const json = JSON.parse(hello.bytes.subarray(12).toString("utf8"));
+    json.device.udid = "00000000-0000-0000-0000-000000000000";
+    json.device.name = "Another phone";
+    const body = Buffer.from(JSON.stringify(json));
+    const head = Buffer.alloc(12);
+    head.writeUInt32LE(8 + body.length, 0);
+    head[4] = 0x80;
+    out(Buffer.concat([head, body]));
+    readInput(
+      () => {},
+      () => process.exit(0)
+    );
+    break;
+  }
+  case "hangterm":
+    process.on("SIGTERM", () => {});
+    setInterval(() => {}, 1000);
+    break;
+  case "silent":
+    out(hello.bytes);
+    readInput(
+      (type, id) => process.stderr.write(`got ${type} ${id}\n`),
+      () => process.exit(0)
+    );
+    break;
+  case "reserved": {
+    out(hello.bytes);
+    const ok = Buffer.alloc(12);
+    ok.writeUInt32LE(8, 0);
+    ok[4] = 0x82;
+    ok.writeUInt16LE(0xbeef, 6);
+    setTimeout(() => out(ok), 50);
     readInput(
       () => {},
       () => process.exit(0)

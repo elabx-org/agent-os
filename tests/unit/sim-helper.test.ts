@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import {
   SimHelper,
   SimHelperError,
@@ -17,12 +17,23 @@ const UDID = "A27E077A-EB5C-4588-99A7-0567DA63FCEB";
 const DEV = "/Applications/Xcode.app/Contents/Developer";
 
 /** Starts the fake in a mode, passing it the arguments SimHelper chose. */
-function fakeSpawn(mode: string, seen?: string[][]): typeof spawn {
+function fakeSpawn(
+  mode: string,
+  seen?: string[][],
+  kids?: ChildProcess[]
+): typeof spawn {
   return ((_bin: string, args: string[], opts: object) => {
     seen?.push(args);
-    return spawn(process.execPath, [FAKE, mode, ...args], opts);
+    const c = spawn(process.execPath, [FAKE, mode, ...args], opts);
+    kids?.push(c);
+    return c;
   }) as unknown as typeof spawn;
 }
+
+const exitOf = (c: ChildProcess) =>
+  c.exitCode !== null || c.signalCode !== null
+    ? Promise.resolve(c.signalCode ?? c.exitCode)
+    : new Promise((r) => c.once("exit", (code, sig) => r(sig ?? code)));
 
 function start(mode: string, extra: object = {}, seen?: string[][]) {
   return SimHelper.start({
@@ -149,7 +160,11 @@ test("START_FAILED is reported with the helper's reason and words", async () => 
   await assert.rejects(start("busy"), (e: unknown) => {
     assert.ok(e instanceof SimHelperStartError);
     assert.equal(e.reason, "busy");
-    assert.equal(e.text, "Another helper is already streaming this simulator.");
+    assert.equal(
+      e.text,
+      "Something else on this Mac is using this simulator (process 2671)."
+    );
+    assert.equal(e.holderPid, 2671);
     return true;
   });
   await assert.rejects(start("early"), (e: unknown) => {
@@ -161,13 +176,80 @@ test("START_FAILED is reported with the helper's reason and words", async () => 
 });
 
 test("a helper that never says hello times out and is stopped", async () => {
+  const kids: ChildProcess[] = [];
   const t0 = Date.now();
-  await assert.rejects(start("hang", { startTimeoutMs: 300 }), (e: unknown) => {
-    assert.ok(e instanceof SimHelperStartError);
-    assert.equal(e.reason, "timeout");
+  await assert.rejects(
+    SimHelper.start({
+      bin: "/opt/agentos-simhelper",
+      udid: UDID,
+      developerDir: DEV,
+      startTimeoutMs: 300,
+      spawn: fakeSpawn("hang", undefined, kids),
+    }),
+    (e: unknown) => {
+      assert.ok(e instanceof SimHelperStartError);
+      assert.equal(e.reason, "timeout");
+      return true;
+    }
+  );
+  assert.ok(Date.now() - t0 < 2500);
+  assert.equal(await exitOf(kids[0]), "SIGTERM");
+});
+
+test("one that also ignores SIGTERM gets SIGKILL 2 s later", async () => {
+  const kids: ChildProcess[] = [];
+  await assert.rejects(
+    SimHelper.start({
+      bin: "/opt/agentos-simhelper",
+      udid: UDID,
+      developerDir: DEV,
+      startTimeoutMs: 300,
+      spawn: fakeSpawn("hangterm", undefined, kids),
+    })
+  );
+  const t0 = Date.now();
+  assert.equal(await exitOf(kids[0]), "SIGKILL");
+  assert.ok(Date.now() - t0 > 1500);
+});
+
+test("a HELLO for another simulator is refused and the helper stopped", async () => {
+  const kids: ChildProcess[] = [];
+  await assert.rejects(
+    SimHelper.start({
+      bin: "/opt/agentos-simhelper",
+      udid: UDID,
+      developerDir: DEV,
+      startTimeoutMs: 3000,
+      spawn: fakeSpawn("otherudid", undefined, kids),
+    }),
+    (e: unknown) => {
+      assert.ok(e instanceof SimHelperStartError);
+      assert.equal(e.reason, "proto");
+      assert.match(e.text, /different simulator/);
+      return true;
+    }
+  );
+  assert.notEqual(await exitOf(kids[0]), null);
+});
+
+test("an input request that times out cancels the queued input", async () => {
+  const h = await start("silent", { inputWaitMs: 50 });
+  await assert.rejects(h.text("hi"), (e: unknown) => {
+    assert.ok(e instanceof SimHelperError);
+    assert.equal(e.code, "timeout");
     return true;
   });
-  assert.ok(Date.now() - t0 < 2500);
+  await new Promise((r) => setTimeout(r, 300));
+  const got = h.stderrTail.trim().split("\n");
+  assert.match(got[0], /^got 20 \d+$/); // TEXT
+  assert.match(got[1], /^got 21 \d+$/); // INPUT_CANCEL
+  await h.stop(100);
+});
+
+test("a frame with reserved header bytes set ends the helper", async () => {
+  const h = await start("reserved");
+  const exit = await h.waitExit();
+  assert.notEqual(exit.kind, "normal");
 });
 
 test("another protocol version is refused", async () => {

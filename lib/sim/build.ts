@@ -58,6 +58,10 @@ export interface ExecResult {
   code: number | null;
   stdout: Buffer;
   stderr: string;
+  /** The signal that ended it, if one did. */
+  signal?: string | null;
+  /** True when it was ended because it ran past its timeout. */
+  timedOut?: boolean;
 }
 
 export interface BuildDeps {
@@ -83,6 +87,9 @@ const CHECK_TIMEOUT_MS = 5_000;
 const LOCK_STALE_MS = 10 * 60_000;
 const LOCK_WAIT_MS = 4 * 60_000;
 const LOG_CAP = 64 * 1024;
+/** A failed or licence-blocked build is not tried again for this long,
+ * unless the owner asks ("Check again" passes force). */
+export const RETRY_AFTER_MS = 10 * 60_000;
 
 export function helperSourceDir(cwd = process.cwd()): string {
   return path.join(cwd, "scripts", "sim-helper");
@@ -318,13 +325,72 @@ function releaseLock(dir: string): void {
   fs.rmSync(path.join(dir, "build.lock"), { recursive: true, force: true });
 }
 
+function readLogTail(dir: string): string {
+  try {
+    return fs.readFileSync(path.join(dir, "build.log"), "utf8").slice(-2000);
+  } catch {
+    return "";
+  }
+}
+
 function capLog(s: string): string {
   return s.length > LOG_CAP ? s.slice(s.length - LOG_CAP) : s;
 }
 
-/** Makes sure a working helper exists for this source and this Xcode. */
+/**
+ * Remembers that a helper of this source and this Xcode build found, when it
+ * started on a device, that something it needs is missing (START_FAILED
+ * unsupported from a real start, not from --check). ensureHelper then
+ * answers unsupported until the source or the Xcode build changes.
+ */
+export function rememberUnsupported(
+  home: string,
+  o: { hash: string; xcodeBuild: string; missing: string[]; now?: number }
+): void {
+  const prev = readState(home);
+  if (!prev || prev.hash !== o.hash || prev.xcode !== o.xcodeBuild) return;
+  writeState(home, {
+    hash: o.hash,
+    xcode: o.xcodeBuild,
+    state: "unsupported",
+    at: o.now ?? Date.now(),
+    missing: o.missing.slice(0, 20),
+  });
+}
+
+/** What --check said, as a build outcome. */
+export function checkOutcome(
+  check: ExecResult
+):
+  | { kind: "hello" }
+  | { kind: "unsupported"; missing: string[] }
+  | { kind: "failed"; text: string } {
+  const reply = readCheckReply(check.stdout);
+  if (reply.kind === "unsupported") return reply;
+  if (reply.kind === "hello" && check.code === 0) return { kind: "hello" };
+  // A check that ran past its time may only mean a busy Mac: that is a
+  // failure, tried again later, not remembered as unsupported.
+  if (check.timedOut)
+    return { kind: "failed", text: "the helper's check didn't finish in time" };
+  // The self-check calls into this Xcode's private parts. If it crashed
+  // before it could answer, this Xcode changed them: that is "unsupported"
+  // (stills instead), not a failed build.
+  if (check.signal || (check.code === null && reply.kind === "other"))
+    return {
+      kind: "unsupported",
+      missing: ["the simulator parts the helper checks (its check crashed)"],
+    };
+  return {
+    kind: "failed",
+    text: reply.kind === "other" ? reply.text : `exit ${check.code}`,
+  };
+}
+
+/** Makes sure a working helper exists for this source and this Xcode.
+ * force: the owner's "Check again", which retries a failed build at once. */
 export async function ensureHelper(
-  deps: BuildDeps = realDeps()
+  deps: BuildDeps = realDeps(),
+  opts: { force?: boolean } = {}
 ): Promise<HelperBuild> {
   const t = texts(deps.machineName);
   if (deps.platform !== "darwin") return { state: "not_mac", text: t.not_mac };
@@ -352,6 +418,13 @@ export async function ensureHelper(
     }
     if (s.state === "ready" && fs.existsSync(bin))
       return { state: "ready", bin, hash, xcode: xc, built: false };
+    // A failed build is not repeated on every viewer: only after a while,
+    // or when the owner asks.
+    const recent = !opts.force && deps.now() - s.at < RETRY_AFTER_MS;
+    if (s.state === "license" && recent)
+      return { state: "license", text: t.license };
+    if (s.state === "failed" && recent)
+      return { state: "failed", text: t.failed, logTail: readLogTail(dir) };
     return null;
   };
   const hit = cached();
@@ -425,7 +498,7 @@ export async function ensureHelper(
         timeoutMs: CHECK_TIMEOUT_MS,
       }
     );
-    const reply = readCheckReply(check.stdout);
+    const reply = checkOutcome(check);
     if (reply.kind === "unsupported") {
       writeState(deps.home, {
         hash,
@@ -441,8 +514,8 @@ export async function ensureHelper(
         xcode: xc,
       };
     }
-    if (reply.kind !== "hello" || check.code !== 0) {
-      const text = reply.kind === "other" ? reply.text : "";
+    if (reply.kind !== "hello") {
+      const text = reply.text;
       const tail = capLog(
         `${log}\n$ ${out} --check\nexit ${check.code}: ${text}\n${check.stderr}`
       );
@@ -494,12 +567,22 @@ export function realDeps(machineName = os.hostname()): BuildDeps {
             maxBuffer: 16 * 1024 * 1024,
           },
           (err: Error | null, stdout: Buffer, stderr: Buffer) => {
-            const c = (err as { code?: unknown } | null)?.code;
-            const code = err ? (typeof c === "number" ? c : null) : 0;
+            const e = err as {
+              code?: unknown;
+              signal?: unknown;
+              killed?: unknown;
+            } | null;
+            const code = err
+              ? typeof e?.code === "number"
+                ? e.code
+                : null
+              : 0;
             resolve({
               code,
               stdout: Buffer.from(stdout ?? []),
               stderr: Buffer.from(stderr ?? []).toString("utf8"),
+              signal: typeof e?.signal === "string" ? e.signal : null,
+              timedOut: e?.killed === true,
             });
           }
         );

@@ -80,7 +80,7 @@ export function exitText(kind: ExitKind): string {
     case "device_gone":
       return "The simulator was shut down.";
     case "busy":
-      return "Another AgentOS on this Mac is already showing this simulator.";
+      return "Something else on this Mac is using this simulator.";
     case "protocol":
     case "crash":
     case "parent_stalled":

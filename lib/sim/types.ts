@@ -90,6 +90,8 @@ export interface StartFailed {
   missing: string[];
   xcode: XcodeVersion | null;
   text: string;
+  /** For "busy": the pid written in the device lock by whatever holds it. */
+  holderPid: number | null;
 }
 
 export interface VideoConfig {

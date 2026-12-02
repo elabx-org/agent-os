@@ -6,11 +6,15 @@ import os from "node:os";
 import path from "node:path";
 import {
   buildArgs,
+  RETRY_AFTER_MS,
+  checkOutcome,
   ensureHelper,
   findXcode,
   helperDir,
   readCheckReply,
   readSources,
+  readState,
+  rememberUnsupported,
   sourceHash,
   type BuildDeps,
   type ExecResult,
@@ -49,12 +53,13 @@ interface Fake {
   calls: { file: string; args: string[]; env: Record<string, string> }[];
   home: string;
   dev: string;
+  advance(ms: number): void;
 }
 
 function setup(
   o: {
     compile?: "ok" | "fail" | "license";
-    check?: "hello" | "unsupported" | "junk";
+    check?: "hello" | "unsupported" | "junk" | "crash" | "timeout";
     signed?: boolean;
     platform?: string;
     alive?: (pid: number) => boolean;
@@ -110,12 +115,24 @@ function setup(
             fs.readFileSync(path.join(FX, "check-unsupported.bin"))
           );
         if (o.check === "junk") return res(0, "hello?");
+        if (o.check === "crash")
+          return { ...res(0), code: null, signal: "SIGSEGV" };
+        if (o.check === "timeout")
+          return { ...res(0), code: null, signal: "SIGTERM", timedOut: true };
         return res(0, helloBytes());
       }
       return res(127, "", "unknown program");
     },
   };
-  return { deps, calls, home, dev };
+  return {
+    deps,
+    calls,
+    home,
+    dev,
+    advance: (ms) => {
+      clock += ms;
+    },
+  };
 }
 
 test("buildArgs is exactly the design's command", () => {
@@ -330,4 +347,84 @@ test("readCheckReply reads the one framed reply", () => {
     readCheckReply(fs.readFileSync(path.join(FX, "start-busy.bin"))).kind,
     "other"
   );
+});
+
+const xcrunCalls = (f: Fake) =>
+  f.calls.filter((c) => c.file === "xcrun").length;
+
+test("a self-check that crashes means this Xcode is unsupported, and it is remembered", async () => {
+  const f = setup({ check: "crash" });
+  const r = await ensureHelper(f.deps);
+  assert.equal(r.state, "unsupported");
+  assert.match(
+    r.state === "unsupported" ? r.text : "",
+    /^This Xcode \(27\.2\) has changed what the live picture needs: .*crashed.*AgentOS shows a still picture instead\.$/
+  );
+  const again = await ensureHelper(f.deps);
+  assert.equal(again.state, "unsupported");
+  assert.equal(xcrunCalls(f), 1, "no second build");
+});
+
+test("a self-check that runs out of time is a failure tried again later, not unsupported", () => {
+  const out = checkOutcome({
+    code: null,
+    stdout: Buffer.alloc(0),
+    stderr: "",
+    signal: "SIGTERM",
+    timedOut: true,
+  });
+  assert.equal(out.kind, "failed");
+  assert.equal(
+    checkOutcome({ code: 0, stdout: helloBytes(), stderr: "" }).kind,
+    "hello"
+  );
+  assert.equal(
+    checkOutcome({ code: 1, stdout: Buffer.alloc(0), stderr: "" }).kind,
+    "failed"
+  );
+});
+
+test("a licence-blocked build isn't run again on every call, only later or on Check again", async () => {
+  const f = setup({ compile: "license" });
+  for (let i = 0; i < 3; i++)
+    assert.equal((await ensureHelper(f.deps)).state, "license");
+  assert.equal(xcrunCalls(f), 1);
+  assert.equal((await ensureHelper(f.deps, { force: true })).state, "license");
+  assert.equal(xcrunCalls(f), 2, "Check again builds at once");
+  f.advance(RETRY_AFTER_MS + 1);
+  await ensureHelper(f.deps);
+  assert.equal(xcrunCalls(f), 3, "tried again after a while");
+});
+
+test("a failed build is remembered with its log until later or Check again", async () => {
+  const f = setup({ compile: "fail" });
+  await ensureHelper(f.deps);
+  const r = await ensureHelper(f.deps);
+  assert.equal(r.state, "failed");
+  assert.match(r.state === "failed" ? r.logTail : "", /error: boom/);
+  assert.equal(xcrunCalls(f), 1);
+  await ensureHelper(f.deps, { force: true });
+  assert.equal(xcrunCalls(f), 2);
+});
+
+test("an unsupported start on a device is remembered for this source and build", async () => {
+  const f = setup();
+  const r = await ensureHelper(f.deps);
+  assert.equal(r.state, "ready");
+  const s = readState(f.home)!;
+  rememberUnsupported(f.home, {
+    hash: "ffffffffffffffff",
+    xcodeBuild: s.xcode,
+    missing: ["x"],
+  });
+  assert.equal((await ensureHelper(f.deps)).state, "ready", "another source");
+  rememberUnsupported(f.home, {
+    hash: s.hash,
+    xcodeBuild: s.xcode,
+    missing: ["the screen list"],
+  });
+  const u = await ensureHelper(f.deps);
+  assert.equal(u.state, "unsupported");
+  assert.deepEqual(u.state === "unsupported" && u.missing, ["the screen list"]);
+  assert.equal(xcrunCalls(f), 1);
 });

@@ -197,7 +197,8 @@ test("the recorded START_FAILED bodies pass the strict check", () => {
     reason: "busy",
     missing: [],
     xcode: null,
-    text: "Another helper is already streaming this simulator.",
+    text: "Something else on this Mac is using this simulator (process 2671).",
+    holderPid: 2671,
   });
   const [unsupported] = readAll(fx("check-unsupported.bin"));
   const s = W.parseStartFailed(W.decodeJson(unsupported))!;
@@ -332,4 +333,43 @@ test("toFraction maps a pixel to the 0..65535 range", () => {
   assert.equal(W.toFraction(-5, 100), 0);
   assert.equal(W.toFraction(500, 100), 65535);
   assert.equal(W.toFraction(50, 100), 32768);
+});
+
+test("a frame with flags or reserved bytes set stops the reader", () => {
+  for (const [at, value] of [
+    [5, 0xff],
+    [6, 0xef],
+    [7, 0xbe],
+  ]) {
+    const r = new W.FrameReader(W.SIM_MAX_OUT_BODY);
+    const ok = new Uint8Array(12);
+    new DataView(ok.buffer).setUint32(0, 8, true);
+    ok[4] = W.SIM_T_OK;
+    const bad = ok.slice();
+    bad[at] = value;
+    assert.equal(r.push(ok).length, 1);
+    assert.deepEqual(r.push(bad), []);
+    assert.equal(r.error?.code, "bad_header");
+    assert.deepEqual(r.push(ok), [], "nothing after it");
+  }
+});
+
+test("START_FAILED busy may name the process that holds the device", () => {
+  const base = {
+    proto: 1,
+    reason: "busy",
+    missing: [],
+    xcode: null,
+    text: "Something else on this Mac is using this simulator (process 4321).",
+  };
+  assert.equal(
+    W.parseStartFailed({ ...base, holderPid: 4321 })?.holderPid,
+    4321
+  );
+  assert.equal(W.parseStartFailed(base)?.holderPid, null);
+  assert.equal(W.parseStartFailed({ ...base, holderPid: -1 })?.holderPid, null);
+  assert.equal(
+    W.parseStartFailed({ ...base, holderPid: "1" })?.holderPid,
+    null
+  );
 });
