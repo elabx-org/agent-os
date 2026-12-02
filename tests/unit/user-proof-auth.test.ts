@@ -31,3 +31,16 @@ test("requireUser: with sign-in on, the proof cookie alone isn't enough", () => 
   });
   assert.deepEqual(requireUser(req), { ok: false, reason: "no_session" });
 });
+
+test("requireUserPage: with sign-in on, the user must still be signed in", async () => {
+  const { requireUserPage } = await import("../../lib/user-proof");
+  const req = new Request("http://agent.example.com/api/push/devices", {
+    method: "POST",
+    headers: new Headers({
+      host: "agent.example.com",
+      origin: "https://agent.example.com",
+      "sec-fetch-site": "same-origin",
+    }),
+  });
+  assert.deepEqual(requireUserPage(req), { ok: false, reason: "no_session" });
+});

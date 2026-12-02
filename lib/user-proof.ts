@@ -3,6 +3,13 @@
  * per-boot secret in an HttpOnly cookie that server.ts issues only on
  * same-origin page navigations. Agents run as the same Unix user, so this
  * raises the bar to deliberate header forgery; it isn't isolation.
+ *
+ * Without sign-in (a Mac in machine mode, a LAN server) it is only that
+ * bar: a loopback GET that looks like a plain-http navigation gets the
+ * cookie (the Mac app's own menu asks for it that way,
+ * mac/Sources/Backend.swift userCall), and any process of the same user
+ * can send the same headers. With sign-in set up, every owner-only call
+ * also needs the user's sign-in cookie, which sessions don't have.
  */
 
 import { randomBytes, timingSafeEqual } from "crypto";
@@ -95,6 +102,21 @@ function insecureBrowser(site: string | null, proto: HeaderValue): boolean {
 
 /** For route handlers (Web Request / NextRequest); fails closed */
 export function requireUser(req: Request): UserProof {
+  return checkUser(req, true);
+}
+
+/**
+ * requireUser without the per-boot proof cookie, for the one call that
+ * can't re-prove: the iOS app registering its phone (a fetch it injects
+ * into its page, which outlives a server restart and never loads the
+ * proof page). Still refuses an agent's marker and another site, and
+ * with sign-in set up still needs the user signed in.
+ */
+export function requireUserPage(req: Request): UserProof {
+  return checkUser(req, false);
+}
+
+function checkUser(req: Request, proofCookie: boolean): UserProof {
   const headers = req.headers;
   if (headers.get("x-agentos-origin")?.toLowerCase() === "agent") {
     return { ok: false, reason: "agent_origin" };
@@ -112,7 +134,7 @@ export function requireUser(req: Request): UserProof {
     return { ok: false, reason: "cross_site" };
   }
   const cookies = headers.get("cookie");
-  if (!isSecret(readCookies(cookies, USER_PROOF_COOKIE))) {
+  if (proofCookie && !isSecret(readCookies(cookies, USER_PROOF_COOKIE))) {
     return { ok: false, reason: "no_proof" };
   }
   // currentSession takes Node's request but only reads its cookie header

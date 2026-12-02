@@ -1,13 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readPushConfig, writePushConfig } from "@/lib/push/config";
-import { ownerOnly } from "@/lib/owner-only";
+import { requireUserPage } from "@/lib/user-proof";
 
 // POST /api/push/devices - { token }: the iOS app's APNs device token. The
-// app's page sends it (ios/App/AppModel.swift registerPushToken), as the
-// user: a session can't add a phone of its own to the ones notified
+// app's page sends it (ios/App/AppModel.swift registerPushToken) as a
+// plain fetch that can't re-prove, so the per-boot proof cookie isn't
+// asked for (a restart or a sign-in redirect would lose the phone). An
+// agent's marker, another site, or no sign-in (when it is set up) is
+// refused: a session can't add a phone of its own to the ones notified
 export async function POST(request: NextRequest) {
-  const refused = ownerOnly(request);
-  if (refused) return refused;
+  const proof = requireUserPage(request);
+  if (!proof.ok) {
+    return NextResponse.json(
+      { error: "user_only", reason: proof.reason },
+      { status: 403 }
+    );
+  }
   const { token } = (await request.json().catch(() => ({}))) as {
     token?: unknown;
   };
