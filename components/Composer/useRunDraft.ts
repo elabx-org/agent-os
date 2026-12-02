@@ -34,13 +34,15 @@ export function useRunDraft({
     if (!pending || !sessionId || !active || pending.sessionId !== sessionId) {
       return;
     }
+    // Only a chat's own message box: never the terminal's (marked
+    // data-composer), where sending types into the terminal
+    const el = textareaRef.current;
+    if (!el || el.hasAttribute("data-composer")) return;
     const text = takeRunDraft(sessionId);
     if (!text) return;
     const { value: now, onChange: change } = latest.current;
     const next = now.trim() ? `${now.trimEnd()}\n\n${text}` : text;
     change(next);
-    const el = textareaRef.current;
-    if (!el) return;
     requestAnimationFrame(() => {
       el.focus();
       el.setSelectionRange(el.value.length, el.value.length);

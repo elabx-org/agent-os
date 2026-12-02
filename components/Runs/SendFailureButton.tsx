@@ -7,7 +7,7 @@ import { failureDraft } from "@/lib/runs/draft";
 import type { RunPageData } from "@/lib/runs/page";
 import { draftInput, failureChoice } from "@/lib/runs/screen";
 import { setSessionView } from "@/lib/session-views";
-import { putRunDraft } from "@/stores/runDraft";
+import { putRunDraft, whenRunDraftLands } from "@/stores/runDraft";
 
 export type SendFailure =
   | { kind: "send"; send: () => void }
@@ -44,14 +44,22 @@ export function sendFailure({
   return {
     kind: "send",
     send: () => {
-      putRunDraft(session.id, failureDraft(input));
+      const ts = putRunDraft(session.id, failureDraft(input));
       // The message box is in a Claude chat's chat view, not its terminal
       if ((session.agent_type || "claude") === "claude")
         setSessionView(session.id, "chat");
       openChat(session);
-      toast.success(
-        "The failure is in the chat's message box. Read it, then press send."
-      );
+      // Said only once its chat's message box took it
+      void whenRunDraftLands(ts).then((landed) => {
+        if (landed)
+          toast.success(
+            "The failure is in the chat's message box. Read it, then press send."
+          );
+        else
+          toast.error(
+            "The chat's message box didn't open, so nothing was put in it. Open the chat in its chat view, then try again."
+          );
+      });
     },
   };
 }
