@@ -199,7 +199,8 @@ html[data-look="next"][data-density="desk"]
   outline-offset: 1px;
 }
 /* Rows inside a scroller: drawn inside, so the edge doesn't clip it */
-html[data-look="next"][data-density="desk"] .nx-row:focus-visible {
+html[data-look="next"][data-density="desk"] .nx-row:focus-visible,
+html[data-look="next"][data-density="desk"] [data-nx-list] .row:focus-visible {
   outline-offset: -2px;
 }
 
