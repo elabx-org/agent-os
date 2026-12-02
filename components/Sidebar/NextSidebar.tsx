@@ -223,7 +223,8 @@ function SessionRow({
       >
         {title}
       </span>
-      {mark?.unread && <UnreadDot />}
+      {/* "Needs you" already says it in words: the name keeps the room */}
+      {mark?.unread && state !== "needs" && <UnreadDot />}
     </>
   );
   // Snoozed: the row holds two buttons, the session and the end of the snooze
@@ -644,7 +645,7 @@ export function NextSidebar({
             {r.where}
           </span>
         )}
-        {mark?.unread && <UnreadDot />}
+        {mark?.unread && r.state !== "needs" && <UnreadDot />}
       </>
     );
     if (snoozed && mark)
