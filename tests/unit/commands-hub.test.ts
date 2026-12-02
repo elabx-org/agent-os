@@ -767,3 +767,36 @@ test("a switch going off doesn't wait on the machine; the ticker tells it", asyn
   );
   assert.equal(store.jobRow(run.id, "sent")!.remove_at, null);
 });
+
+test("the user's page hears refusals in words meant for them", async () => {
+  const { COMMAND_REFUSALS } = await import("../../lib/commands/types");
+  db.prepare(`UPDATE machines SET commands = 0 WHERE id = ?`).run(MAC);
+  const asUser = () =>
+    hub.createCommand({
+      machine: "Mac Studio",
+      command: "echo",
+      via: "user",
+      code: { project: "p1" },
+    });
+  assert.throws(
+    asUser,
+    refused(
+      409,
+      "Commands are off for Mac Studio. Turn them on in Settings, Machines."
+    )
+  );
+  // A chat hears who can allow it
+  assert.throws(
+    () => start("echo"),
+    refused(409, COMMAND_REFUSALS.commands_off("Mac Studio"))
+  );
+  const mac = hub.commandTargets().find((t) => t.id === MAC)!;
+  assert.equal(mac.blocked, COMMAND_REFUSALS.commands_off_user("Mac Studio"));
+  db.prepare(`UPDATE machines SET agents = 0, commands = 1 WHERE id = ?`).run(
+    MAC
+  );
+  assert.throws(asUser, refused(409, /Let sessions on this server use it/));
+  db.prepare(`UPDATE machines SET agents = 1, commands = 1 WHERE id = ?`).run(
+    MAC
+  );
+});

@@ -150,8 +150,13 @@ export const COMMAND_REFUSALS = {
   no_machine: "No machine by that name is linked to this server.",
   commands_off: (name: string) =>
     `Chats can't run commands on ${name}. The user can allow it in AgentOS: Settings, Machines.`,
+  /** The same, said to the user on their own page */
+  commands_off_user: (name: string) =>
+    `Commands are off for ${name}. Turn them on in Settings, Machines.`,
   agents_off: (name: string) =>
     `${name} doesn't take work from sessions on other machines. The user can allow it in AgentOS: Settings, Machines.`,
+  agents_off_user: (name: string) =>
+    `${name} doesn't take work from this server's sessions. Turn on "Let sessions on this server use it" in Settings, Machines.`,
   offline: (name: string) =>
     `${name} is off or can't be reached right now. Nothing ran.`,
   old: (name: string) =>
@@ -356,13 +361,14 @@ export function commandResultText(
   switch (run.state) {
     case "queued":
       if (run.offline)
-        return `${on} is offline. It starts when the machine is back.`;
-      return run.ahead > 0
-        ? `Waiting its turn on ${on}, ${run.ahead} ahead of it`
-        : `Waiting its turn on ${on}`;
+        return `${on} is offline. It starts if the machine is back within the hour.`;
+      if (run.ahead <= 0) return `Waiting its turn on ${on}`;
+      return run.ahead === 1
+        ? `Waiting its turn on ${on}. It starts when a run there ends.`
+        : `Waiting its turn on ${on}. It starts when ${run.ahead} runs there end.`;
     case "sending":
       if (run.offline)
-        return `${on} is offline. It starts when the machine is back.`;
+        return `${on} is offline. It starts if the machine is back within the hour.`;
       return (
         run.step ??
         (run.machineId === HERE
@@ -372,7 +378,7 @@ export function commandResultText(
     case "running":
     case "waiting":
       if (run.offline) {
-        return "This machine went offline; it will carry on when it is back";
+        return `${on} went offline. The command carries on there.`;
       }
       return `Running on ${on} for ${ran}`;
     case "done":

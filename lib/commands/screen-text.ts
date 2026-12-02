@@ -5,7 +5,7 @@
  */
 
 import type { JobCode, JobState } from "../jobs/types";
-import { cleanCommandText, limitWords, type CodeFrom } from "./types";
+import { SLOTS, cleanCommandText, limitWords, type CodeFrom } from "./types";
 
 /** Where a command can go (GET /api/commands/targets) */
 export interface TargetFacts {
@@ -37,18 +37,23 @@ export const canPick = (t: TargetFacts) => {
 export function targetLine(t: TargetFacts): string {
   switch (targetStatus(t)) {
     case "off":
-      return "Commands are off here. Turn them on in Settings, Machines.";
+      return `Commands are off for ${t.name}. Turn them on in Settings, Machines.`;
     case "offline":
       return "Offline";
     case "update":
       return "Needs an update";
-    case "busy":
-      return [
+    case "busy": {
+      const line = [
         t.running > 0 ? `Running ${t.running}` : null,
         t.queued > 0 ? `${t.queued} waiting` : null,
       ]
         .filter(Boolean)
         .join(", ");
+      // Every place there is taken: a new one queues
+      return t.running >= SLOTS || t.queued > 0
+        ? `${line}. A new one waits its turn.`
+        : line;
+    }
     case "ready":
       return "Ready";
   }

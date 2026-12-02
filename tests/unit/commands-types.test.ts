@@ -254,7 +254,11 @@ test("commandResultText says each state in plain words", () => {
   );
   assert.equal(
     at({ state: "queued", ahead: 1, startedAt: null }),
-    "Waiting its turn on Mac Studio, 1 ahead of it"
+    "Waiting its turn on Mac Studio. It starts when a run there ends."
+  );
+  assert.equal(
+    at({ state: "queued", ahead: 2, startedAt: null }),
+    "Waiting its turn on Mac Studio. It starts when 2 runs there end."
   );
   assert.equal(
     at({ state: "queued", ahead: 0, startedAt: null }),
@@ -262,7 +266,7 @@ test("commandResultText says each state in plain words", () => {
   );
   assert.equal(
     at({ state: "queued", offline: true }),
-    "Mac Studio is offline. It starts when the machine is back."
+    "Mac Studio is offline. It starts if the machine is back within the hour."
   );
   assert.equal(at({ state: "sending" }), "Copying the code to Mac Studio");
   assert.equal(
@@ -275,7 +279,7 @@ test("commandResultText says each state in plain words", () => {
   );
   assert.equal(
     at({ state: "running", offline: true }),
-    "This machine went offline; it will carry on when it is back"
+    "Mac Studio went offline. The command carries on there."
   );
   assert.equal(limitText(180 * 60_000), "3 hour");
   assert.equal(limitText(90 * 60_000), "90 minute");

@@ -148,16 +148,28 @@ export function findCommandTarget(wanted: string): CommandTarget | null {
   return machine ? { id: machine.id, name: machine.name, machine } : null;
 }
 
-/** Why a run can't go there now; null when it can */
-export function whyNotCommand(target: CommandTarget): string | null {
+/**
+ * Why a run can't go there now; null when it can. `user`: said to the user
+ * on their own page, not to a chat
+ */
+export function whyNotCommand(
+  target: CommandTarget,
+  user = false
+): string | null {
+  const off = user
+    ? COMMAND_REFUSALS.commands_off_user
+    : COMMAND_REFUSALS.commands_off;
   if (!target.machine) {
-    return commandsHere() ? null : COMMAND_REFUSALS.commands_off(target.name);
+    return commandsHere() ? null : off(target.name);
   }
   const m = target.machine;
   if (!commandsOn(m)) {
-    return m.agents !== 1 && m.commands === 1
-      ? COMMAND_REFUSALS.agents_off(m.name)
-      : COMMAND_REFUSALS.commands_off(m.name);
+    if (m.agents !== 1 && m.commands === 1) {
+      return user
+        ? COMMAND_REFUSALS.agents_off_user(m.name)
+        : COMMAND_REFUSALS.agents_off(m.name);
+    }
+    return off(m.name);
   }
   if (!online(m.id)) return COMMAND_REFUSALS.offline(m.name);
   if (linkHub().hasCap(m.id, CAP_COMMANDS) !== true) {
@@ -323,7 +335,7 @@ export function createCommand(input: NewCommand): CommandRun {
   const target =
     typeof input.machine === "string" ? findCommandTarget(input.machine) : null;
   if (!target) throw new CommandRefused(COMMAND_REFUSALS.no_machine, 404);
-  const no = whyNotCommand(target);
+  const no = whyNotCommand(target, !chat);
   if (no) throw new CommandRefused(no, 409);
   const from = codeFrom(input, chat);
   if (chat) {
@@ -576,7 +588,7 @@ export function commandTargets(): CommandTargetView[] {
       on: commandsHere(),
       online: true,
       ready: true,
-      blocked: whyNotCommand({ id: HERE, name, machine: null }),
+      blocked: whyNotCommand({ id: HERE, name, machine: null }, true),
       ...counts(HERE),
     },
   ];
@@ -590,7 +602,7 @@ export function commandTargets(): CommandTargetView[] {
       on: commandsOn(m),
       online: up,
       ready: up ? linkHub().hasCap(m.id, CAP_COMMANDS) === true : null,
-      blocked: whyNotCommand({ id: m.id, name: m.name, machine: m }),
+      blocked: whyNotCommand({ id: m.id, name: m.name, machine: m }, true),
       ...counts(m.id),
     });
   }

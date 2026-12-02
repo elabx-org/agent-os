@@ -210,14 +210,18 @@ test("each place says plainly whether it can take a command", () => {
   assert.equal(targetLine(place()), "Ready");
   assert.equal(
     targetLine(place({ running: 1, queued: 1 })),
-    "Running 1, 1 waiting"
+    "Running 1, 1 waiting. A new one waits its turn."
   );
-  assert.equal(targetLine(place({ running: 2 })), "Running 2");
+  assert.equal(targetLine(place({ running: 1 })), "Running 1");
+  assert.equal(
+    targetLine(place({ running: 2 })),
+    "Running 2. A new one waits its turn."
+  );
   assert.equal(targetLine(place({ online: false, ready: null })), "Offline");
   assert.equal(targetLine(place({ ready: false })), "Needs an update");
   assert.equal(
     targetLine(place({ on: false })),
-    "Commands are off here. Turn them on in Settings, Machines."
+    "Commands are off for Mac Studio. Turn them on in Settings, Machines."
   );
   assert.equal(targetStatus(place({ on: false, online: false })), "off");
   assert.equal(canPick(place({ running: 2, queued: 3 })), true);
@@ -318,11 +322,11 @@ test("a running run's sentence keeps its time current; the rest are the server's
       {
         ...facts,
         offline: true,
-        result: "This machine went offline; it will carry on when it is back",
+        result: "Mac Studio went offline. The command carries on there.",
       },
       64_000
     ),
-    "This machine went offline; it will carry on when it is back"
+    "Mac Studio went offline. The command carries on there."
   );
   assert.equal(
     commandSentence(
