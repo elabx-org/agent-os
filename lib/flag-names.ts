@@ -21,6 +21,7 @@ export const FLAG_NAMES = [
   "machines",
   "newLook",
   "runs",
+  "simulator",
 ] as const;
 
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -69,6 +70,9 @@ export const FLAG_DEFAULTS: Flags = {
   // AgentOS Next: every run (jobs, scripts, workflows, background agents)
   // on one page
   runs: false,
+  // The iOS Simulator of a linked Mac, live beside the chat (lib/sim). It
+  // needs "machines" on too (lib/sim/hub-word.ts hubSimOn)
+  simulator: false,
 };
 
 export const FLAGS_PREFERENCE_KEY = "flags";
@@ -172,6 +176,10 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   runs: {
     label: "Runs",
     hint: "One page for the work AgentOS runs for you: jobs sent to machines, project scripts, workflows and background agents",
+  },
+  simulator: {
+    label: "iOS Simulator",
+    hint: "Watch and touch the iOS Simulator of a linked Mac from here. Needs Linked machines",
   },
 };
 
