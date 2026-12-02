@@ -35,8 +35,13 @@ export function simRouteGuard(request: Request): NextResponse | null {
     owner.headers.set("Cache-Control", "no-store");
     return owner;
   }
-  if (!simOnFor(viaLink(request.headers)))
-    return refused("sim_off", 404, SIM_TEXT.simOff(thisMacName()));
+  const link = viaLink(request.headers);
+  if (!simOnFor(link))
+    return refused(
+      "sim_off",
+      404,
+      link ? SIM_TEXT.simOff(thisMacName()) : SIM_TEXT.offLabs
+    );
   return null;
 }
 

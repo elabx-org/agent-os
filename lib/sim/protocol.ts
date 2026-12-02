@@ -662,6 +662,7 @@ export const SIM_TEXT = {
     `AgentOS only stops simulators it started. Stop this one in Xcode on ${mac}.`,
   simOff: (mac: string) =>
     `${mac} hasn't heard that the simulator is on. Check that it shows as linked in Settings, Machines.`,
+  offLabs: "The iOS Simulator is off. Turn it on in Settings, Labs.",
   noDevice: "That simulator isn't on this Mac.",
   bad: "The page sent something the simulator can't take. Reload the page.",
   rate: "Too much input at once. The picture reconnects.",
