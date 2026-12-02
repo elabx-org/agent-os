@@ -131,6 +131,31 @@
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
 }
+/* Columns scrolled out of view fade at that edge, so it shows there are more */
+.run-graph[data-more-left] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 40px);
+  mask-image: linear-gradient(to right, transparent, #000 40px);
+}
+.run-graph[data-more-right] {
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 40px);
+  mask-image: linear-gradient(to left, transparent, #000 40px);
+}
+.run-graph[data-more-left][data-more-right] {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 40px,
+    #000 calc(100% - 40px),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 40px,
+    #000 calc(100% - 40px),
+    transparent
+  );
+}
 .run-col {
   position: relative;
   display: flex;
@@ -138,7 +163,7 @@
   flex-direction: column;
   gap: 8px;
   min-width: 148px;
-  max-width: 196px;
+  max-width: 248px;
 }
 .run-col-steps {
   position: relative;

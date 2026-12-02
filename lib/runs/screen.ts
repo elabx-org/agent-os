@@ -149,9 +149,31 @@ export function failureChoice({
   return "send";
 }
 
-/** The touch bar holds at most three: "Open the chat" goes first (the facts have it) */
-export function footActions<T extends { id: string }>(buttons: T[]): T[] {
-  return buttons.length > 3 ? buttons.filter((b) => b.id !== "open") : buttons;
+const FOOT_RANK: Record<string, number> = {
+  send: 0,
+  cancel: 1,
+  again: 2,
+  open: 3,
+};
+
+/**
+ * The touch bar's buttons: at most two, in one row, the primary last (on
+ * the right, or on its own line at the foot when they don't fit side by
+ * side). "Open the chat" gives way first when the meta line has the chat
+ */
+export function footActions<T extends { id: string; tone?: string }>(
+  buttons: T[],
+  { openInMeta = false }: { openInMeta?: boolean } = {}
+): T[] {
+  let pool = [...buttons].sort(
+    (a, b) => (FOOT_RANK[a.id] ?? 9) - (FOOT_RANK[b.id] ?? 9)
+  );
+  if (pool.length > 2 && openInMeta) pool = pool.filter((b) => b.id !== "open");
+  return pool
+    .slice(0, 2)
+    .sort(
+      (a, b) => (a.tone === "primary" ? 1 : 0) - (b.tone === "primary" ? 1 : 0)
+    );
 }
 
 /** A RunView id as a notification's link carries it, each kind its own pattern */

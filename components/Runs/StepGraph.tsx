@@ -111,6 +111,28 @@ export function StepGraph({
   const fromKeys = useRef(false);
   const [opened, setOpened] = useState<Set<string>>(() => new Set());
 
+  // Which sides have columns scrolled out of view: faded, so they show
+  const [edges, setEdges] = useState({ left: false, right: false });
+  const edgesNow = () => {
+    const el = scroller.current;
+    if (!el) return;
+    const left = el.scrollLeft > 2;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setEdges((e) =>
+      e.left === left && e.right === right ? e : { left, right }
+    );
+  };
+  const edgesRef = useRef(edgesNow);
+  edgesRef.current = edgesNow;
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => edgesRef.current());
+    ro.observe(el);
+    edgesRef.current();
+    return () => ro.disconnect();
+  }, [layout, steps.length]);
+
   const tabStop =
     steps.find((s) => s.id === picked)?.id ?? steps[0]?.id ?? null;
 
@@ -135,6 +157,7 @@ export function StepGraph({
     if (layout === "row") {
       keepIn(node.closest<HTMLElement>(".run-col-steps"));
       keepIn(scroller.current);
+      edgesRef.current();
     }
   }, [picked, layout]);
 
@@ -206,9 +229,10 @@ export function StepGraph({
         )}
       >
         <StepIcon state={step.state} className="row-span-2" />
+        {/* Two lines for a long name; the meta wraps rather than clips */}
         <span
           className={cn(
-            "min-w-0 truncate font-medium",
+            "line-clamp-2 min-w-0 font-medium [overflow-wrap:anywhere]",
             dim(step.state) && "text-muted-foreground"
           )}
         >
@@ -216,7 +240,7 @@ export function StepGraph({
         </span>
         <span
           className={cn(
-            "nx-desk:text-[length:var(--nx-fs-xs)] col-start-2 min-w-0 truncate text-[12px]",
+            "nx-desk:text-[length:var(--nx-fs-xs)] col-start-2 min-w-0 text-[12px]",
             step.state === "failed" ? "text-nx-bad" : "text-muted-foreground"
           )}
         >
@@ -241,6 +265,9 @@ export function StepGraph({
           ref={scroller}
           role="group"
           aria-label={`Steps, ${graph.where}`}
+          onScroll={edgesNow}
+          data-more-left={edges.left ? "" : undefined}
+          data-more-right={edges.right ? "" : undefined}
           className="run-graph px-4 py-4"
         >
           {graph.columns.map((col) => (

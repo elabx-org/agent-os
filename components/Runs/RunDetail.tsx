@@ -44,6 +44,10 @@ import { sendFailure } from "./SendFailureButton";
 import { StepGraph, useStickyPick } from "./StepGraph";
 import { StepPanel } from "./StepPanel";
 import { pagePad, useRunsLayout } from "./layout";
+import {
+  useSpreadFold,
+  useSpreadPages,
+} from "@/components/views/SessionSpread";
 
 const OPEN_LABEL: Record<RunOpen["kind"], string> = {
   session: "Open the chat",
@@ -546,74 +550,166 @@ export function RunDetail({
     );
 
   // Touch: a header that wraps, the steps, the panel, then the rest; the
-  // actions in a bar at the foot (at most three)
-  const footButtons = footActions(buttons);
-  const meta = [
-    run.machine.name,
-    durationCell(run, now),
-    run.startedBy ? `from ${run.startedBy.name}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  // actions in a bar at the foot (at most two, in one row; "Open the chat"
+  // is the meta line's "from <chat>" then)
+  const footButtons = footActions(buttons, { openInMeta: !!openChat });
+  const header = (
+    <header className="flex min-w-0 flex-none flex-col gap-2">
+      <div className="flex min-w-0 items-start gap-1">
+        {!column && <BackButton bar={false} />}
+        <div className="flex min-w-0 flex-1 flex-col pt-1.5">
+          <h1
+            className="truncate text-[20px] leading-tight font-semibold"
+            title={run.title}
+          >
+            {run.title}
+          </h1>
+          <p className="text-muted-foreground flex min-w-0 items-center text-[13px]">
+            <span className="flex-none">
+              {[run.machine.name, durationCell(run, now)]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+            {run.startedBy && (
+              <>
+                <span aria-hidden className="flex-none">
+                  &nbsp;·&nbsp;
+                </span>
+                {openChat ? (
+                  <button
+                    type="button"
+                    onClick={openChat}
+                    aria-label={`Open the chat that started it: ${run.startedBy.name}`}
+                    className="text-nx-ac2 -my-3 inline-flex min-h-[38px] min-w-0 items-center font-medium"
+                  >
+                    <span className="truncate">{`from ${run.startedBy.name}`}</span>
+                    <ChevronRight
+                      aria-hidden
+                      className="h-3.5 w-3.5 flex-none"
+                    />
+                  </button>
+                ) : (
+                  <span className="truncate">{`from ${run.startedBy.name}`}</span>
+                )}
+              </>
+            )}
+          </p>
+        </div>
+      </div>
+      <div className="flex min-w-0">
+        <WhereChip run={run} wrap />
+      </div>
+      {extra && <p className="text-[14px]">{extra}</p>}
+      {data.usual && live && run.state !== "queued" && (
+        <p className="text-muted-foreground text-[14px]">
+          {usualText(
+            data.usual,
+            run.source === "command" || run.source === "job"
+              ? run.machine.name
+              : null
+          )}
+        </p>
+      )}
+    </header>
+  );
+  const foot =
+    footButtons.length > 0 ? (
+      <div
+        className={cn(
+          "border-border flex flex-none flex-row flex-wrap gap-2 border-t pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] [&>button]:min-w-0 [&>button]:flex-auto",
+          mode === "duo-closed" ? "pr-2 pl-5" : "px-5"
+        )}
+      >
+        <HeaderButtons buttons={footButtons} bar={false} />
+      </div>
+    ) : null;
+  return (
+    <TouchRun
+      rootRef={root}
+      onKeyDown={onKeyDown}
+      mode={mode}
+      header={header}
+      graph={graphView}
+      rowGraph={rowGraph}
+      panel={
+        <>
+          {panel}
+          {gone}
+        </>
+      }
+      aside={aside}
+      foot={foot}
+    />
+  );
+}
+
+/**
+ * The run on a touch screen: one column, or on the open Duo two pages with
+ * nothing across the fold (its header, steps and earlier runs on the left;
+ * the picked step and the actions on the right)
+ */
+function TouchRun({
+  rootRef,
+  onKeyDown,
+  mode,
+  header,
+  graph,
+  rowGraph,
+  panel,
+  aside,
+  foot,
+}: {
+  rootRef: React.RefObject<HTMLDivElement | null>;
+  onKeyDown: (e: React.KeyboardEvent) => void;
+  mode: ReturnType<typeof useRunsLayout>["mode"];
+  header: React.ReactNode;
+  graph: React.ReactNode;
+  rowGraph: boolean;
+  panel: React.ReactNode;
+  aside: React.ReactNode;
+  foot: React.ReactNode;
+}) {
+  const spread = useRef<HTMLDivElement>(null);
+  const pages = useSpreadPages(spread, useSpreadFold());
+  const scroll =
+    "flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain pb-6";
   return (
     <div
-      ref={root}
+      ref={rootRef}
       tabIndex={-1}
       onKeyDown={onKeyDown}
       data-runs-page
       className="flex min-h-0 flex-1 flex-col outline-none"
     >
-      <div
-        className={cn(
-          "flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain pb-6",
-          pagePad(mode)
-        )}
-      >
-        <header className="flex min-w-0 flex-none flex-col gap-2">
-          <div className="flex min-w-0 items-start gap-1">
-            {!column && <BackButton bar={false} />}
-            <div className="flex min-w-0 flex-1 flex-col pt-1.5">
-              <h1
-                className="truncate text-[20px] leading-tight font-semibold"
-                title={run.title}
-              >
-                {run.title}
-              </h1>
-              <p className="text-muted-foreground truncate text-[13px]">
-                {meta}
-              </p>
+      <div ref={spread} className="flex min-h-0 flex-1 flex-col">
+        {pages ? (
+          <div className="flex min-h-0 flex-1">
+            <div
+              className={cn(scroll, "flex-none px-5 pt-5")}
+              style={{ width: pages.left }}
+            >
+              {header}
+              <div className="-mx-5 min-w-0">{graph}</div>
+              {aside}
+            </div>
+            <div aria-hidden style={{ width: pages.gutter }} />
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <div className={cn(scroll, "px-5 pt-5")}>{panel}</div>
+              {foot}
             </div>
           </div>
-          <div className="flex min-w-0">
-            <WhereChip run={run} wrap />
-          </div>
-          {extra && <p className="text-[14px]">{extra}</p>}
-          {data.usual && live && run.state !== "queued" && (
-            <p className="text-muted-foreground text-[14px]">
-              {usualText(
-                data.usual,
-                run.source === "command" || run.source === "job"
-                  ? run.machine.name
-                  : null
-              )}
-            </p>
-          )}
-        </header>
-        <div className={cn("min-w-0", rowGraph && "-mx-4")}>{graphView}</div>
-        {panel}
-        {gone}
-        {aside}
+        ) : (
+          <>
+            <div className={cn(scroll, pagePad(mode))}>
+              {header}
+              <div className={cn("min-w-0", rowGraph && "-mx-4")}>{graph}</div>
+              {panel}
+              {aside}
+            </div>
+            {foot}
+          </>
+        )}
       </div>
-      {footButtons.length > 0 && (
-        <div
-          className={cn(
-            "border-border flex flex-none flex-col-reverse gap-2 border-t pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] min-[440px]:flex-row min-[440px]:justify-end [&>button]:w-full min-[440px]:[&>button]:w-auto",
-            mode === "duo-closed" ? "pr-2 pl-5" : "px-5"
-          )}
-        >
-          <HeaderButtons buttons={footButtons} bar={false} />
-        </div>
-      )}
     </div>
   );
 }

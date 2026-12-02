@@ -25,8 +25,10 @@ const untilText = (at: number) =>
 /** Its size, and where it is while it is still kept */
 function fileMeta(item: KeptFileView, machine: string, kept: boolean): string {
   const size = sizeText(item.size);
-  if (item.kind === "folder") return `Folder, packed as ${item.name} · ${size}`;
-  return kept ? `${size} · on ${machine}` : size;
+  const where = kept ? ` · on ${machine}` : "";
+  if (item.kind === "folder")
+    return `Folder, packed as ${item.name} · ${size}${where}`;
+  return `${size}${where}`;
 }
 
 /**
@@ -131,6 +133,12 @@ export function KeptFiles({
         </p>
       )}
       {asked}
+      {native && kept.state === "done" && files.length > 0 && (
+        // Said once for the list: the iOS app can't save a download
+        <p className="text-muted-foreground text-[13px]">
+          {`To download ${files.length === 1 ? "it" : "them"}, open AgentOS on a computer, in a browser or the Mac app.`}
+        </p>
+      )}
       {(files.length > 0 || misses.length > 0) && (
         <ul aria-label="Kept from this run" className="flex flex-col gap-2">
           {files.map((item) => {
@@ -169,12 +177,8 @@ export function KeptFiles({
                   </div>
                 </div>
                 {usable &&
-                  (native ? (
-                    <span className="text-muted-foreground text-[13px] min-[520px]:max-w-[220px]">
-                      To download it, open AgentOS on a computer, in a browser
-                      or the Mac app.
-                    </span>
-                  ) : offline ? (
+                  !native &&
+                  (offline ? (
                     <span className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[13px] min-[520px]:max-w-[220px]">
                       {`${m} is offline. You can download it when it is back.`}
                     </span>

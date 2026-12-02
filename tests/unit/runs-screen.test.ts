@@ -303,21 +303,37 @@ test("the note's facts: a command's summary and tail; a workflow's failed agents
   assert.equal(draftInput(page({ run: run({ source: "script" }) })), null);
 });
 
-test("the touch bar keeps three; Open the chat goes first", () => {
-  const four = [
-    { id: "cancel" },
-    { id: "again" },
-    { id: "send" },
-    { id: "open" },
+test("the touch bar keeps two in one row, the primary last", () => {
+  const failed = [
+    { id: "again", tone: "secondary" },
+    { id: "send", tone: "primary" },
+    { id: "open", tone: "secondary" },
+  ];
+  // The chat is the meta line's link: Open the chat gives way
+  assert.deepEqual(
+    footActions(failed, { openInMeta: true }).map((b) => b.id),
+    ["again", "send"]
+  );
+  const live = [
+    { id: "cancel", tone: "danger" },
+    { id: "again", tone: "secondary" },
+    { id: "open", tone: "primary" },
   ];
   assert.deepEqual(
-    footActions(four).map((b) => b.id),
-    ["cancel", "again", "send"]
+    footActions(live, { openInMeta: true }).map((b) => b.id),
+    ["cancel", "again"]
   );
+  // Two already: both stay, the primary last
+  const passed = [
+    { id: "open", tone: "primary" },
+    { id: "again", tone: "secondary" },
+  ];
   assert.deepEqual(
-    footActions(four.slice(1)).map((b) => b.id),
-    ["again", "send", "open"]
+    footActions(passed, { openInMeta: true }).map((b) => b.id),
+    ["again", "open"]
   );
+  // No chat to link to: never more than two all the same
+  assert.equal(footActions(live).length, 2);
 });
 
 test("run links: each kind's own pattern, nothing else", () => {
