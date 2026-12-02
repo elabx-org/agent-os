@@ -21,8 +21,9 @@ import type {
   WorkflowAgentDetail,
   WorkflowDetail,
 } from "./steps";
+import { WORKFLOW_RUN_ID } from "./types";
 
-export const WORKFLOW_RUN_ID = /^wf_[\w-]{1,64}$/;
+export { WORKFLOW_RUN_ID };
 const AGENT_ID = /^[\w-]{1,100}$/;
 
 const PROMPT_MAX = 300;

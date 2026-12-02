@@ -16,6 +16,9 @@ export const RUN_SOURCES = [
 ] as const;
 export type RunSource = (typeof RUN_SOURCES)[number];
 
+/** A Workflow-tool run's id in its session (Claude Code names them wf_...) */
+export const WORKFLOW_RUN_ID = /^wf_[\w-]{1,64}$/;
+
 export const RUN_STATES = [
   "queued",
   "running",
