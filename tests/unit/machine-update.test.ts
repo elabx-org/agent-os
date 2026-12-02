@@ -11,6 +11,8 @@ import {
   updateFacts,
   writeRefusedUpdate,
   clearRefusedUpdate,
+  heldBackFrom,
+  RETRY_MISSING_MS,
   type UpdateFacts,
 } from "../../lib/link/update-rules";
 
@@ -23,8 +25,8 @@ const facts = (over: Partial<UpdateFacts> = {}): UpdateFacts => ({
   targetKnown: true,
   currentIsAncestor: false,
   targetIsAncestor: false,
-  currentTime: 1000,
-  targetTime: 1000,
+  targetOnMain: false,
+  forkIsAncestor: false,
   allowOlder: false,
   ...over,
 });
@@ -69,7 +71,7 @@ test("a later commit on the same line: updates", () => {
 });
 
 test("an older commit: refused unless the owner asks on the machine", () => {
-  const older = facts({ targetIsAncestor: true, targetTime: 5000 });
+  const older = facts({ targetIsAncestor: true, targetOnMain: true });
   assert.deepEqual(decideUpdate(older), { action: "refuse", code: "older" });
   assert.deepEqual(decideUpdate({ ...older, allowOlder: true }), {
     action: "update",
@@ -115,36 +117,40 @@ test("a commit that isn't on the pinned repository is refused, even with --allow
   );
 });
 
-test("another line: forward only when committed later", () => {
-  // A branch this machine followed, since squashed into main
-  assert.deepEqual(decideUpdate(facts({ targetTime: 2000 })), {
+test("another line: forward only onto the main line after where it left", () => {
+  // A branch this machine followed, since merged (or dropped): main from
+  // where the branch left it on is forward
+  const back = { targetOnMain: true, forkIsAncestor: true };
+  assert.deepEqual(decideUpdate(facts(back)), {
     action: "update",
-    why: "newer",
+    why: "main_after_branch",
   });
-  // The running commit isn't in the clone any more (its branch was deleted)
-  assert.deepEqual(
-    decideUpdate(facts({ currentIsAncestor: null, targetTime: 2000 })),
-    { action: "update", why: "newer" }
-  );
+  // Its branch is gone from the repository (not in the clone): the same
+  assert.deepEqual(decideUpdate(facts({ ...back, currentIsAncestor: null })), {
+    action: "update",
+    why: "main_after_branch",
+  });
   for (const over of [
-    { targetTime: 1000 },
-    { targetTime: 500 },
-    { targetTime: null },
-    { currentTime: null, targetTime: 2000 },
-    { targetTime: Number.NaN },
-    { currentTime: Number.NaN, targetTime: 2000 },
+    // A sibling branch, however late its date: it may lack what runs here
+    { targetOnMain: false, forkIsAncestor: true },
+    { targetOnMain: null, forkIsAncestor: true },
+    // Main from before this branch left it
+    { targetOnMain: true, forkIsAncestor: false },
+    { targetOnMain: true, forkIsAncestor: null },
+    // An ancestor is older whatever else is said
+    { targetOnMain: true, forkIsAncestor: true, targetIsAncestor: true },
   ]) {
     assert.deepEqual(
       decideUpdate(facts(over)),
       { action: "refuse", code: "older" },
       JSON.stringify(over)
     );
+    assert.deepEqual(
+      decideUpdate(facts({ ...over, allowOlder: true })),
+      { action: "update", why: "owner_allowed" },
+      JSON.stringify(over)
+    );
   }
-  // An ancestor is older whatever its time says
-  assert.deepEqual(
-    decideUpdate(facts({ targetIsAncestor: true, targetTime: 9999 })),
-    { action: "refuse", code: "older" }
-  );
 });
 
 // --- updateFacts against real local repositories (no network) ---
@@ -225,7 +231,9 @@ test("updateFacts: what git says, decided", () => {
       action: "update",
       why: "owner_allowed",
     });
-    assert.deepEqual(decide(r.side), { action: "update", why: "newer" });
+    // Committed after the running commit, but branched before it: it
+    // lacks c2, so it is going back whatever its date says
+    assert.deepEqual(decide(r.side), { action: "refuse", code: "older" });
     assert.deepEqual(decide(r.old), { action: "refuse", code: "older" });
     assert.deepEqual(decide(r.loose, true), {
       action: "refuse",
@@ -239,8 +247,45 @@ test("updateFacts: what git says, decided", () => {
     assert.equal(facts.current, r.c2);
     assert.equal(facts.currentIsAncestor, true);
     assert.equal(facts.targetIsAncestor, false);
-    assert.equal(facts.targetTime, T + 4000);
-    assert.equal(facts.currentTime, T + 2000);
+  } finally {
+    fs.rmSync(r.root, { recursive: true, force: true });
+  }
+});
+
+test("updateFacts: a machine on a branch moves on to main, not to another branch", () => {
+  const r = repos();
+  try {
+    // This machine followed the side branch (it left main at c1)
+    const onSide = path.join(r.root, "on-side");
+    git(r.root, ["clone", "-q", path.join(r.root, "origin"), onSide]);
+    git(onSide, ["checkout", "-q", r.side]);
+    const decide = (target: string, clone = r.clone) =>
+      decideUpdate(updateFacts(onSide, clone, target, false));
+    assert.deepEqual(decide(r.c3), {
+      action: "update",
+      why: "main_after_branch",
+    });
+    assert.deepEqual(decide(r.c2), {
+      action: "update",
+      why: "main_after_branch",
+    });
+    // Where it left main, before that, or another branch: going back
+    assert.deepEqual(decide(r.c1), { action: "refuse", code: "older" });
+    assert.deepEqual(decide(r.old), { action: "refuse", code: "older" });
+
+    // The side branch was merged and deleted: a fresh clone doesn't have
+    // the running commit, and the running copy still knows where it left
+    const origin = path.join(r.root, "origin");
+    git(origin, ["branch", "-q", "-D", "side"]);
+    const fresh = path.join(r.root, "fresh");
+    git(r.root, ["clone", "-q", "--no-local", origin, fresh]);
+    const gone = updateFacts(onSide, fresh, r.c3, false);
+    assert.equal(gone.currentIsAncestor, null);
+    assert.deepEqual(decideUpdate(gone), {
+      action: "update",
+      why: "main_after_branch",
+    });
+    assert.deepEqual(decide(r.c1, fresh), { action: "refuse", code: "older" });
   } finally {
     fs.rmSync(r.root, { recursive: true, force: true });
   }
@@ -299,6 +344,27 @@ test("a refused commit is remembered, and a bad file is ignored", () => {
     clearRefusedUpdate();
     assert.equal(fs.existsSync(path.join(dir, "update-refused.json")), false);
     clearRefusedUpdate();
+
+    // Older stays refused; one that wasn't in the repository is tried
+    // again after a while (it may be pushed later)
+    const file = path.join(dir, "update-refused.json");
+    const at = (code: string, when: number) =>
+      fs.writeFileSync(file, JSON.stringify({ sha: B, code, at: when }));
+    const now = 10 * RETRY_MISSING_MS;
+    at("older", 0);
+    assert.equal(readRefusedUpdate(now)?.code, "older");
+    assert.equal(heldBackFrom(), B);
+    at("not_in_repo", now - RETRY_MISSING_MS + 1000);
+    assert.equal(readRefusedUpdate(now)?.code, "not_in_repo");
+    assert.equal(heldBackFrom(), null);
+    at("not_in_repo", now - RETRY_MISSING_MS);
+    assert.equal(readRefusedUpdate(now), null);
+    at("not_in_repo", now + 1000);
+    assert.equal(readRefusedUpdate(now), null);
+    fs.writeFileSync(file, JSON.stringify({ sha: B, code: "not_in_repo" }));
+    assert.equal(readRefusedUpdate(now), null);
+    writeRefusedUpdate("--x", "older");
+    assert.equal(fs.readFileSync(file, "utf8").includes("--x"), false);
   } finally {
     if (before === undefined) delete process.env.AGENT_OS_HOME;
     else process.env.AGENT_OS_HOME = before;
@@ -353,6 +419,95 @@ test("update refuses anything but one commit id (and --allow-older) before it fe
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+/**
+ * Runs `agentos-machine.sh update ...` with git and the running copy's tsx
+ * stubbed: nothing is fetched, and what update-check is handed is written
+ * down, one argument per line
+ */
+function runUpdate(args: string[], gitCheckout = 0) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "agentos-run-"));
+  const agentHome = path.join(root, ".agent-os");
+  const bin = path.join(root, "bin");
+  const calls = path.join(root, "calls");
+  const tsxStub = path.join(agentHome, "repo", "node_modules", ".bin", "tsx");
+  fs.mkdirSync(path.dirname(tsxStub), { recursive: true });
+  fs.mkdirSync(bin);
+  fs.writeFileSync(
+    tsxStub,
+    `#!/bin/sh\nprintf '%s\\n' "--" "$@" >>"${calls}"\nexit 1\n`,
+    { mode: 0o755 }
+  );
+  fs.writeFileSync(
+    path.join(bin, "git"),
+    [
+      "#!/bin/sh",
+      'if [ "$1" = clone ]; then for a; do last=$a; done; mkdir -p "$last"; exit 0; fi',
+      `if [ "$1" = -C ]; then exit ${gitCheckout}; fi`,
+      "exit 99",
+    ].join("\n") + "\n",
+    { mode: 0o755 }
+  );
+  const run = spawnSync("/bin/bash", [machineScript, "update", ...args], {
+    env: {
+      ...process.env,
+      HOME: root,
+      AGENT_OS_HOME: agentHome,
+      PATH: `${bin}:${process.env.PATH}`,
+    },
+    encoding: "utf8",
+    timeout: 20_000,
+  });
+  let seen: string[][] = [];
+  try {
+    seen = fs
+      .readFileSync(calls, "utf8")
+      .split("--\n")
+      .filter(Boolean)
+      .map((call) => call.replace(/\n$/, "").split("\n"));
+  } catch {
+    // tsx never ran
+  }
+  const left = fs.readdirSync(agentHome).sort();
+  fs.rmSync(root, { recursive: true, force: true });
+  return { run, seen, left, agentHome };
+}
+
+test("update hands update-check exactly the commit and the clone (and --allow-older when asked)", () => {
+  const plain = runUpdate([B]);
+  assert.equal(plain.run.status, 1);
+  assert.deepEqual(plain.seen, [
+    [
+      "scripts/agentos-link.ts",
+      "update-check",
+      B,
+      path.join(plain.agentHome, "repo-next"),
+    ],
+  ]);
+  // Refused: the clone and the lock are gone
+  assert.deepEqual(plain.left, ["logs", "repo"]);
+
+  const asked = runUpdate([B, "--allow-older"]);
+  assert.equal(asked.run.status, 1);
+  assert.deepEqual(asked.seen, [
+    [
+      "scripts/agentos-link.ts",
+      "update-check",
+      B,
+      path.join(asked.agentHome, "repo-next"),
+      "--allow-older",
+    ],
+  ]);
+});
+
+test("update remembers a commit the repository doesn't have", () => {
+  const missing = runUpdate([B], 128);
+  assert.equal(missing.run.status, 1);
+  assert.deepEqual(missing.seen, [
+    ["scripts/agentos-link.ts", "update-missing", B],
+  ]);
+  assert.deepEqual(missing.left, ["logs", "repo"]);
 });
 
 test("update fetches only the pinned repository, and asks before it installs", () => {
@@ -446,7 +601,7 @@ test("agent-os link update-check: goes on, stops or refuses, with the running co
 
     const older = check(r.c1, r.clone);
     assert.equal(older.status, 1);
-    assert.match(older.stderr, /older version/);
+    assert.match(older.stderr, /older than this machine/);
     assert.equal(readRefusedIn(home)?.sha, r.c1);
 
     const asked = check(r.c1, r.clone, "--allow-older");
@@ -454,7 +609,12 @@ test("agent-os link update-check: goes on, stops or refuses, with the running co
     assert.match(asked.stdout, /as asked on this machine/);
     assert.equal(readRefusedIn(home), null);
 
+    // Not on a branch: remembered for a while, so it isn't fetched again
     assert.equal(check(r.loose, r.clone, "--allow-older").status, 1);
+    assert.deepEqual(
+      { ...readRefusedIn(home), at: 0 },
+      { sha: r.loose, code: "not_in_repo", at: 0 }
+    );
     assert.equal(check(r.c3, r.clone, "--force").status, 1);
     assert.equal(check(`--upload-pack=${r.c3}`, r.clone).status, 1);
   } finally {

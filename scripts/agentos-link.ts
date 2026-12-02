@@ -9,6 +9,7 @@
  *   status           one line: where the link stands
  *   forget           remove the key, the sign-in and the link settings
  *   update-check     whether an update may go on (agentos-machine.sh update)
+ *   update-missing   that commit isn't in the repository (agentos-machine.sh update)
  */
 
 import { execFileSync, spawn } from "child_process";
@@ -30,7 +31,8 @@ import { forgetSignIn, interactiveSignIn } from "../lib/link/signin";
 import {
   clearRefusedUpdate,
   decideUpdate,
-  readRefusedUpdate,
+  heldBackFrom,
+  parseCommit,
   UPDATE_REFUSALS,
   updateFacts,
   writeRefusedUpdate,
@@ -112,8 +114,8 @@ function describe(file: LinkStatusFile | null): string {
     case "linked": {
       const host = new URL(file.hubUrl).host;
       if (!file.updateTo) return `Linked to ${host}`;
-      return readRefusedUpdate()?.sha === file.updateTo
-        ? `Linked to ${host} (it runs an older version of AgentOS; this machine stays on its own)`
+      return heldBackFrom() === file.updateTo
+        ? `Linked to ${host} (it runs an older version of AgentOS; this machine stays on its own. To go back to it: agent-os link update ${file.updateTo} --allow-older)`
         : `Linked to ${host} (updating to match it)`;
     }
     case "pending":
@@ -186,7 +188,9 @@ function updateCheck(args: string[]): void {
     process.exit(3);
   }
   if (decision.action === "refuse") {
-    if (decision.code === "older") {
+    // Not fetched again: an older one until another update goes through,
+    // a missing one for a while (lib/link/update-rules.ts)
+    if (decision.code === "older" || decision.code === "not_in_repo") {
       writeRefusedUpdate(target, decision.code);
     }
     return fail(`Not updating: ${UPDATE_REFUSALS[decision.code]}`);
@@ -197,6 +201,14 @@ function updateCheck(args: string[]): void {
   }
 }
 
+/** update-missing <commit>: the clone has no such commit; not tried again for a while */
+function updateMissing(sha: string | undefined): void {
+  if (!sha || !parseCommit(sha)) {
+    return fail("Usage: agent-os link update-missing <commit>");
+  }
+  writeRefusedUpdate(sha, "not_in_repo");
+}
+
 const [command, argument] = process.argv.slice(2);
 const run: Record<string, () => Promise<void> | void> = {
   setup: () => setup(argument),
@@ -205,6 +217,7 @@ const run: Record<string, () => Promise<void> | void> = {
   status: () => say(describe(readState())),
   forget,
   "update-check": () => updateCheck(process.argv.slice(3)),
+  "update-missing": () => updateMissing(argument),
 };
 Promise.resolve(
   (run[command] ?? (() => fail(`Unknown command: ${command ?? ""}`)))()

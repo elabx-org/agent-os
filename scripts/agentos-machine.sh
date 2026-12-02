@@ -533,10 +533,11 @@ cmd_update() {
   sha="${1:-}"
   case "$sha" in *[!0-9a-f]*|"") die "update: not a commit" ;; esac
   [ "${#sha}" = 40 ] || die "update: not a commit"
-  check_args=()
+  # No array: an empty one isn't expanded the same way by every bash
+  allow_older=""
   case "$#:${2:-}" in
     1:) ;;
-    2:--allow-older) check_args=(--allow-older) ;;
+    2:--allow-older) allow_older=1 ;;
     *) die "Usage: agent-os link update <commit> [--allow-older]" ;;
   esac
   lock="$AGENT_OS_HOME/update.lock"
@@ -550,9 +551,15 @@ cmd_update() {
     cd "$AGENT_OS_HOME" || exit 1
     rm -rf repo-next
     # Always this repository: the hub names a commit, never where to get it
-    git clone -q "$REPO_URL" repo-next && git -C repo-next checkout -q --detach "$sha" || { echo "that commit isn't on GitHub"; rm -rf repo-next; exit 1; }
+    git clone -q "$REPO_URL" repo-next || { echo "couldn't fetch AgentOS from GitHub"; rm -rf repo-next; exit 1; }
+    # Not there: left alone for a while, not fetched on every start
+    git -C repo-next checkout -q --detach "$sha" || { echo "that commit isn't on GitHub"; rm -rf repo-next; link_cli update-missing "$sha"; exit 1; }
     # Decided by the running copy's code (lib/link/update-rules.ts)
-    link_cli update-check "$sha" "$AGENT_OS_HOME/repo-next" "${check_args[@]+"${check_args[@]}"}"
+    if [ -n "$allow_older" ]; then
+      link_cli update-check "$sha" "$AGENT_OS_HOME/repo-next" --allow-older
+    else
+      link_cli update-check "$sha" "$AGENT_OS_HOME/repo-next"
+    fi
     case $? in
       0) ;;
       3) rm -rf repo-next; exit 0 ;;

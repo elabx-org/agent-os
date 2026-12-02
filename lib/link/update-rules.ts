@@ -3,8 +3,14 @@
  * (scripts/agentos-machine.sh update). A version is a git commit of the
  * repository the machine was installed from; the hub only ever names the
  * commit, never where to fetch it. The machine moves forward only: to a
- * commit that comes after the one it runs. Going back needs the owner, on
- * the machine itself: agent-os link update <commit> --allow-older
+ * commit that comes after the one it runs in history (commit dates are
+ * never trusted: whoever makes a commit sets them). Going back needs the
+ * owner, on the machine itself: agent-os link update <commit> --allow-older
+ *
+ * What this guards against: a hub that is behind, rolled back, or runs a
+ * stale branch. It is not a wall against someone who controls the hub: the
+ * hub can open terminals on a machine that lets its sessions in, and from
+ * one of those anyone can type that same command (or anything else).
  *
  * decideUpdate is pure; updateFacts asks git (no shell, no network) in the
  * running copy and in the fresh clone of the target.
@@ -34,9 +40,13 @@ export interface UpdateFacts {
   currentIsAncestor: boolean | null;
   /** target is an ancestor of current; null: unknown */
   targetIsAncestor: boolean | null;
-  /** Commit times, seconds; null when unknown */
-  currentTime: number | null;
-  targetTime: number | null;
+  /** target is on the repository's main line (origin/HEAD); null: unknown */
+  targetOnMain: boolean | null;
+  /**
+   * Where the running commit's line left the main line (in the running
+   * copy) is an ancestor of target; null: unknown
+   */
+  forkIsAncestor: boolean | null;
   /** The owner asked for this on the machine itself */
   allowOlder: boolean;
 }
@@ -48,7 +58,10 @@ export type UpdateRefusal =
   | "older";
 
 export type UpdateDecision =
-  | { action: "update"; why: "descendant" | "newer" | "owner_allowed" }
+  | {
+      action: "update";
+      why: "descendant" | "main_after_branch" | "owner_allowed";
+    }
   | { action: "same" }
   | { action: "refuse"; code: UpdateRefusal };
 
@@ -57,7 +70,7 @@ export const UPDATE_REFUSALS: Record<UpdateRefusal, string> = {
   unknown_current: "can't tell which version runs here",
   not_in_repo: "that commit isn't on a branch of the AgentOS repository",
   older:
-    "the server runs an older version than this machine; to go back anyway, run on this machine: agent-os link update <commit> --allow-older",
+    "the server's version is older than this machine's, or is missing changes this machine has; to go back anyway, run on this machine: agent-os link update <commit> --allow-older",
 };
 
 export function decideUpdate(facts: UpdateFacts): UpdateDecision {
@@ -70,18 +83,15 @@ export function decideUpdate(facts: UpdateFacts): UpdateDecision {
   if (facts.currentIsAncestor === true) {
     return { action: "update", why: "descendant" };
   }
-  // Not after this commit in history. Another line (a branch this machine
-  // followed, since squashed into main) still counts as forward when the
-  // target was committed later; anything else is going back.
+  // A branch this machine followed (since merged or dropped): the main
+  // line from where that branch left it, or later, is forward. Anything
+  // else that isn't after this commit is going back, whatever its date.
   if (
     facts.targetIsAncestor !== true &&
-    facts.currentTime !== null &&
-    facts.targetTime !== null &&
-    Number.isFinite(facts.currentTime) &&
-    Number.isFinite(facts.targetTime) &&
-    facts.targetTime > facts.currentTime
+    facts.targetOnMain === true &&
+    facts.forkIsAncestor === true
   ) {
-    return { action: "update", why: "newer" };
+    return { action: "update", why: "main_after_branch" };
   }
   if (facts.allowOlder) return { action: "update", why: "owner_allowed" };
   return { action: "refuse", code: "older" };
@@ -120,9 +130,13 @@ function isAncestor(
   return code === 0 ? true : code === 1 ? false : null;
 }
 
-function commitTime(git: Git, dir: string, sha: string): number | null {
-  const { code, out } = git(dir, ["log", "-1", "--format=%ct", sha]);
-  return code === 0 && /^\d{1,12}$/.test(out) ? Number(out) : null;
+/** The repository's main line, as the clone set it (origin/HEAD) */
+const MAIN = "refs/remotes/origin/HEAD";
+
+/** Where `sha`'s line left the main line, in `dir`; null when unknown */
+function forkPoint(git: Git, dir: string, sha: string): string | null {
+  const { code, out } = git(dir, ["merge-base", sha, MAIN]);
+  return code === 0 ? parseCommit(out) : null;
 }
 
 /**
@@ -146,8 +160,8 @@ export function updateFacts(
     targetKnown: false,
     currentIsAncestor: null,
     targetIsAncestor: null,
-    currentTime: null,
-    targetTime: null,
+    targetOnMain: null,
+    forkIsAncestor: null,
     allowOlder,
   };
   if (!target || !current || target === current) return facts;
@@ -163,11 +177,20 @@ export function updateFacts(
       "refs/tags",
     ]).out !== "";
   if (!facts.targetKnown) return facts;
-  facts.targetTime = commitTime(git, cloneDir, target);
-  facts.currentTime = commitTime(git, runningDir, current);
   if (has(git, cloneDir, current)) {
     facts.currentIsAncestor = isAncestor(git, cloneDir, current, target);
     facts.targetIsAncestor = isAncestor(git, cloneDir, target, current);
+  }
+  if (facts.currentIsAncestor === true) return facts;
+  facts.targetOnMain = isAncestor(git, cloneDir, target, MAIN);
+  // Asked of the running copy: it has this commit's history even when its
+  // branch is gone from the repository now
+  const fork = forkPoint(git, runningDir, current);
+  if (fork && fork !== target && has(git, cloneDir, fork)) {
+    facts.forkIsAncestor = isAncestor(git, cloneDir, fork, target);
+  }
+  if (facts.targetIsAncestor === null && has(git, runningDir, target)) {
+    facts.targetIsAncestor = isAncestor(git, runningDir, target, current);
   }
   return facts;
 }
@@ -180,14 +203,27 @@ export interface RefusedUpdate {
   at: number;
 }
 
+/**
+ * How long a commit that wasn't in the repository is left alone: it may be
+ * pushed later. An older commit stays older, so that is kept until another
+ * update goes through.
+ */
+export const RETRY_MISSING_MS = 60 * 60_000;
+
 export const refusedUpdatePath = () => path.join(home(), "update-refused.json");
 
-export function readRefusedUpdate(): RefusedUpdate | null {
+export function readRefusedUpdate(now = Date.now()): RefusedUpdate | null {
   try {
     const value = JSON.parse(
       fs.readFileSync(refusedUpdatePath(), "utf8")
     ) as RefusedUpdate;
-    return parseCommit(value.sha) && value.code in UPDATE_REFUSALS
+    if (!parseCommit(value.sha) || !(value.code in UPDATE_REFUSALS)) {
+      return null;
+    }
+    if (value.code === "older") return value;
+    return typeof value.at === "number" &&
+      value.at <= now &&
+      now - value.at < RETRY_MISSING_MS
       ? value
       : null;
   } catch {
@@ -195,7 +231,14 @@ export function readRefusedUpdate(): RefusedUpdate | null {
   }
 }
 
+/** The hub commit this machine stays ahead of (refused as older), if any */
+export function heldBackFrom(): string | null {
+  const refused = readRefusedUpdate();
+  return refused?.code === "older" ? refused.sha : null;
+}
+
 export function writeRefusedUpdate(sha: string, code: UpdateRefusal): void {
+  if (!parseCommit(sha)) return;
   try {
     fs.mkdirSync(home(), { recursive: true });
     fs.writeFileSync(
