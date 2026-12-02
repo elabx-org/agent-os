@@ -250,7 +250,10 @@ function JobDetails({ job, now }: { job: Job; now: number }) {
                 key={f.path}
                 className="flex items-baseline gap-3 px-[14px] py-2 text-[13px]"
               >
-                <span className="min-w-0 flex-1 truncate font-mono" dir="rtl">
+                <span
+                  className="nx:font-sans min-w-0 flex-1 truncate font-mono"
+                  dir="rtl"
+                >
                   <bdi>{f.path}</bdi>
                 </span>
                 <span className="flex-none text-emerald-600 dark:text-emerald-400">

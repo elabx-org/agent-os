@@ -72,6 +72,29 @@
   --nx-bad-bg: rgba(248, 113, 113, 0.13);
 }
 
+/* ---- A command run's log (components/Runs/RunLog.tsx): output the person
+   opened, on the grey code surface in both looks and themes, never terminal
+   black. The few tones a command may use, readable on each ---- */
+.run-log {
+  background: var(--code-bg, var(--nx-b1));
+  border: 1px solid var(--nx-ln);
+  color: hsl(var(--foreground) / 0.9);
+  --log-red: #b42318;
+  --log-green: #18794e;
+  --log-yellow: #8a5a00;
+  --log-blue: #1558b0;
+  --log-magenta: #7c3aed;
+  --log-cyan: #0e6b78;
+}
+.dark .run-log {
+  --log-red: #ff7b72;
+  --log-green: #7ee787;
+  --log-yellow: #e3b341;
+  --log-blue: #79c0ff;
+  --log-magenta: #d2a8ff;
+  --log-cyan: #76e3ea;
+}
+
 /* ---- Dark: the kit's greys ---- */
 html[data-look="next"].dark {
   --nx-b0: #1e1e23;

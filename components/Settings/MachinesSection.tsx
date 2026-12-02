@@ -1260,7 +1260,9 @@ function ReposFolderRow({ target, name }: { target: string; name: string }) {
     <div className="row items-start gap-3 py-3 pl-[68px]">
       <div className="min-w-0 flex-1">
         <span className="block text-[15px]">Repositories folder</span>
-        <span className="block font-mono text-[13px] break-all">{folder}</span>
+        <span className="nx:font-sans block font-mono text-[13px] break-all">
+          {folder}
+        </span>
         <span className="text-muted-foreground block text-[13px]">
           A session that continues on {name} uses its repository from here, or
           clones it here.

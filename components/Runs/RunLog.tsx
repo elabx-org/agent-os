@@ -30,13 +30,13 @@ import { cn } from "@/lib/utils";
 
 /** The few colours a command's output may use, fixed: nothing else gets through */
 const TONE: Record<Tone, string> = {
-  red: "text-[#ff7b72]",
-  green: "text-[#7ee787]",
-  yellow: "text-[#e3b341]",
-  blue: "text-[#79c0ff]",
-  magenta: "text-[#d2a8ff]",
-  cyan: "text-[#76e3ea]",
-  dim: "text-[#9a9aa3]",
+  red: "text-[color:var(--log-red)]",
+  green: "text-[color:var(--log-green)]",
+  yellow: "text-[color:var(--log-yellow)]",
+  blue: "text-[color:var(--log-blue)]",
+  magenta: "text-[color:var(--log-magenta)]",
+  cyan: "text-[color:var(--log-cyan)]",
+  dim: "text-muted-foreground",
 };
 
 const TOOL =
@@ -58,11 +58,11 @@ const Line = memo(function Line({
     return (
       <div
         role="separator"
-        className="my-2 flex items-center gap-3 font-sans text-[13px] text-[#a1a1aa]"
+        className="text-muted-foreground my-2 flex items-center gap-3 font-sans text-[13px]"
       >
-        <span aria-hidden className="h-px flex-1 bg-[#3f3f46]" />
+        <span aria-hidden className="bg-border h-px flex-1" />
         <span className="min-w-0 text-center">{cutText(line.dropped)}</span>
-        <span aria-hidden className="h-px flex-1 bg-[#3f3f46]" />
+        <span aria-hidden className="bg-border h-px flex-1" />
       </div>
     );
   const { spans, more } = open
@@ -82,7 +82,7 @@ const Line = memo(function Line({
         <button
           type="button"
           onClick={() => onOpen(lineKey)}
-          className="mx-1 rounded px-1 font-sans text-[12px] text-[#93c5fd] underline underline-offset-2 hover:text-white focus-visible:ring-2 focus-visible:ring-[#93c5fd] focus-visible:outline-none"
+          className="hover:text-foreground focus-visible:ring-ring mx-1 rounded px-1 font-sans text-[12px] text-[color:var(--log-blue)] underline underline-offset-2 focus-visible:ring-2 focus-visible:outline-none"
         >
           Show the rest of this line ({more.toLocaleString("en-GB")} more
           characters)
@@ -92,8 +92,11 @@ const Line = memo(function Line({
   );
 });
 
-/** Text on the dark block: never a terminal, only the output the person opened */
-function Dark({
+/**
+ * The block the output sits in: the grey code surface in both themes, never
+ * terminal black (styles/next.css .run-log)
+ */
+function Raw({
   children,
   className,
   ...rest
@@ -106,7 +109,7 @@ function Dark({
     <div
       {...rest}
       className={cn(
-        "nx-desk:text-[12.5px] rounded-[10px] bg-[#111113] px-3 py-2.5 font-mono text-[13px] leading-[1.45] [overflow-wrap:anywhere] whitespace-pre-wrap text-[#e6e6e6]",
+        "run-log nx-desk:text-[12.5px] rounded-[10px] px-3 py-2.5 font-mono text-[13px] leading-[1.45] [overflow-wrap:anywhere] whitespace-pre-wrap",
         className
       )}
     >
@@ -268,7 +271,7 @@ export function RunLog({
   else
     body = (
       <>
-        <Dark
+        <Raw
           ref={box}
           role="log"
           aria-live="off"
@@ -288,7 +291,7 @@ export function RunLog({
                 onClick={() => void earlier()}
                 className={cn(
                   TOOL,
-                  "bg-white/10 text-[#e6e6e6] hover:bg-white/15"
+                  "bg-foreground/[0.07] text-foreground hover:bg-foreground/[0.12]"
                 )}
               >
                 {log.loadingEarlier ? "Loading…" : "Show earlier output"}
@@ -309,7 +312,7 @@ export function RunLog({
               );
             })
           ) : (
-            <p className="font-sans text-[14px] text-[#a1a1aa]">
+            <p className="text-muted-foreground font-sans text-[14px]">
               {log.done ? "It printed nothing." : "No output yet."}
             </p>
           )}
@@ -320,14 +323,14 @@ export function RunLog({
                 onClick={toEnd}
                 className={cn(
                   TOOL,
-                  "bg-white/10 text-[#e6e6e6] hover:bg-white/15"
+                  "bg-foreground/[0.07] text-foreground hover:bg-foreground/[0.12]"
                 )}
               >
                 {`Show later output (${win.below.toLocaleString("en-GB")} more lines)`}
               </button>
             </div>
           )}
-        </Dark>
+        </Raw>
         {log.status === "error" && <LogError retry={log.retry} />}
         {live && held && latestLines && (
           <section className="flex flex-col gap-1.5">
@@ -338,7 +341,7 @@ export function RunLog({
               The log keeps the start and the end of a long output. While it
               runs, the newest lines show here.
             </p>
-            <Dark
+            <Raw
               ref={latestBox}
               className="max-h-[30vh] overflow-x-hidden overflow-y-auto"
             >
@@ -351,7 +354,7 @@ export function RunLog({
                   onOpen={openLine}
                 />
               ))}
-            </Dark>
+            </Raw>
           </section>
         )}
       </>
