@@ -669,7 +669,7 @@ export function ToolRun({
         <button
           type="button"
           onClick={() => setExpanded(true)}
-          className="text-muted-foreground hover:text-foreground self-start px-1 text-xs"
+          className="text-muted-foreground hover:text-foreground nx-touch:min-h-[38px] nx-touch:px-2 self-start px-1 text-xs"
         >
           {hidden} earlier {hidden === 1 ? "step" : "steps"}
         </button>

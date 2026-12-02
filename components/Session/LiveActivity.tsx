@@ -9,6 +9,7 @@ import type { SubagentInfo } from "@/lib/claude-subagents";
 import type { WorkflowInfo } from "@/lib/claude-workflows";
 import type { GitFile } from "@/lib/git-status";
 import { cn } from "@/lib/utils";
+import { gitBadgeClass, gitBadgeOf } from "@/lib/git-types";
 import {
   fromSubagentStatus,
   LIMIT_EDGE_CLASS,
@@ -28,6 +29,7 @@ import { runNav } from "@/lib/nav-actions";
 import {
   formatAge,
   liveSummary,
+  liveSummaryLabelled,
   phaseRows,
   workingLine,
 } from "./activity-format";
@@ -141,8 +143,14 @@ export function LiveActivity({
     >
       {part === "activity" ? (
         summary && (
-          <div className="text-muted-foreground -mb-2 flex min-w-0 justify-end text-[13px] tabular-nums">
-            {summary}
+          <div className="text-muted-foreground -mb-2 flex min-w-0 text-[13px] tabular-nums">
+            {liveSummaryLabelled(
+              state === "work" || state === "needs" ? state : null,
+              state === "work" || state === "needs"
+                ? Date.now() - activity.since
+                : null,
+              tokens
+            )}
           </div>
         )
       ) : (
@@ -567,11 +575,15 @@ function WorkflowBlock({
 export function FileRow({
   file,
   fullPath,
+  letter,
 }: {
   file: GitFile;
   fullPath: boolean;
+  /** The status letter first, as the Changes view shows it (the dock) */
+  letter?: boolean;
 }) {
   const name = fullPath ? file.path : file.path.split("/").pop() || file.path;
+  const badge = letter ? gitBadgeOf(file.status) : null;
   return (
     <button
       type="button"
@@ -579,6 +591,14 @@ export function FileRow({
       onClick={() => runNav("git")}
       className="flex min-w-0 items-center gap-2 text-left text-[13px]"
     >
+      {badge && (
+        <span
+          className={cn("git-letter", gitBadgeClass(badge))}
+          title={file.status}
+        >
+          {badge}
+        </span>
+      )}
       <span className="nx:font-sans min-w-0 flex-1 truncate font-mono">
         {name}
       </span>

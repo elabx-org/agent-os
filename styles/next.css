@@ -746,3 +746,10 @@ html[data-look="next"]
   :is(.hljs-params, .hljs-punctuation, .hljs-subst) {
   color: hsl(var(--foreground) / 0.85);
 }
+
+/* ==== 1D REPAIRS ==== */
+/* Side by side: the terminal's text clear of the divider (FitAddon counts
+   the padding) */
+html[data-look="next"] [data-nx="split-term"] .terminal-container .xterm {
+  padding-left: 10px;
+}

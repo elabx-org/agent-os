@@ -818,6 +818,19 @@ export function ChatView({
                   </button>
                 </div>
               )}
+              {/* New look: an empty conversation says so */}
+              {newLook &&
+                state === "ready" &&
+                !items.length &&
+                !fresh &&
+                !paused && (
+                  <div
+                    data-nx="chat-empty"
+                    className="text-muted-foreground py-8 text-center text-sm"
+                  >
+                    No messages yet. Write below to start.
+                  </div>
+                )}
               {!book && earlier}
               {book ? (
                 <div ref={rowsRef} className="flex flex-col gap-3">

@@ -35,7 +35,7 @@ function ChangesTab({ session }: { session: Session }) {
       ) : (
         <>
           {files.map((file) => (
-            <FileRow key={file.path} file={file} fullPath />
+            <FileRow key={file.path} file={file} fullPath letter />
           ))}
           <button
             type="button"
