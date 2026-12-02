@@ -24,6 +24,7 @@ static size_t S_w, S_h;
 static bool S_registered;
 static NSUUID *S_cbid;
 static double S_nilSince = -1;
+static _Atomic bool S_noSurface;  // read by the device poll on gCtlQ
 static bool S_nilWarned;
 static bool S_nilPolling;
 static uint32_t S_seenSeed;
@@ -40,6 +41,7 @@ static uint32_t V_gen;
 static bool V_busy;
 static uint32_t V_seqSent, V_acked;
 static double V_lastEncMs = -1e9;
+static double V_nextDue;  // the fps cap: the earliest time the next frame may go
 static uint32_t V_lastEncSeed;
 static bool V_wantKey, V_keyForced;
 static bool V_needConfig;
@@ -58,6 +60,7 @@ static int J_w, J_h;
 static bool J_busy;
 static uint32_t J_seqSent, J_acked;
 static double J_lastMs = -1e9;
+static double J_nextDue;
 static uint32_t J_lastSeed;
 static bool J_force, J_needConfig, J_tickScheduled;
 static uint32_t J_changes;
@@ -150,6 +153,10 @@ static NSData *image_data(CVPixelBufferRef pb, double quality) {
   CVPixelBufferUnlockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
   return out;
 }
+
+// Frames are due on a fixed grid of 1000/fps ms, so a source that runs at
+// the cap is not halved by jitter; after a pause the grid starts again.
+static double next_due(double due, double now, double iv) { return now - due > iv ? now + iv : due + iv; }
 
 static void video_header(uint8_t *h, uint32_t seq, uint8_t flags, uint32_t skipped, uint64_t captureUs, uint64_t encodeUs,
                          int w, int hh) {
@@ -355,6 +362,7 @@ static void v_encode(uint32_t seed, bool refine) {
   V_busy = true;
   V_lastEncSeed = seed;
   V_lastEncMs = t0;
+  if (!refine) V_nextDue = next_due(V_nextDue, t0, 1000.0 / C.maxFps);
   if (!refine) V_changes = 0;
   VTEncodeInfoFlags info = 0;
   st = VTCompressionSessionEncodeFrame(V_s, dst, CMTimeMake((int64_t)capUs, 1000000), kCMTimeInvalid,
@@ -432,12 +440,13 @@ static void v_tick(void) {
     return;  // the next ack ticks again
   }
   double now = mono_ms(), iv = 1000.0 / C.maxFps;
-  if (!V_wantKey && now - V_lastEncMs < iv) {
+  (void)iv;
+  if (!V_wantKey && now < V_nextDue - 2.0) {
     if (seed != V_countFps) {
       st_skippedFps++;
       V_countFps = seed;
     }
-    schedule_v_tick(V_lastEncMs + iv);  // trailing edge: the last picture always goes out
+    schedule_v_tick(V_nextDue);  // trailing edge: the last picture always goes out
     return;
   }
   if (out_queued_bytes() > SIM_OUT_GUARD_BYTES) return;  // the writer ticks when it drains
@@ -542,8 +551,8 @@ static void j_tick(void) {
   if (seed == J_lastSeed && !J_force) return;
   if (J_seqSent - J_acked >= C.jpegWindow) return;
   double now = mono_ms(), iv = 1000.0 / C.jpegFps;
-  if (!J_force && now - J_lastMs < iv) {
-    schedule_j_tick(J_lastMs + iv);
+  if (!J_force && now < J_nextDue - 2.0) {
+    schedule_j_tick(J_nextDue);
     return;
   }
   if (out_queued_bytes() > SIM_OUT_GUARD_BYTES) return;
@@ -558,6 +567,7 @@ static void j_tick(void) {
   J_force = false;
   J_lastSeed = seed;
   J_lastMs = now;
+  J_nextDue = next_due(J_nextDue, now, iv);
   uint32_t skipped = J_changes > 1 ? J_changes - 1 : 0;
   J_changes = 0;
   double q = C.jpegQuality / 100.0;
@@ -632,6 +642,7 @@ static void s_refresh(void) {
       j_teardown();
     }
     if (S_nilSince < 0) S_nilSince = mono_ms();
+    atomic_store(&S_noSurface, true);
     s_nil_poll();
     return;
   }
@@ -644,6 +655,7 @@ static void s_refresh(void) {
   S_h = IOSurfaceGetHeight(ns);
   CVPixelBufferCreateWithIOSurface(NULL, S_surf, NULL, &S_src);
   S_nilSince = -1;
+  atomic_store(&S_noSurface, false);
   S_nilWarned = false;
   if (sized && !first) out_json(SIM_T_EVENT, 0, @{@"event" : @"surface", @"width" : @(S_w), @"height" : @(S_h)});
   LOGI("screen surface %zux%zu%s", S_w, S_h, wasNil ? "" : " (swapped)");
@@ -856,6 +868,8 @@ void cap_still(uint32_t id, int format, int quality, int longSide) {
     });
   });
 }
+
+bool cap_no_surface(void) { return atomic_load(&S_noSurface); }
 
 void cap_poll(void) {
   dispatch_async(gCapQ, ^{
