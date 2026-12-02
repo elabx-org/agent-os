@@ -532,7 +532,7 @@ function ResultLine({
           {body}
         </button>
       ) : (
-        <div className="tool" data-outcome={outcome} aria-label={words.text}>
+        <div className="tool" data-outcome={outcome}>
           {body}
         </div>
       )}
