@@ -573,6 +573,39 @@ export function commandTargets(): CommandTargetView[] {
   return out;
 }
 
+/** Whose code the user can pick for a run: this server's chats and projects */
+export interface CodeChoices {
+  sessions: { id: string; name: string; projectId: string | null }[];
+  projects: { id: string; name: string }[];
+}
+
+export function codeChoices(): CodeChoices {
+  const db = getDb();
+  const sessions = (
+    db
+      .prepare(
+        "SELECT id, name, project_id, started_by FROM sessions ORDER BY updated_at DESC LIMIT 200"
+      )
+      .all() as {
+      id: string;
+      name: string;
+      project_id: string | null;
+      started_by: string | null;
+    }[]
+  )
+    // The same rule as a chat's own runs: not a session another started
+    .filter((s) => !parseStartedBy(s.started_by))
+    .map((s) => ({ id: s.id, name: s.name, projectId: s.project_id }));
+  const projects = (
+    db
+      .prepare(
+        "SELECT id, name FROM projects WHERE is_uncategorized = 0 ORDER BY sort_order, name"
+      )
+      .all() as { id: string; name: string }[]
+  ).map((p) => ({ id: p.id, name: p.name }));
+  return { sessions, projects };
+}
+
 /** How many places have the switch on (the Runs page shows its button then) */
 export function targetsOn(): number {
   if (isMachineMode()) return 0;

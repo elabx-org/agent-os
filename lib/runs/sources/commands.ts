@@ -95,6 +95,10 @@ export function commandToRun(
       log: run.log,
       limitMs: run.limitMs,
       codeFrom: run.codeFrom,
+      code: run.code,
+      state: run.state,
+      offline: run.offline,
+      startedAt: run.startedAt,
     },
   };
 }

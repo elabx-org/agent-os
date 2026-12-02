@@ -7,10 +7,13 @@
  * anything by itself: the screens call these, and only with Labs' Runs on.
  */
 
+import { useQuery } from "@tanstack/react-query";
+import { useSnapshot } from "valtio";
 import { fetchOn } from "@/lib/client/machine";
 import { refusalText, reprove } from "@/lib/client/user-fetch";
 import { HUB_TARGET } from "@/lib/machine-marker";
 import type { CommandRun } from "@/lib/commands/types";
+import { placesStore } from "@/stores/places";
 import { markRunsFresh } from "./runs";
 
 export const commandKeys = {
@@ -84,10 +87,47 @@ const send = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+/** Whose code the user can pick (this server's chats and projects) */
+export interface CodeChoices {
+  sessions: { id: string; name: string; projectId: string | null }[];
+  projects: { id: string; name: string }[];
+}
+
 export const readCommandTargets = () =>
-  json<{ targets: CommandTarget[] }>("/api/commands/targets").then(
-    (b) => b.targets
+  json<{ targets: CommandTarget[]; code: CodeChoices }>(
+    "/api/commands/targets"
   );
+
+/** Where a command can go and on whose code: asked only while the form is open */
+export function useCommandTargets(open: boolean) {
+  const { runs } = useSnapshot(placesStore);
+  return useQuery({
+    queryKey: commandKeys.targets(),
+    queryFn: readCommandTargets,
+    enabled: runs && open,
+    staleTime: 2000,
+    retry: false,
+    refetchInterval: runs && open ? 5000 : false,
+    refetchIntervalInBackground: false,
+  });
+}
+
+/**
+ * One run as the hub has it, for what only it holds: the newest output
+ * while the middle of a long log is held back. Asked only while `on`
+ */
+export function useCommandLive(id: string, on: boolean) {
+  const { runs } = useSnapshot(placesStore);
+  return useQuery({
+    queryKey: commandKeys.one(id),
+    queryFn: () => readCommand(id),
+    enabled: runs && on,
+    staleTime: 1000,
+    retry: false,
+    refetchInterval: runs && on ? 2000 : false,
+    refetchIntervalInBackground: false,
+  });
+}
 
 export const readCommand = (id: string) =>
   json<CommandDetail>(`/api/commands/${encodeURIComponent(id)}`);
@@ -126,14 +166,18 @@ export async function stopCommand(id: string): Promise<CommandRun> {
   return command;
 }
 
-/** A piece of its raw output from a byte offset; null when it was cleared */
+/**
+ * A piece of its raw output from a byte offset, or its last `tail` bytes;
+ * null when it was removed to save space
+ */
 export async function readCommandLog(
   id: string,
-  from: number,
-  max = 256 * 1024
+  at: { from: number; max: number } | { tail: number }
 ): Promise<LogPiece | null> {
+  const query =
+    "tail" in at ? `tail=${at.tail}` : `from=${at.from}&max=${at.max}`;
   const res = await hubCall(
-    `/api/commands/${encodeURIComponent(id)}/log?from=${from}&max=${max}`
+    `/api/commands/${encodeURIComponent(id)}/log?${query}`
   );
   if (res.status === 410) return null;
   if (!res.ok) {
@@ -143,7 +187,7 @@ export async function readCommandLog(
   const cut = res.headers.get("X-Log-Cut-At");
   return {
     bytes: new Uint8Array(await res.arrayBuffer()),
-    from,
+    from: Number(res.headers.get("X-Log-From")) || 0,
     size: Number(res.headers.get("X-Log-Size")) || 0,
     final: res.headers.get("X-Log-Final") === "1",
     dropped: Number(res.headers.get("X-Log-Dropped")) || 0,

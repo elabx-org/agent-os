@@ -64,6 +64,14 @@ export interface CommandFacts {
   limitMs: number;
   /** Whose code it got */
   codeFrom: { kind: "session" | "project"; id: string; name: string } | null;
+  /** The code itself: its commit, unsaved and left-out files; null until sent */
+  code: { head: string; unsaved: number; skipped: number } | null;
+  /** queued | sending | running | done | failed | stopped */
+  state: string;
+  /** Its machine can't be reached right now */
+  offline: boolean;
+  /** When it ran, for its live sentence */
+  startedAt: number | null;
 }
 
 export interface RunView {

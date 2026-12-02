@@ -144,6 +144,14 @@ export class LogParser {
     return out;
   }
 
+  /**
+   * Where the cut line starts, learnt after the log began to be read (a
+   * run's cut is only written when it ends). Ignored when already passed
+   */
+  expectCut(at: number | null): void {
+    if (at !== null && at >= this.offset && !this.held) this.cutAt = at;
+  }
+
   /** The line still being written, as it stands; null when there is none */
   partial(): LogLine | null {
     return this.spans.length > 0

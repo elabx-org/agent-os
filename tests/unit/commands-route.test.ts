@@ -421,11 +421,22 @@ test("the switch off cancels what runs here", async () => {
   assert.equal(got.command.state, "stopped");
   assert.equal(got.command.endReason, "switch_off");
   assert.match(got.text, /Cancelled when commands were turned off/);
+  // The places and whose code: the user's form only, never a chat's
+  assert.equal(
+    (await targets.GET(req("/api/commands/targets", s1))).status,
+    403
+  );
   const t = (await (
-    await targets.GET(req("/api/commands/targets", s1))
+    await targets.GET(req("/api/commands/targets", who))
   ).json()) as {
     targets: { id: string; on: boolean }[];
+    code: { sessions: { id: string }[]; projects: { id: string }[] };
   };
+  assert.deepEqual(t.code.sessions.map((x) => x.id).sort(), ["s1", "s2"]);
+  assert.deepEqual(
+    t.code.projects.map((x) => x.id),
+    ["p1"]
+  );
   assert.deepEqual(
     t.targets.map((x) => [x.id, x.on]),
     [
