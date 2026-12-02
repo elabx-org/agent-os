@@ -75,6 +75,26 @@ test("merging a PR is the user's alone", async () => {
   assert.equal((await res.json()).error, "Not a git repository");
 });
 
+test("stopping or deleting a background agent is the user's alone", async () => {
+  const { DELETE } = await import("../../app/api/background-agents/[id]/route");
+  // An id the route doesn't take, so the allowed path stops at "Unknown agent"
+  const params = { params: Promise.resolve({ id: "not an id" }) };
+  for (const url of [
+    "/api/background-agents/x",
+    "/api/background-agents/x?remove=1",
+  ]) {
+    for (const headers of [await agent(), await script()]) {
+      await refused(await DELETE(req("DELETE", url, headers) as never, params));
+    }
+    const res = await DELETE(
+      req("DELETE", url, await owner()) as never,
+      params
+    );
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error, "Unknown agent");
+  }
+});
+
 test("ending every session is the user's alone", async () => {
   const { POST } = await import("../../app/api/tmux/kill-all/route");
   // Only refusals here: the allowed path would end real tmux sessions

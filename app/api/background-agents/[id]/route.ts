@@ -6,6 +6,7 @@ import {
   listBackgroundAgents,
   stopBackgroundAgent,
 } from "@/lib/claude-background";
+import { requireUser } from "@/lib/user-proof";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -36,8 +37,16 @@ export async function GET(_request: NextRequest, { params }: Params) {
 }
 
 // DELETE /api/background-agents/[id] - stop it, keeping the conversation;
-// ?remove=1 deletes it and its worktree (`claude rm`)
+// ?remove=1 deletes it and its worktree (`claude rm`). The user's page only:
+// a session can't stop or delete another's work through here
 export async function DELETE(request: NextRequest, { params }: Params) {
+  const proof = requireUser(request);
+  if (!proof.ok) {
+    return NextResponse.json(
+      { error: "user_only", reason: proof.reason },
+      { status: 403 }
+    );
+  }
   const { id } = await params;
   if (!isAgentId(id)) {
     return NextResponse.json({ error: "Unknown agent" }, { status: 400 });
