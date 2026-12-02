@@ -316,11 +316,13 @@ function LinkedRow({
     ? copies > 0
       ? `Offline · ${copiedWord(copies)}, newest ${copyAge(Date.now() - (machine.newestCopyAt ?? Date.now()))} ago`
       : "Offline"
-    : machine.sameVersion === false
-      ? "Online · needs the same AgentOS version"
-      : count == null
-        ? "Online"
-        : `Online · ${sessionsWord(count)}`;
+    : machine.aheadOfServer
+      ? "Online · runs a newer AgentOS than this server"
+      : machine.sameVersion === false
+        ? "Online · needs the same AgentOS version"
+        : count == null
+          ? "Online"
+          : `Online · ${sessionsWord(count)}`;
 
   const remove = async () => {
     const ok = await confirmAction({
@@ -615,8 +617,9 @@ function LinkedRow({
                       <ClaudeSetupRow id={machine.id} name={machine.name} />
                     ) : (
                       <p className="text-muted-foreground row text-[13px]">
-                        Ready once {machine.name} is online with the same
-                        AgentOS version. It updates itself.
+                        {machine.aheadOfServer
+                          ? `Ready once ${machine.name} and this server run the same AgentOS version. Update this server, or see below how to take ${machine.name} back.`
+                          : `Ready once ${machine.name} is online with the same AgentOS version. It updates itself.`}
                       </p>
                     ),
                 },
@@ -689,12 +692,36 @@ function LinkedRow({
         }
       />
       <ActivityRow machine={machine} machineName={machineName} />
+      {online && machine.aheadOfServer && <AheadRow name={machine.name} />}
       {online && <ReposFolderRow target={machine.id} name={machine.name} />}
       {online && <AbilitiesRow target={machine.id} name={machine.name} />}
       {online && machine.sameVersion !== false && (
         <ClaudeSetupRow id={machine.id} name={machine.name} />
       )}
     </>
+  );
+}
+
+/**
+ * The machine refused to go back to this server's older version
+ * (lib/link/update-rules.ts). Going back is done on the machine only, so
+ * a server can't take a machine back on its own
+ */
+function AheadRow({ name }: { name: string }) {
+  return (
+    <div className="row py-3 pl-[68px] text-[13px]">
+      <p className="text-muted-foreground">
+        {name} runs a newer AgentOS than this server. Machines only update
+        forward, so {name} won&apos;t go back to this server&apos;s version on
+        its own, and the features that need the same version stay off until the
+        two match. Update this server to match, or, to take {name} back to this
+        server&apos;s version, run this in a terminal on {name}:{" "}
+        <code className="break-all">
+          agent-os link update &lt;this server&apos;s version&gt; --allow-older
+        </code>
+        . Running agent-os link status on {name} shows the exact command.
+      </p>
+    </div>
   );
 }
 

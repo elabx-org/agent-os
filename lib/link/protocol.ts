@@ -48,6 +48,8 @@ export const CAP_JOBS = "jobs1";
  * so the machine can hold every other call to that list too
  */
 export const CAP_AGENT_LIST = "agentlist1";
+/** A hub that shows a machine staying ahead of its version ("held") */
+export const CAP_HELD = "held1";
 
 /** agent: a session's tool call; system: AgentOS itself (copies) */
 export type UpKind = "agent" | "system";
@@ -145,7 +147,12 @@ export type MachineFrame =
   | { t: "up-end"; id: number }
   | { t: "up-abort"; id: number }
   /** What it did about the hub's "taken" list */
-  | { t: "taken-ack"; results: TakenResult[] };
+  | { t: "taken-ack"; results: TakenResult[] }
+  /**
+   * The machine won't move back to this hub commit by itself (it runs a
+   * newer one; lib/link/update-rules.ts); null: nothing held. Shown only.
+   */
+  | { t: "held"; sha: string | null };
 
 export type LinkNotice = Omit<Extract<MachineFrame, { t: "notify" }>, "t">;
 

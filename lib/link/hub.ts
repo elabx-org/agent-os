@@ -15,6 +15,7 @@ import {
   BIN_BODY,
   BIN_UP,
   BIN_WS,
+  CAP_HELD,
   CAP_TAKE,
   CAP_AGENT_LIST,
   CAP_UP,
@@ -158,6 +159,8 @@ interface Tunnel {
   /** What the machine said it can do in its hello */
   caps: Set<string>;
   ups: Map<number, UpPending>;
+  /** The hub commit it said it won't go back to (shown only) */
+  held: string | null;
 }
 
 export type MachinePresence = "online" | "offline" | "waiting";
@@ -378,6 +381,14 @@ export class LinkHub {
     }
   }
 
+  /**
+   * The hub commit a connected machine said it won't go back to by itself
+   * (it runs a newer one); null when it said nothing or is offline
+   */
+  heldBack(id: string): string | null {
+    return this.tunnels.get(id)?.held ?? null;
+  }
+
   /** Whether a connected machine named a cap in its hello; null when offline */
   hasCap(id: string, cap: string): boolean | null {
     const tunnel = this.tunnels.get(id);
@@ -441,6 +452,7 @@ export class LinkHub {
         relays: new Map(),
         caps: new Set(capsOf(hello?.caps)),
         ups: new Map(),
+        held: null,
         alive: true,
         ping: setInterval(() => {
           if (!t.alive) return ws.terminate();
@@ -458,7 +470,7 @@ export class LinkHub {
         code: matchCode(machine.public_key),
         agents: machine.agents === 1,
         agentsRaw: machine.agents === 1 && machine.agents_raw === 1,
-        caps: [CAP_UP, CAP_TAKE, CAP_AGENT_LIST],
+        caps: [CAP_UP, CAP_TAKE, CAP_AGENT_LIST, CAP_HELD],
         ...(t.caps.has(CAP_UP) ? { up: this.upAllowed(machine) } : {}),
       });
       // Before anything else on this connection: a take-over still under
@@ -623,6 +635,12 @@ export class LinkHub {
     switch (frame.t) {
       case "pong":
         tunnel.alive = true;
+        return;
+      case "held":
+        tunnel.held =
+          typeof frame.sha === "string" && /^[0-9a-f]{40}$/.test(frame.sha)
+            ? frame.sha
+            : null;
         return;
       case "notify": {
         const { t: _t, ...notice } = frame;

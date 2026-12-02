@@ -26,6 +26,11 @@ export interface MachineView {
   createdAt: number;
   lastSeen: number | null;
   sameVersion: boolean | null;
+  /**
+   * It runs a newer AgentOS than this server and won't go back to this
+   * server's version by itself (only its owner can, on it)
+   */
+  aheadOfServer?: boolean;
   /** Sessions on this server may use it through AgentOS's tools */
   agents?: boolean;
   /** And they may also open a terminal there and reach its files */
