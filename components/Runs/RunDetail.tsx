@@ -317,6 +317,9 @@ export function RunDetail({
       return openPage({ kind: "project", projectId: target.projectId });
     if (target.kind === "agent")
       return openPage({ kind: "agent", agentId: target.agentId });
+    // A chat on a linked machine: the tab goes there, onto that chat
+    if (target.machineId)
+      return switchMachine(target.machineId, { session: target.sessionId });
     if (!onHub) return switchMachine(null, { session: target.sessionId });
     const session = view.sessions.find((s) => s.id === target.sessionId);
     if (session) onOpenSession(session);
@@ -325,6 +328,11 @@ export function RunDetail({
 
   if (!data || !run) {
     const gone = error instanceof RunPageError && error.status === 404;
+    // A linked machine's workflow says plainly why it can't be read
+    const plain =
+      error instanceof RunPageError && error.plain && !gone
+        ? error.message
+        : null;
     return (
       <div
         data-runs-page
@@ -348,9 +356,11 @@ export function RunDetail({
           <p className="text-muted-foreground nx-desk:text-[length:var(--nx-fs)] text-[15px]">
             {gone
               ? "This run is no longer listed."
-              : error
-                ? "Could not load this run."
-                : "Loading"}
+              : plain
+                ? plain
+                : error
+                  ? "Could not load this run."
+                  : "Loading"}
           </p>
           {gone ? (
             <NoteButton onClick={backPage}>Back to runs</NoteButton>
@@ -379,6 +389,10 @@ export function RunDetail({
   const openAgent =
     run.source === "workflow" && openTo?.kind === "session"
       ? (agentId: string) => {
+          if (openTo.machineId)
+            return switchMachine(openTo.machineId, {
+              session: openTo.sessionId,
+            });
           if (!onHub) return switchMachine(null, { session: openTo.sessionId });
           const session = view.sessions.find((s) => s.id === openTo.sessionId);
           if (!session) return toast.error("That chat is no longer here.");

@@ -1,23 +1,48 @@
 "use client";
 
-import { useEffect } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo } from "react";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { proxy, useSnapshot } from "valtio";
 import { fetchOn } from "@/lib/client/machine";
 import { refusalText, reprove } from "@/lib/client/user-fetch";
 import { HUB_TARGET } from "@/lib/machine-marker";
-import { isLive, runQueryString } from "@/lib/runs/format";
+import {
+  countRuns,
+  filterRuns,
+  isLive,
+  runQueryString,
+  scopeRuns,
+} from "@/lib/runs/format";
+import {
+  ANSWER_MAX,
+  answerState,
+  checkMachineRuns,
+  checkMachineWorkflowPage,
+  machineNote,
+  machinePageNote,
+  parseMachineRunId,
+  type MachineReadState,
+  type MachineRef,
+} from "@/lib/runs/machine-workflows";
 import type { RunNotify } from "@/lib/runs/notify";
 import type { RunPageData } from "@/lib/runs/page";
-import type { RunAction, RunQuery, RunsResponse } from "@/lib/runs/types";
+import type {
+  RunAction,
+  RunCounts,
+  RunQuery,
+  RunsResponse,
+  RunView,
+} from "@/lib/runs/types";
 import { placesStore } from "@/stores/places";
 import { jobKeys } from "./jobs";
+import { useMachines, type MachineView } from "./machines";
 
 export const runKeys = {
   all: ["runs"] as const,
   list: (query: Partial<RunQuery>) => [...runKeys.all, "list", query] as const,
   counts: () => [...runKeys.all, "counts"] as const,
   page: (id: string) => [...runKeys.all, "page", id] as const,
+  machine: (id: string) => [...runKeys.all, "machine", id] as const,
   notify: () => ["runNotify"] as const,
 };
 
@@ -200,7 +225,9 @@ async function asUser(path: string, init?: RequestInit): Promise<Response> {
 export class RunPageError extends Error {
   constructor(
     message: string,
-    readonly status: number
+    readonly status: number,
+    /** The message is plain words for the page to show as they are */
+    readonly plain = false
   ) {
     super(message);
   }
@@ -216,6 +243,186 @@ async function readRunPage(id: string): Promise<RunPageData> {
   return body;
 }
 
+const MACHINE_TIMEOUT_MS = 15_000;
+
+/**
+ * POST /api/runs/workflows on a linked machine, through the owner's relay
+ * (lib/link/server.ts): the browser's own proof, and once more after a
+ * fresh one when the machine couldn't tell it was the owner. What comes
+ * back is the machine's word: read capped, then checked by the caller
+ */
+async function askMachine(
+  machineId: string,
+  body: Record<string, unknown>
+): Promise<{ state: MachineReadState; body: unknown }> {
+  const send = () =>
+    fetchOn(machineId, "/api/runs/workflows", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(MACHINE_TIMEOUT_MS),
+    });
+  const read = async (res: Response) => {
+    const text = await res.text();
+    if (text.length > ANSWER_MAX) return { too: true, json: null };
+    try {
+      return { too: false, json: JSON.parse(text) as unknown };
+    } catch {
+      return { too: false, json: null };
+    }
+  };
+  try {
+    let res = await send();
+    let got = await read(res);
+    if (
+      res.status === 403 &&
+      (got.json as { reason?: unknown } | null)?.reason === "no_proof"
+    ) {
+      await reprove();
+      res = await send();
+      got = await read(res);
+    }
+    if (got.too) return { state: "error", body: null };
+    return { state: answerState(res.status, got.json), body: got.json };
+  } catch {
+    return { state: "error", body: null };
+  }
+}
+
+/** One machine's workflows as its relay answered, checked */
+interface MachineRead {
+  state: MachineReadState;
+  runs: RunView[];
+}
+
+async function readMachineWorkflows(m: {
+  id: string;
+  name: string;
+}): Promise<MachineRead> {
+  const answer = await askMachine(m.id, { op: "list" });
+  if (answer.state !== "ok") return { state: answer.state, runs: [] };
+  const runs = checkMachineRuns(answer.body, m);
+  return runs ? { state: "ok", runs } : { state: "error", runs: [] };
+}
+
+async function readMachineRunPage(
+  ref: MachineRef,
+  machine: MachineView | undefined
+): Promise<RunPageData> {
+  if (!machine || machine.status !== "approved")
+    throw new RunPageError("This run is no longer listed.", 404, true);
+  const m = { id: machine.id, name: machine.name };
+  if (machine.presence !== "online")
+    throw new RunPageError(machinePageNote("offline", m.name), 503, true);
+  const answer = await askMachine(m.id, {
+    op: "page",
+    sessionId: ref.sessionId,
+    runId: ref.runId,
+  });
+  if (answer.state !== "ok") {
+    if (
+      answer.state === "older" &&
+      (answer.body as { error?: unknown } | null)?.error === "No such run"
+    )
+      throw new RunPageError("This run is no longer listed.", 404, true);
+    throw new RunPageError(machinePageNote(answer.state, m.name), 503, true);
+  }
+  const page = checkMachineWorkflowPage(answer.body, ref, m, Date.now());
+  if (!page)
+    throw new RunPageError(machinePageNote("error", m.name), 503, true);
+  return page;
+}
+
+export interface MachineWorkflows {
+  runs: RunView[];
+  /** Over the runs as filtered, ignoring the state, like the hub's counts */
+  counts: RunCounts;
+  /** One plain line per machine whose workflows are missing */
+  notes: { machineId: string; text: string }[];
+}
+
+const NO_COUNTS: RunCounts = { all: 0, running: 0, failed: 0, waiting: 0 };
+
+/**
+ * The workflows of sessions on linked machines, for the Runs list: asked
+ * of each approved machine that is online, through the owner's relay, only
+ * while Runs is on, the list is on screen and its filters can show
+ * workflows. Often while one is going, slowly when none is, never in the
+ * background. The hub's server asks nothing
+ */
+export function useMachineWorkflows(
+  query: Pick<RunQuery, "state" | "sources" | "machine">,
+  on = true
+): MachineWorkflows {
+  const { runs: runsOn } = useSnapshot(placesStore);
+  const wants =
+    runsOn &&
+    on &&
+    (!query.sources || query.sources.includes("workflow")) &&
+    (!query.machine || query.machine.startsWith("m_"));
+  const { data: list } = useMachines(wants ? 15_000 : undefined);
+  const machines = useMemo(
+    () =>
+      wants && list?.enabled
+        ? list.machines.filter(
+            (m) =>
+              m.status === "approved" &&
+              (!query.machine || m.id === query.machine)
+          )
+        : [],
+    [wants, list, query.machine]
+  );
+  const results = useQueries({
+    queries: machines.map((m) => {
+      const enabled = m.presence === "online";
+      return {
+        queryKey: [...runKeys.machine(m.id), m.name] as const,
+        queryFn: () => readMachineWorkflows({ id: m.id, name: m.name }),
+        enabled,
+        staleTime: 2500,
+        retry: false,
+        refetchInterval: (q: { state: { data?: MachineRead } }) =>
+          !enabled
+            ? false
+            : q.state.data?.runs.some((r) => isLive(r.state))
+              ? 5000
+              : 30_000,
+        refetchIntervalInBackground: false,
+      };
+    }),
+  });
+  return useMemo(() => {
+    const all: RunView[] = [];
+    const notes: { machineId: string; text: string }[] = [];
+    machines.forEach((m, i) => {
+      if (m.presence !== "online") {
+        notes.push({ machineId: m.id, text: machineNote("offline", m.name) });
+        return;
+      }
+      const data = results[i]?.data;
+      if (!data) return;
+      if (data.state !== "ok")
+        notes.push({ machineId: m.id, text: machineNote(data.state, m.name) });
+      all.push(...data.runs);
+    });
+    const q: RunQuery = {
+      state: query.state,
+      sources: query.sources,
+      machine: query.machine,
+      project: null,
+      session: null,
+      limit: 200,
+      before: null,
+    };
+    const scoped = scopeRuns(all, { ...q, state: "all" });
+    return {
+      runs: filterRuns(scoped, q),
+      counts: scoped.length ? countRuns(scoped) : NO_COUNTS,
+      notes,
+    };
+  }, [machines, results, query.state, query.sources, query.machine]);
+}
+
 /**
  * One run in full for its page (GET /api/runs/[id] on the hub): every 3s
  * while it runs, every 5s while its kept files are being set aside, else
@@ -227,14 +434,25 @@ export function useRunPage(
   { on = true, poll = true }: { on?: boolean; poll?: boolean } = {}
 ) {
   const { runs } = useSnapshot(placesStore);
-  const enabled = runs && on && !!runId;
+  // A linked machine's workflow is read from that machine (its id says
+  // which), through the owner's relay; every other run from the hub
+  const ref = runId ? parseMachineRunId(runId) : null;
+  const { data: machines } = useMachines();
+  const machine = ref
+    ? machines?.machines.find((m) => m.id === ref.machineId)
+    : undefined;
+  const enabled = runs && on && !!runId && (!ref || machines !== undefined);
   return useQuery({
     queryKey: runKeys.page(runId ?? ""),
-    queryFn: () => readRunPage(runId!),
+    queryFn: () =>
+      ref
+        ? readMachineRunPage(ref, machines?.enabled ? machine : undefined)
+        : readRunPage(runId!),
     enabled,
     staleTime: 1500,
     retry: (count, error) =>
-      !(error instanceof RunPageError && error.status < 500) && count < 2,
+      !(error instanceof RunPageError && (error.status < 500 || error.plain)) &&
+      count < 2,
     refetchInterval: (q) => {
       const data = q.state.data;
       if (!enabled || !poll || !data) return false;
