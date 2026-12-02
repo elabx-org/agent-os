@@ -242,6 +242,10 @@ export class SimSession {
 
   // ---------- what the registry reads ----------
 
+  hasViewer(id: string): boolean {
+    return this.viewers.has(id);
+  }
+
   get viewerCount(): number {
     return this.viewers.size;
   }

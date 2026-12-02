@@ -15,6 +15,7 @@ import { proxyRequest, proxyUpgrade } from "./lib/port-proxy";
 import { applyOriginGate, originGateRefusesUpgrade } from "./lib/origin-gate";
 import { linkDialIn, linkRequest, linkUpgrade } from "./lib/link/server";
 import { isMachineMode, startMachineLink } from "./lib/link/machine";
+import { simUpgrade } from "./lib/sim/socket";
 import {
   isPlainShell,
   isTmuxClient,
@@ -509,6 +510,12 @@ app.prepare().then(() => {
 
     // A socket headed to a linked machine
     if (linkUpgrade(request, socket, head)) return;
+
+    // The iOS Simulator's live picture, for the owner's page only (lib/sim/socket.ts)
+    if (pathname === "/ws/sim") {
+      simUpgrade(request, socket, head);
+      return;
+    }
 
     if (pathname === "/ws/terminal") {
       terminalWss.handleUpgrade(request, socket, head, (ws) => {
