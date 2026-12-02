@@ -118,31 +118,64 @@ function sessionDir(transcriptFile: string): string {
   return transcriptFile.replace(/\.jsonl$/, "");
 }
 
+/** How much of a transcript's end is searched for a run's script */
+const TRANSCRIPT_TAIL_BYTES = 32 * 1024 * 1024;
+
+/** The phases a script's meta declares, in order */
+function scriptPhases(file: string): string[] {
+  try {
+    const source = fs.readFileSync(file, "utf8");
+    const meta = /phases:\s*\[([\s\S]*?)\]/.exec(source)?.[1] ?? "";
+    return [...meta.matchAll(/title:\s*['"]([^'"]+)['"]/g)].map((t) => t[1]);
+  } catch {
+    return [];
+  }
+}
+
 /**
- * A running workflow's script: the Workflow call's result in the transcript
- * names its file, "<name>-<first runId>.js", whose meta lists the phases
+ * The end of a file, as text. A long session's transcript runs to hundreds
+ * of megabytes: reading all of it stalls the server for seconds, and past
+ * half a gigabyte Node can't hold it as one string at all
  */
-function scriptFromTranscript(
+function readTail(file: string, bytes: number): string {
+  const fd = fs.openSync(file, "r");
+  try {
+    const size = fs.fstatSync(fd).size;
+    const length = Math.min(size, bytes);
+    const buffer = Buffer.alloc(length);
+    fs.readSync(fd, buffer, 0, length, size - length);
+    return buffer.toString("utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/**
+ * A running workflow's script, "<name>-<first runId>.js", whose meta lists
+ * the phases. It sits beside the session, named after this run. A run that
+ * carried on from an earlier one keeps the earlier run's file name, so then
+ * the Workflow call's result near the end of the transcript names the file
+ */
+export function scriptFromTranscript(
   transcriptFile: string,
   runId: string
 ): Script | null {
   try {
-    const text = fs.readFileSync(transcriptFile, "utf8");
-    const at = text.indexOf(`${runId}\\nScript file: `);
+    const dir = path.join(sessionDir(transcriptFile), "workflows", "scripts");
+    const file = fs.readdirSync(dir).find((n) => n.endsWith(`-${runId}.js`));
+    const name = file && /^(.+?)-wf_[\w-]+\.js$/.exec(file)?.[1];
+    if (file && name)
+      return { name, phases: scriptPhases(path.join(dir, file)) };
+  } catch {}
+  try {
+    const text = readTail(transcriptFile, TRANSCRIPT_TAIL_BYTES);
+    const at = text.lastIndexOf(`${runId}\\nScript file: `);
     if (at < 0) return null;
     const m = /Script file: (\S+\/scripts\/(.+?)-wf_[\w-]+\.js)/.exec(
       text.slice(at, at + 1000)
     );
     if (!m) return null;
-    let phases: string[] = [];
-    try {
-      const source = fs.readFileSync(m[1], "utf8");
-      const meta = /phases:\s*\[([\s\S]*?)\]/.exec(source)?.[1] ?? "";
-      phases = [...meta.matchAll(/title:\s*['"]([^'"]+)['"]/g)].map(
-        (t) => t[1]
-      );
-    } catch {}
-    return { name: m[2], phases };
+    return { name: m[2], phases: scriptPhases(m[1]) };
   } catch {
     return null;
   }
