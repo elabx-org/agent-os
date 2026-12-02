@@ -110,7 +110,7 @@ test("checks: tests and type check with counts", () => {
   assert.equal(sentence(toolWords(tests)), "Running the tests");
   const passed = toolWords(tests, ok("# pass 46\n# fail 0"));
   assert.equal(sentence(passed), "Tests passed");
-  assert.equal(passed.end, "46 passed");
+  assert.equal(passed.end, "46 tests");
   const failed = toolWords(tests, bad("Exit code 1\n# pass 45\n# fail 1"));
   assert.equal(sentence(failed), "Tests failed");
   assert.equal(failed.reason, "1 of 46 tests failed.");

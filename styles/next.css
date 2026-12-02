@@ -796,3 +796,13 @@ html[data-look="next"][data-hinge] [data-spread="split"] .activity-strip {
     min-width: 6rem;
   }
 }
+/* Side by side keeps its word longer than the other pills, so the three
+   panel icons in the bar don't all look alike at the usual widths */
+@container bar (min-width: 50rem) {
+  html[data-look="next"][data-density="desk"]
+    [data-nx="titlebar"]
+    [data-nx="split-toggle"]
+    > span {
+    display: inline;
+  }
+}

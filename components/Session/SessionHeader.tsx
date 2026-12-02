@@ -506,6 +506,7 @@ export function DesktopHeader({
       {split && (
         <button
           type="button"
+          data-nx="split-toggle"
           aria-pressed={split.on}
           aria-label="Side by side"
           title="Chat and terminal side by side"

@@ -154,7 +154,8 @@ function stoppedReason(preview: string): string {
 export function saysOutcome(w: Pick<ResultWords, "parts" | "outcome">) {
   const sentence = w.parts.map((p) => p.text).join("");
   if (w.outcome === "stopped") return /\bstopped\b/i.test(sentence);
-  if (w.outcome === "failed") return /\bfailed\b/i.test(sentence);
+  if (w.outcome === "failed")
+    return /\bfailed\b/i.test(sentence) || /^Couldn't\b/.test(sentence);
   return false;
 }
 
@@ -168,9 +169,7 @@ function finish(w: Omit<ResultWords, "text">, spokenEnd?: string): ResultWords {
       ? ""
       : w.outcome === "stopped"
         ? ". Stopped"
-        : /^Couldn't/.test(sentence)
-          ? ""
-          : ". Failed";
+        : ". Failed";
   const text = [`${sentence}${end ? `, ${end}` : ""}${how}`, w.reason]
     .filter(Boolean)
     .map((t) => t!.replace(/[.\s]+$/, ""))
@@ -264,7 +263,7 @@ function checkPassedEnd(what: string, preview: string): string | undefined {
   const passed =
     /(\d+) (?:passed|passing)\b/i.exec(preview) ??
     /^# pass (\d+)/m.exec(preview);
-  return passed ? `${passed[1]} passed` : undefined;
+  return passed ? plural(Number(passed[1]), "test") : undefined;
 }
 
 /** One check run (tests, type check, lint, build) */
