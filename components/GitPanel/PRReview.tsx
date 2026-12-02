@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import {
   Plus,
   Minus,
@@ -87,7 +88,9 @@ export function PRReview({ workingDirectory, prNumber }: PRReviewProps) {
 
   const handleMerge = (method: "merge" | "squash" | "rebase") => {
     setShowMergeMenu(false);
-    mergeMutation.mutate(method);
+    mergeMutation.mutate(method, {
+      onError: (error) => toast.error(error.message || "Couldn't merge it"),
+    });
   };
 
   const handleAddComment = () => {
