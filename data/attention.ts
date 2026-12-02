@@ -123,6 +123,8 @@ export interface Attention {
   snoozed: AttentionMark[];
   /** Ask the server again now, not at the next poll */
   refresh: () => Promise<unknown>;
+  /** When the marks were last read from the server (ms, this device) */
+  updatedAt: number;
 }
 
 const NONE: Attention = {
@@ -136,6 +138,7 @@ const NONE: Attention = {
   pinned: () => false,
   snoozed: [],
   refresh: () => Promise.resolve(),
+  updatedAt: 0,
 };
 
 /**
@@ -147,7 +150,7 @@ export function useAttention(): Attention {
   // Only once the flags are known: never on the boot script's guess
   const newLook = look && flagsKnown;
   const queryClient = useQueryClient();
-  const { data } = useQuery({
+  const { data, dataUpdatedAt } = useQuery({
     queryKey: attentionKeys.all,
     queryFn: fetchMarks,
     enabled: newLook,
@@ -175,8 +178,9 @@ export function useAttention(): Attention {
       pinned: (key) => mark(key)?.pinned ?? false,
       snoozed: data.marks.filter((m) => snoozeState(m, now, null) !== "none"),
       refresh,
+      updatedAt: dataUpdatedAt,
     };
-  }, [newLook, data, queryClient]);
+  }, [newLook, data, dataUpdatedAt, queryClient]);
 }
 
 // ── Changes ────────────────────────────────────────────────────────────

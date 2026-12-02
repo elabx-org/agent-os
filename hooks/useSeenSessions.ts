@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useSnapshot } from "valtio";
 import { useAttention, attentionKey, type Attention } from "@/data/attention";
 import { onScreenSessions } from "@/lib/attention/rules";
@@ -36,10 +36,12 @@ function boundaryOf(attention: Attention, key: string): Boundary {
 /**
  * The sessions whose Chat or Terminal is on screen right now, keyed as the
  * owner's marks are, for usePresence's `seen` (the new look only). As a
- * session comes on screen, what the owner had seen of it is kept
- * (stores/attention.ts openedWith) for the chat's "New since you were last
- * here" and its recap, before the server stamps it seen; it goes when the
- * session leaves the screen. Undefined while the new look is off or the
+ * session comes on screen, the marks are read again (the cached ones can be
+ * from before the page was hidden), and what the owner had seen of it is
+ * kept from that fresh read (stores/attention.ts openedWith) for the chat's
+ * "New since you were last here" and its recap. Until then the session is
+ * held out of `seen`, so the server never stamps it first. The boundary
+ * goes when the session leaves the screen. Undefined while the new look is off or the
  * marks aren't there: then presence is sent exactly as before, and this
  * adds no listener.
  */
@@ -62,6 +64,9 @@ export function useSeenSessions(
   const home = useSnapshot(surfaceStore).home;
   const mode = useSnapshot(layoutStore).mode;
   const { suppressSeen } = useSnapshot(attentionStore);
+  // Sessions that just came on screen, waiting for a fresh read of the
+  // marks: key → when it came on screen
+  const [waiting, setWaiting] = useState<Record<string, number>>({});
 
   const othersKey = otherSessionIds.filter(Boolean).join(",");
   const keys = useMemo(() => {
@@ -95,18 +100,27 @@ export function useSeenSessions(
     othersKey,
   ]);
 
-  // Keep what was seen as each comes on screen; forget it as it leaves
+  // As each comes on screen, read the marks again; forget it as it leaves
   const keysText = keys.join(",");
   useEffect(() => {
     if (!on) return;
     const now = new Set(keysText ? keysText.split(",") : []);
+    const joined: string[] = [];
     for (const key of now) {
-      if (!attentionStore.openedWith[key])
-        attentionStore.openedWith[key] = boundaryOf(attention, key);
+      if (!attentionStore.openedWith[key]) joined.push(key);
     }
     for (const key of Object.keys(attentionStore.openedWith)) {
       if (!now.has(key)) delete attentionStore.openedWith[key];
     }
+    setWaiting((before) => {
+      const next: Record<string, number> = {};
+      for (const [key, at] of Object.entries(before))
+        if (now.has(key)) next[key] = at;
+      const at = Date.now();
+      for (const key of joined) next[key] ??= at;
+      return next;
+    });
+    if (joined.length) void attention.refresh();
     // Marked unread while on screen: counts as seen again once it has left
     const kept = attentionStore.suppressSeen.filter((k) => now.has(k));
     if (kept.length !== attentionStore.suppressSeen.length)
@@ -114,12 +128,29 @@ export function useSeenSessions(
     // `attention` is read as a session joins, not followed after
   }, [on, keysText]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A read newer than a session's arrival: what was seen of it is kept now
+  const { updatedAt } = attention;
+  useEffect(() => {
+    const ready = Object.entries(waiting).filter(([, at]) => updatedAt >= at);
+    if (!ready.length) return;
+    for (const [key] of ready) {
+      if (!attentionStore.openedWith[key])
+        attentionStore.openedWith[key] = boundaryOf(attention, key);
+    }
+    setWaiting((before) => {
+      const next = { ...before };
+      for (const [key] of ready) delete next[key];
+      return next;
+    });
+    // Runs as reads land, with the read that landed
+  }, [updatedAt, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return useMemo(() => {
     if (!on) return undefined;
     return keys
-      .filter((k) => !suppressSeen.includes(k))
+      .filter((k) => !suppressSeen.includes(k) && !(k in waiting))
       .map((k) => splitMarkKey(k));
-  }, [on, keys, suppressSeen]);
+  }, [on, keys, suppressSeen, waiting]);
 }
 
 /** The sessions the other drawn panes show (their active tabs) */
