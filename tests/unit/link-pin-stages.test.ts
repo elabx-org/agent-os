@@ -39,7 +39,14 @@ const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), "pinstage-"));
 
 afterEach(() => {
   delete process.env.AGENTOS_LINK_PIN_SOAK_MS;
+  delete process.env.AGENTOS_LINK_PIN_SETTLE_MS;
 });
+
+/** Both waits at once, as the rig sets them */
+function noWait() {
+  process.env.AGENTOS_LINK_PIN_SOAK_MS = "0";
+  process.env.AGENTOS_LINK_PIN_SETTLE_MS = "0";
+}
 
 async function waitFor(check: () => boolean, what: string) {
   for (let i = 0; i < 200; i++) {
@@ -60,10 +67,15 @@ async function approved(r: Rig) {
   r.states.length = 0;
 }
 
-/** The hub's identity: its key, made `age` ago */
+/**
+ * The hub's identity: its key, made `age` ago, first settled then, and
+ * this run started then too (lib/link/hub-identity.ts enforceFrom)
+ */
 const hubIdentityMade = (age: number) => ({
   ...generateMachineKey(),
   createdAt: Date.now() - age,
+  startedAt: Date.now() - age,
+  settledAt: Date.now() - age,
 });
 
 /** A machine's pin kept in a real file, as lib/link/machine.ts keeps it */
@@ -187,7 +199,7 @@ test("new hub within its soak: remembered and sealed; a rollback still links; fo
   const first = await connect(r, pin.options);
   assert.equal(first.c.hubProven, true);
   assert.equal(first.c.pinStage, "remembered");
-  assert.equal(first.c.pinFrom, identity.createdAt + PIN_SOAK_MS);
+  assert.equal(first.c.pinFrom, identity.settledAt + PIN_SOAK_MS);
   assert.deepEqual(pin.read(), {
     status: "pinned",
     publicKey: identity.publicKey,
@@ -199,7 +211,7 @@ test("new hub within its soak: remembered and sealed; a rollback still links; fo
   );
   assert.deepEqual(r.hub.identityOf(MACHINE_ID), {
     stage: "remembered",
-    from: identity.createdAt + PIN_SOAK_MS,
+    from: identity.settledAt + PIN_SOAK_MS,
   });
   assert.equal((await userFetch(r, "/api/sessions")).status, 200);
   first.c.stop();
@@ -293,7 +305,7 @@ test("new hub past its soak: the machine insists; then a hub with no proof, or a
 });
 
 test("an invite's pin starts remembered; the proving hub says when it is enforced", async () => {
-  process.env.AGENTOS_LINK_PIN_SOAK_MS = "0";
+  noWait();
   const identity = hubIdentityMade(0);
   const r = await rig({ deps: { hubKey: () => identity } });
   await approved(r);
@@ -318,7 +330,11 @@ test("soak: the hub says remember until the key is old enough, then insist", asy
   assert.equal(one.c.pinStage, "remembered");
   one.c.stop();
   // The same key, now past the soak
-  const old = { ...young, createdAt: Date.now() - 10 * 60_000 - 1 };
+  const old = {
+    ...young,
+    startedAt: Date.now() - HOUR,
+    settledAt: Date.now() - 10 * 60_000 - 1,
+  };
   r.deps.hubKey = () => old;
   const two = await connect(r, pin.options);
   assert.equal(two.c.pinStage, "enforced");
@@ -516,7 +532,7 @@ test("a sealed 'insist' replayed onto another connection, or a plain one slipped
   assert.ok(recorded, "no welcome recorded");
 
   // Now within the soak: the hub says remember
-  const fresh = { ...identity, createdAt: Date.now() };
+  const fresh = { ...identity, settledAt: Date.now() };
   r.deps.hubKey = () => fresh;
   const replayer = await relay(r.hubPort, {
     fromHub: (index, data) => (index === 1 ? recorded : data),
@@ -607,7 +623,11 @@ test("hub key: a new one records when it was made", () => {
     createdAt: number;
   };
   assert.equal(saved.createdAt, 1_000);
-  assert.deepEqual(loadHubIdentity(file, 9_999), made);
+  const again = loadHubIdentity(file, 9_999);
+  assert.equal(again.publicKey, made.publicKey);
+  assert.equal(again.privateKey, made.privateKey);
+  assert.equal(again.createdAt, 1_000);
+  assert.equal(again.startedAt, 9_999);
 });
 
 test("hub key: an older file without a creation time counts from now, written back, same key", () => {
@@ -653,10 +673,16 @@ test("hub key: a creation time that can't be written back still loads the key", 
 
 test("soak: 72 hours by default, the env var overrides it, 0 is at once", () => {
   assert.equal(pinSoakMs(), 72 * HOUR);
-  assert.equal(enforceFrom({ createdAt: 1_000 }), 1_000 + 72 * HOUR);
+  assert.equal(
+    enforceFrom({ startedAt: 1_000, settledAt: 1_000 }, 2_000),
+    1_000 + 72 * HOUR
+  );
   process.env.AGENTOS_LINK_PIN_SOAK_MS = "0";
   assert.equal(pinSoakMs(), 0);
-  assert.equal(enforceFrom({ createdAt: 1_000 }), 1_000);
+  assert.equal(
+    enforceFrom({ startedAt: 1_000 - 30 * 60_000, settledAt: 1_000 }, 2_000),
+    1_000
+  );
   process.env.AGENTOS_LINK_PIN_SOAK_MS = "5000";
   assert.equal(pinSoakMs(), 5000);
   for (const bad of ["-1", "soon", "NaN"]) {

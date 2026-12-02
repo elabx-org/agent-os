@@ -136,10 +136,11 @@ export interface HubDeps {
   /**
    * This hub's identity key (lib/link/hub-identity.ts), signed with for a
    * machine that sends hubNonce; absent or null: sign nothing, like an
-   * older hub. createdAt: when it was made, for when machines are asked
-   * to insist on it (lib/link/hub-identity.ts enforceFrom); absent: now
+   * older hub. startedAt and settledAt say when machines are asked to
+   * insist on it (lib/link/hub-identity.ts enforceFrom); absent: not before
+   * a settle window and a soak from now
    */
-  hubKey?(): (MachineKey & { createdAt?: number }) | null;
+  hubKey?(): (MachineKey & { startedAt?: number; settledAt?: number }) | null;
 }
 
 interface PendingResponse {

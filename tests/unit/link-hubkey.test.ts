@@ -36,8 +36,8 @@ test("hub key: a write that fails half way leaves nothing behind; the next try m
     fs.writeFileSync = real;
   }
   assert.equal(fs.existsSync(file), false, "a partial key file was left");
-  const key = loadHubIdentity(file);
-  assert.deepEqual(loadHubIdentity(file), key);
+  const key = loadHubIdentity(file, 1_000);
+  assert.deepEqual(loadHubIdentity(file, 1_000), key);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.deepEqual(fs.readdirSync(path.dirname(file)), ["link-hub-key.json"]);
 });
@@ -68,7 +68,10 @@ test("hub key: a read that fails for a moment is tried again, not given up on", 
     fs.readFileSync = real;
   }
   try {
-    assert.deepEqual(hubIdentity(), made);
+    const again = hubIdentity();
+    assert.equal(again?.publicKey, made.publicKey);
+    assert.equal(again?.privateKey, made.privateKey);
+    assert.equal(again?.createdAt, made.createdAt);
   } finally {
     delete shared.__agentosHubIdentity;
     if (before === undefined) delete process.env.AGENT_OS_HOME;

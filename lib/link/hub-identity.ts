@@ -5,10 +5,17 @@
  * machine knows it reached its own hub (lib/link/hub-pin.ts). Server only;
  * the private half is never logged or sent.
  *
- * The file also says when the key was made (createdAt). For a soak period
- * after that (pinSoakMs) the hub tells machines only to remember its key,
- * so going back to a build without one still finds them; after it, the
- * hub tells them to insist on it (lib/link/hub-pin.ts "enforce").
+ * The file also says when the key was made (createdAt), and when a hub
+ * with it first ran past the settle window (settledAt). The watchdog puts
+ * back the previous build if a new one fails its health checks within a
+ * few minutes, and that build may have no hub identity, so machines are
+ * only asked to remember the key until both hold:
+ * - this run of the hub has lasted the settle window (pinSettleMs), so it
+ *   is past the watchdog's revert, and
+ * - the soak (pinSoakMs) has passed since the key first got that far, so
+ *   a deploy that was reverted at once never counts towards it.
+ * After that, the hub tells them to insist on it (lib/link/hub-pin.ts
+ * "enforce").
  */
 
 import { randomBytes } from "crypto";
@@ -22,22 +29,45 @@ export const hubIdentityPath = () => path.join(home(), "link-hub-key.json");
 export interface HubIdentity extends MachineKey {
   /** When this key was made, or first seen by a build that records it */
   createdAt: number;
+  /** When this process loaded it; never stored */
+  startedAt: number;
+  /** When a hub with this key first ran past the settle window */
+  settledAt?: number;
 }
 
-/** How long after the key is made the hub asks machines to insist on it */
+/** How long a hub has run with the key before machines are asked to insist */
 export const PIN_SOAK_MS = 72 * 60 * 60_000;
 
-/** PIN_SOAK_MS, or AGENTOS_LINK_PIN_SOAK_MS (0: at once) for tests and the rig */
-export function pinSoakMs(): number {
-  const text = process.env.AGENTOS_LINK_PIN_SOAK_MS;
-  if (text === undefined || text.trim() === "") return PIN_SOAK_MS;
+/** How long each start must run first: well past the watchdog's revert */
+export const PIN_SETTLE_MS = 30 * 60_000;
+
+function envMs(name: string, fallback: number): number {
+  const text = process.env[name];
+  if (text === undefined || text.trim() === "") return fallback;
   const value = Number(text);
-  return Number.isFinite(value) && value >= 0 ? value : PIN_SOAK_MS;
+  return Number.isFinite(value) && value >= 0 ? value : fallback;
 }
 
-/** From when machines are asked to insist on this key */
-export const enforceFrom = (identity: { createdAt?: number }): number =>
-  (identity.createdAt ?? Date.now()) + pinSoakMs();
+/** PIN_SOAK_MS, or AGENTOS_LINK_PIN_SOAK_MS (0: at once) for tests and the rig */
+export const pinSoakMs = (): number =>
+  envMs("AGENTOS_LINK_PIN_SOAK_MS", PIN_SOAK_MS);
+
+/** PIN_SETTLE_MS, or AGENTOS_LINK_PIN_SETTLE_MS (0: at once) for tests and the rig */
+export const pinSettleMs = (): number =>
+  envMs("AGENTOS_LINK_PIN_SETTLE_MS", PIN_SETTLE_MS);
+
+/**
+ * From when machines are asked to insist on this key: the soak after it
+ * first settled, and never before this run has settled. Not settled yet:
+ * a whole soak after this run would settle. No start time: now.
+ */
+export function enforceFrom(
+  identity: { startedAt?: number; settledAt?: number },
+  now = Date.now()
+): number {
+  const settled = (identity.startedAt ?? now) + pinSettleMs();
+  return Math.max((identity.settledAt ?? settled) + pinSoakMs(), settled);
+}
 
 // server.ts and the Next route bundles are separate module graphs in one
 // process: both must sign with the same key
@@ -47,9 +77,11 @@ const shared = globalThis as typeof globalThis & {
 };
 
 /** The key, and when it was made: null for a file from before that */
-function parse(
-  text: string
-): { key: MachineKey; createdAt: number | null } | null {
+function parse(text: string): {
+  key: MachineKey;
+  createdAt: number | null;
+  settledAt: number | undefined;
+} | null {
   try {
     const value = JSON.parse(text) as Partial<HubIdentity>;
     if (
@@ -59,15 +91,12 @@ function parse(
     ) {
       return null;
     }
-    const createdAt =
-      typeof value.createdAt === "number" &&
-      Number.isFinite(value.createdAt) &&
-      value.createdAt > 0
-        ? value.createdAt
-        : null;
+    const time = (v: unknown) =>
+      typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined;
     return {
       key: { publicKey: value.publicKey, privateKey: value.privateKey },
-      createdAt,
+      createdAt: time(value.createdAt) ?? null,
+      settledAt: time(value.settledAt),
     };
   } catch {
     return null;
@@ -85,6 +114,39 @@ export class DamagedHubKey extends Error {
 /** Filesystems without hard links: rename instead, once nothing is there */
 const NO_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDEV"]);
 
+/** What the file holds: never the start time, which is this process's */
+const stored = (identity: HubIdentity) =>
+  JSON.stringify({
+    publicKey: identity.publicKey,
+    privateKey: identity.privateKey,
+    createdAt: identity.createdAt,
+    ...(identity.settledAt !== undefined
+      ? { settledAt: identity.settledAt }
+      : {}),
+  });
+
+/**
+ * Written aside and flushed, mode 600, for the caller to move into place;
+ * nothing is left behind when it fails
+ */
+function writeAside(file: string, text: string): string {
+  const temp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  try {
+    const fd = fs.openSync(temp, "wx", 0o600);
+    try {
+      fs.writeFileSync(fd, text);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.chmodSync(temp, 0o600);
+    return temp;
+  } catch (error) {
+    fs.rmSync(temp, { force: true });
+    throw error;
+  }
+}
+
 /**
  * Writes a new key whole or not at all: written aside and flushed, then
  * linked into place, which fails if another process made one first.
@@ -92,16 +154,9 @@ const NO_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDEV"]);
  */
 function writeNew(file: string, key: HubIdentity): boolean {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  let temp: string | null = null;
   try {
-    const fd = fs.openSync(temp, "wx", 0o600);
-    try {
-      fs.writeFileSync(fd, JSON.stringify(key));
-      fs.fsyncSync(fd);
-    } finally {
-      fs.closeSync(fd);
-    }
-    fs.chmodSync(temp, 0o600);
+    temp = writeAside(file, stored(key));
     try {
       fs.linkSync(temp, file);
       return true;
@@ -114,38 +169,42 @@ function writeNew(file: string, key: HubIdentity): boolean {
       return true;
     }
   } finally {
-    fs.rmSync(temp, { force: true });
+    if (temp) fs.rmSync(temp, { force: true });
   }
 }
 
 /**
- * Adds when the key was first seen to a file from before createdAt: the
- * same key, written aside and flushed, then renamed over it. A failure
- * leaves the file as it was; the time is then tried again next start.
+ * Writes the same key again with a time added (createdAt to a file from
+ * before it, or settledAt): written aside and flushed, then renamed over
+ * it, and only while the file still holds this key. A failure leaves the
+ * file as it was and is logged; the time is then tried again next start.
  */
-function addCreatedAt(file: string, identity: HubIdentity): void {
-  const temp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+function rewrite(file: string, identity: HubIdentity, what: string): void {
+  let temp: string | null = null;
   try {
-    const fd = fs.openSync(temp, "wx", 0o600);
-    try {
-      fs.writeFileSync(fd, JSON.stringify(identity));
-      fs.fsyncSync(fd);
-    } finally {
-      fs.closeSync(fd);
+    temp = writeAside(file, stored(identity));
+    const now = parse(fs.readFileSync(file, "utf8"));
+    if (
+      now?.key.publicKey !== identity.publicKey ||
+      now.key.privateKey !== identity.privateKey
+    ) {
+      throw new Error(`${file} no longer holds this key`);
     }
-    fs.chmodSync(temp, 0o600);
     fs.renameSync(temp, file);
   } catch (error) {
     console.error(
-      "[link] couldn't record when this hub's identity key was first seen:",
+      `[link] couldn't record when this hub's identity key was ${what}:`,
       (error as Error).message
     );
   } finally {
-    fs.rmSync(temp, { force: true });
+    if (temp) fs.rmSync(temp, { force: true });
   }
 }
 
-/** Reads the key, or makes it when there is none; never replaces one */
+/**
+ * Reads the key, or makes it when there is none; never replaces one.
+ * now: when this process starts using it (startedAt).
+ */
 export function loadHubIdentity(
   file = hubIdentityPath(),
   now = Date.now()
@@ -157,7 +216,11 @@ export function loadHubIdentity(
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   if (text === null) {
-    const key: HubIdentity = { ...generateMachineKey(), createdAt: now };
+    const key: HubIdentity = {
+      ...generateMachineKey(),
+      createdAt: now,
+      startedAt: now,
+    };
     if (writeNew(file, key)) return key;
     // Another process made it first: theirs is the one
     text = fs.readFileSync(file, "utf8");
@@ -166,13 +229,32 @@ export function loadHubIdentity(
   // A damaged file is left as it is: a new key would strand every machine
   // that knows this one, and the owner may still restore it
   if (!parsed) throw new DamagedHubKey(file);
-  if (parsed.createdAt !== null) {
-    return { ...parsed.key, createdAt: parsed.createdAt };
-  }
+  const identity: HubIdentity = {
+    ...parsed.key,
+    createdAt: parsed.createdAt ?? now,
+    startedAt: now,
+    ...(parsed.settledAt !== undefined ? { settledAt: parsed.settledAt } : {}),
+  };
   // Made by a build from before createdAt: it counts from now
-  const identity: HubIdentity = { ...parsed.key, createdAt: now };
-  addCreatedAt(file, identity);
+  if (parsed.createdAt === null) rewrite(file, identity, "first seen");
   return identity;
+}
+
+/**
+ * Once this run has lasted the settle window, records the first time a
+ * hub with this key got that far (settledAt), which the soak counts from.
+ * A run the watchdog reverts never gets there. Kept in memory even when
+ * the file can't be written, so this run still counts it.
+ */
+export function settleHubIdentity(
+  identity: HubIdentity,
+  file = hubIdentityPath(),
+  now = Date.now()
+): void {
+  if (identity.settledAt !== undefined) return;
+  if (now < identity.startedAt + pinSettleMs()) return;
+  identity.settledAt = now;
+  rewrite(file, identity, "settled");
 }
 
 /** When each failure was last logged, so a retry every call stays quiet */
@@ -182,12 +264,14 @@ const LOG_EVERY_MS = 10 * 60_000;
 /**
  * This hub's identity, or null when it can't be read or made. The hub then
  * signs nothing: machines that never pinned it, or only remember it, carry
- * on unsealed; machines that insist on it refuse it and say so. A damaged file is given up on until a restart; any
- * other failure (a busy or full disk) is tried again on the next call.
+ * on unsealed; machines that insist on it refuse it and say so. A damaged
+ * file is given up on until a restart; any other failure (a busy or full disk) is tried again on the next call.
  */
 export function hubIdentity(): HubIdentity | null {
-  if (shared.__agentosHubIdentity !== undefined) {
-    return shared.__agentosHubIdentity;
+  const known = shared.__agentosHubIdentity;
+  if (known !== undefined) {
+    if (known) settleHubIdentity(known);
+    return known;
   }
   try {
     shared.__agentosHubIdentity = loadHubIdentity();

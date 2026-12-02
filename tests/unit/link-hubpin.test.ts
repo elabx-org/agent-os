@@ -253,9 +253,9 @@ test("pin file: damaged or unreadable is never taken as no pin", () => {
 test("hub key: made once, private, kept; a damaged one is never replaced", () => {
   const dir = temp();
   const file = path.join(dir, "sub", "link-hub-key.json");
-  const first = loadHubIdentity(file);
+  const first = loadHubIdentity(file, 1_000);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-  assert.deepEqual(loadHubIdentity(file), first);
+  assert.deepEqual(loadHubIdentity(file, 1_000), first);
   fs.writeFileSync(file, "{}");
   assert.throws(() => loadHubIdentity(file), /damaged/);
   assert.equal(fs.readFileSync(file, "utf8"), "{}");
