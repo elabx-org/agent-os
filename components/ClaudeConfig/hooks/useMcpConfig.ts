@@ -1,4 +1,6 @@
 import { useState, useCallback, useEffect } from "react";
+import { toast } from "sonner";
+import { fetchAsUser, refusalText } from "@/lib/client/user-fetch";
 import type { McpServerConfig } from "../ClaudeConfigDialog.types";
 
 export type McpScope = "user" | "local";
@@ -18,8 +20,9 @@ async function claudeMcpAdd(
   name: string,
   config: McpServerConfig,
   scope: McpScope
-): Promise<{ success: boolean; output: string }> {
-  const res = await fetch("/api/claude-cli", {
+): Promise<CliResult> {
+  // As the user: MCP servers are theirs alone to add or remove
+  const res = await fetchAsUser("/api/claude-cli", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -33,14 +36,30 @@ async function claudeMcpAdd(
       },
     }),
   });
-  return res.json();
+  return cliResult(res);
+}
+
+interface CliResult {
+  success: boolean;
+  output: string;
+  /** Not taken as the user's: output says why */
+  refused?: boolean;
+}
+
+/** The CLI's answer; a refusal (not the user) says why */
+async function cliResult(res: Response): Promise<CliResult> {
+  const data = await res.json().catch(() => ({}));
+  if (data.error === "user_only") {
+    return { success: false, output: refusalText(data), refused: true };
+  }
+  return data;
 }
 
 async function claudeMcpRemove(
   name: string,
   scope: McpScope
-): Promise<{ success: boolean; output: string }> {
-  const res = await fetch("/api/claude-cli", {
+): Promise<CliResult> {
+  const res = await fetchAsUser("/api/claude-cli", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -48,7 +67,7 @@ async function claudeMcpRemove(
       args: { name, scope },
     }),
   });
-  return res.json();
+  return cliResult(res);
 }
 
 interface ClaudeJsonMcpEntry {
@@ -203,7 +222,9 @@ export function useMcpConfig({ open, projectPath }: UseMcpConfigOptions) {
       // Remove existing if present (handles edits)
       const existing = servers.find((s) => s.name === name);
       if (existing) {
-        await claudeMcpRemove(name, existing.scope);
+        const removed = await claudeMcpRemove(name, existing.scope);
+        // Refused: the add would be too; the editor shows why
+        if (removed.refused) throw new Error(removed.output);
       }
 
       // Add via CLI
@@ -227,7 +248,8 @@ export function useMcpConfig({ open, projectPath }: UseMcpConfigOptions) {
     async (name: string) => {
       const existing = servers.find((s) => s.name === name);
       const scope = existing?.scope || "user";
-      await claudeMcpRemove(name, scope);
+      const removed = await claudeMcpRemove(name, scope);
+      if (removed.refused) toast.error(removed.output);
       refresh();
     },
     [servers, refresh]

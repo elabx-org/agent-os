@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import type { StoreItem, StoreSource } from "@/lib/db/types";
+import { fetchAsUser, refusalText } from "@/lib/client/user-fetch";
 import { storeKeys } from "./keys";
 
 interface StoreResponse {
@@ -79,12 +80,16 @@ export function useAddStoreSource() {
       label?: string;
       branch?: string;
     }) => {
-      const res = await fetch("/api/store/sources", {
+      // As the user: store sources are theirs alone to add or remove
+      const res = await fetchAsUser("/api/store/sources", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(source),
       });
-      if (!res.ok) throw new Error("Failed to add source");
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error ? refusalText(data) : "Failed to add source");
+      }
       return res.json();
     },
     onSuccess: () => {
@@ -98,10 +103,13 @@ export function useRemoveStoreSource() {
 
   return useMutation({
     mutationFn: async (id: string) => {
-      const res = await fetch(`/api/store/sources?id=${id}`, {
+      const res = await fetchAsUser(`/api/store/sources?id=${id}`, {
         method: "DELETE",
       });
-      if (!res.ok) throw new Error("Failed to remove source");
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error ? refusalText(data) : "Failed to remove source");
+      }
       return res.json();
     },
     onSuccess: () => {

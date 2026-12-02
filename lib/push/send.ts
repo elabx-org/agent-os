@@ -37,17 +37,32 @@ export interface SendReport {
   apns?: string;
 }
 
+/** What a title-only notification says in place of the session's words */
+export const TITLE_ONLY_BODY = "Open AgentOS to read it";
+
+/**
+ * What leaves this server for ntfy or Apple. With "Title only" on, the
+ * body (a session's question or reply) stays here: a fixed line instead
+ */
+export function outgoing(
+  message: PushMessage,
+  titleOnly: boolean
+): PushMessage {
+  return titleOnly ? { ...message, body: TITLE_ONLY_BODY } : message;
+}
+
 /** Sends to every configured channel; reports what happened per channel */
-export async function sendPush(message: PushMessage): Promise<SendReport> {
+export async function sendPush(input: PushMessage): Promise<SendReport> {
   const config = readPushConfig();
-  if (message.sessionId) {
-    message.appUrl ??= `agentos://session/${message.sessionId}`;
+  if (input.sessionId) {
+    input.appUrl ??= `agentos://session/${input.sessionId}`;
     if (config.publicUrl) {
-      message.webUrl ??= `${config.publicUrl.replace(/\/+$/, "")}/?session=${message.sessionId}`;
+      input.webUrl ??= `${config.publicUrl.replace(/\/+$/, "")}/?session=${input.sessionId}`;
     }
-  } else if (message.agentId && config.publicUrl) {
-    message.webUrl ??= config.publicUrl;
+  } else if (input.agentId && config.publicUrl) {
+    input.webUrl ??= config.publicUrl;
   }
+  const message = outgoing(input, config.titleOnly);
   const report: SendReport = {};
 
   if (config.ntfy.enabled && config.ntfy.topic) {

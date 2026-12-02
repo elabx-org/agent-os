@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { fetchAsUser, refusalText } from "@/lib/client/user-fetch";
 import { pluginKeys } from "./keys";
 
 export interface PluginInfo {
@@ -91,14 +92,17 @@ export function useAddMarketplace() {
 
   return useMutation({
     mutationFn: async (repo: string) => {
-      const res = await fetch("/api/plugins/marketplace", {
+      // As the user: marketplaces are theirs alone to add or remove
+      const res = await fetchAsUser("/api/plugins/marketplace", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ repo }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "Failed to add marketplace");
+        throw new Error(
+          data.error ? refusalText(data) : "Failed to add marketplace"
+        );
       }
       return res.json();
     },
@@ -113,14 +117,16 @@ export function useRemoveMarketplace() {
 
   return useMutation({
     mutationFn: async (name: string) => {
-      const res = await fetch("/api/plugins/marketplace", {
+      const res = await fetchAsUser("/api/plugins/marketplace", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "Failed to remove marketplace");
+        throw new Error(
+          data.error ? refusalText(data) : "Failed to remove marketplace"
+        );
       }
       return res.json();
     },

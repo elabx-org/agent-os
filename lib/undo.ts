@@ -8,6 +8,18 @@ const UNDO_MS = 5000;
 const SETTLED_UNDO_MS = 8000;
 const waiting = new Set<() => void>();
 
+/** The toast for a delete that didn't go through: what failed, and why */
+export function removalFailed(
+  message: string,
+  error: unknown
+): [string, { description?: string }] {
+  const why = error instanceof Error ? error.message.trim() : "";
+  return [
+    message.replace(/^Deleted/, "Couldn't delete"),
+    why ? { description: why } : {},
+  ];
+}
+
 /**
  * Deletes with a few seconds to undo instead of asking first: the item
  * leaves the list at once, and `commit` runs when the toast times out.
@@ -32,10 +44,11 @@ export function removeWithUndo({
     settled = true;
     clearTimeout(timer);
     waiting.delete(finish);
-    // Once deleted it stays hidden (ids aren't reused); on failure it returns
-    commit().catch(() => {
+    // Once deleted it stays hidden (ids aren't reused); on failure it
+    // returns, saying why (e.g. "Reload to confirm it's you")
+    commit().catch((e: unknown) => {
       delete pendingRemoval[kind][id];
-      toast.error(message.replace(/^Deleted/, "Couldn't delete"));
+      toast.error(...removalFailed(message, e));
     });
   };
   const timer = setTimeout(finish, UNDO_MS);

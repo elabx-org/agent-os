@@ -29,6 +29,7 @@ import { getDb, queries, type Project, type Session } from "../db";
 import { slugify } from "../git";
 import { hubAgents } from "../link/machine";
 import { tildePath } from "../repos-dir";
+import { SERVER_CALL_HEADER, serverCallProof } from "../server-call";
 import { isRunning, tmuxNameOf } from "../session-launch";
 import { findCheckout, reposBase, trustScreen } from "../session-move";
 import { sessionReplyContext } from "../session-reply-context";
@@ -463,6 +464,9 @@ async function localApi<T>(
       "X-AgentOS-Origin": "agent",
       // A session another machine's session started (lib/session-started-by.ts)
       "x-agentos-chain": "0",
+      // This server's own call: removing a job's session is otherwise the
+      // user's alone (DELETE /api/sessions/[id])
+      [SERVER_CALL_HEADER]: serverCallProof(),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });

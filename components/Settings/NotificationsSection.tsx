@@ -161,6 +161,17 @@ export function NotificationsSection({
           )}
         </div>
         <ApplePushRow push={push} data={data} />
+        <SettingRow
+          label="Title only"
+          hint="Phone notifications show just the title, never what a session wrote, because that text passes through the notification service (ntfy or Apple) on its way to you."
+        >
+          <Switch
+            checked={data.titleOnly}
+            onCheckedChange={(titleOnly) =>
+              push.toggle({ titleOnly }, (s) => ({ ...s, titleOnly }))
+            }
+          />
+        </SettingRow>
       </SettingGroup>
 
       <div className="hidden md:block">
