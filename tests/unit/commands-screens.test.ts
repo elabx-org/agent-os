@@ -333,3 +333,38 @@ test("a running run's sentence keeps its time current; the rest are the server's
     "Exited with code 65 after 48s"
   );
 });
+
+test("a run under a second says so in words, never 0s", async () => {
+  const { commandResultText } = await import("../../lib/commands/types");
+  const base = {
+    state: "done" as const,
+    endReason: "exit" as const,
+    exitCode: 0,
+    error: null,
+    step: null,
+    machineName: "Mac Studio",
+    machineId: "m_1",
+    ahead: 0,
+    offline: false,
+    limitMs: 1_800_000,
+    createdAt: 1_000,
+    startedAt: 1_000,
+    endedAt: 1_400,
+  };
+  assert.equal(
+    commandResultText(base, 2_000),
+    "Finished in less than a second"
+  );
+  assert.equal(
+    commandResultText({ ...base, state: "failed", exitCode: 65 }, 2_000),
+    "Exited with code 65 after less than a second"
+  );
+  assert.equal(
+    commandSentence(
+      "Mac Studio",
+      { state: "running", offline: false, startedAt: 1_000, result: "" },
+      1_300
+    ),
+    "Running on Mac Studio for less than a second"
+  );
+});

@@ -85,7 +85,8 @@ export function codeLine(
 
 /** "1m 3s", "48s", "1h 3m" */
 function took(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000));
+  if (ms < 1000) return "less than a second";
+  const s = Math.round(ms / 1000);
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);
   if (m < 60) return `${m}m ${s % 60}s`;

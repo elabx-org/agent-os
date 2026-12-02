@@ -48,9 +48,14 @@ export function CommandSheet({
   /** The chat in view, when it is on this server: its code is the default */
   defaultSession: string | null;
 }) {
+  const { isTouch } = useViewport();
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="nx-desk:max-w-[560px] gap-4 sm:max-w-[560px]">
+      <DialogContent
+        // A sheet on touch closes by Cancel or a swipe: no small corner button
+        showCloseButton={!isTouch}
+        className="nx-desk:max-w-[560px] gap-4 sm:max-w-[560px]"
+      >
         <DialogHeader className="text-left">
           <DialogTitle>Run a command</DialogTitle>
           <DialogDescription>
