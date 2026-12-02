@@ -4,6 +4,7 @@ import {
   machineById,
   renameMachine,
   setMachineAgents,
+  setMachineAgentsRaw,
   setMachineBackup,
   setMachineUsesHub,
 } from "@/lib/link/store";
@@ -33,6 +34,8 @@ function refuse(request: Request): NextResponse | null {
 
 // PATCH /api/machines/[id] - { approve: true } lets a waiting machine in;
 // { name } renames it; { agents } lets this server's sessions use it, or not;
+// { agentsRaw } also lets them open a terminal there and reach its files
+// (only while { agents } is on; off by default);
 // { usesHub } lets its sessions use this server, or not; { backup } keeps
 // copies of its sessions here, or stops (the copies stay until deleted)
 export async function PATCH(request: Request, { params }: Context) {
@@ -46,6 +49,7 @@ export async function PATCH(request: Request, { params }: Context) {
     approve?: unknown;
     name?: unknown;
     agents?: unknown;
+    agentsRaw?: unknown;
     usesHub?: unknown;
     backup?: unknown;
   };
@@ -56,6 +60,18 @@ export async function PATCH(request: Request, { params }: Context) {
   }
   if (typeof body.agents === "boolean") {
     setMachineAgents(id, body.agents);
+    linkHub().tellAgents(id);
+  }
+  if (typeof body.agentsRaw === "boolean") {
+    if (!setMachineAgentsRaw(id, body.agentsRaw)) {
+      return NextResponse.json(
+        {
+          error:
+            'Turn on "Let sessions on this server use it" for this machine first.',
+        },
+        { status: 409 }
+      );
+    }
     linkHub().tellAgents(id);
   }
   if (typeof body.usesHub === "boolean") {
@@ -74,6 +90,7 @@ export async function PATCH(request: Request, { params }: Context) {
     status: row.status,
     presence: linkHub().presence(id),
     agents: row.agents === 1,
+    agentsRaw: row.agents === 1 && row.agents_raw === 1,
     usesHub: row.uses_hub === 1,
     backup: row.backup === 1,
   });

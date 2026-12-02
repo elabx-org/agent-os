@@ -36,6 +36,8 @@ export async function GET() {
         sameVersion: !sha || !m.sha ? null : m.sha === sha,
         // Sessions on this server may use it (the user's switch)
         agents: m.agents === 1,
+        // And they may also open a terminal there and reach its files
+        agentsRaw: m.agents === 1 && m.agents_raw === 1,
         // Its sessions may use this server (the other switch)
         usesHub: m.uses_hub === 1,
         // It can ask this server at all; null while it's offline

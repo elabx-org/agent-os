@@ -36,7 +36,7 @@ const NOT_HERE =
   "On another machine, name a project there; only Claude sessions can be started.";
 
 /**
- * Where a tool call goes ({ id, name, prefix, viaHub }); unset: this one.
+ * Where a tool call goes ({ id, name, prefix, viaHub, limited }); unset: this one.
  * On a server, a linked machine is /m/<id>. On a linked machine, the
  * server is /api/hub and another machine /api/hub/m/<id>: the server
  * decides what a session here may do there (viaHub)
@@ -84,6 +84,9 @@ async function errorText(data, res, path, target) {
   }
   if (code === "hub_unreachable")
     return "The server couldn't answer. Try again.";
+  if (target && code === "machine_agent_limited") {
+    return `Sessions here can only list, start, read and message Claude sessions on ${target.name} and read what it can do. For anything else (a terminal, files, other agents) the user must turn on "Also let sessions open a terminal and read files there" for ${target.name} in AgentOS: Settings, Machines. Tell the user instead of retrying.`;
+  }
   if (target && code === "machine_agents_off") {
     const through = target.viaHub ? hubName(await hubInfo()) : "this server";
     return `The user hasn't let sessions on ${through} use ${target.name}. They can turn it on in AgentOS: Settings, Machines.`;
@@ -144,10 +147,20 @@ async function machines() {
         platform: m.platform,
         online: m.presence === "online",
         usable: !!m.agents,
-        note: m.agents
-          ? undefined
-          : "The user hasn't allowed sessions here to use it (Settings, Machines)",
-        target: { id: m.id, name: m.name, prefix: `/m/${m.id}`, viaHub: false },
+        note: !m.agents
+          ? "The user hasn't allowed sessions here to use it (Settings, Machines)"
+          : m.agentsRaw
+            ? undefined
+            : "Only Claude sessions in its projects: no terminal or files there unless the user turns that on (Settings, Machines)",
+        target: {
+          id: m.id,
+          name: m.name,
+          prefix: `/m/${m.id}`,
+          viaHub: false,
+          // Without the owner's second switch: only Claude sessions in its
+          // projects, as through a server (lib/link/agent-routes.ts)
+          limited: !m.agentsRaw,
+        },
       }));
   }
   const hub = hubName(info);
@@ -169,6 +182,7 @@ async function machines() {
       name: info.hubName || "the server",
       prefix: "/api/hub",
       viaHub: true,
+      limited: true,
     },
   };
   let peers = [];
@@ -197,6 +211,7 @@ async function machines() {
         name: m.name,
         prefix: `/api/hub/m/${m.id}`,
         viaHub: true,
+        limited: true,
       },
     })),
   ];
@@ -522,7 +537,7 @@ server.registerTool(
   },
   tool(
     onMachine(async ({ name, directory, create_directory, agent, model }) => {
-      if (where.getStore()?.viaHub) {
+      if (where.getStore()?.limited) {
         throw new Error(
           "create_project only works on this machine. Ask the user to add the project there."
         );
@@ -643,7 +658,7 @@ server.registerTool(
     onMachine(
       async ({ task, project, directory, name, agent, model, branch }) => {
         const target = where.getStore();
-        if (target?.viaHub) {
+        if (target?.limited) {
           // Another machine starts only Claude sessions, in its projects
           if (!project || directory || (agent && agent !== "claude")) {
             throw new Error(NOT_HERE);
