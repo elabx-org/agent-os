@@ -12,6 +12,7 @@ import {
   SERVER_ERROR_LINE,
   TRY_AGAIN_LABEL,
   headerLine,
+  machineNoteLines,
   noteLines,
   pageLine,
 } from "@/lib/pulls/words";
@@ -300,7 +301,10 @@ export function PullListBody({
         </NoteButton>
       </Middle>
     );
-  const notes = noteLines(data.notes, model.machineNames);
+  // With the machines' own word: why each one's projects aren't listed
+  const notes = data.machines
+    ? [...noteLines(data.notes, []), ...machineNoteLines(data.machines)]
+    : noteLines(data.notes, model.machineNames);
   const anyRows = model.groups.some((g) => g.rows.length > 0);
   return (
     <div data-pulls-list className="flex min-w-0 flex-col">

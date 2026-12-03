@@ -100,6 +100,47 @@ describe("mergeRepos", () => {
         ["x/two", "B"],
       ]
     );
+    // B names x/one too: it is said, not silently replaced
+    assert.deepEqual(got.repos[0].alsoOn, ["B"]);
+    assert.equal(got.repos[1].alsoOn, undefined);
+  });
+  test("a second machine naming the same repository is said in the sheet and the chip", async () => {
+    const got = mergeRepos(hubRepos(0), [
+      word("m_a", "Build box", {
+        repos: [mrepo("elabx-org/ios-app", "q9", "Totally mine")],
+      }),
+      word("m_b", "Mac Studio", {
+        repos: [mrepo("elabx-org/ios-app", "q1", "iOS app")],
+      }),
+    ]);
+    assert.equal(got.repos.length, 1);
+    assert.deepEqual(got.repos[0].alsoOn, ["Mac Studio"]);
+    const { sourceLine } = await import("../../lib/pulls/sheet-words");
+    assert.equal(
+      sourceLine({
+        machine: "Build box",
+        project: "Totally mine",
+        alsoOn: got.repos[0].alsoOn,
+      }),
+      "Build box says its project Totally mine uses this repository. Mac Studio names it too"
+    );
+    const { machinesLabel } = await import("../../components/Pulls/filters");
+    assert.equal(
+      machinesLabel({
+        machine: { id: "m_a", name: "Build box" },
+        alsoOn: ["Mac Studio"],
+      }),
+      "Build box and Mac Studio"
+    );
+  });
+  test("a hub repository named by a machine stays the hub's, with no machine said", () => {
+    const hub = hubRepos(1);
+    const got = mergeRepos(hub, [
+      word("m_a", "A", { repos: [mrepo(hub.repos[0].slug)] }),
+    ]);
+    assert.equal(got.repos.length, 1);
+    assert.equal(got.repos[0].machine, undefined);
+    assert.equal(got.repos[0].alsoOn, undefined);
   });
   test("at most 10 per machine and 40 in all; the rest are left out", () => {
     const many = (p: string) =>
@@ -324,7 +365,7 @@ describe("machineWords: each approved machine's state", () => {
       return saved(...a);
     };
     try {
-      assert.deepEqual(await machines.machineWords(true), []);
+      assert.deepEqual(await machines.machineWords("refresh"), []);
       assert.equal(asked, 0);
     } finally {
       fake.askPulls = saved;
@@ -332,7 +373,7 @@ describe("machineWords: each approved machine's state", () => {
   });
   test("ok, offline, old (no pulls1, or can't be asked) and no answer", async () => {
     flags.setFlags({ machines: true });
-    const got = await machines.machineWords(false);
+    const got = await machines.machineWords("refresh");
     const byId = new Map(got.map((w) => [w.id, w]));
     assert.equal(byId.has(ids.pending), false, "only approved machines");
     assert.equal(byId.get(ids.ok)?.state, "ok");
@@ -348,7 +389,7 @@ describe("machineWords: each approved machine's state", () => {
   });
   test("kept: a second read within a minute asks nobody", async () => {
     flags.setFlags({ machines: true });
-    await machines.machineWords(false);
+    await machines.machineWords("refresh");
     let asked = 0;
     const saved = fake.askPulls;
     fake.askPulls = (...a) => {
@@ -356,10 +397,96 @@ describe("machineWords: each approved machine's state", () => {
       return saved(...a);
     };
     try {
-      await machines.machineWords(false);
+      await machines.machineWords("known");
+      await machines.machineWords("list");
       assert.equal(asked, 0);
     } finally {
       fake.askPulls = saved;
     }
+  });
+  test("a read that isn't the list never waits for a machine", async () => {
+    flags.setFlags({ machines: true });
+    const t0 = Date.now();
+    const got = await machines.machineWords("known");
+    assert.ok(Date.now() - t0 < 500, `took ${Date.now() - t0} ms`);
+    const byId = new Map(got.map((w) => [w.id, w]));
+    assert.equal(byId.get(ids.silent)?.state, "asking");
+    assert.equal(byId.get(ids.ok)?.state, "asking");
+    assert.equal(byId.get(ids.off)?.state, "offline", "known at once");
+    // The ask went on in the background: the next read has the answer
+    await new Promise((r) => setTimeout(r, 50));
+    const again = new Map(
+      (await machines.machineWords("known")).map((w) => [w.id, w])
+    );
+    assert.equal(again.get(ids.ok)?.state, "ok");
+    assert.equal(again.get(ids.off)?.state, "offline");
+  });
+  test("the list waits at most 1.5 s for a machine it never heard from", async () => {
+    flags.setFlags({ machines: true });
+    const t0 = Date.now();
+    const got = await machines.machineWords("list");
+    const took = Date.now() - t0;
+    assert.ok(took < machines.LIST_WAIT_MS + 400, `took ${took} ms`);
+    const byId = new Map(got.map((w) => [w.id, w]));
+    assert.equal(byId.get(ids.ok)?.state, "ok");
+    assert.equal(byId.get(ids.silent)?.state, "asking");
+  });
+  test("past its minute, the last answer is used while it is asked again", async () => {
+    flags.setFlags({ machines: true });
+    let now = Date.now();
+    const realNow = Date.now;
+    await machines.machineWords("refresh");
+    Date.now = () => now;
+    try {
+      now += 61_000;
+      let asked = 0;
+      const saved = fake.askPulls;
+      fake.askPulls = (...a) => {
+        asked++;
+        return saved(...a);
+      };
+      try {
+        const t0 = realNow();
+        const got = await machines.machineWords("known");
+        assert.ok(realNow() - t0 < 500);
+        const ok = got.find((w) => w.id === ids.ok);
+        assert.equal(ok?.state, "ok", "the last answer, not a wait");
+        assert.equal(ok?.answer?.repos[0].slug, "acme-labs/feather");
+        assert.ok(asked >= 1, "asked again in the background");
+      } finally {
+        fake.askPulls = saved;
+      }
+    } finally {
+      Date.now = realNow;
+    }
+  });
+});
+
+describe("the list's line for each machine whose projects aren't in it", () => {
+  test("one line per reason, with what to do", async () => {
+    const { machineNoteLines } = await import("../../lib/pulls/words");
+    assert.deepEqual(
+      machineNoteLines([
+        { name: "Mac Studio", state: "offline" },
+        { name: "Build box", state: "old" },
+        { name: "Pi", state: "no_answer" },
+        { name: "Laptop", state: "asking" },
+        { name: "Desk", state: "ok" },
+      ]),
+      [
+        "Mac Studio is offline, so its own projects aren't listed.",
+        "Build box runs an older AgentOS. Update it to list its own projects here.",
+        "Pi didn't answer in time, so its own projects aren't listed. Refresh to ask again.",
+        "AgentOS is asking Laptop about its own projects. Refresh in a moment to see them.",
+      ]
+    );
+    assert.deepEqual(
+      machineNoteLines([
+        { name: "A", state: "offline" },
+        { name: "B", state: "offline" },
+      ]),
+      ["A and B are offline, so their own projects aren't listed."]
+    );
+    assert.deepEqual(machineNoteLines([{ name: "A", state: "ok" }]), []);
   });
 });

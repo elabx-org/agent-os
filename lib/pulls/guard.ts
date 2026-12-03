@@ -6,6 +6,7 @@
 
 import { NextResponse } from "next/server";
 import { isAgentOrigin } from "../agent-origin";
+import { authConfig } from "../auth";
 import { getFlag } from "../flags";
 import { fromMachine } from "../link/from-machine";
 import { isMachineMode } from "../link/machine";
@@ -47,6 +48,26 @@ export function pullsGuard(request: Request): NextResponse | null {
     );
   }
   return null;
+}
+
+/**
+ * Every other method on approve, merge and the sheet: with the flag off (or
+ * on a linked machine) the route isn't there, so 404 as for any path; with
+ * it on, 405. Does nothing else
+ */
+export function pullsOnly(allowed: "GET" | "POST") {
+  return function otherMethod(): NextResponse {
+    if (!getFlag("pullRequests") || isMachineMode()) {
+      return NextResponse.json(
+        { error: "not_found" },
+        { status: 404, headers: NO_STORE }
+      );
+    }
+    return NextResponse.json(
+      { error: "Not allowed" },
+      { status: 405, headers: { ...NO_STORE, Allow: allowed } }
+    );
+  };
 }
 
 /** The answer when a route throws: nothing about why goes to the page */
@@ -114,6 +135,19 @@ export function ownerProof(request: Request): NextResponse | null {
 }
 
 /**
+ * Approve and merge need AgentOS's own sign-in set up on this server
+ * (auth.json or the OIDC_* settings): then requireUser also asks for the
+ * owner's sign-in cookie, which a coding agent doesn't have
+ */
+export function writeSignIn(): boolean {
+  try {
+    return !!authConfig();
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Who may approve or merge: only the owner's page on the hub, with the
  * owner's proof, by POST with JSON. Everything else is refused before any
  * gh or git call, in this order.
@@ -134,6 +168,16 @@ export function pullsWriteGuard(request: Request): NextResponse | null {
   }
   const notOwner = ownerProof(request);
   if (notOwner) return notOwner;
+  // Without AgentOS's own sign-in, the per-boot proof is all there is, and
+  // a coding agent on this server can send the same headers a page does
+  // (lib/user-proof.ts). A write to GitHub needs the owner signed in: a
+  // cookie no session has
+  if (!writeSignIn()) {
+    return NextResponse.json(
+      { error: "user_only", reason: "sign_in_needed" },
+      { status: 403, headers: NO_STORE }
+    );
+  }
   const type = (request.headers.get("content-type") ?? "")
     .split(";")[0]
     .trim()

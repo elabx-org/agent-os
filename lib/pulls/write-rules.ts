@@ -60,14 +60,20 @@ export interface SheetFacts {
   base: string;
   /** Merge only: the repository read; null when it failed */
   settings: RepoSettings | null;
+  /** AgentOS's own sign-in is set up (writes need it); absent means yes */
+  signIn?: boolean;
+  /** Approve only: AgentOS already approved this exact head commit */
+  approvedHere?: boolean;
 }
 
 /** Why the sheet can't offer the write at all; null when it can */
 export function sheetStop(f: SheetFacts): WriteRefusal | null {
   if (!f.open) return "not_open";
+  if (f.signIn === false) return "sign_in_needed";
   if (f.isDraft) return "draft";
   if (f.action === "approve") {
-    return sameLogin(f.viewer, f.author) ? "own_pull" : null;
+    if (sameLogin(f.viewer, f.author)) return "own_pull";
+    return f.approvedHere ? "already_approved" : null;
   }
   if (f.conflicts) return "conflicts";
   if (!isBranchName(f.base)) return "odd_base";
@@ -97,6 +103,12 @@ export function mergeAllowed(
     deleteBranch: deleteBranch && !cross && !settings.deleteOnMerge,
   };
 }
+
+/** AgentOS already sent an approval of exactly this commit */
+export const approvedFromHere = (
+  records: readonly { action: string; sha: string }[],
+  head: string
+) => records.some((r) => r.action === "approve" && r.sha === head);
 
 /** At most this many writes in WRITE_WINDOW_MS */
 export const WRITES_MAX = 10;

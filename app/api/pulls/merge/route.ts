@@ -1,5 +1,6 @@
 import {
   pullsFailed,
+  pullsOnly,
   pullsJson,
   pullsWriteGuard,
   WRITE_BODY_MAX,
@@ -40,3 +41,11 @@ export async function POST(request: Request) {
     return pullsFailed(error);
   }
 }
+
+// Any other method: 404 with the flag off, as for a path that isn't there
+const otherMethod = pullsOnly("POST");
+export const GET = otherMethod;
+export const PUT = otherMethod;
+export const PATCH = otherMethod;
+export const DELETE = otherMethod;
+export const OPTIONS = otherMethod;

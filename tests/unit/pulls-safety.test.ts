@@ -136,6 +136,109 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
       assert.ok(!lists.includes(`"${flag}"`), flag);
   });
 
+  test("the read side builds only reads: its builders, its refused flags and its words", async () => {
+    const gh = await import("../../lib/pulls/gh");
+    // A new builder in the read file is a new call: it must be added here
+    assert.deepEqual(Object.keys(gh.buildArgs).sort(), [
+      "checkRuns",
+      "diff",
+      "list",
+      "log",
+      "repo",
+      "threads",
+      "view",
+      "viewer",
+    ]);
+    const S = "acme-labs/harbor";
+    const SHA = "a".repeat(40);
+    const built = [
+      gh.buildArgs.viewer(),
+      gh.buildArgs.list(S),
+      gh.buildArgs.view(S, 7),
+      gh.buildArgs.threads(S, 7),
+      gh.buildArgs.diff(S, 7),
+      gh.buildArgs.checkRuns(S, SHA),
+      gh.buildArgs.log(S, "123"),
+      gh.buildArgs.repo(S, "main"),
+    ];
+    const METHOD_WORDS = new Set([
+      "-X",
+      "--method",
+      "--input",
+      "--field",
+      "POST",
+      "PUT",
+      "PATCH",
+      "DELETE",
+    ]);
+    for (const args of built) {
+      // -F only for the threads' number, which it reads as an Int
+      args.forEach((a, i) => {
+        if (a === "-F") assert.match(args[i + 1] ?? "", /^number=[1-9]\d*$/);
+      });
+      for (const a of args)
+        assert.ok(
+          !METHOD_WORDS.has(a) && !/^(?:-X|--method|--input|--field)/.test(a),
+          `a read names ${a}`
+        );
+      gh.assertAllowed(args);
+    }
+    // Any method, on any path, is refused by the read allowlist
+    const paths = [
+      `repos/${S}/actions/jobs/123/rerun`,
+      `repos/${S}/actions/runs/123/rerun-failed-jobs`,
+      `repos/${S}/pulls/7/merge`,
+      `repos/${S}/pulls/7/reviews`,
+      `repos/${S}/pulls/7/requested_reviewers`,
+      `repos/${S}/pulls/7/update-branch`,
+      `repos/${S}/issues/7/comments`,
+      `repos/${S}/issues/7/labels`,
+      `repos/${S}/git/refs/heads/x`,
+      `repos/${S}/commits/${SHA}/check-runs?per_page=100&filter=latest`,
+      "graphql",
+    ];
+    for (const p of paths)
+      for (const method of ["POST", "PUT", "PATCH", "DELETE"])
+        for (const shape of [
+          ["api", "--method", method, p],
+          ["api", "-X", method, p],
+          ["api", `--method=${method}`, p],
+          ["api", `-X${method}`, p],
+          ["api", p, "--method", method],
+          ["api", p, "-X", method],
+          ["api", p, "--input", "-"],
+          ["api", p, "-F", "body=@x"],
+        ])
+          assert.throws(() => gh.assertAllowed(shape), JSON.stringify(shape));
+    // The read file names a method flag only to refuse it (and once to put
+    // a name on an approve in a log line), and no HTTP method at all
+    const s = text("lib/pulls/gh.ts");
+    assert.doesNotMatch(
+      s,
+      /"(?:POST|PUT|PATCH|DELETE)"/,
+      "gh.ts names a method"
+    );
+    // The refused set and its startsWith; "--method" also in callKind
+    assert.equal(s.match(/"-X"/g)?.length, 2, '"-X" only where refused');
+    assert.equal(
+      s.match(/"--method"/g)?.length,
+      3,
+      '"--method" only where refused and in callKind'
+    );
+    const refusedSet = s.slice(
+      s.indexOf("const REFUSED = new Set(["),
+      s.indexOf("]);", s.indexOf("const REFUSED = new Set(["))
+    );
+    for (const flag of ["-X", "--method", "--input", "-H", "--hostname"])
+      assert.ok(refusedSet.includes(`"${flag}"`), `${flag} stays refused`);
+    for (const prefix of ["-X", "--method", "--input"])
+      assert.match(
+        s,
+        new RegExp(`s\\.startsWith\\("${prefix}"\\)`),
+        `${prefix}… stays refused`
+      );
+  });
+
   test("only gh.ts and gh-write.ts build gh arguments", () => {
     for (const f of all) {
       if (f === "lib/pulls/gh.ts" || f === GH_WRITE) continue;
@@ -179,16 +282,34 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
       /export (async )?function POST/.test(text(f))
     );
     assert.deepEqual(posts.sort(), [...POST_ROUTES].sort());
+    // The new routes answer every other method with pullsOnly, which does
+    // nothing but 404 (flag off) or 405: exactly that, and nothing else
+    const NEW_ROUTES = [...POST_ROUTES, "app/api/pulls/sheet/route.ts"];
     for (const f of routes) {
       const s = text(f);
       assert.ok(
-        !/export (async )?function (PUT|PATCH|DELETE)/.test(s),
+        !/export (async )?function (PUT|PATCH|DELETE|OPTIONS)/.test(s),
         `${f} has another method`
       );
-      assert.ok(
-        !/export (const|let|var) (GET|POST|PUT|PATCH|DELETE)\b/.test(s),
-        f
-      );
+      const aliases = [
+        ...s.matchAll(/export (?:const|let|var) (\w+)\b[^\n]*/g),
+      ].filter((m) => m[1] !== "dynamic");
+      if (!NEW_ROUTES.includes(f)) {
+        assert.deepEqual(aliases, [], f);
+      } else {
+        const own = POST_ROUTES.includes(f) ? "POST" : "GET";
+        const others = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+          .filter((m) => m !== own)
+          .sort();
+        assert.deepEqual(aliases.map((m) => m[1]).sort(), others, f);
+        for (const m of aliases)
+          assert.equal(m[0], `export const ${m[1]} = otherMethod;`, f);
+        assert.match(
+          s,
+          new RegExp(`\nconst otherMethod = pullsOnly\\("${own}"\\);\n`),
+          f
+        );
+      }
       if (POST_ROUTES.includes(f)) {
         assert.match(
           s,

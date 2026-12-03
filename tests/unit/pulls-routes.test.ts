@@ -1,6 +1,7 @@
 import { after, before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,15 +11,29 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agentos-pulls-routes-"));
 process.env.DB_PATH = path.join(tmp, "test.db");
 process.env.AGENT_OS_HOME = tmp;
 delete process.env.AGENTOS_DISABLE_TICKERS;
-for (const key of [
-  "OIDC_ISSUER",
-  "OIDC_CLIENT_ID",
-  "OIDC_CLIENT_SECRET",
-  "AGENT_OS_PUBLIC_URL",
-  "AUTH_SECRET",
-  "AGENTOS_MACHINE_MODE",
-]) {
-  delete process.env[key];
+delete process.env.AGENTOS_MACHINE_MODE;
+// Sign-in on (a made-up provider; nothing is fetched): approve and merge
+// need it. tests/unit/pulls-signin.test.ts has the server without it
+process.env.OIDC_ISSUER = "https://auth.invalid";
+process.env.OIDC_CLIENT_ID = "agent-os";
+process.env.OIDC_CLIENT_SECRET = "test";
+process.env.AGENT_OS_PUBLIC_URL = "https://agent.example.com";
+const AUTH_SECRET = "s".repeat(40);
+process.env.AUTH_SECRET = AUTH_SECRET;
+
+/** The owner's sign-in cookie, as lib/auth.ts signs it */
+function signedIn(): string {
+  const body = Buffer.from(
+    JSON.stringify({
+      sub: "owner",
+      name: "Owner",
+      exp: Math.floor(Date.now() / 1000) + 86400,
+    })
+  ).toString("base64url");
+  const mac = createHmac("sha256", AUTH_SECRET)
+    .update(body)
+    .digest("base64url");
+  return `agentos_session=${body}.${mac}`;
 }
 const FIXTURES = path.join(__dirname, "../fixtures/pulls");
 process.env.AGENTOS_FAKE_GH_DIR = path.join(FIXTURES, "gh");
@@ -34,7 +49,7 @@ async function owner(): Promise<Record<string, string>> {
     host: HOST,
     origin: `https://${HOST}`,
     "sec-fetch-site": "same-origin",
-    cookie: `${USER_PROOF_COOKIE}=${userSecret()}`,
+    cookie: `${USER_PROOF_COOKIE}=${userSecret()}; ${signedIn()}`,
   };
 }
 const agent = async () => ({ ...(await owner()), "x-agentos-origin": "agent" });
@@ -1054,10 +1069,89 @@ describe("approve, merge and the confirm sheet", () => {
       }
       assert.equal(lines().length, 0);
     });
+    test("every other method: 404 with the flag off, as on main, and 405 with it on", async () => {
+      const mods = {
+        approve: (await import("../../app/api/pulls/approve/route")) as Record<
+          string,
+          unknown
+        >,
+        merge: (await import("../../app/api/pulls/merge/route")) as Record<
+          string,
+          unknown
+        >,
+        sheet: (await import("../../app/api/pulls/sheet/route")) as Record<
+          string,
+          unknown
+        >,
+      };
+      const others = {
+        approve: ["GET", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        merge: ["GET", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        sheet: ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      };
+      const before = gh.ghCallCount();
+      for (const on of [false, true]) {
+        flags.setFlags({ pullRequests: on });
+        for (const [route, methods] of Object.entries(others))
+          for (const m of methods) {
+            const h = mods[route as keyof typeof mods][m] as (
+              r: Request
+            ) => Response;
+            assert.equal(typeof h, "function", `${route} ${m}`);
+            const res = h(
+              new Request(`https://${HOST}/api/pulls/${route}`, {
+                method: m,
+                headers: await owner(),
+              })
+            );
+            assert.equal(res.status, on ? 405 : 404, `${route} ${m} ${on}`);
+          }
+      }
+      assert.equal(gh.ghCallCount(), before);
+      assert.equal(lines().length, 0);
+    });
+    test("a second approval of the same commit is refused, and the sheet says so", async () => {
+      const o = await owner();
+      assert.equal(
+        (await post("approve", approveBody(401), o)).body.state,
+        "done"
+      );
+      const again = await post("approve", approveBody(401), o);
+      assert.equal(again.body.state, "refused");
+      assert.equal(again.body.reason, "already_approved");
+      assert.equal(again.body.sent, false);
+      assert.equal(lines().length, 1, "one approval sent, not two");
+      const s = await sheet(401, "approve", o);
+      assert.equal(s.body.stop?.reason, "already_approved");
+      assert.equal(
+        s.body.stop?.line,
+        "You already approved this commit from AgentOS."
+      );
+      assert.equal((await sheet(401, "merge", o)).body.stop, null);
+    });
+    test("the owner's page without the owner signed in is refused before anything", async () => {
+      const o = await owner();
+      const noSession = {
+        ...o,
+        cookie: o.cookie.replace(/; agentos_session=.*$/, ""),
+      };
+      const before = gh.ghCallCount();
+      for (const which of ["approve", "merge"] as const) {
+        const r = await post(
+          which,
+          which === "approve" ? approveBody(401) : mergeBody(401),
+          noSession
+        );
+        assert.equal(r.status, 403, which);
+        assert.equal(r.body.reason, "no_session");
+      }
+      assert.equal(gh.ghCallCount(), before);
+      assert.equal(lines().length, 0);
+    });
     test("at most 10 in 10 minutes: the 11th is too_many (429)", async () => {
       const o = await owner();
       for (let i = 0; i < 10; i++) {
-        const r = await post("approve", approveBody(401), o);
+        const r = await post("merge", mergeBody(401), o);
         assert.equal(r.body.state, "done", `write ${i + 1}`);
       }
       const r = await post("approve", approveBody(401), o);
@@ -1309,8 +1403,25 @@ describe("projects only on a linked machine", () => {
     }
   });
 
+  test("before the list, a read never waits for the machine: unknown at once, then asked", async () => {
+    const o = await owner();
+    const t0 = Date.now();
+    const v = await call(`/api/pulls/view?repo=acme-labs/feather&number=7`, o);
+    assert.ok(Date.now() - t0 < 1000, `took ${Date.now() - t0} ms`);
+    assert.equal(v.status, 404, "not known yet");
+    // The ask went on in the background: a moment later it is known
+    await new Promise((r) => setTimeout(r, 50));
+    const again = await call(
+      `/api/pulls/view?repo=acme-labs/feather&number=7`,
+      o
+    );
+    assert.equal(again.status, 200);
+  });
+
   test("its pull request opens, and the sheet names the machine as the source", async () => {
     const o = await owner();
+    // The page reads the list first; that is when the machine is asked
+    await call("/api/pulls", o);
     const v = await call(`/api/pulls/view?repo=acme-labs/feather&number=7`, o);
     assert.equal(v.status, 200);
     assert.equal(v.body.state, "ok");
@@ -1333,6 +1444,7 @@ describe("projects only on a linked machine", () => {
   }
 
   test("the owner can merge it from the hub; one call, pinned", async () => {
+    await call("/api/pulls", await owner());
     const route = await import("../../app/api/pulls/merge/route");
     const res = await route.POST(
       new Request(`https://${HOST}/api/pulls/merge`, {

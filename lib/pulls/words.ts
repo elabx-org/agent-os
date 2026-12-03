@@ -10,6 +10,7 @@ import type {
   PullCounts,
   PullItem,
   PullLogState,
+  PullMachineNote,
   PullsResponse,
   MergeMethod,
   WriteAction,
@@ -371,6 +372,10 @@ export const LONG_LINES_LABEL = "Show the long lines in full";
 
 // Approve and merge (second slice): the lines the server sends
 
+/** This server has no AgentOS sign-in, so it doesn't approve or merge */
+export const SIGN_IN_NEEDED_LINE =
+  "Approving and merging from AgentOS needs sign-in set up on this server, so a coding agent can't do it in your name. Until then, do it on GitHub.";
+
 const verbOf = (action: WriteAction) =>
   action === "approve" ? "approve" : "merge";
 
@@ -401,6 +406,10 @@ export function stopLine(
       return "This repository allows no way of merging that AgentOS uses. Merge it on GitHub.";
     case "no_permission":
       return "This server's GitHub sign-in can't merge in this repository.";
+    case "sign_in_needed":
+      return SIGN_IN_NEEDED_LINE;
+    case "already_approved":
+      return "You already approved this commit from AgentOS.";
     default:
       return writeLine(action, { state: "refused", reason }, base);
   }
@@ -451,6 +460,10 @@ export function writeLine(
         return "Another approve or merge is still running. Wait for it to finish.";
       case "too_many":
         return "AgentOS has sent 10 approvals and merges in the last 10 minutes. Wait a few minutes, then try again.";
+      case "sign_in_needed":
+        return SIGN_IN_NEEDED_LINE;
+      case "already_approved":
+        return "You already approved this commit from AgentOS, so nothing was sent.";
     }
   }
   switch (r.reason) {
@@ -502,4 +515,41 @@ export function doneLine(
   if (action === "approve") return `You approved #${n} on GitHub.`;
   const how = method ? ` ${METHOD_WORDS[method]}` : "";
   return `#${n} is merged into ${base}${how}.${deletedBranch ? " Its branch was deleted." : ""}`;
+}
+
+/**
+ * Under the list: why a linked machine's own projects aren't in it, one
+ * line per kind of reason (offline, older, silent, still being asked)
+ */
+export function machineNoteLines(
+  machines: readonly Pick<PullMachineNote, "name" | "state">[]
+): string[] {
+  const named = (state: PullMachineNote["state"]) =>
+    machines.filter((m) => m.state === state).map((m) => m.name);
+  const out: string[] = [];
+  const offline = named("offline");
+  if (offline.length)
+    out.push(
+      offline.length === 1
+        ? `${offline[0]} is offline, so its own projects aren't listed.`
+        : `${listWords(offline)} are offline, so their own projects aren't listed.`
+    );
+  const old = named("old");
+  if (old.length)
+    out.push(
+      old.length === 1
+        ? `${old[0]} runs an older AgentOS. Update it to list its own projects here.`
+        : `${listWords(old)} run an older AgentOS. Update them to list their own projects here.`
+    );
+  const silent = named("no_answer");
+  if (silent.length)
+    out.push(
+      `${listWords(silent)} didn't answer in time, so ${silent.length === 1 ? "its" : "their"} own projects aren't listed. Refresh to ask again.`
+    );
+  const asking = named("asking");
+  if (asking.length)
+    out.push(
+      `AgentOS is asking ${listWords(asking)} about ${asking.length === 1 ? "its" : "their"} own projects. Refresh in a moment to see them.`
+    );
+  return out;
 }

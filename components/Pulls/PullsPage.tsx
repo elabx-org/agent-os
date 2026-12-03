@@ -22,6 +22,7 @@ import {
   groupRows,
   machineChatsByUrl,
   machineChoices,
+  machinesLabel,
   notListedMachines,
   rowCounts,
   toRows,
@@ -180,9 +181,12 @@ export function PullsPage({ page, view, onOpenSession }: PageProps<"pulls">) {
     model.data?.repos.find((r) => r.slug.toLowerCase() === repo.toLowerCase())
       ?.label ?? null;
 
-  const machineOf = (repo: string) =>
-    model.data?.repos.find((r) => r.slug.toLowerCase() === repo.toLowerCase())
-      ?.machine?.name ?? null;
+  const machineOf = (repo: string) => {
+    const r = model.data?.repos.find(
+      (k) => k.slug.toLowerCase() === repo.toLowerCase()
+    );
+    return r?.machine ? machinesLabel(r) : null;
+  };
 
   const detail = (
     back: "bar" | "button" | null,

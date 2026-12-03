@@ -132,6 +132,8 @@ export const TTL = {
   /** A linked machine's answer about its repositories and chats */
   machineOk: 60_000,
   machineProblem: 15_000,
+  /** A machine's last answer is still used, while it is asked again */
+  machineKeep: 10 * 60_000,
 } as const;
 
 /** At most this many gh programs at a time */

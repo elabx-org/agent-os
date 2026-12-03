@@ -3,7 +3,7 @@
  * word in lib/link/pulls-word.ts). Which GitHub repository each of this
  * machine's projects points at, and which branch each of its recent chats
  * is on. Read with git by argument list (lib/pulls/remote.ts); GitHub is
- * never asked from here. Kept 30 seconds; callers at the same time share one
+ * never asked from here. Kept 90 seconds; callers at the same time share one
  * answer. Server only.
  */
 
@@ -22,7 +22,9 @@ export interface PullsAnswerOut {
   chats: MachineChatWord[];
 }
 
-const KEEP_MS = 30_000;
+// Longer than the hub waits before asking again (TTL.machineOk, 60 s), so
+// an ask on time finds the answer ready and doesn't run git again
+const KEEP_MS = 90_000;
 const RECENT_MS = 14 * 24 * 60 * 60_000;
 
 const shared = globalThis as typeof globalThis & {
@@ -84,7 +86,7 @@ async function compute(): Promise<PullsAnswerOut> {
   return { repos, chats };
 }
 
-/** What the hub asked for, kept 30 seconds */
+/** What the hub asked for, kept 90 seconds */
 export function pullsAnswer(): Promise<PullsAnswerOut> {
   const known = shared.__agentosPullsAnswer;
   if (known && Date.now() - known.at < KEEP_MS)

@@ -21,7 +21,7 @@ import type {
   WriteAction,
 } from "@/lib/pulls/types";
 import { MERGE_METHODS } from "@/lib/pulls/types";
-import { SERVER_ERROR_LINE } from "@/lib/pulls/words";
+import { SERVER_ERROR_LINE, SIGN_IN_NEEDED_LINE } from "@/lib/pulls/words";
 import { placesStore } from "@/stores/places";
 
 /**
@@ -325,7 +325,9 @@ export function usePullWrite() {
         action,
         line:
           res.status === 403
-            ? refusalText(err)
+            ? err.reason === "sign_in_needed"
+              ? SIGN_IN_NEEDED_LINE
+              : refusalText(err)
             : res.status >= 500 || !err.error
               ? SERVER_ERROR_LINE
               : err.error,

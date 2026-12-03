@@ -44,6 +44,7 @@ import {
   machineWords,
   mergeRepos,
   type ListedRepos,
+  type MachineWait,
   type MachineWord,
 } from "./machines";
 import { hubSessions, knownRepos, sessionSlug } from "./remote";
@@ -58,6 +59,7 @@ import {
   type PullItem,
   type PullLocal,
   type PullRepo,
+  type PullSheet,
   type PullsResponse,
   type PullThreadsResponse,
   type PullView,
@@ -165,11 +167,11 @@ async function chatCandidates(
  * (lib/pulls/machines.ts), with what each machine said
  */
 async function allRepos(
-  fresh: boolean
+  wait: MachineWait
 ): Promise<{ known: ListedRepos; words: MachineWord[] }> {
   const [hubRepos, words] = await Promise.all([
     knownRepos(),
-    machineWords(fresh),
+    machineWords(wait),
   ]);
   return { known: mergeRepos(hubRepos, words), words };
 }
@@ -203,7 +205,7 @@ export async function listPulls(opts: {
     me.problem === "rate_limited"
   )
     return empty(me.problem);
-  const { known, words } = await allRepos(opts.fresh);
+  const { known, words } = await allRepos(opts.fresh ? "refresh" : "list");
   if (!known.repos.length) {
     const r = empty("no_repos");
     r.notes.noGithub = known.noGithub;
@@ -236,6 +238,7 @@ export async function listPulls(opts: {
       state: list.state,
       count: items.length,
       ...(r.machine ? { machine: r.machine } : {}),
+      ...(r.alsoOn?.length ? { alsoOn: r.alsoOn } : {}),
     });
   });
   const c = counts(pulls);
@@ -363,7 +366,7 @@ export async function pullView(
     readView(mem, slug, n),
     readThreads(mem, slug, n),
     viewer(mem),
-    machineWords(false),
+    machineWords("known"),
   ]);
   if (!read.ok) return { state: read.problem };
   const candidates = await chatCandidates([read.view.pull], words);
@@ -509,7 +512,7 @@ export async function pullCheck(
 
 /** The known repositories by key, for checking what a route was asked */
 export async function knownSlugs(): Promise<Map<string, string>> {
-  const { known } = await allRepos(false);
+  const { known } = await allRepos("known");
   return new Map(known.repos.map((r) => [slugKey(r.slug), r.slug]));
 }
 
@@ -517,10 +520,13 @@ export async function knownSlugs(): Promise<Map<string, string>> {
  * Where a repository is known from when only a linked machine's project
  * names it (shown in the confirm sheet); null for the hub's own
  */
-export async function repoSource(
-  slug: string
-): Promise<{ machine: string; project: string } | null> {
-  const { known } = await allRepos(false);
+export async function repoSource(slug: string): Promise<PullSheet["source"]> {
+  const { known } = await allRepos("known");
   const r = known.repos.find((k) => slugKey(k.slug) === slugKey(slug));
-  return r?.machine ? { machine: r.machine.name, project: r.label } : null;
+  if (!r?.machine) return null;
+  return {
+    machine: r.machine.name,
+    project: r.label,
+    ...(r.alsoOn?.length ? { alsoOn: r.alsoOn } : {}),
+  };
 }

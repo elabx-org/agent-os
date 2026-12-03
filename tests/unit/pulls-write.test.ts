@@ -813,6 +813,42 @@ describe("the write rules", () => {
   test("sheetStop: every branch", () => {
     assert.equal(rules.sheetStop(facts()), null);
     assert.equal(
+      rules.sheetStop(facts({ signIn: false, isDraft: true })),
+      "sign_in_needed",
+      "no sign-in: nothing is offered"
+    );
+    assert.equal(
+      rules.sheetStop(facts({ signIn: false, open: false })),
+      "not_open"
+    );
+    assert.equal(
+      rules.sheetStop(facts({ action: "approve", approvedHere: true })),
+      "already_approved"
+    );
+    assert.equal(
+      rules.sheetStop(facts({ approvedHere: true })),
+      null,
+      "an approval doesn't stop a merge"
+    );
+    assert.equal(
+      rules.approvedFromHere(
+        [{ action: "approve", sha: "a".repeat(40) }],
+        "a".repeat(40)
+      ),
+      true
+    );
+    assert.equal(
+      rules.approvedFromHere(
+        [
+          { action: "merge", sha: "a".repeat(40) },
+          { action: "approve", sha: "b".repeat(40) },
+        ],
+        "a".repeat(40)
+      ),
+      false,
+      "only an approval of this exact commit"
+    );
+    assert.equal(
       rules.sheetStop(facts({ open: false, isDraft: true })),
       "not_open"
     );

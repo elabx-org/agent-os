@@ -7,6 +7,7 @@
 
 import type { MergeMethod, PullSheet, WriteAction, WriteRecord } from "./types";
 import { MERGE_METHODS } from "./types";
+import { listWords } from "./words";
 
 const plural = (n: number, one: string, many: string) =>
   n === 1 ? `1 ${one}` : `${n} ${many}`;
@@ -164,8 +165,16 @@ export function commitLine(s: PullSheet): string {
   return `${sha7(s.headSha)} · ${commitsWords(s.commits, s.commitsMore)} · ${filesWords(s.changedFiles)}`;
 }
 
-export const sourceLine = (src: { machine: string; project: string }) =>
-  `${src.machine} says its project ${src.project} uses this repository`;
+export const sourceLine = (src: {
+  machine: string;
+  project: string;
+  alsoOn?: string[];
+}) =>
+  `${src.machine} says its project ${src.project} uses this repository${
+    src.alsoOn?.length
+      ? `. ${listWords(src.alsoOn)} ${src.alsoOn.length === 1 ? "names" : "name"} it too`
+      : ""
+  }`;
 
 export type SheetTone = "ok" | "bad" | "warn" | "q";
 

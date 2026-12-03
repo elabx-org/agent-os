@@ -34,7 +34,11 @@ export interface MachineWord {
 }
 
 /** A repository known from a linked machine's project */
-export type ListedRepo = KnownRepo & { machine?: { id: string; name: string } };
+export type ListedRepo = KnownRepo & {
+  machine?: { id: string; name: string };
+  /** Other machines that name the same repository, by their names here */
+  alsoOn?: string[];
+};
 
 export type ListedRepos = Omit<KnownRepos, "repos"> & { repos: ListedRepo[] };
 
@@ -58,30 +62,84 @@ async function askOne(id: string, name: string): Promise<MachineWord> {
 }
 
 /**
- * What each approved machine said, in the machines list's order. Kept 60 s
- * when it answered, 15 s otherwise; Refresh asks again only past 15 s
+ * How long a read may wait for the machines:
+ *   "known"    never waits: the last answer each machine gave (even an
+ *              old one), and an ask in the background when it is due. The
+ *              one pull request, its changes, threads and checks, the sheet
+ *              and the writes use this, so a slow machine never holds them.
+ *   "list"     the list: like "known", but a machine never asked before is
+ *              waited for at most LIST_WAIT_MS
+ *   "refresh"  the owner pressed Refresh: asks again past 15 s and waits
  */
-export async function machineWords(fresh: boolean): Promise<MachineWord[]> {
+export type MachineWait = "known" | "list" | "refresh";
+
+/** The list waits this long for a machine it has never heard from */
+export const LIST_WAIT_MS = 1_500;
+
+interface Kept {
+  word: MachineWord;
+  at: number;
+}
+
+/** A word is due to be asked again past this age */
+const dueAfter = (w: MachineWord) =>
+  w.state === "ok" ? TTL.machineOk : TTL.machineProblem;
+
+function askInto(id: string, name: string): Promise<MachineWord> {
+  const mem = memory();
+  return mem.inflight.run(`machine:${id}`, async () => {
+    const w = await askOne(id, name);
+    mem.machineWords.set(id, { word: w, at: Date.now() }, TTL.machineKeep);
+    return w;
+  });
+}
+
+/** Resolves to the word, or to null once `ms` have passed */
+const within = (p: Promise<MachineWord>, ms: number) =>
+  new Promise<MachineWord | null>((resolve) => {
+    const t = setTimeout(() => resolve(null), ms);
+    p.then(
+      (w) => {
+        clearTimeout(t);
+        resolve(w);
+      },
+      () => {
+        clearTimeout(t);
+        resolve(null);
+      }
+    );
+  });
+
+/**
+ * What each approved machine said, in the machines list's order. An answer
+ * is asked again after 60 s (15 s when it wasn't one), in the background
+ * unless the owner pressed Refresh; the last one is used meanwhile, for up
+ * to 10 minutes. "asking": no answer yet, one is on its way
+ */
+export async function machineWords(wait: MachineWait): Promise<MachineWord[]> {
   if (!getFlag("machines") || isMachineMode()) return [];
   const mem = memory();
   const approved = listMachines().filter((m) => m.status === "approved");
   return Promise.all(
-    approved.map(async (m) => {
-      const known = mem.machineWords.peek(m.id);
-      if (known && !(fresh && known.age >= TTL.freshGap)) {
-        const w = known.value as MachineWord;
-        // The name as it is now; the rest as it was said
-        return { ...w, name: m.name };
+    approved.map(async (m): Promise<MachineWord> => {
+      const peek = mem.machineWords.peek(m.id);
+      const kept = peek ? (peek.value as Kept) : null;
+      const age = kept ? Date.now() - kept.at : Infinity;
+      // The name as it is now; the rest as it was said
+      const named = (w: MachineWord) => ({ ...w, name: m.name });
+      if (wait === "refresh") {
+        if (kept && age < TTL.freshGap) return named(kept.word);
+        return named(await askInto(m.id, m.name));
       }
-      return mem.inflight.run(`machine:${m.id}`, async () => {
-        const w = await askOne(m.id, m.name);
-        mem.machineWords.set(
-          m.id,
-          w,
-          w.state === "ok" ? TTL.machineOk : TTL.machineProblem
-        );
-        return w;
-      });
+      if (kept && age < dueAfter(kept.word)) return named(kept.word);
+      const asking = askInto(m.id, m.name);
+      asking.catch(() => {});
+      if (kept) return named(kept.word);
+      // An offline or older machine is known at once; the list also waits
+      // a little for one never heard from
+      const w = await within(asking, wait === "list" ? LIST_WAIT_MS : 0);
+      if (w) return named(w);
+      return { id: m.id, name: m.name, state: "asking", answer: null };
     })
   );
 }
@@ -97,12 +155,20 @@ export function mergeRepos(
 ): ListedRepos {
   const repos: ListedRepo[] = [...hub.repos];
   const seen = new Set(repos.map((r) => slugKey(r.slug)));
+  // The machine-only ones, so a second machine naming one is said too
+  const fromMachine = new Map<string, ListedRepo>();
   let leftOut = hub.reposLeftOut;
   for (const w of words) {
     if (w.state !== "ok" || !w.answer) continue;
     let fromThis = 0;
     for (const r of w.answer.repos) {
       const key = slugKey(r.slug);
+      const earlier = fromMachine.get(key);
+      if (earlier && earlier.machine?.id !== w.id) {
+        const also = (earlier.alsoOn ??= []);
+        if (!also.includes(w.name)) also.push(w.name);
+        continue;
+      }
       if (seen.has(key)) continue;
       if (fromThis >= PULLS_REPOS_MAX) break;
       fromThis++;
@@ -111,12 +177,14 @@ export function mergeRepos(
         leftOut++;
         continue;
       }
-      repos.push({
+      const listed: ListedRepo = {
         slug: r.slug,
         label: r.project.name,
         projects: [{ id: `m:${w.id}:${r.project.id}`, name: r.project.name }],
         machine: { id: w.id, name: w.name },
-      });
+      };
+      fromMachine.set(key, listed);
+      repos.push(listed);
     }
   }
   return { repos, noGithub: hub.noGithub, reposLeftOut: leftOut };

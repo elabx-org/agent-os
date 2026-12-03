@@ -14,6 +14,7 @@ import {
   addWriteRecord,
   dropAfterWrite,
   memory,
+  writeRecords,
   type PullsMemory,
 } from "./cache";
 import { buildArgs, GH_LIMITS, runGh, runGhWrite } from "./gh";
@@ -32,6 +33,7 @@ import {
 } from "./types";
 import { doneLine, writeLine } from "./words";
 import {
+  approvedFromHere,
   freshMismatch,
   mergeAllowed,
   WRITE_WINDOW_MS,
@@ -121,6 +123,9 @@ async function guardedWrite(
     const me = await viewer(mem);
     if (sameLogin(me.login, fresh.pull.author))
       return refused(action, "own_pull", base);
+    // A second tab, or a second press after done: one approval per commit
+    if (approvedFromHere(writeRecords(slug, n), body.head))
+      return refused(action, "already_approved", base);
     args = buildWriteArgs.approve(slug, n, body.head);
   } else {
     const m = body as MergeBody;

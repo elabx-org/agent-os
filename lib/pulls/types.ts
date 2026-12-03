@@ -86,6 +86,8 @@ export interface PullRepo {
   count: number;
   /** Set only when the repository is known only from a linked machine */
   machine?: { id: string; name: string };
+  /** Other linked machines whose projects name it too */
+  alsoOn?: string[];
 }
 
 export interface PullCounts {
@@ -303,7 +305,11 @@ export type WriteRefusal =
   | "read_failed"
   | "unknown_repo"
   | "busy"
-  | "too_many";
+  | "too_many"
+  /** No AgentOS sign-in on this server: a coding agent could pass for the owner */
+  | "sign_in_needed"
+  /** AgentOS already sent an approval of this exact commit */
+  | "already_approved";
 
 /** GitHub's answer to a write that was sent */
 export type WriteProblem =
@@ -374,7 +380,7 @@ export interface PullSheet {
   rule: boolean;
   behind: boolean;
   /** Known only from a linked machine's project */
-  source: { machine: string; project: string } | null;
+  source: { machine: string; project: string; alsoOn?: string[] } | null;
   /** Merge only; null for approve */
   merge: MergeFacts | null;
   stop: { reason: WriteRefusal; line: string } | null;
@@ -423,5 +429,6 @@ export type PullWriteResult =
 export interface PullMachineNote {
   id: string;
   name: string;
-  state: "ok" | "old" | "offline" | "no_answer";
+  /** asking: no answer yet, one is on its way */
+  state: "ok" | "old" | "offline" | "no_answer" | "asking";
 }

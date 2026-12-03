@@ -7,7 +7,8 @@
  */
 
 import { cleanLine } from "../runs/draft";
-import { memory } from "./cache";
+import { memory, writeRecords } from "./cache";
+import { writeSignIn } from "./guard";
 import { buildArgs, GH_LIMITS, runGh } from "./gh";
 import {
   parseRepoSettings,
@@ -29,7 +30,7 @@ import {
   type WriteAction,
 } from "./types";
 import { stopLine } from "./words";
-import { hasConflicts, sheetStop } from "./write-rules";
+import { approvedFromHere, hasConflicts, sheetStop } from "./write-rules";
 
 /** Someone else's one line, with hidden characters shown as codes */
 export function sheetText(value: unknown, max: number): string {
@@ -97,6 +98,8 @@ export function prepareSheet(
           conflicts: hasConflicts(v),
           base: base ?? "",
           settings,
+          signIn: writeSignIn(),
+          approvedHere: approvedFromHere(writeRecords(slug, n), v.pull.headSha),
         }) ?? (base ? null : "odd_base");
       const commits = v.commits.length + v.commitsLeftOut;
       return {

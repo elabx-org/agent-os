@@ -3,6 +3,7 @@ import {
   pullsFailed,
   pullsGuard,
   pullsJson,
+  pullsOnly,
 } from "@/lib/pulls/guard";
 import { isParamError, readRepoNumber } from "@/lib/pulls/params";
 import { knownSlugs, repoSource } from "@/lib/pulls/server";
@@ -41,3 +42,11 @@ export async function GET(request: Request) {
     return pullsFailed(error);
   }
 }
+
+// Any other method: 404 with the flag off, as for a path that isn't there
+const otherMethod = pullsOnly("GET");
+export const POST = otherMethod;
+export const PUT = otherMethod;
+export const PATCH = otherMethod;
+export const DELETE = otherMethod;
+export const OPTIONS = otherMethod;

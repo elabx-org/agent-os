@@ -21,6 +21,7 @@ import type {
 } from "@/lib/pulls/types";
 import {
   emptyLine,
+  listWords,
   repoLine,
   sendBlockedLine,
   statusWord,
@@ -200,7 +201,7 @@ export function groupRows(
       line,
       retry: repo.state === "timeout" || repo.state === "failed",
       rows: mine,
-      ...(repo.machine ? { machine: repo.machine.name } : {}),
+      ...(repo.machine ? { machine: machinesLabel(repo) } : {}),
     });
   }
   return out;
@@ -553,6 +554,10 @@ export const bodyText = (body: string, cut: boolean): string => {
 export function notListedMachines(machines: PullMachineNote[]): string[] {
   return machines.filter((m) => m.state !== "ok").map((m) => m.name);
 }
+
+/** The machines a repository is known from: "Build box and Mac Studio" */
+export const machinesLabel = (repo: Pick<PullRepo, "machine" | "alsoOn">) =>
+  repo.machine ? listWords([repo.machine.name, ...(repo.alsoOn ?? [])]) : "";
 
 /** "on Mac Studio" beside a repository known only from that machine */
 export const onMachineWords = (name: string) => `on ${name}`;
