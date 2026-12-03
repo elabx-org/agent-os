@@ -237,6 +237,8 @@ test("the user sees every run, newest first, with counts", async () => {
     workflow: "ok",
     agent: "ok",
     command: "ok",
+    // Labs' Pipelines is off here
+    pipeline: "off",
   });
   // Nowhere has commands on
   assert.deepEqual((body as Body & { commands?: unknown }).commands, {
