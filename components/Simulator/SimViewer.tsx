@@ -28,6 +28,9 @@ import { cn } from "@/lib/utils";
 /** The device's shape before its first picture: an iPhone in points */
 const FALLBACK = { w: 402, h: 874 };
 
+/** How far each half of a half-open foldable tilts */
+const FOLD_DEG = 16;
+
 /**
  * The simulator's screen: the picture letterboxed in whatever room it has,
  * the only dark surface on the page. Touch, mouse and pen tap and swipe on
@@ -92,6 +95,39 @@ export function SimViewer({
     turnedRects(box.w, box.h, surfaceW, surfaceH, turn).canvas,
     zoom
   );
+  // The two halves of a foldable held half open, copied from the picture
+  const foldA = useRef<HTMLCanvasElement>(null);
+  const foldB = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (!fold) return;
+    let id = 0;
+    const copy = () => {
+      id = requestAnimationFrame(copy);
+      const src = canvasRef.current;
+      if (!src || src.width < 2 || src.height < 2) return;
+      const h = Math.floor(src.height / 2);
+      [foldA.current, foldB.current].forEach((c, i) => {
+        if (!c) return;
+        if (c.width !== src.width || c.height !== h) {
+          c.width = src.width;
+          c.height = h;
+        }
+        c.getContext("2d", { alpha: false })?.drawImage(
+          src,
+          0,
+          i * h,
+          src.width,
+          h,
+          0,
+          0,
+          src.width,
+          h
+        );
+      });
+    };
+    id = requestAnimationFrame(copy);
+    return () => cancelAnimationFrame(id);
+  }, [fold]);
   const rectRef = useRef(rect);
   rectRef.current = rect;
   const turnRef = useRef(turn);
@@ -315,9 +351,13 @@ export function SimViewer({
           borderRadius: radius,
           transform: turn ? `rotate(${turn * 90}deg)` : undefined,
           visibility: rect.w > 0 ? "visible" : "hidden",
+          opacity: fold ? 0 : undefined,
         }}
       />
       {fold && rect.w > 0 && (
+        // A foldable half open: the picture is copied onto two halves that
+        // tilt about the hinge, which runs across the middle of the inner
+        // screen's long side. Touches still go to the flat picture under it.
         <div
           aria-hidden
           data-sim-fold
@@ -327,14 +367,38 @@ export function SimViewer({
             top: rect.y,
             width: rect.w,
             height: rect.h,
-            borderRadius: radius,
-            transform: turn ? `rotate(${turn * 90}deg)` : undefined,
-            // The hinge runs across the middle of the inner screen's long
-            // side: a thin line with a soft shadow either side
-            background:
-              "linear-gradient(to bottom, rgba(0,0,0,0) 38%, rgba(0,0,0,0.1) 48.5%, rgba(0,0,0,0.32) 49.8%, rgba(0,0,0,0.32) 50.2%, rgba(0,0,0,0.1) 51.5%, rgba(0,0,0,0) 62%)",
+            perspective: Math.max(rect.w, rect.h) * 2.4,
+            transform: `${turn ? `rotate(${turn * 90}deg) ` : ""}scale(0.94)`,
           }}
-        />
+        >
+          {(["a", "b"] as const).map((which) => (
+            <div
+              key={which}
+              className="absolute left-0 w-full overflow-hidden bg-black"
+              style={{
+                top: which === "a" ? 0 : "50%",
+                height: "50%",
+                borderRadius:
+                  which === "a"
+                    ? `${radius}px ${radius}px 0 0`
+                    : `0 0 ${radius}px ${radius}px`,
+                transformOrigin: which === "a" ? "50% 100%" : "50% 0%",
+                transform: `rotateX(${which === "a" ? -FOLD_DEG : FOLD_DEG}deg)`,
+              }}
+            >
+              <canvas
+                ref={which === "a" ? foldA : foldB}
+                className={cn("h-full w-full", grey && "opacity-60 grayscale")}
+              />
+              <div
+                className="absolute inset-0"
+                style={{
+                  background: `linear-gradient(${which === "a" ? "to top" : "to bottom"}, rgba(0,0,0,0.22) 0%, rgba(0,0,0,0.06) 10%, rgba(0,0,0,0) 40%)`,
+                }}
+              />
+            </div>
+          ))}
+        </div>
       )}
       {(waiting ||
         (grey &&
