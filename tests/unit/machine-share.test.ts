@@ -151,3 +151,14 @@ test("a copy's line says where it is and how old", () => {
     "The copy to Mac Studio didn't go through."
   );
 });
+
+test("share: a chat's simulator call is an own call; odd paths are not", () => {
+  const proof = ownProof();
+  assert.equal(isOwnCall("/api/link/inbox/sim/tap", proof), true);
+  assert.equal(isOwnCall("/api/link/inbox/sim/screenshot", proof), true);
+  assert.equal(isOwnCall("/api/link/inbox/sim/../job/x", proof), false);
+  assert.equal(isOwnCall("/api/link/inbox/sim/%2e%2e/job", proof), false);
+  assert.equal(isOwnCall("/api/link/inbox/sim//tap", proof), false);
+  assert.equal(isOwnCall("/api/link/inbox/simx/tap", proof), false);
+  assert.equal(isOwnCall("/api/link/inbox/sim/tap", "x"), false);
+});

@@ -39,6 +39,7 @@ import {
 import { UsageCard } from "./UsageCard";
 import { NeedsYouCard } from "@/components/Chat/NeedsYouCard";
 import { useMacApp } from "@/hooks/useMacHost";
+import { SimChatSign } from "@/components/Simulator/SimChatSign";
 
 export interface DesktopSidebarProps {
   /** Sessions, projects, statuses and the handlers (New, Find, open) */
@@ -385,6 +386,7 @@ export function DesktopSidebar({
           onOpen={() => onOpenSession(waiting[0])}
         />
       )}
+      <SimChatSign variant="row" />
 
       <nav
         aria-label="Sessions"

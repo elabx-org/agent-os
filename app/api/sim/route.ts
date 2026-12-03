@@ -18,19 +18,22 @@ import {
 } from "@/lib/sim/protocol";
 import {
   buildHelper,
-  liveCount,
-  stopDevice,
+  chatUsing,
+  endAllChats,
   sweepStarted,
   thisMacName,
   watching,
 } from "@/lib/sim/sessions";
-import { forgetDeviceList, listDevices, simctl } from "@/lib/sim/simctl";
-import { markStarted, ownStartedNow } from "@/lib/sim/started";
+import { listDevices } from "@/lib/sim/simctl";
+import { ownStartedNow } from "@/lib/sim/started";
 import { appendUsage, readUsage, usageViews } from "@/lib/sim/usage";
+import { startDevice, stopDevice } from "@/lib/sim/device-ops";
+import { chatsHere } from "@/lib/sim/here";
+import { setChatsOn } from "@/lib/sim/chat-switch";
 
 export const dynamic = "force-dynamic";
 
-const OPS = ["here", "check", "devices", "start", "stop", "usage"];
+const OPS = ["here", "check", "devices", "start", "stop", "usage", "chats"];
 
 // POST /api/sim {op, udid?, client?} - this Mac's iOS Simulator for the
 // owner's own page: what it can do ("here"), its simulators ("devices"),
@@ -62,14 +65,18 @@ export async function POST(request: Request): Promise<NextResponse> {
       const started = ownStartedNow(dir, list);
       const view: SimDevicesView = {
         v: SIM_V,
-        devices: list.map((d) => ({
-          udid: d.udid,
-          name: d.name,
-          runtime: d.runtime,
-          state: d.state,
-          startedByAgentOS: d.udid in started,
-          live: watching(d.udid),
-        })),
+        devices: list.map((d) => {
+          const chat = chatUsing(d.udid)?.title;
+          return {
+            udid: d.udid,
+            name: d.name,
+            runtime: d.runtime,
+            state: d.state,
+            startedByAgentOS: d.udid in started,
+            live: watching(d.udid),
+            ...(chat ? { chat } : {}),
+          };
+        }),
         most: settings.most,
         booted: list.filter(
           (d) => d.state !== "shutdown" && d.state !== "other"
@@ -79,6 +86,16 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
     case "usage":
       return json({ v: SIM_V, recent: usageViews(readUsage(dir), 20) });
+    case "chats": {
+      // "Let chats use the simulator": kept here on the Mac, written only
+      // from the owner's own page (simRouteGuard above). Off ends every
+      // chat's use at once
+      if (typeof body.on !== "boolean" || Object.keys(body).length !== 2)
+        return refused("bad_request", 400);
+      setChatsOn(dir, body.on);
+      if (!body.on) endAllChats();
+      return json({ chats: chatsHere(dir) });
+    }
   }
 
   const found = await listedDevice(body.udid, true);
@@ -100,17 +117,11 @@ export async function POST(request: Request): Promise<NextResponse> {
     });
 
   if (body.op === "start") {
-    if (device.state === "booted" || device.state === "booting")
-      return json({ state: device.state }, 200);
-    const list = await listDevices(0);
-    const booted = list.filter(
-      (d) => d.state === "booted" || d.state === "booting"
-    ).length;
-    if (booted >= settings.most || liveCount() >= settings.most)
+    const r = await startDevice(device, settings, dir, () => usage("start"));
+    if ("already" in r) return json({ state: r.already }, 200);
+    if ("most" in r)
       return refused("most", 409, SIM_TEXT.mostRunning(mac, settings.most));
-    const r = await simctl().boot(device.udid);
-    forgetDeviceList();
-    if (r.code !== 0)
+    if ("failed" in r)
       return json(
         {
           error: "internal",
@@ -118,12 +129,6 @@ export async function POST(request: Request): Promise<NextResponse> {
         },
         500
       );
-    markStarted(dir, device.udid, Date.now());
-    usage("start");
-    void simctl()
-      .bootstatus(device.udid)
-      .catch(() => null)
-      .finally(() => forgetDeviceList());
     return json({ state: "booting" }, 202);
   }
 

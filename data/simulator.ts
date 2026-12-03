@@ -13,6 +13,17 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchOn, hubFetch } from "@/lib/client/machine";
 import { reprove } from "@/lib/client/user-fetch";
 import { useFlag } from "@/hooks/useFlags";
+import { sessionKeys } from "@/data/sessions/keys";
+import {
+  SIGN_POLL_MS,
+  type SimChatUse,
+  type SimChatsHere,
+} from "@/lib/sim/chat-types";
+import {
+  parseAllowedMacs,
+  parseChatUses,
+  signPollMs,
+} from "@/lib/sim/client/chat-view";
 import type {
   SimDevicesView,
   SimHere,
@@ -28,6 +39,7 @@ export const simKeys = {
   here: (target: string) => [...simKeys.all, "here", target] as const,
   devices: (target: string) => [...simKeys.all, "devices", target] as const,
   usage: (target: string) => [...simKeys.all, "usage", target] as const,
+  chats: () => [...simKeys.all, "chats"] as const,
 };
 
 /** A refusal or a failure, with the route's own words when it had some */
@@ -214,4 +226,104 @@ export async function simScreenshot(
   const m = /filename="([^"]{1,120})"/.exec(cd);
   const ext = blob.type === "image/jpeg" ? "jpg" : "png";
   return { blob, name: m?.[1] ?? `Simulator screenshot.${ext}` };
+}
+
+/**
+ * "Let chats use the simulator" on a Mac: one half kept on the hub, one on
+ * the Mac, both written only by the owner's page, and chats need both. On:
+ * the hub's half first, and back off if the Mac says no. Off: both, the
+ * hub's first, so chats stop at the hub at once even if the Mac can't be
+ * reached (an older Mac answers 400)
+ */
+export async function simSetChats(place: SimPlace, on: boolean) {
+  const hub = (v: boolean) =>
+    simJson<{ chats: boolean }>("hub", "/api/sim/settings", {
+      machineId: place.id,
+      chats: v,
+    });
+  const mac = () =>
+    simJson<{ chats: SimChatsHere }>(place, "/api/sim", { op: "chats", on });
+  if (!on) {
+    const [h, m] = await Promise.allSettled([hub(false), mac()]);
+    if (h.status === "rejected") throw h.reason;
+    if (m.status === "rejected") throw m.reason;
+    return m.value;
+  }
+  await hub(true);
+  try {
+    return await mac();
+  } catch (e) {
+    await hub(false).catch(() => {});
+    throw e;
+  }
+}
+
+/**
+ * Chats off with only the hub's half, for a Mac that is offline, older or
+ * can't be reached: every chat's call goes through the hub, so chats stop
+ * at once; the Mac's own half stays as it was until it can be asked
+ */
+export async function simChatsOffHub(place: SimPlace) {
+  await simJson<{ chats: boolean }>("hub", "/api/sim/settings", {
+    machineId: place.id,
+    chats: false,
+  });
+}
+
+/** The sign's answer: the uses now, and how many Macs allow chats */
+export interface SimChatSignData {
+  uses: SimChatUse[];
+  /** null from an older hub, which doesn't say */
+  allowedMacs: number | null;
+}
+
+/**
+ * The marker on the session list the page already asks for every 10 s
+ * (app/api/sessions, lib/sim/chat-marker.ts): how many chats use a
+ * simulator now, 0 when the field is missing (no chat, or an older hub).
+ * This only reads what that query has; it never asks itself
+ */
+function useSimChatsMarker(on: boolean): number {
+  const { data } = useQuery({
+    queryKey: sessionKeys.list(),
+    enabled: false,
+    select: (d: unknown) => {
+      const n = (d as { simChats?: unknown } | null)?.simChats;
+      return typeof n === "number" && Number.isInteger(n) && n > 0
+        ? Math.min(n, 50)
+        : 0;
+    },
+  });
+  return on ? (data ?? 0) : 0;
+}
+
+/**
+ * Which chats use a simulator now, from the hub's own record (the sign
+ * outside the panel). It costs no request of its own while no chat uses
+ * one: the session list's marker says when one does, and only then is the
+ * owner's /api/sim/chats asked, at once and every 10 s while a use lasts,
+ * never in the background. Nothing at all with Labs' iOS Simulator or
+ * Linked machines off
+ */
+export function useSimChatUses() {
+  const sim = useFlag("simulator");
+  const machines = useFlag("machines");
+  const on = sim && machines;
+  const marker = useSimChatsMarker(on);
+  const enabled = on && marker > 0;
+  const q = useQuery({
+    // The marker in the key: a new count asks at once
+    queryKey: [...simKeys.chats(), marker],
+    queryFn: async (): Promise<SimChatSignData> => {
+      const v = await simJson<unknown>("hub", "/api/sim/chats", {});
+      return { uses: parseChatUses(v), allowedMacs: parseAllowedMacs(v) };
+    },
+    enabled,
+    staleTime: SIGN_POLL_MS / 2,
+    retry: noRetry,
+    refetchInterval: signPollMs(enabled),
+    refetchIntervalInBackground: false,
+  });
+  // No chat uses one now: the sign goes, whatever was asked before
+  return enabled ? q : { ...q, data: undefined };
 }

@@ -5,9 +5,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { MachineView } from "@/data/machines";
 import {
+  simChatsOffHub,
   simCheck,
   simKeys,
   simSaveSettings,
+  simSetChats,
   useSimDevices,
   useSimHere,
   useSimTargets,
@@ -27,6 +29,13 @@ import {
   type SimTarget,
 } from "@/lib/sim/protocol";
 import { CheckRow } from "./SimControls";
+import { confirmAction } from "@/components/ui/confirm";
+import { Switch } from "@/components/ui/switch";
+import {
+  CHAT_TEXT,
+  chatSwitchAway,
+  chatSwitchView,
+} from "@/lib/sim/client/chat-view";
 
 const keepText = (m: SimSettings["keepMinutes"]) =>
   m === 0 ? "Until I stop it" : `${m} minutes`;
@@ -73,15 +82,32 @@ function SimulatorSettingsOn({ machine }: { machine: MachineView }) {
   const { data } = useSimTargets();
   const target = data?.targets.find((t) => t.id === machine.id) ?? null;
   if (!target) return null;
-  return <SimulatorFacts target={target} />;
+  return (
+    <SimulatorFacts
+      target={target}
+      hubName={data?.hubName ?? "this server"}
+      agents={machine.agents === true}
+    />
+  );
 }
 
-function SimulatorFacts({ target }: { target: SimTarget }) {
+function SimulatorFacts({
+  target,
+  hubName,
+  agents,
+}: {
+  target: SimTarget;
+  /** This server's name, for the chats switch's words */
+  hubName: string;
+  /** "Let sessions on this server use it" for this Mac */
+  agents: boolean;
+}) {
   const queryClient = useQueryClient();
   const ready = target.state === "ready" ? target : null;
   const hereQ = useSimHere(ready);
   const devicesQ = useSimDevices(ready);
   const [busy, setBusy] = useState(false);
+  const [chatsSaving, setChatsSaving] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
@@ -99,24 +125,20 @@ function SimulatorFacts({ target }: { target: SimTarget }) {
     </div>
   );
 
-  if (target.state === "offline")
-    return shell(
-      <span className="text-muted-foreground text-[13px]">
-        {mac} is offline.
-      </span>
+  // The Mac can't be asked: chats can still be turned off on this server
+  const away = (line: React.ReactNode) =>
+    shell(
+      <>
+        <span className="text-muted-foreground text-[13px]">{line}</span>
+        <ChatsOffAway target={target} />
+      </>
     );
-  if (target.state === "older")
-    return shell(
-      <span className="text-muted-foreground text-[13px]">
-        {PAGE_TEXT.older(mac).line}
-      </span>
-    );
+  if (target.state === "offline") return away(`${mac} is offline.`);
+  if (target.state === "older") return away(PAGE_TEXT.older(mac).line);
   if (hereQ.isError)
-    return shell(
-      <span className="text-muted-foreground text-[13px]">
-        {(hereQ.error as { text?: string })?.text ??
-          PAGE_TEXT.unreachable(mac).line}
-      </span>
+    return away(
+      (hereQ.error as { text?: string })?.text ??
+        PAGE_TEXT.unreachable(mac).line
     );
   const h = hereQ.data;
   if (!h) return null;
@@ -139,6 +161,34 @@ function SimulatorFacts({ target }: { target: SimTarget }) {
       toast.error(`Couldn't save the simulator settings for ${mac}`);
     }
     void queryClient.invalidateQueries({ queryKey: simKeys.all });
+  };
+
+  // "Let chats use the simulator": kept on the Mac, flipped only from here
+  const chats = chatSwitchView(h.chats, hubName, mac, agents, target.chats);
+  const flipChats = async (next: boolean) => {
+    // Turning it off needs no asking
+    if (next) {
+      const ok = await confirmAction({
+        title: CHAT_TEXT.confirmTitle(mac),
+        message: CHAT_TEXT.confirmMessage(hubName, mac),
+        confirmLabel: CHAT_TEXT.allow,
+        cancelLabel: CHAT_TEXT.notNow,
+      });
+      if (!ok) return;
+    }
+    setChatsSaving(true);
+    try {
+      await simSetChats(target, next);
+      if (next) toast.success(CHAT_TEXT.savedOn);
+      else toast.success(CHAT_TEXT.savedOff(mac));
+    } catch {
+      toast.error(CHAT_TEXT.failed(mac));
+    }
+    setChatsSaving(false);
+    void queryClient.invalidateQueries({ queryKey: simKeys.here(target.id) });
+    // The hub's half shows in the targets; the sign asks again at once
+    void queryClient.invalidateQueries({ queryKey: simKeys.targets() });
+    void queryClient.invalidateQueries({ queryKey: simKeys.chats() });
   };
 
   const devices = devicesQ.data?.devices ?? [];
@@ -253,6 +303,40 @@ function SimulatorFacts({ target }: { target: SimTarget }) {
           ))}
         </select>
       </label>
+      <div
+        data-sim-chats={chats.older ? "older" : chats.on ? "on" : "off"}
+        className="flex items-start justify-between gap-3"
+      >
+        <label htmlFor={`sim-chats-${target.id}`} className="min-w-0 flex-1">
+          <span className="block text-[15px]">{CHAT_TEXT.switchTitle}</span>
+          <span className="text-muted-foreground block text-[13px]">
+            {chats.detail}
+          </span>
+          {chats.note && (
+            <span className="mt-1 block text-[13px] text-amber-700 dark:text-amber-400">
+              {chats.note}
+            </span>
+          )}
+        </label>
+        <Switch
+          id={`sim-chats-${target.id}`}
+          checked={chats.on}
+          // Can always be turned off; an older Mac has no switch to flip
+          disabled={chatsSaving || chats.older}
+          onCheckedChange={(next) => void flipChats(next)}
+        />
+      </div>
+      {chats.clearMac && (
+        <button
+          type="button"
+          data-sim-chats-clear
+          disabled={chatsSaving}
+          onClick={() => void flipChats(false)}
+          className="bg-secondary hover:bg-accent nx-touch:h-11 h-8 self-start rounded-full px-3 text-[13px] font-medium"
+        >
+          {CHAT_TEXT.clearMac(mac)}
+        </button>
+      )}
       <div className="flex flex-col gap-0.5">
         <span className="flex items-baseline justify-between gap-2">
           <span className="text-[15px]">Simulators now</span>
@@ -266,6 +350,9 @@ function SimulatorFacts({ target }: { target: SimTarget }) {
             <span className="text-muted-foreground">
               {" · "}
               {d.live ? "Live" : "Not watched"}
+              {typeof d.chat === "string" && d.chat
+                ? ` · Used by ${Array.from(d.chat).slice(0, 60).join("")}`
+                : ""}
               {d.startedByAgentOS ? " · Started by AgentOS" : ""}
             </span>
           </span>
@@ -284,11 +371,54 @@ function SimulatorFacts({ target }: { target: SimTarget }) {
           ))}
         </div>
       )}
-      <p className="text-muted-foreground text-[13px]">
-        Only you can watch and touch the simulator, from your own signed-in
-        pages. Chats can&apos;t use it through AgentOS. A chat that runs
-        commands on {mac} can still use Apple&apos;s own simulator tools there.
-      </p>
+      <p className="text-muted-foreground text-[13px]">{chats.sentence}</p>
     </>
+  );
+}
+
+/**
+ * "Let chats use the simulator" while the Mac is offline, older or can't be
+ * reached: shown only while this server's half is on, and only to turn it
+ * off (that half alone stops chats; the Mac's own is changed once it can be
+ * asked)
+ */
+function ChatsOffAway({ target }: { target: SimTarget }) {
+  const queryClient = useQueryClient();
+  const [saving, setSaving] = useState(false);
+  const view = chatSwitchAway(target.chats, target.name);
+  if (!view) return null;
+  const off = async () => {
+    setSaving(true);
+    try {
+      await simChatsOffHub(target);
+      toast.success(CHAT_TEXT.savedOff(target.name));
+    } catch {
+      toast.error(CHAT_TEXT.failed(target.name));
+    }
+    setSaving(false);
+    void queryClient.invalidateQueries({ queryKey: simKeys.targets() });
+    void queryClient.invalidateQueries({ queryKey: simKeys.chats() });
+  };
+  return (
+    <div
+      data-sim-chats="away"
+      className="flex items-start justify-between gap-3"
+    >
+      <label htmlFor={`sim-chats-away-${target.id}`} className="min-w-0 flex-1">
+        <span className="block text-[15px]">{CHAT_TEXT.switchTitle}</span>
+        <span className="text-muted-foreground block text-[13px]">
+          {view.detail}
+        </span>
+      </label>
+      <Switch
+        id={`sim-chats-away-${target.id}`}
+        checked={view.on}
+        disabled={saving}
+        // Only off from here: turning it on needs the Mac
+        onCheckedChange={(next) => {
+          if (!next) void off();
+        }}
+      />
+    </div>
   );
 }

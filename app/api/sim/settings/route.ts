@@ -5,7 +5,14 @@ import { isMachineMode } from "@/lib/link/machine";
 import { linkHub } from "@/lib/link/server";
 import { machineById } from "@/lib/link/store";
 import { ownerOnly } from "@/lib/owner-only";
-import { hubSimOn, saveSimSettings, simSettingsFor } from "@/lib/sim/hub-word";
+import { dropMachineUses } from "@/lib/sim/chat-hub";
+import {
+  hubChatsOn,
+  hubSimOn,
+  saveSimSettings,
+  setHubChats,
+  simSettingsFor,
+} from "@/lib/sim/hub-word";
 import { json, readBody, refused } from "@/lib/sim/http";
 import {
   KEEP_CHOICES,
@@ -33,6 +40,23 @@ export async function POST(request: Request): Promise<NextResponse> {
   const read = await readBody(request);
   if ("no" in read) return read.no;
   const { machineId, keepMinutes, most } = read.body;
+  // {machineId, chats}: the hub's half of "Let chats use the simulator"
+  // (the Mac keeps its own, set by POST /api/sim {op: "chats"} there)
+  if ("chats" in read.body) {
+    const { chats } = read.body;
+    if (
+      typeof machineId !== "string" ||
+      !MACHINE_ID.test(machineId) ||
+      typeof chats !== "boolean" ||
+      Object.keys(read.body).length !== 2
+    )
+      return refused("bad_request", 400);
+    const machine = machineById(machineId);
+    if (machine?.status !== "approved") return refused("not_found", 404);
+    setHubChats(machineId, chats);
+    if (!chats) dropMachineUses(machineId);
+    return json({ chats: hubChatsOn(machineId) });
+  }
   if (
     typeof machineId !== "string" ||
     !MACHINE_ID.test(machineId) ||

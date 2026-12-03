@@ -285,6 +285,148 @@ test("targets on a hub; settings refuse a machine that isn't approved", async ()
   assert.equal(bad.status, 400);
 });
 
+test("Let chats use the simulator: only the owner's page turns it on, here says so, off ends chats", async () => {
+  flags.setFlags({ simulator: true, machines: true });
+  const h0 = await (await sim(req("/api/sim", { op: "here" }))).json();
+  assert.deepEqual(h0.chats, { on: false, installs: false });
+  // never a chat's, never another machine's, never without the proof
+  for (const headers of [
+    { ...owner(), "x-agentos-origin": "agent", "x-agentos-actor": "claude-s1" },
+    { ...owner(), "x-agentos-from-machine": "m_00000000000a" },
+    { host: HOST, "content-type": "application/json" },
+    { ...owner(), cookie: "" },
+  ]) {
+    const r = await sim(req("/api/sim", { op: "chats", on: true }, headers));
+    assert.equal(r.status, 403, JSON.stringify(headers));
+  }
+  assert.equal(
+    (await sim(req("/api/sim", { op: "chats", on: "yes" }))).status,
+    400
+  );
+  assert.equal(
+    (await sim(req("/api/sim", { op: "chats", on: true, x: 1 }))).status,
+    400
+  );
+  const { chatsOn } = await import("../../lib/sim/chat-switch");
+  const { simHome } = await import("../../lib/sim/platform");
+  assert.equal(chatsOn(simHome()), false);
+  const on = await sim(req("/api/sim", { op: "chats", on: true }));
+  assert.equal(on.status, 200);
+  assert.deepEqual(await on.json(), { chats: { on: true, installs: false } });
+  assert.equal(chatsOn(simHome()), true);
+  const h1 = await (await sim(req("/api/sim", { op: "here" }))).json();
+  assert.deepEqual(h1.chats, { on: true, installs: false });
+  const off = await sim(req("/api/sim", { op: "chats", on: false }));
+  assert.deepEqual(await off.json(), { chats: { on: false, installs: false } });
+  assert.equal(chatsOn(simHome()), false);
+});
+
+test("the owner's start answers are as before: already running, most at once", async () => {
+  flags.setFlags({ simulator: true, machines: true });
+  const r = await sim(req("/api/sim", { op: "start", udid: BOOTED }));
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { state: "booted" });
+  const { setSimctl, fakeSimctl } = await import("../../lib/sim/simctl");
+  const platform = await import("../../lib/sim/platform");
+  const fake = platform.fakeSim()!;
+  // both running: most (2) is reached
+  const both = fakeSimctl({
+    ...fake,
+    devices: fake.devices.map((d) => ({ ...d, state: "Booted" })),
+  });
+  const extra = {
+    ...both,
+    list: async () => [
+      ...(await both.list()).map((d) =>
+        d.udid === OFF ? { ...d, state: "shutdown" as const } : d
+      ),
+      {
+        udid: "D27E077A-EB5C-4588-99A7-0567DA63FCEB",
+        name: "iPad",
+        runtime: "iOS 27.1",
+        state: "booted" as const,
+      },
+    ],
+  };
+  setSimctl(extra);
+  const m = await sim(req("/api/sim", { op: "start", udid: OFF }));
+  assert.equal(m.status, 409);
+  assert.deepEqual(await m.json(), {
+    error: "most",
+    text: "Mac Studio is already running 2 simulators. Stop one first, or allow more in Settings, Machines, Mac Studio.",
+  });
+  setSimctl(null);
+});
+
+test("the hub's half of Let chats use the simulator: the owner's page only, through settings; never through preferences", async () => {
+  flags.setFlags({ simulator: true, machines: true });
+  const store = await import("../../lib/link/store");
+  const hubWord = await import("../../lib/sim/hub-word");
+  const m = store.createPendingMachine({
+    name: "Mac Studio",
+    publicKey: "k".repeat(44),
+    platform: "darwin",
+    sha: null,
+    signedInAs: null,
+  });
+  // not approved yet: not there
+  assert.equal(
+    (await settings(req("/api/sim/settings", { machineId: m.id, chats: true })))
+      .status,
+    404
+  );
+  store.approveMachine(m.id);
+  // never a chat's, never another machine's, never without the proof
+  for (const headers of [
+    { ...owner(), "x-agentos-origin": "agent", "x-agentos-actor": "claude-s1" },
+    { ...owner(), "x-agentos-from-machine": "m_00000000000a" },
+    { host: HOST, "content-type": "application/json" },
+  ]) {
+    const r = await settings(
+      req("/api/sim/settings", { machineId: m.id, chats: true }, headers)
+    );
+    assert.equal(r.status, 403, JSON.stringify(headers));
+  }
+  assert.equal(hubWord.hubChatsOn(m.id), false);
+  assert.equal(
+    (
+      await settings(
+        req("/api/sim/settings", { machineId: m.id, chats: "yes" })
+      )
+    ).status,
+    400
+  );
+  const on = await settings(
+    req("/api/sim/settings", { machineId: m.id, chats: true })
+  );
+  assert.deepEqual(await on.json(), { chats: true });
+  assert.equal(hubWord.hubChatsOn(m.id), true);
+  // the keep and most settings are untouched by it
+  assert.deepEqual(hubWord.simSettingsFor(m.id), { keepMinutes: 10, most: 2 });
+  // a session can't write it (or the keep and most settings) as a preference
+  const prefs = (await import("../../app/api/preferences/route")).PUT;
+  for (const key of ["simulatorChats", "simulator"]) {
+    const r = await prefs(
+      new Request(`https://${HOST}/api/preferences`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          key,
+          value: { [m.id]: { on: false, most: 3 } },
+        }),
+      })
+    );
+    assert.equal(r.status, 400, key);
+  }
+  assert.equal(hubWord.hubChatsOn(m.id), true);
+  const off = await settings(
+    req("/api/sim/settings", { machineId: m.id, chats: false })
+  );
+  assert.deepEqual(await off.json(), { chats: false });
+  assert.equal(hubWord.hubChatsOn(m.id), false);
+  store.removeMachine(m.id);
+});
+
 test("any shuts down a simulator AgentOS didn't start, and only the exact word true", async () => {
   flags.setFlags({ simulator: true, machines: true });
   for (const any of [undefined, false, "true", 1]) {

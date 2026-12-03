@@ -25,6 +25,9 @@
 //              with a filler NAL. "stream still": a still screen (pictures
 //              only after a CONFIG or a KEYFRAME). Input is logged to
 //              stderr as "in <what>" (typed text only as its length).
+//              A swipe answers after its own duration and typed text after
+//              2 ms a character; an input cancel answers every one still
+//              going with the helper's "cancelled" error and logs "cancel".
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -334,6 +337,23 @@ function stream() {
   const log = (s) => process.stderr.write(`in ${s}\n`);
   const ok = (id, ms = 0) =>
     setTimeout(() => frameOut(0x82, id, Buffer.alloc(0)), ms);
+  // Input still going (a swipe or typed text): a cancel ends it
+  const going = new Map();
+  const later = (id, type, ms) => {
+    const timer = setTimeout(() => {
+      going.delete(id);
+      frameOut(0x82, id, Buffer.alloc(0));
+    }, ms);
+    going.set(id, { timer, type });
+  };
+  const cancelled = (id, type) => {
+    const text = Buffer.from("cancelled");
+    const body = Buffer.alloc(4 + text.length);
+    body.writeUInt16LE(9, 0); // input_failed, as input.m replies
+    body[2] = type;
+    text.copy(body, 4);
+    frameOut(0x83, id, body);
+  };
   process.stdin.on("data", (d) => {
     buf = Buffer.concat([buf, d]);
     while (buf.length >= 4 && buf.length >= 4 + buf.readUInt32LE(0)) {
@@ -397,11 +417,21 @@ function stream() {
           break;
         case 0x14:
           log(`text ${Array.from(body.toString("utf8")).length}`);
-          ok(id, 2 * Array.from(body.toString("utf8")).length);
+          later(id, type, 2 * Array.from(body.toString("utf8")).length);
           break;
         case 0x11:
+          log(
+            `swipe ${body.readUInt16LE(0)} ${body.readUInt16LE(2)} ${body.readUInt16LE(4)} ${body.readUInt16LE(6)} ${body.readUInt16LE(8)}`
+          );
+          later(id, type, body.readUInt16LE(8));
+          break;
         case 0x15:
-          log(type === 0x11 ? "swipe" : "cancel");
+          log(`cancel ${going.size}`);
+          for (const [gid, g] of going) {
+            clearTimeout(g.timer);
+            cancelled(gid, g.type);
+          }
+          going.clear();
           ok(id, 5);
           break;
         default:

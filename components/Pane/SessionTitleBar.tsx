@@ -117,6 +117,7 @@ import {
   BackgroundBadge,
   IN_BACKGROUND_CLASS,
 } from "@/components/Session/InBackground";
+import { SimChatSign } from "@/components/Simulator/SimChatSign";
 
 interface SessionTitleBarProps {
   session: Session | null | undefined;
@@ -1036,6 +1037,10 @@ export function SessionTitleBar({
         )}
       </div>
       {header}
+      {session && !hidden && <SimChatSign variant="pill" />}
+      {/* The desktop with the sidebar's row out of sight: the small sign,
+          once, under the focused session's title */}
+      {session && !hidden && isFocused && <SimChatSign variant="chip" />}
       {session && switchable && (
         <SwitchSheet
           session={session}

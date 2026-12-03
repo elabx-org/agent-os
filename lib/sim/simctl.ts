@@ -42,6 +42,48 @@ export interface Simctl {
     type: "png" | "jpeg",
     file: string
   ): Promise<RunResult>;
+  /** Installs an app folder (an absolute path ending .app) on a booted device */
+  install(udid: string, appPath: string): Promise<RunResult>;
+  /** Opens an installed app by its bundle id */
+  launch(udid: string, bundleId: string): Promise<RunResult>;
+  /** Whether an app with this bundle id is installed (exit 0) */
+  appInstalled(udid: string, bundleId: string): Promise<boolean>;
+  /** An app folder's Info.plist as data; null when unreadable */
+  readAppInfo(appPath: string): Promise<Record<string, unknown> | null>;
+  /** Where an installed app's folder is (an absolute .app path); null when not installed */
+  appContainer?(udid: string, bundleId: string): Promise<string | null>;
+}
+
+/** simctl's answer as an app folder's path, or null when it isn't one */
+export function appFolderOf(stdout: Buffer): string | null {
+  if (stdout.length > 4096) return null;
+  const p = stdout.toString("utf8").trim();
+  if (!p || p.includes("\n")) return null;
+  try {
+    return checkedApp(p);
+  } catch {
+    return null;
+  }
+}
+
+/** Install, open and what an app says it is: the chat tools (lib/sim/chat-install.ts) */
+export const INSTALL_MS = 300_000;
+export const LAUNCH_MS = 30_000;
+export const APP_INFO_MAX = 1024 * 1024;
+const BUNDLE_ARG =
+  /^[A-Za-z0-9][A-Za-z0-9-]{0,62}(\.[A-Za-z0-9-]{1,63}){1,20}$/;
+
+function checkedBundle(id: string): string {
+  if (id.length > 155 || !BUNDLE_ARG.test(id))
+    throw new RangeError("not a bundle id");
+  return id;
+}
+
+/** An app folder: absolute, no NUL, ends .app (it never starts with "-") */
+function checkedApp(p: string): string {
+  if (!path.isAbsolute(p) || p.includes("\0") || !p.endsWith(".app"))
+    throw new RangeError("not an app folder");
+  return p;
 }
 
 export const DEVICES_MAX = 200;
@@ -168,7 +210,40 @@ export function bootFileTime(
   }
 }
 
-type Exec = (args: string[], timeoutMs: number) => Promise<RunResult>;
+export type Exec = (args: string[], timeoutMs: number) => Promise<RunResult>;
+
+/** plutil, for an app's Info.plist (Apple's own tool at its fixed path) */
+export type PlistExec = (args: string[]) => Promise<RunResult>;
+
+function realPlutil(): PlistExec {
+  return (args) =>
+    new Promise((resolve) => {
+      execFile(
+        "/usr/bin/plutil",
+        args,
+        {
+          env: {
+            PATH: "/usr/bin:/bin",
+            HOME: os.homedir(),
+          } as unknown as NodeJS.ProcessEnv,
+          timeout: 5000,
+          encoding: "buffer",
+          maxBuffer: APP_INFO_MAX,
+          shell: false,
+        },
+        (err, stdout, stderr) => {
+          const e = err as { code?: unknown } | null;
+          resolve({
+            code: err ? (typeof e?.code === "number" ? e.code : null) : 0,
+            stdout: Buffer.from(stdout ?? []),
+            stderr: Buffer.from(stderr ?? [])
+              .toString("utf8")
+              .slice(-2000),
+          });
+        }
+      );
+    });
+}
 
 function realExec(developerDir: string | null): Exec {
   return (args, timeoutMs) =>
@@ -207,9 +282,12 @@ function checked(udid: string): string {
   return udid;
 }
 
-/** simctl through execFile, for a Mac */
-export function realSimctl(developerDir: string | null = null): Simctl {
-  const exec = realExec(developerDir);
+/** simctl through execFile, for a Mac (tests pass their own exec) */
+export function realSimctl(
+  developerDir: string | null = null,
+  exec: Exec = realExec(developerDir),
+  plutil: PlistExec = realPlutil()
+): Simctl {
   return {
     async list() {
       const r = await exec(["list", "devices", "available", "--json"], 10_000);
@@ -228,6 +306,41 @@ export function realSimctl(developerDir: string | null = null): Simctl {
     shutdown: (udid) => exec(["shutdown", checked(udid)], 30_000),
     screenshot: (udid, type, file) =>
       exec(["io", checked(udid), "screenshot", `--type=${type}`, file], 10_000),
+    install: async (udid, appPath) =>
+      exec(["install", checked(udid), checkedApp(appPath)], INSTALL_MS),
+    launch: async (udid, bundleId) =>
+      exec(["launch", checked(udid), checkedBundle(bundleId)], LAUNCH_MS),
+    appInstalled: async (udid, bundleId) =>
+      (
+        await exec(
+          ["get_app_container", checked(udid), checkedBundle(bundleId), "app"],
+          10_000
+        )
+      ).code === 0,
+    async readAppInfo(appPath) {
+      // An absolute path: never read as one of plutil's options
+      const r = await plutil([
+        "-convert",
+        "json",
+        "-o",
+        "-",
+        path.join(checkedApp(appPath), "Info.plist"),
+      ]);
+      if (r.code !== 0 || r.stdout.length > APP_INFO_MAX) return null;
+      try {
+        const v = JSON.parse(r.stdout.toString("utf8"));
+        return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+      } catch {
+        return null;
+      }
+    },
+    async appContainer(udid, bundleId) {
+      const r = await exec(
+        ["get_app_container", checked(udid), checkedBundle(bundleId), "app"],
+        10_000
+      );
+      return r.code === 0 ? appFolderOf(r.stdout) : null;
+    },
   };
 }
 
@@ -244,6 +357,15 @@ export function fakeSimctl(fake: FakeSim, bootMs = 300): Simctl {
   const find = (udid: string) => devices.find((d) => d.udid === udid);
   /** lastBootedAt: booted when the fake was made, or by its own boot */
   const bootedAt = new Map<string, number>();
+  /** Installed apps by device */
+  const installed = new Map<string, Set<string>>();
+  /**
+   * Each installed app's folder, by device and bundle id, and what its
+   * Info.plist said: simctl copies the app into the device, so the folder
+   * it was installed from may go
+   */
+  const folders = new Map<string, string>();
+  const infos = new Map<string, Record<string, unknown>>();
   for (const d of devices)
     if (d.state === "Booted") bootedAt.set(d.udid, Date.now());
   return {
@@ -287,6 +409,56 @@ export function fakeSimctl(fake: FakeSim, bootMs = 300): Simctl {
       if (!d || d.state !== "Booted") return fail("Device not booted");
       fs.copyFileSync(fake.still, file);
       return ok();
+    },
+    async install(udid, appPath) {
+      const d = find(checked(udid));
+      if (!d || d.state !== "Booted")
+        return fail("Unable to install: device is not booted");
+      const info = await this.readAppInfo(checkedApp(appPath));
+      const id = info?.CFBundleIdentifier;
+      if (typeof id !== "string")
+        return fail("Missing bundle ID in the app's Info.plist");
+      const set = installed.get(d.udid) ?? new Set<string>();
+      set.add(id);
+      installed.set(d.udid, set);
+      const kept = `/fake-sim/${d.udid}/${id}.app`;
+      folders.set(`${d.udid} ${id}`, kept);
+      infos.set(kept, info!);
+      console.log(`[sim] fake install ${id} on ${d.name}`);
+      return ok();
+    },
+    async launch(udid, bundleId) {
+      const d = find(checked(udid));
+      if (!d || d.state !== "Booted") return fail("Device not booted");
+      if (!installed.get(d.udid)?.has(checkedBundle(bundleId)))
+        return fail("The application could not be found");
+      // The rig reads what was opened in the server's log
+      console.log(`[sim] fake launch ${bundleId} on ${d.name}`);
+      return ok();
+    },
+    async appInstalled(udid, bundleId) {
+      return (
+        installed.get(checked(udid))?.has(checkedBundle(bundleId)) ?? false
+      );
+    },
+    async appContainer(udid, bundleId) {
+      const id = checkedBundle(bundleId);
+      if (!installed.get(checked(udid))?.has(id)) return null;
+      return folders.get(`${udid} ${id}`) ?? null;
+    },
+    async readAppInfo(appPath) {
+      const copy = infos.get(appPath);
+      if (copy) return copy;
+      // The rig's "Info.plist" is JSON: an app a command run made on Linux
+      try {
+        const f = path.join(checkedApp(appPath), "Info.plist");
+        const st = fs.lstatSync(f);
+        if (!st.isFile() || st.size > APP_INFO_MAX) return null;
+        const v = JSON.parse(fs.readFileSync(f, "utf8"));
+        return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+      } catch {
+        return null;
+      }
     },
   };
 }

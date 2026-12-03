@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import {
+  Bot,
   Camera,
   Check,
   Circle,
@@ -24,6 +25,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { PAGE_TEXT, qualityLine, type ChipTone } from "@/lib/sim/client/view";
+import { driverParts } from "@/lib/sim/client/chat-view";
 import {
   SIM_TEXT,
   type DriverView,
@@ -63,22 +65,31 @@ export function LiveChip({ label, tone }: { label: string; tone: ChipTone }) {
   );
 }
 
-/** Who is driving: the machine's words, a hand when it is you or your device */
+/**
+ * Who is driving: the machine's words, a hand when it is you or your device.
+ * While a chat drives, Take over; while you drive and a chat waits, Hand
+ * back (only when the Mac's state offers it, so an older Mac never gets
+ * the message)
+ */
 export function DriverBar({
   driver,
   lookOnly,
   className,
+  onDrive,
 }: {
   driver: DriverView | null;
   lookOnly: boolean;
   className?: string;
+  onDrive?: (act: "take" | "give") => void;
 }) {
   const owner = driver?.kind === "owner";
-  const label = lookOnly
-    ? SIM_TEXT.lookOnlyBar
-    : (driver?.label ?? "No one is driving");
-  const hint = lookOnly ? null : (driver?.hint ?? null);
-  const Icon = owner ? Hand : Circle;
+  const parts = driverParts(driver, lookOnly ? SIM_TEXT.lookOnlyBar : null);
+  const label = parts.strong;
+  const hint = parts.rest;
+  const action = onDrive ? parts.action : null;
+  // A chat drives: the bar is tinted and names it with a robot, as the mock
+  const chatDrives = driver?.kind === "chat" && !lookOnly;
+  const Icon = owner ? Hand : chatDrives ? Bot : Circle;
   return (
     <div
       data-sim-driver={driver?.kind ?? "none"}
@@ -87,7 +98,8 @@ export function DriverBar({
       // One line at one height in every state: a change of driver never
       // resizes the picture under a finger
       className={cn(
-        "bg-card border-border nx-desk:h-[34px] nx-desk:rounded-[9px] nx-desk:text-[length:var(--nx-fs-sm)] flex h-[40px] min-w-0 flex-none items-center gap-2 rounded-2xl border px-3 text-[14px]",
+        "nx-desk:h-[34px] nx-desk:rounded-[9px] nx-desk:text-[length:var(--nx-fs-sm)] flex h-[40px] min-w-0 flex-none items-center gap-2 rounded-2xl border px-3 text-[14px]",
+        chatDrives ? "bg-nx-acbg border-primary/40" : "bg-card border-border",
         className
       )}
     >
@@ -95,14 +107,80 @@ export function DriverBar({
         aria-hidden
         className={cn(
           "h-4 w-4 flex-none",
-          owner && driver?.you ? "text-nx-ac2" : "text-muted-foreground"
+          (owner && driver?.you) || chatDrives
+            ? "text-nx-ac2"
+            : "text-muted-foreground"
         )}
       />
-      <span className="min-w-0 truncate">
-        <span className="font-semibold">{label}</span>
-        {hint && <span className="text-muted-foreground"> · {hint}</span>}
-      </span>
+      {action || parts.twoLines ? (
+        // A chat's states: two short lines, so the name and what it means
+        // both show in the dock's narrow column
+        <span className="flex min-w-0 flex-1 flex-col leading-tight">
+          <Named
+            className="font-semibold"
+            text={label}
+            named={parts.strongNamed}
+          />
+          {hint && (
+            <Named
+              className="text-muted-foreground nx-desk:text-[11.5px] text-[12.5px]"
+              text={hint}
+              named={parts.restNamed}
+            />
+          )}
+        </span>
+      ) : (
+        <span className="min-w-0 truncate">
+          <span className="font-semibold">{label}</span>
+          {hint && <span className="text-muted-foreground"> · {hint}</span>}
+        </span>
+      )}
+      {action && (
+        <button
+          type="button"
+          data-sim-drive={action.act}
+          onClick={() => onDrive?.(action.act)}
+          className={cn(
+            // 28px drawn in a bar of fixed height; the touch area reaches
+            // 40px so the bar never grows under a finger
+            "nx-desk:h-[26px] nx-desk:px-2.5 relative ml-auto h-[30px] flex-none rounded-full px-3 text-[13px] font-medium whitespace-nowrap after:absolute after:inset-x-0 after:-inset-y-[5px] after:content-['']",
+            action.act === "take"
+              ? "bg-primary text-primary-foreground"
+              : "bg-secondary text-foreground hover:bg-accent"
+          )}
+        >
+          {action.act === "take" && (
+            <Hand
+              aria-hidden
+              className="mr-1 hidden h-3.5 w-3.5 align-[-2px] pointer-coarse:inline"
+            />
+          )}
+          {action.label}
+        </button>
+      )}
     </div>
+  );
+}
+
+/**
+ * One line of the driver bar: a chat's long name gives way first, so "is
+ * driving" or "waits" always shows
+ */
+function Named({
+  text,
+  named,
+  className,
+}: {
+  text: string;
+  named?: { name: string; tail: string };
+  className?: string;
+}) {
+  if (!named) return <span className={cn("truncate", className)}>{text}</span>;
+  return (
+    <span className={cn("flex min-w-0", className)}>
+      <span className="min-w-0 truncate">{named.name}</span>
+      <span className="flex-none whitespace-pre">{named.tail}</span>
+    </span>
   );
 }
 

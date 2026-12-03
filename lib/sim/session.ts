@@ -17,13 +17,37 @@ import {
   type SimDisplay,
 } from "./displays";
 import {
+  CHAT_IDLE_MS,
+  chatLook,
   driverView,
   initialDrive,
   nextDeadline,
+  retryS,
   step as driveStep,
+  type ChatEndWhy,
   type DriveState,
   type OwnerInput,
 } from "./drive";
+import {
+  imageKind,
+  pointsOf,
+  shotLongSide,
+  swipeSpec,
+  tapSpec,
+  toNorm,
+  unturnPoint,
+  uprightPoints,
+  type ChatLimiter,
+  type UnwatchedBudget,
+} from "./chat-rules";
+import {
+  CHAT_READY_WAIT_MS,
+  CHAT_SHOT_FULL_MAX,
+  CHAT_SHOT_MAX,
+  type ChatCode,
+  type ChatRefusalParams,
+  type ShotUnit,
+} from "./chat-types";
 import type { SimHelper } from "./helper";
 import {
   KeyLimiter,
@@ -68,6 +92,7 @@ import {
 } from "./protocol";
 import { RttMeter, StepController, h264Step, jpegStep } from "./quality";
 import { classifyExit, restartDelay } from "./restart";
+import { fitShot, type FittedShot } from "./png";
 import type { ListedDevice } from "./simctl";
 import {
   StillLimiter,
@@ -103,6 +128,10 @@ export interface SessionTiming {
   usageFlushMs: number;
   /** A minute of keep-alive (tests shorten it) */
   minuteMs: number;
+  /** A chat's hold: the helper stays up this long after its last call */
+  chatHoldMs?: number;
+  /** A chat's first action waits this long for the live picture */
+  chatReadyMs?: number;
   /** How often a watched simulator's lit screen is checked */
   displaysMs: number;
 }
@@ -158,6 +187,57 @@ export interface SessionDeps {
   /** Nobody watches and nothing is kept alive: the registry may forget it */
   onIdle(udid: string): void;
   timing?: Partial<SessionTiming>;
+  /** A full-size PNG through simctl, for a chat's screenshot with no helper */
+  shot?(udid: string): Promise<Uint8Array | null>;
+}
+
+/** A chat calling, with its own limits and unwatched time (lib/sim/chat-mac.ts) */
+export interface ChatCaller {
+  session: string;
+  title: string;
+  /** The hub's name, for the bar */
+  hub: string;
+  limiter: ChatLimiter;
+  budget: UnwatchedBudget;
+}
+
+/** The only input a chat gets: atomic, nothing held across calls */
+export type ChatAction =
+  | { kind: "tap"; x: number; y: number }
+  | {
+      kind: "swipe";
+      x: number;
+      y: number;
+      toX: number;
+      toY: number;
+      durationMs: number;
+    }
+  | { kind: "button"; name: "home" | "lock" }
+  | { kind: "type"; text: string };
+
+export type ChatRefusal = { code: ChatCode; params?: ChatRefusalParams };
+export type ChatOutcome = { ok: true } | ChatRefusal;
+export type ChatShot =
+  | {
+      ok: true;
+      data: Uint8Array;
+      mime: "image/png" | "image/jpeg";
+      width: number;
+      height: number;
+      unit: ShotUnit;
+      scale: number;
+    }
+  | ChatRefusal;
+
+interface ChatHold {
+  session: string;
+  title: string;
+  hub: string;
+  since: number;
+  last: number;
+  until: number;
+  budget: UnwatchedBudget;
+  counter: UsageCounter;
 }
 
 interface Viewer {
@@ -268,6 +348,16 @@ export class SimSession {
   private lost = false;
   /** Not booted twice in a row from the helper's device event */
   private notBooted = 0;
+  /** A chat using this device (step 4): the helper stays up while it holds it */
+  private chatHold: ChatHold | null = null;
+  /** Bumped whenever a chat loses the screen: its in-flight call is taken over */
+  private chatGen = 0;
+  /** Bumped only when chats are turned off (endChats) */
+  private chatsOffGen = 0;
+  /** The screen in points from the last helper, kept after it stops */
+  private knownPts: { w: number; h: number; scale: number } | null = null;
+  /** One chat action at a time on this device */
+  private chatBusy = false;
   /** The screen the helper was started on, when devicectl said */
   private screen: SimDisplay | null = null;
   private developerDir: string | null = null;
@@ -531,6 +621,17 @@ export class SimSession {
           JSON.stringify({ t: "pong", at: msg.at } satisfies ServerMsg)
         );
         return;
+      case "drive":
+        // Take over is the owner touching; Hand back lets a waiting chat on
+        if (msg.action === "take")
+          this.driveEvent({
+            t: "ownerTake",
+            viewerId: v.id,
+            client: v.client,
+            at: now,
+          });
+        else this.driveEvent({ t: "ownerHandback", viewerId: v.id, at: now });
+        return;
     }
   }
 
@@ -738,7 +839,12 @@ export class SimSession {
     const now = this.deps.now();
     this.driveEvent({ t: "ownerViewers", count: this.viewers.size, at: now });
     if (all || this.viewers.size === 0) {
-      if (all) this.ended = true;
+      if (all) {
+        // A chat's hold ends with it: its in-flight call is taken over
+        this.chatGen++;
+        this.endHold(now, false);
+        this.ended = true;
+      }
       void this.stopHelper();
       this.stopStills();
       this.clear("restart");
@@ -763,7 +869,7 @@ export class SimSession {
   async ensureRunning(): Promise<void> {
     if (this.ended || this.starting || this.helper || this.lost) return;
     if (this.timers.restart || this.timers.stills) return;
-    if (this.visibleCount() === 0) return;
+    if (!this.wantsHelper()) return;
     this.starting = true;
     this.mode = "starting";
     this.clear("build");
@@ -782,7 +888,7 @@ export class SimSession {
       build = { state: "failed", text: (e as Error).message, logTail: "" };
     }
     this.clear("build");
-    if (this.ended || this.visibleCount() === 0) {
+    if (this.ended || !this.wantsHelper()) {
       this.starting = false;
       if (this.notice?.code === "building") this.setNotice(null);
       return;
@@ -802,7 +908,7 @@ export class SimSession {
         ...(picked ? { screen: picked.id } : {}),
       });
       this.starting = false;
-      if (this.ended || this.visibleCount() === 0) {
+      if (this.ended || !this.wantsHelper()) {
         void helper.stop();
         return;
       }
@@ -818,6 +924,7 @@ export class SimSession {
   private attach(helper: SimHelper): void {
     this.helper = helper;
     this.hello = helper.hello;
+    if (helper.hello.surface) this.knownPts = pointsOf(helper.hello.surface);
     this.mode = "live";
     this.inputOff = !helper.hello.input.touch;
     this.helperAcked = { h264: 0, jpeg: 0 };
@@ -902,7 +1009,7 @@ export class SimSession {
     if (this.stopping || this.ended) return;
     const now = this.deps.now();
     const kind = x.kind ?? classifyExit(x.code, x.signal, x.ended);
-    if (kind === "normal" && this.visibleCount() === 0) return;
+    if (kind === "normal" && !this.wantsHelper()) return;
     if (kind === "device_gone") return this.shutDownOutside();
     if (kind === "unsupported") {
       return this.toStills({
@@ -916,7 +1023,7 @@ export class SimSession {
     if (delay === null) return this.toLost();
     this.mode = "starting";
     this.broadcastState();
-    if (this.visibleCount() > 0) this.scheduleRestart(delay);
+    if (this.wantsHelper()) this.scheduleRestart(delay);
   }
 
   private onHelperEvent(helper: SimHelper, e: HelperEvent): void {
@@ -997,14 +1104,14 @@ export class SimSession {
   }
 
   /**
-   * While watched and live, every few seconds: the lit screen moved (the
+   * While watched or held by a chat and live, every few seconds: the lit screen moved (the
    * iPhone Duo folded or unfolded) restarts the helper on it; a new turn of
    * the same screen only goes to the viewers
    */
   private async checkScreen(now: number): Promise<void> {
     if (!this.deps.displays || this.displaysBusy || this.starting) return;
-    if (!this.helper || this.mode !== "live" || this.visibleCount() === 0)
-      return;
+    // A chat holding it with nobody watching needs the lit screen too
+    if (!this.helper || this.mode !== "live" || !this.wantsHelper()) return;
     const every =
       this.displaysFails >= DISPLAYS_FAILS_SLOW
         ? DISPLAYS_SLOW_MS
@@ -1035,7 +1142,7 @@ export class SimSession {
     } finally {
       this.starting = false;
     }
-    if (this.viewers.size === 0) return this.maybeIdle();
+    if (this.viewers.size === 0 && !this.chatHeldNow()) return this.maybeIdle();
     await this.ensureRunning();
   }
 
@@ -1057,10 +1164,12 @@ export class SimSession {
     if (this.visibleCount() > 0) return;
     this.reconfigure();
     this.stopStills();
+    // A chat holds it: the helper stays for its next call
+    if (this.chatHeldNow()) return;
     if (this.helper && !this.timers.helperStop) {
       this.timers.helperStop = setTimeout(() => {
         this.timers.helperStop = null;
-        if (this.visibleCount() === 0) {
+        if (!this.wantsHelper()) {
           void this.stopHelper().then(() => {
             if (this.viewers.size === 0) this.maybeIdle();
           });
@@ -1070,6 +1179,8 @@ export class SimSession {
   }
 
   private noViewers(): void {
+    // A chat holds it: the ticks end its hold, which comes back here
+    if (this.chatHeldNow()) return;
     this.stopTicks();
     const now = this.deps.now();
     for (const v of this.viewers.values()) v.counter.flush(now);
@@ -1088,6 +1199,8 @@ export class SimSession {
     this.timers.keepAlive = setTimeout(() => {
       this.timers.keepAlive = null;
       if (this.viewers.size > 0) return;
+      // A chat is using it: the countdown starts again after its hold
+      if (this.chatHeldNow()) return;
       void (async () => {
         await this.stopHelper();
         this.stopStills();
@@ -1105,6 +1218,7 @@ export class SimSession {
 
   private maybeIdle(): void {
     if (this.viewers.size > 0) return;
+    if (this.chatHeldNow()) return;
     if (
       this.helper ||
       this.starting ||
@@ -1119,6 +1233,7 @@ export class SimSession {
 
   /** The registry forgets this session: nothing of it keeps running */
   dispose(): void {
+    this.endHold(this.deps.now(), false);
     for (const k of Object.keys(this.timers) as (keyof SimSession["timers"])[])
       this.clear(k);
     if (this.noticeTimer) clearTimeout(this.noticeTimer);
@@ -1476,6 +1591,529 @@ export class SimSession {
     }
   }
 
+  // ---------- a chat using the simulator (step 4) ----------
+
+  private holdMs(): number {
+    return this.t.chatHoldMs ?? CHAT_IDLE_MS;
+  }
+
+  /** A chat holds this device now (its last call was within the hold) */
+  chatHeldNow(): boolean {
+    return !!this.chatHold && this.deps.now() < this.chatHold.until;
+  }
+
+  /** Who holds it, for the chat tools' list; null when no chat does */
+  chatHolder(): { session: string; title: string; last: number } | null {
+    const h = this.chatHold;
+    return h && this.deps.now() < h.until
+      ? { session: h.session, title: h.title, last: h.last }
+      : null;
+  }
+
+  /** The helper is wanted: someone watches, or a chat holds the device */
+  private wantsHelper(): boolean {
+    return this.visibleCount() > 0 || this.chatHeldNow();
+  }
+
+  /** The chat's hold starts or goes on: the helper and the ticks stay */
+  private hold(c: ChatCaller, now: number): void {
+    const h = this.chatHold;
+    if (h && h.session !== c.session) this.endHold(now, false);
+    if (!this.chatHold) {
+      this.chatHold = {
+        session: c.session,
+        title: c.title,
+        hub: c.hub,
+        since: now,
+        last: now,
+        until: now + this.holdMs(),
+        budget: c.budget,
+        counter: new UsageCounter((l) => this.deps.usage(l), {
+          device: this.udid,
+          name: this.device.name,
+          client: null,
+          via: "link",
+          who: "chat",
+          chat: { session: c.session, title: c.title, hub: c.hub },
+        }),
+      };
+    }
+    const cur = this.chatHold!;
+    // Every moment a chat holds the device counts, driving or only looking
+    cur.budget.note(now, true, this.visibleCount() > 0, this.holdMs());
+    cur.last = now;
+    cur.until = now + this.holdMs();
+    // Being used: no keep-alive countdown and no helper stop meanwhile
+    this.clear("keepAlive");
+    this.clear("helperStop");
+    this.startTicks();
+  }
+
+  /** A chat's hold ends: its counts and its time go in the log */
+  private endHold(now: number, settle = true, why?: ChatEndWhy): void {
+    const h = this.chatHold;
+    if (!h) return;
+    this.chatHold = null;
+    h.counter.flush(now);
+    this.deps.usage({
+      at: now,
+      device: this.udid,
+      name: this.device.name,
+      who: "chat",
+      client: null,
+      via: "link",
+      kind: "hold",
+      n: 1,
+      seconds: Math.max(1, Math.round((h.last - h.since) / 1000)),
+      chat: { session: h.session, title: h.title, hub: h.hub },
+      ...(why && why !== "done" ? { why } : {}),
+    });
+    this.driveEvent({
+      t: "chatEnded",
+      sessionId: h.session,
+      title: h.title,
+      at: now,
+      ...(why ? { why } : {}),
+    });
+    if (!settle) return;
+    this.maybeSleep();
+    if (this.viewers.size === 0) this.noViewers();
+  }
+
+  /**
+   * Every chat stops here at once (the switch went off, the hub's word or
+   * the flag): its drive ends, anything in flight is cancelled, its hold ends
+   */
+  endChats(): void {
+    const now = this.deps.now();
+    this.driveEvent({ t: "driveSwitchOff", at: now });
+    this.chatGen++;
+    this.chatsOffGen++;
+    this.endHold(now, true, "off");
+  }
+
+  private refuse(code: ChatCode, params?: ChatRefusalParams): ChatRefusal {
+    return params ? { code, params } : { code };
+  }
+
+  /**
+   * A chat's call lost the screen while it waited: chats were turned off,
+   * or the owner (or the chat's own end) took it; null when it still has it
+   */
+  private lostWhileWaiting(
+    gen: number,
+    offGen: number,
+    at: number
+  ): ChatRefusal | null {
+    if (offGen !== this.chatsOffGen) return this.refuse("chats_off");
+    if (gen !== this.chatGen)
+      return this.refuse("taken_over", {
+        retryS: retryS(this.drive, "owner_hold", at),
+      });
+    return null;
+  }
+
+  /** The driving lock's answer to a chat, in the chat tools' codes */
+  private driveRefusal(
+    c: ChatCaller,
+    refusal: NonNullable<ReturnType<typeof driveStep>["refuse"]>,
+    now: number
+  ): ChatRefusal {
+    const wait = retryS(this.drive, refusal, now);
+    if (refusal === "owner_driving" || refusal === "owner_hold") {
+      this.driveEvent({
+        t: "chatWait",
+        sessionId: c.session,
+        waiting: true,
+        title: c.title,
+        at: now,
+      });
+      return this.refuse(refusal, { retryS: wait });
+    }
+    if (refusal === "busy_other_chat")
+      return this.refuse("other_chat", {
+        retryS: wait,
+        device: this.device.name,
+      });
+    return this.refuse("no_touch", { device: this.device.name });
+  }
+
+  /** Another chat holds this device: the first keeps it until it is idle */
+  private otherChat(c: ChatCaller, now: number): ChatRefusal | null {
+    const h = this.chatHold;
+    if (!h || h.session === c.session || now >= h.until) return null;
+    return this.refuse("other_chat", {
+      retryS: Math.max(1, Math.ceil((h.until - now) / 1000)),
+      device: this.device.name,
+    });
+  }
+
+  /**
+   * The chat's unwatched time, one total per chat on this Mac (every device
+   * counts toward it). Once it is used up the chat's hold ends at once, so
+   * the keep-alive and other chats are free again
+   */
+  private unwatched(c: ChatCaller, now: number): ChatRefusal | null {
+    if (this.chatHold?.session === c.session && now < this.chatHold.until)
+      c.budget.note(now, true, this.visibleCount() > 0, this.holdMs());
+    else c.budget.note(now, false, this.visibleCount() > 0, 0);
+    const budget = c.budget.check(now);
+    if (!("code" in budget)) return null;
+    if (this.chatHold?.session === c.session && !this.chatBusy)
+      this.endHold(now, true, "unwatched");
+    return this.refuse("unwatched", {
+      minutes: budget.minutes,
+      device: this.device.name,
+    });
+  }
+
+  /**
+   * A chat opening or installing an app: it changes what is on the screen,
+   * so it goes through the same lock as a tap. Refused while the owner
+   * drives, within the hold after their input, after they typed and while
+   * their typing goes in, while another chat holds the device, and once the
+   * unwatched time is used up. The chat then drives (the owner's bar names
+   * it) for as long as the work takes. run gets a recheck to call just
+   * before the step that changes the screen: the owner may have come
+   */
+  async chatApp<T extends object>(
+    c: ChatCaller,
+    run: (recheck: () => ChatRefusal | null) => Promise<T | ChatRefusal>
+  ): Promise<T | ChatRefusal> {
+    let now = this.deps.now();
+    if (this.ended) return this.refuse("not_running");
+    const other = this.otherChat(c, now);
+    if (other) return other;
+    const ev = {
+      t: "chatInput" as const,
+      sessionId: c.session,
+      title: c.title,
+      hubName: c.hub,
+      canDrive: true,
+    };
+    const typing = () => this.typing || this.textQueue.length > 0;
+    const lookFirst = (at: number): ChatRefusal | null => {
+      const d = driveStep(this.drive, { ...ev, at });
+      if (d.refuse) return this.driveRefusal(c, d.refuse, at);
+      const look = chatLook(this.drive, at, typing());
+      if ("refuse" in look) {
+        this.driveEvent({
+          t: "chatWait",
+          sessionId: c.session,
+          waiting: true,
+          title: c.title,
+          at,
+        });
+        return this.refuse(look.refuse, { retryS: look.retryS });
+      }
+      return null;
+    };
+    const first = lookFirst(now);
+    if (first) return first;
+    const unwatched = this.unwatched(c, now);
+    if (unwatched) return unwatched;
+    if (this.chatBusy) return this.refuse("busy", { retryS: 1 });
+    this.chatBusy = true;
+    try {
+      this.hold(c, now);
+      now = this.deps.now();
+      const d = driveStep(this.drive, { ...ev, at: now });
+      if (d.refuse) return this.driveRefusal(c, d.refuse, now);
+      this.applyDrive(d, now);
+      const gen = this.chatGen;
+      const offGen = this.chatsOffGen;
+      const recheck = (): ChatRefusal | null => {
+        const at = this.deps.now();
+        const lost = this.lostWhileWaiting(gen, offGen, at);
+        if (lost) return lost;
+        const dr = this.drive.driver;
+        if (dr.kind !== "chat" || dr.sessionId !== c.session)
+          return this.refuse("taken_over", {
+            retryS: retryS(this.drive, "owner_hold", at),
+          });
+        const look = chatLook(this.drive, at, typing());
+        return "refuse" in look
+          ? this.refuse(look.refuse, { retryS: look.retryS })
+          : null;
+      };
+      const out = await run(recheck);
+      const after = this.deps.now();
+      if (this.chatHold?.session === c.session) {
+        this.chatHold.last = after;
+        this.chatHold.until = after + this.holdMs();
+      }
+      const dr = this.drive.driver;
+      if (dr.kind === "chat" && dr.sessionId === c.session)
+        this.applyDrive(driveStep(this.drive, { ...ev, at: after }), after);
+      return out;
+    } finally {
+      this.chatBusy = false;
+    }
+  }
+
+  /** Waits for the live helper; the refusal when it isn't there */
+  private async chatReady(): Promise<ChatRefusal | null> {
+    if (!this.helper || this.mode !== "live") {
+      void this.ensureRunning();
+      const end = this.deps.now() + (this.t.chatReadyMs ?? CHAT_READY_WAIT_MS);
+      while (
+        (!this.helper || this.mode !== "live") &&
+        !this.lost &&
+        this.mode !== "stills" &&
+        !this.ended &&
+        this.deps.now() < end
+      )
+        await new Promise((r) => setTimeout(r, 50));
+    }
+    if (this.helper && this.mode === "live") return null;
+    if (this.mode === "starting" && !this.lost && !this.ended)
+      return this.refuse("getting_ready", {
+        retryS: 5,
+        device: this.device.name,
+      });
+    return this.refuse("no_touch", { device: this.device.name });
+  }
+
+  /**
+   * A chat's tap, swipe, press or typing, through the same driving lock the
+   * owner's pages use. The owner always wins: their input ends the chat's
+   * drive and cancels this call (answered "taken_over")
+   */
+  async chatAct(c: ChatCaller, a: ChatAction): Promise<ChatOutcome> {
+    let now = this.deps.now();
+    if (this.ended) return this.refuse("not_running");
+    const other = this.otherChat(c, now);
+    if (other) return other;
+    const ev = {
+      t: "chatInput" as const,
+      sessionId: c.session,
+      title: c.title,
+      hubName: c.hub,
+      canDrive: true,
+    };
+    // The lock first, without taking it: a refused chat starts nothing
+    const look = driveStep(this.drive, { ...ev, at: now });
+    if (look.refuse) return this.driveRefusal(c, look.refuse, now);
+    // Never while the owner's typed text still goes in, even after Hand
+    // back: a tap could move the rest of it into another field
+    const ownerTyping = () => this.typing || this.textQueue.length > 0;
+    const waitTyping = (at: number): ChatOutcome => {
+      this.driveEvent({
+        t: "chatWait",
+        sessionId: c.session,
+        waiting: true,
+        title: c.title,
+        at,
+      });
+      return this.refuse("owner_hold", { retryS: 5 });
+    };
+    if (ownerTyping()) return waitTyping(now);
+    const kind = a.kind === "type" ? "type" : "action";
+    const chars = a.kind === "type" ? Array.from(a.text).length : 0;
+    const lim = c.limiter.check(kind, now, chars);
+    if ("code" in lim)
+      return this.refuse(lim.code, {
+        retryS: lim.retryS,
+        ...(lim.minutes ? { minutes: lim.minutes } : {}),
+      });
+    const unwatched = this.unwatched(c, now);
+    if (unwatched) return unwatched;
+    if (this.chatBusy) return this.refuse("busy", { retryS: 1 });
+    this.chatBusy = true;
+    try {
+      this.hold(c, now);
+      // Read before the wait: chats turned off meanwhile end this call
+      const offGen = this.chatsOffGen;
+      const ready = await this.chatReady();
+      if (offGen !== this.chatsOffGen) return this.refuse("chats_off");
+      if (ready) return ready;
+      const input = this.inputView();
+      if (
+        ((a.kind === "tap" || a.kind === "swipe") && !input.touch) ||
+        (a.kind === "type" && !input.text)
+      )
+        return this.refuse("no_touch", { device: this.device.name });
+      // A button this helper doesn't have: the rest still works
+      if (a.kind === "button" && !input.buttons.includes(a.name))
+        return this.refuse("no_button", { device: this.device.name });
+      const surface = this.hello?.surface;
+      const pts = surface ? pointsOf(surface) : null;
+      let send: () => Promise<void>;
+      if (a.kind === "tap" || a.kind === "swipe") {
+        if (!pts) return this.refuse("no_touch", { device: this.device.name });
+        // The chat's points are on the upright picture its screenshot gave
+        const turn = this.screen?.turn ?? 0;
+        const norm = (x: number, y: number) => {
+          const u = unturnPoint(x, y, pts, turn);
+          return u ? toNorm(u.x, u.y, pts) : null;
+        };
+        const p1 = norm(a.x, a.y);
+        const p2 = a.kind === "swipe" ? norm(a.toX, a.toY) : p1;
+        if (!p1 || !p2)
+          return this.refuse("off_screen", {
+            device: this.device.name,
+            points: uprightPoints(pts, turn),
+          });
+        const spec =
+          a.kind === "tap" ? tapSpec(p1) : swipeSpec(p1, p2, a.durationMs);
+        send = () => this.helper!.swipe(spec);
+      } else if (a.kind === "button") {
+        send = () => this.helper!.button(a.name, "press");
+      } else {
+        send = () => this.helper!.text(a.text);
+      }
+      // The lock now, after the wait: the owner may have come meanwhile
+      now = this.deps.now();
+      const d = driveStep(this.drive, { ...ev, at: now });
+      if (d.refuse) return this.driveRefusal(c, d.refuse, now);
+      if (ownerTyping()) return waitTyping(now);
+      this.applyDrive(d, now);
+      c.limiter.take(kind, now, chars);
+      const gen = this.chatGen;
+      let failed: string | null = null;
+      try {
+        await send();
+      } catch (e) {
+        failed = (e as { code?: string })?.code ?? "internal";
+      }
+      const after = this.deps.now();
+      if (this.chatHold?.session === c.session) {
+        this.chatHold.last = after;
+        this.chatHold.until = after + this.holdMs();
+      }
+      const lost = this.lostWhileWaiting(gen, offGen, after);
+      if (lost) return lost;
+      const dr = this.drive.driver;
+      if (dr.kind !== "chat" || dr.sessionId !== c.session)
+        return this.refuse("taken_over", {
+          retryS: retryS(this.drive, "owner_hold", after),
+        });
+      // Nothing was pressed: the chat lets go, so the owner's next touch
+      // works at once instead of only taking over
+      if (failed) this.driveEvent({ t: "chatEnded", sessionId: c.session });
+      if (failed === "rate_limited") return this.refuse("rate", { retryS: 1 });
+      if (failed === "busy") return this.refuse("busy", { retryS: 1 });
+      if (failed) return this.refuse("no_touch", { device: this.device.name });
+      // Its drive goes on from when the input ended
+      this.applyDrive(driveStep(this.drive, { ...ev, at: after }), after);
+      const counter = this.chatHold?.counter;
+      if (counter) {
+        if (a.kind === "type") counter.add("type", 1, chars);
+        else counter.add(a.kind);
+      }
+      return { ok: true };
+    } finally {
+      this.chatBusy = false;
+    }
+  }
+
+  /**
+   * A chat's screenshot, at point size so its taps land on what it sees.
+   * Never while the owner drives, within the hold after their input, after
+   * they typed, or while their typing still goes in: a chat can't read what
+   * the owner types. Checked again once the picture is taken
+   */
+  async chatShot(c: ChatCaller): Promise<ChatShot> {
+    const now = this.deps.now();
+    if (this.ended) return this.refuse("not_running");
+    const other = this.otherChat(c, now);
+    if (other) return other;
+    const typing = () => this.typing || this.textQueue.length > 0;
+    const look = chatLook(this.drive, now, typing());
+    if ("refuse" in look) {
+      this.driveEvent({
+        t: "chatWait",
+        sessionId: c.session,
+        waiting: true,
+        title: c.title,
+        at: now,
+      });
+      return this.refuse(look.refuse, { retryS: look.retryS });
+    }
+    const lim = c.limiter.check("shot", now);
+    if ("code" in lim) return this.refuse(lim.code, { retryS: lim.retryS });
+    // Looking holds the device too: it counts toward the unwatched time
+    const unwatched = this.unwatched(c, now);
+    if (unwatched) return unwatched;
+    if (this.chatBusy) return this.refuse("busy", { retryS: 1 });
+    this.chatBusy = true;
+    try {
+      this.hold(c, now);
+      c.limiter.take("shot", now);
+      // Read before every wait: chats turned off meanwhile get no picture
+      const offGen = this.chatsOffGen;
+      // The live picture's size is the one taps use: the helper first, as
+      // a tap brings it up (a refusal falls through to simctl's still)
+      if (!this.helper || this.mode !== "live") await this.chatReady();
+      if (offGen !== this.chatsOffGen) return this.refuse("chats_off");
+      // Stood upright the way the viewers turn it; the chat's taps are
+      // turned back the same way (chatAct)
+      const turn = this.screen?.turn ?? 0;
+      let shot: Extract<ChatShot, { ok: true }> | null = null;
+      const surface = this.hello?.surface;
+      if (this.helper && this.mode === "live" && surface) {
+        const long = shotLongSide(pointsOf(surface));
+        const take = async (format: "png" | "jpeg") => {
+          try {
+            return await this.helper!.still(
+              format === "png"
+                ? { format, longSide: long }
+                : { format, quality: 80, longSide: long }
+            );
+          } catch {
+            return null;
+          }
+        };
+        const png = await take("png");
+        let fit = png
+          ? fitShot(png.data, { turn, max: CHAT_SHOT_MAX, longSide: long })
+          : null;
+        // Not a PNG this can read: the helper's JPEG, only when unturned
+        if (!fit && turn === 0) {
+          const jpeg = await take("jpeg");
+          if (jpeg) fit = fitShot(jpeg.data, { turn, max: CHAT_SHOT_MAX });
+        }
+        if (fit) shot = shotOf(fit, long);
+      } else {
+        // No live picture: simctl's full-size still, made the point size
+        // the last helper gave (so its scale is the device's own)
+        const data = await (this.deps.shot ?? this.deps.screenshot)(this.udid);
+        const pts = this.knownPts;
+        const long = pts ? shotLongSide(pts) : undefined;
+        const fit = data
+          ? fitShot(data, {
+              // simctl already stands a turned screen upright (measured on
+              // an iPhone Duo, Xcode 27.2)
+              turn: 0,
+              max: CHAT_SHOT_FULL_MAX,
+              ...(long ? { longSide: long } : {}),
+            })
+          : null;
+        if (fit && long) shot = shotOf(fit, long);
+        else if (fit && data)
+          shot = {
+            ok: true,
+            ...fit,
+            unit: "pixels",
+            // Never seen live here: the usual scale for the kind of device,
+            // and less when the picture was made smaller to fit
+            scale: guessScale(this.device.name, data, fit),
+          };
+      }
+      if (offGen !== this.chatsOffGen) return this.refuse("chats_off");
+      if (!shot)
+        return this.refuse("shot_failed", { device: this.device.name });
+      // The owner touched or typed while it was taken: it is dropped
+      const again = chatLook(this.drive, this.deps.now(), typing());
+      if ("refuse" in again)
+        return this.refuse(again.refuse, { retryS: again.retryS });
+      this.chatHold?.counter.add("screenshot");
+      return shot;
+    } finally {
+      this.chatBusy = false;
+    }
+  }
+
   // ---------- the driving lock ----------
 
   private driveEvent(e: Parameters<typeof driveStep>[1]): void {
@@ -1494,6 +2132,13 @@ export class SimSession {
       const v = this.viewers.get(was.viewerId);
       if (v) this.releaseKeys(v);
     }
+    // A chat lost the screen: its call in flight answers "taken over"
+    if (
+      was.kind === "chat" &&
+      (d.state.driver.kind !== "chat" ||
+        d.state.driver.sessionId !== was.sessionId)
+    )
+      this.chatGen++;
     if (d.cancelInput) this.helper?.cancelInput().catch(() => {});
     if (d.changed) this.broadcastState();
   }
@@ -1513,6 +2158,7 @@ export class SimSession {
     this.timers.usage = setInterval(() => {
       const now = this.deps.now();
       for (const v of this.viewers.values()) v.counter.flush(now);
+      this.chatHold?.counter.flush(now);
     }, this.t.usageFlushMs);
   }
 
@@ -1523,6 +2169,15 @@ export class SimSession {
 
   private tick(): void {
     const now = this.deps.now();
+    const h = this.chatHold;
+    if (h) {
+      h.budget.note(now, true, this.visibleCount() > 0, this.holdMs());
+      // A long call (an install) keeps its hold until it answers
+      if (this.chatBusy) h.until = Math.max(h.until, now + this.holdMs());
+      else if (now >= h.until) this.endHold(now);
+      else if ("code" in h.budget.check(now))
+        this.endHold(now, true, "unwatched");
+    }
     const deadline = nextDeadline(this.drive);
     if (deadline !== null && now >= deadline)
       this.driveEvent({ t: "tick", at: now });
@@ -1698,4 +2353,52 @@ export class SimSession {
   static stoppedText(device: string, by: SimClient): string {
     return `${device} was stopped ${clientPlace(by)}.`;
   }
+}
+
+/** A chat's screenshot from a fitted still: points, or pixels with the scale */
+function shotOf(
+  fit: FittedShot,
+  long: number
+): Extract<ChatShot, { ok: true }> {
+  const side = Math.max(fit.width, fit.height);
+  return {
+    ok: true,
+    ...fit,
+    unit: side === long ? "points" : "pixels",
+    scale:
+      side === long
+        ? 1
+        : // Pixels a point: a tap's point is the pixel over this
+          Math.min(4, Math.max(0.01, Math.round((side / long) * 1000) / 1000)),
+  };
+}
+
+/**
+ * Pixels a point for a device never seen live here: 2 for an iPad or an
+ * iPhone SE, 3 for other iPhones, times how much smaller the still was made
+ */
+function guessScale(
+  name: string,
+  original: Uint8Array,
+  fit: FittedShot
+): number {
+  const base = /\b(iPad|SE)\b/i.test(name) ? 2 : 3;
+  const size =
+    imageKind(original) === "png" ? pngSize(original) : jpegSize(original);
+  if (!size) return base;
+  const k = Math.max(fit.width, fit.height) / Math.max(size.width, size.height);
+  return Math.round(base * k * 1000) / 1000;
+}
+
+/** A PNG's size from its header; null when it isn't one */
+export function pngSize(
+  b: Uint8Array
+): { width: number; height: number } | null {
+  if (b.length < 24 || imageKind(b) !== "png") return null;
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const width = v.getUint32(16);
+  const height = v.getUint32(20);
+  return width > 0 && height > 0 && width <= 16384 && height <= 16384
+    ? { width, height }
+    : null;
 }

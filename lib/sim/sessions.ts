@@ -147,6 +147,7 @@ function realSessionDeps(udid: string): SessionDeps {
     displays: (u, dev) => readDisplays(u, dev),
     listDevices: () => listDevices(),
     screenshot: (u) => simctlStill(u, "jpeg"),
+    shot: (u) => simctlStill(u, "png"),
     shutdown: async (u) => {
       await simctl().shutdown(u);
       forgetDeviceList();
@@ -187,8 +188,20 @@ export function existingSession(udid: string): SimSession | null {
 export function liveCount(except?: string): number {
   let n = 0;
   for (const [udid, s] of registry().sessions)
-    if (udid !== except && s.viewerCount > 0) n++;
+    if (udid !== except && (s.viewerCount > 0 || s.chatHeldNow())) n++;
   return n;
+}
+
+/** The chat holding a device now, for the chat tools' list; null when none */
+export function chatUsing(
+  udid: string
+): { session: string; title: string; last: number } | null {
+  return existingSession(udid)?.chatHolder() ?? null;
+}
+
+/** Every chat stops on every device here at once (the chats switch went off) */
+export function endAllChats(): void {
+  for (const s of [...registry().sessions.values()]) s.endChats();
 }
 
 function forget(udid: string): void {
@@ -210,20 +223,35 @@ export function recomputeCap(): void {
   }
 }
 
-/** The owner pressed Stop: viewers are told, the helper stops, the device shuts down */
+/**
+ * The owner pressed Stop: viewers are told, the helper stops, the device
+ * shuts down. False when simctl couldn't shut it down: the start mark is
+ * kept then, so AgentOS still knows it started it
+ */
 export async function stopDevice(
   device: ListedDevice,
-  by: SimClient
-): Promise<void> {
+  by: SimClient,
+  /** What the viewers read instead (a chat stopped it) */
+  text?: string
+): Promise<boolean> {
   const s = existingSession(device.udid);
   if (s) {
-    s.end("stopped", () => SimSession.stoppedText(device.name, by));
+    s.end("stopped", () => text ?? SimSession.stoppedText(device.name, by));
     await s.shutdownHelper();
     forget(device.udid);
   }
-  await simctl().shutdown(device.udid);
-  forgetStarted(simHome(), device.udid);
+  const r = await simctl()
+    .shutdown(device.udid)
+    .catch(() => ({ code: 1 }));
   forgetDeviceList();
+  // Already shut down counts as stopped; anything else is still running
+  const down =
+    r.code === 0 ||
+    (await listDevices(0)).find((d) => d.udid === device.udid)?.state ===
+      "shutdown";
+  if (!down) return false;
+  forgetStarted(simHome(), device.udid);
+  return true;
 }
 
 /**
@@ -239,6 +267,8 @@ export function simWordChanged(
     sweepStarted();
     return;
   }
+  // Chats come only through the hub's word: none goes on without it
+  endAllChats();
   for (const s of [...registry().sessions.values()]) {
     if (s.viewerCount === 0) continue;
     s.end(
@@ -251,6 +281,7 @@ export function simWordChanged(
 
 /** The Mac's own flag went off: its own pages close too */
 export function simFlagOffHere(): void {
+  endAllChats();
   for (const s of [...registry().sessions.values()]) {
     if (s.viewerCount === 0) continue;
     s.end(

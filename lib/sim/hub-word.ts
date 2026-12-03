@@ -113,3 +113,58 @@ export function watchSimFlag(): void {
       void import("./sessions").then((m) => m.simFlagOffHere()).catch(() => {});
   });
 }
+
+// ---------- "Let chats use the simulator", the hub's half ----------
+
+/**
+ * The owner's "Let chats use the simulator" for each Mac, kept on the hub
+ * too ({[machineId]: {on, at}}). A chat's call needs this AND the Mac's own
+ * switch (lib/sim/chat-switch.ts): a process on the Mac can write the Mac's
+ * file, and a hub can't write it, so neither side alone turns chats on.
+ * Written only by the owner's page (POST /api/sim/settings {machineId,
+ * chats}); PUT /api/preferences refuses this key without the user's proof.
+ * Never part of the word a Mac is sent
+ */
+export const SIM_CHATS_PREFERENCE_KEY = "simulatorChats";
+
+function readChats(): Record<string, unknown> {
+  try {
+    const row = queries.getPreference(getDb()).get(SIM_CHATS_PREFERENCE_KEY) as
+      | { value: string }
+      | undefined;
+    const v = row ? JSON.parse(row.value) : null;
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Pure: the stored value says on for this Mac; anything else is off */
+export function chatsOnIn(all: unknown, machineId: string): boolean {
+  if (!all || typeof all !== "object" || Array.isArray(all)) return false;
+  const v = (all as Record<string, unknown>)[machineId];
+  return !!v && typeof v === "object" && (v as { on?: unknown }).on === true;
+}
+
+/** The owner let chats use this Mac's simulator, on the hub's side */
+export function hubChatsOn(machineId: string): boolean {
+  return chatsOnIn(readChats(), machineId);
+}
+
+/** The Macs (of these) the owner let chats use, on the hub's side */
+export function hubChatsMachines(ids: readonly string[]): string[] {
+  const all = readChats();
+  return ids.filter((id) => chatsOnIn(all, id));
+}
+
+export function setHubChats(machineId: string, on: boolean): void {
+  const db = getDb();
+  db.transaction(() => {
+    const all = readChats();
+    if (on) all[machineId] = { on: true, at: Date.now() };
+    else delete all[machineId];
+    queries
+      .upsertPreference(db)
+      .run(SIM_CHATS_PREFERENCE_KEY, JSON.stringify(all));
+  })();
+}

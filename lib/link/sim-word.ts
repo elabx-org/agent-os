@@ -8,6 +8,12 @@
 
 export const CAP_SIM = "sim1";
 
+/**
+ * The Mac understands a chat's calls to its simulator
+ * (/api/link/inbox/sim/<op>, step 4): the hub only calls a Mac that named it
+ */
+export const CAP_SIM_CHATS = "simchat1";
+
 export interface SimWord {
   on: boolean;
   keepMinutes: 0 | 2 | 10 | 30;
