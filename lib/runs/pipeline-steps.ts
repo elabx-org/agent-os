@@ -8,12 +8,22 @@
 import { isOver } from "../jobs/types";
 import { commandResultText, type CommandRun } from "../commands/types";
 import { parsePipeline, stepKind } from "../pipelines/format";
-import { pipelineWhere, stepLine, type WhereStep } from "../pipelines/rules";
+import {
+  againFromIndex,
+  carriedLine,
+  outcomeOf,
+  pipelineWhere,
+  spaceAskMode,
+  stepLine,
+  type WhereStep,
+} from "../pipelines/rules";
 import type {
   PipelineDef,
+  PipelineFacts,
   PipelineRunRow,
   PipelineStepFacts,
   PipelineStepRow,
+  StepProgress,
 } from "../pipelines/types";
 import type { HistoryRow } from "./history";
 import type { RunPageData } from "./page";
@@ -34,6 +44,10 @@ export interface PipelineRunInput {
   def: PipelineDef | null;
   /** Its machine's name, as its command runs say it */
   machineName: string;
+  /** The going step's progress by index (the hub's memory; the owner's page only) */
+  progress?: ReadonlyMap<number, StepProgress>;
+  /** The number of the run its carried steps were kept from */
+  carriedNumber?: number | null;
 }
 
 const NAME_MAX = 120;
@@ -57,6 +71,8 @@ function stateOf(s: PipelineStepRow, cmd: CommandRun | null): StepState {
     case "reserved":
     case "not_run":
       return "skipped";
+    case "carried":
+      return "passed";
     case "waiting":
       return "waiting";
     case "refused":
@@ -91,9 +107,15 @@ export function pipelineStepFacts(
     const cmd = commandOf(input, s);
     const def = input.def?.steps[i];
     let line: string | null;
-    if (s.state === "started") {
+    const progress =
+      s.state === "started" && cmd && !isOver(cmd.state)
+        ? (input.progress?.get(i) ?? null)
+        : null;
+    if (s.state === "carried") {
+      line = carriedLine(input.carriedNumber ?? 0);
+    } else if (s.state === "started") {
       line = cmd
-        ? commandResultText(cmd, now)
+        ? (progress?.doing ?? commandResultText(cmd, now))
         : "AgentOS lost track of it. Its command run is gone.";
     } else {
       line = stepLine({
@@ -111,6 +133,8 @@ export function pipelineStepFacts(
       state: stateOf(s, cmd),
       commandRun: s.cmd_id,
       line: line ? clipTo(line, LINE_MAX) : null,
+      carriedFrom: s.state === "carried" ? (input.carriedNumber ?? null) : null,
+      progress,
     };
   });
 }
@@ -118,10 +142,21 @@ export function pipelineStepFacts(
 /** Where it stands, in words */
 export function pipelineRunWhere(input: PipelineRunInput): string {
   const all = names(input);
+  const reserved = input.steps.map((s) => s.state === "reserved");
   const steps: WhereStep[] = input.steps.map((s, i) => {
     const cmd = commandOf(input, s);
     return {
       name: all[i],
+      sendsCode: !(
+        input.row.space === "shared" &&
+        (!!input.row.home ||
+          spaceAskMode({
+            idx: i,
+            fromStep: input.row.from_step ?? null,
+            againOf: input.row.again_of,
+            reserved,
+          }) !== "make")
+      ),
       row: s.state,
       command: cmd
         ? {
@@ -190,7 +225,9 @@ export function pipelineGraph(input: PipelineRunInput, now: number): RunGraph {
           pick:
             s.state === "started" && s.cmd_id && cmd
               ? { kind: "command", runId: s.cmd_id }
-              : { kind: "run" },
+              : s.state === "carried" && s.carried_cmd
+                ? { kind: "command", runId: s.carried_cmd }
+                : { kind: "run" },
         },
       ],
     };
@@ -276,3 +313,45 @@ export const pipelineSettled = (input: PipelineRunInput) =>
     const cmd = commandOf(input, s);
     return !cmd || (isOver(cmd.state) && cmd.log.final);
   });
+
+/**
+ * The second slice's facts of a run: its copy of the code, a machine
+ * project's machine, where a "run again from" started, and whether (and
+ * until when) it can run again from the step it stopped at
+ */
+export function spaceFacts(
+  input: PipelineRunInput,
+  now: number
+): Pick<
+  PipelineFacts,
+  "space" | "home" | "fromStep" | "againFrom" | "copyGone"
+> {
+  const { row } = input;
+  const space = row.space === "shared" ? "shared" : "fresh";
+  const over = row.state === "failed" || row.state === "cancelled";
+  const until = row.space_until ?? null;
+  const taken = !!row.space_taken;
+  let againFrom: PipelineFacts["againFrom"] = null;
+  if (over && space === "shared" && !taken && until !== null && until > now) {
+    const reserved = input.steps.map((s) => s.state === "reserved");
+    const index = againFromIndex({
+      state: row.state,
+      failedStep: row.failed_step,
+      steps: reserved.map((r) => ({ reserved: r })),
+      outcomes: input.steps.map((s) => outcomeOf(s, commandOf(input, s))),
+    });
+    if (index !== null) {
+      againFrom = { index, name: names(input)[index] ?? "", until };
+    }
+  }
+  return {
+    space,
+    home: row.home
+      ? { machineId: row.home, machineName: input.machineName }
+      : null,
+    fromStep: row.from_step ?? null,
+    againFrom,
+    copyGone:
+      over && space === "shared" && (taken || (until !== null && until <= now)),
+  };
+}
