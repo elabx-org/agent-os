@@ -1048,6 +1048,75 @@
     "0409beef0409beef0409beef0409beef0409beef"
    ],
    "timeout": true
+  },
+  {
+   "args": [
+    "pr",
+    "list",
+    "-R",
+    "acme-labs/feather",
+    "--state",
+    "open",
+    "--limit",
+    "50",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt"
+   ],
+   "out": "list-feather.json"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "7",
+    "-R",
+    "acme-labs/feather",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-feather-7.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=feather",
+    "-F",
+    "number=7"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$base:String!){repository(owner:$owner,name:$name){viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge mergeQueue(branch:$base){id}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=feather",
+    "-f",
+    "base=main"
+   ],
+   "out": "repo-main.json"
+  },
+  {
+   "args": [
+    "pr",
+    "merge",
+    "7",
+    "-R",
+    "acme-labs/feather",
+    "--squash",
+    "--match-head-commit",
+    "fea7fea7fea7fea7fea7fea7fea7fea7fea7fea7"
+   ]
   }
  ]
 }

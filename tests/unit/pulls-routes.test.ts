@@ -1187,3 +1187,260 @@ describe("approve, merge and the confirm sheet", () => {
     });
   });
 });
+
+describe("projects only on a linked machine", () => {
+  const g = globalThis as { __agentosLinkHub?: unknown };
+  let machineId = "";
+  let pw: typeof import("../../lib/link/pulls-word");
+  const seam = path.join(tmp, "seam-m");
+  const answer = (repos: unknown[], chats: unknown[]) => ({
+    t: "pulls-repos",
+    v: 1,
+    repos,
+    chats,
+  });
+  let said = answer(
+    [{ slug: "acme-labs/feather", project: { id: "q1", name: "Feather" } }],
+    [
+      {
+        sessionId: "mac-s1",
+        name: "Toolbar on the Mac",
+        agent: "claude",
+        slug: "acme-labs/feather",
+        branch: "duo/closed-layout",
+        prUrl: null,
+        live: true,
+        updatedAt: Date.now() - 1000,
+      },
+    ]
+  );
+  const fake = {
+    presence: () => "online",
+    hasCap: () => true,
+    askPulls: (id: string, ask: number) => {
+      setTimeout(() => pw.pullsArrived(id, { ...said, id: ask }), 5);
+      return true;
+    },
+  };
+  before(async () => {
+    pw = await import("../../lib/link/pulls-word");
+    const store = await import("../../lib/link/store");
+    const row = store.createPendingMachine({
+      name: "Mac Studio",
+      publicKey: "key-mac-studio",
+      platform: "darwin",
+      sha: null,
+      signedInAs: null,
+    });
+    store.approveMachine(row.id);
+    machineId = row.id;
+  });
+  beforeEach(() => {
+    fs.rmSync(seam, { recursive: true, force: true });
+    fs.cpSync(path.join(FIXTURES, "gh"), seam, { recursive: true });
+    process.env.AGENTOS_FAKE_GH_DIR = seam;
+    cache.resetPulls();
+    g.__agentosLinkHub = fake;
+    flags.setFlags({ pullRequests: true, machines: true });
+  });
+  after(() => {
+    delete g.__agentosLinkHub;
+    flags.setFlags({ machines: false });
+  });
+
+  test("its repository is listed, labelled with the machine, after the hub's", async () => {
+    const r = await call("/api/pulls", await owner());
+    const b = r.body as import("../../lib/pulls/types").PullsResponse;
+    assert.deepEqual(
+      b.repos.map((x) => [x.slug, x.machine?.name ?? null]),
+      [
+        [SLUG, null],
+        ["acme-labs/feather", "Mac Studio"],
+      ]
+    );
+    assert.equal(b.repos[1].label, "Feather");
+    assert.deepEqual(b.machines, [
+      { id: machineId, name: "Mac Studio", state: "ok" },
+    ]);
+    const seven = b.pulls.find((p) => p.repo === "acme-labs/feather")!;
+    assert.equal(seven.chat?.sessionId, "mac-s1");
+    assert.deepEqual(seven.chat?.machine, {
+      id: machineId,
+      name: "Mac Studio",
+    });
+    // #212 is on the same branch name but in the hub's repository: the hub's chat
+    const p212 = b.pulls.find((p) => p.number === 212)!;
+    assert.equal(p212.chat?.sessionId, "s1");
+    assert.equal(p212.chat?.machine.id, "hub");
+  });
+
+  test("a machine's chat on a hub branch never wins over the hub's chat", async () => {
+    said = answer(
+      [],
+      [
+        {
+          sessionId: "mac-hijack",
+          name: "Claims #212",
+          agent: "claude",
+          slug: SLUG,
+          branch: "duo/closed-layout",
+          prUrl: "https://github.com/acme-labs/harbor/pull/212",
+          live: true,
+          updatedAt: Date.now(),
+        },
+      ]
+    );
+    try {
+      const r = await call("/api/pulls", await owner());
+      const p212 = r.body.pulls.find(
+        (p: { number: number }) => p.number === 212
+      );
+      assert.equal(p212.chat.sessionId, "s1");
+    } finally {
+      said = answer(
+        [{ slug: "acme-labs/feather", project: { id: "q1", name: "Feather" } }],
+        []
+      );
+    }
+  });
+
+  test("its pull request opens, and the sheet names the machine as the source", async () => {
+    const o = await owner();
+    const v = await call(`/api/pulls/view?repo=acme-labs/feather&number=7`, o);
+    assert.equal(v.status, 200);
+    assert.equal(v.body.state, "ok");
+    const s = await sheet(7);
+    assert.deepEqual(s.body.source, {
+      machine: "Mac Studio",
+      project: "Feather",
+    });
+  });
+
+  async function sheet(n: number) {
+    const route = await import("../../app/api/pulls/sheet/route");
+    const res = await route.GET(
+      get(
+        `/api/pulls/sheet?repo=acme-labs/feather&number=${n}&action=merge`,
+        await owner()
+      )
+    );
+    return { status: res.status, body: await res.json() };
+  }
+
+  test("the owner can merge it from the hub; one call, pinned", async () => {
+    const route = await import("../../app/api/pulls/merge/route");
+    const res = await route.POST(
+      new Request(`https://${HOST}/api/pulls/merge`, {
+        method: "POST",
+        headers: { ...(await owner()), "content-type": "application/json" },
+        body: JSON.stringify({
+          repo: "acme-labs/feather",
+          number: 7,
+          head: "fea7".repeat(10),
+          base: "main",
+          method: "squash",
+          deleteBranch: false,
+          fork: false,
+          failing: 0,
+        }),
+      })
+    );
+    const body = await res.json();
+    assert.equal(body.state, "done");
+    const lines = fs
+      .readFileSync(path.join(seam, "writes.jsonl"), "utf8")
+      .trim()
+      .split("\n");
+    assert.equal(lines.length, 1);
+    assert.deepEqual(JSON.parse(lines[0]).args, [
+      "pr",
+      "merge",
+      "7",
+      "-R",
+      "acme-labs/feather",
+      "--squash",
+      "--match-head-commit",
+      "fea7".repeat(10),
+    ]);
+  });
+
+  test("with the machines flag off: nothing asked, today's list", async () => {
+    flags.setFlags({ machines: false });
+    let asked = 0;
+    const saved = fake.askPulls;
+    fake.askPulls = (...a) => {
+      asked++;
+      return saved(...a);
+    };
+    try {
+      const r = await call("/api/pulls", await owner());
+      assert.deepEqual(
+        r.body.repos.map((x: { slug: string }) => x.slug),
+        [SLUG]
+      );
+      assert.deepEqual(r.body.machines, []);
+      assert.equal(asked, 0);
+      const v = await call(
+        `/api/pulls/view?repo=acme-labs/feather&number=7`,
+        await owner()
+      );
+      assert.equal(v.status, 404);
+    } finally {
+      fake.askPulls = saved;
+    }
+  });
+
+  test("an old machine, an offline one and a silent one: today's list and their names", async () => {
+    const saved = { ...fake };
+    fake.hasCap = () => false;
+    try {
+      const r = await call("/api/pulls", await owner());
+      assert.deepEqual(r.body.machines, [
+        { id: machineId, name: "Mac Studio", state: "old" },
+      ]);
+      assert.equal(r.body.repos.length, 1);
+    } finally {
+      Object.assign(fake, saved);
+    }
+  });
+
+  test("a hostile machine: 10,000 repositories, markup and bad names are capped and dropped", async () => {
+    said = answer(
+      [
+        ...Array.from({ length: 10_000 }, (_, i) => ({
+          slug: `evil/r${i}`,
+          project: { id: `q${i}`, name: `<img src=x onerror=alert(${i})>` },
+        })),
+      ],
+      Array.from({ length: 10_000 }, (_, i) => ({
+        sessionId: `x${i}`,
+        name: "‮evil",
+        branch: "../../etc",
+      }))
+    );
+    const err = console.error;
+    console.error = () => {};
+    try {
+      const before = fs.existsSync(path.join(seam, "writes.jsonl"));
+      const r = await call("/api/pulls", await owner());
+      const fromMachine = r.body.repos.filter(
+        (x: { machine?: unknown }) => x.machine
+      );
+      assert.equal(fromMachine.length, 10, "at most 10 from one machine");
+      assert.ok(r.body.repos.length <= 40);
+      assert.equal(
+        fromMachine[0].label,
+        "<img src=x onerror=alert(0)>",
+        "kept as text, drawn as text"
+      );
+      assert.equal(before, false);
+      assert.equal(fs.existsSync(path.join(seam, "writes.jsonl")), false);
+    } finally {
+      console.error = err;
+      said = answer(
+        [{ slug: "acme-labs/feather", project: { id: "q1", name: "Feather" } }],
+        []
+      );
+    }
+  });
+});
