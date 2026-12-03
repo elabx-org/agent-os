@@ -13,6 +13,7 @@ import {
   Camera,
   ChevronLeft,
   House,
+  Keyboard,
   Lock,
   Pause,
   Play,
@@ -96,18 +97,20 @@ import {
   simKey,
   simStore,
 } from "@/stores/simulator";
+import type { TouchMoreId, TouchRowId } from "@/lib/sim/client/touch-row";
 import {
   DriverBar,
+  DriverChip,
   LiveChip,
   NoticeLine,
   QualityLine,
+  QualityMenuRow,
   PoseBookIcon,
   PoseClosedIcon,
   PoseOpenIcon,
-  SimButtons,
   SimIconBar,
+  SimTouchRow,
   type SimTool,
-  type SimButton as SimButtonSpec,
 } from "./SimControls";
 import { DevicePicker, SimMessage, StartState, StateButton } from "./SimStates";
 import { SimViewer } from "./SimViewer";
@@ -510,10 +513,13 @@ export function SimulatorPanel({
   const page = variant === "page";
   const compact = variant !== "page";
   const chip = showLive ? chipFor(conn) : null;
+  // On touch, one short line: the name and the Mac
   const deviceText = device
-    ? page
-      ? `${device.name} on ${target!.name} · ${device.runtime}`
-      : `${device.name}, ${device.runtime}, on ${target!.name}`
+    ? touchUi
+      ? `${device.name} · ${target!.name}`
+      : page
+        ? `${device.name} on ${target!.name} · ${device.runtime}`
+        : `${device.name}, ${device.runtime}, on ${target!.name}`
     : target
       ? `iOS Simulator on ${target.name}`
       : "iOS Simulator";
@@ -526,44 +532,68 @@ export function SimulatorPanel({
       onPick={(d) => void pick(d)}
       onTarget={(id) => setSimTarget(id)}
       touch={touchUi}
-      wrap={variant === "dock"}
+      wrap={variant === "dock" && !touchUi}
       className={cn(
-        page
-          ? "text-muted-foreground text-[14px]"
-          : "text-foreground/80 nx-desk:text-[length:var(--nx-fs-sm)] text-[14px]"
+        page && touchUi
+          ? "text-foreground text-[15px] font-medium"
+          : page
+            ? "text-muted-foreground text-[14px]"
+            : "text-foreground/80 nx-desk:text-[length:var(--nx-fs-sm)] text-[14px]"
       )}
     />
   );
 
-  const header = page ? (
-    <header className="flex min-w-0 flex-none items-end gap-3">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <h1 className="t-large">Simulator</h1>
-        <div className="flex min-h-[24px] min-w-0">{picker}</div>
-      </div>
-      {chip && (
-        <div className="pb-1">
-          <LiveChip {...chip} />
-        </div>
+  const back = page && layout.listBack && (
+    <button
+      type="button"
+      onClick={() => runNav("back")}
+      aria-label="Back"
+      className={cn(
+        "text-muted-foreground active:bg-accent -ml-2 flex h-[44px] w-[44px] flex-none items-center justify-center rounded-full",
+        !touchUi && "-mb-2"
       )}
-    </header>
-  ) : (
-    <header className="flex min-h-[34px] min-w-0 flex-none items-center gap-2">
-      {chip && <LiveChip {...chip} />}
-      <div className="flex min-w-0 flex-1">{picker}</div>
-      {onClose && (
-        <PanelClose
-          label="Simulator"
-          onClose={onClose}
-          className={
-            touchUi
-              ? "h-[40px] w-[40px]"
-              : "nx-touch:h-[40px] nx-touch:w-[40px] pointer-coarse:h-[40px] pointer-coarse:w-[40px]"
-          }
-        />
-      )}
-    </header>
+    >
+      <ChevronLeft className="h-5 w-5" />
+    </button>
   );
+
+  // On touch the page has no big title: Back, the picker and Live, one line
+  const header =
+    page && touchUi ? (
+      <header className="flex min-h-[44px] min-w-0 flex-none items-center gap-2">
+        {back}
+        <div className="flex min-w-0 flex-1">{picker}</div>
+        {chip && <LiveChip {...chip} />}
+      </header>
+    ) : page ? (
+      <header className="flex min-w-0 flex-none items-end gap-3">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <h1 className="t-large">Simulator</h1>
+          <div className="flex min-h-[24px] min-w-0">{picker}</div>
+        </div>
+        {chip && (
+          <div className="pb-1">
+            <LiveChip {...chip} />
+          </div>
+        )}
+      </header>
+    ) : (
+      <header className="flex min-h-[34px] min-w-0 flex-none items-center gap-2">
+        {chip && <LiveChip {...chip} />}
+        <div className="flex min-w-0 flex-1">{picker}</div>
+        {onClose && (
+          <PanelClose
+            label="Simulator"
+            onClose={onClose}
+            className={
+              touchUi
+                ? "h-[40px] w-[40px]"
+                : "nx-touch:h-[40px] nx-touch:w-[40px] pointer-coarse:h-[40px] pointer-coarse:w-[40px]"
+            }
+          />
+        )}
+      </header>
+    );
 
   // ---- the body ----
   let body: ReactNode;
@@ -763,63 +793,91 @@ export function SimulatorPanel({
         onClick: () => setPose(x.name),
       })),
     ];
-    const buttons: SimButtonSpec[] = [];
-    if (deviceButtons.includes("home"))
-      buttons.push({
+    // Touch: one row of icons under the picture, the rest under More
+    const poseTool = (x: (typeof POSES)[number]): SimTool => ({
+      id: x.name,
+      label: x.short,
+      icon: x.icon,
+      disabled: !canTouch,
+      pressed: poses[device.udid] === x.name,
+      onClick: () => setPose(x.name),
+    });
+    const rowTools: Partial<Record<Exclude<TouchRowId, "more">, SimTool>> = {
+      home: {
         id: "home",
         label: "Home",
+        icon: House,
         disabled: !canTouch,
-        onClick: () => live.conn.send({ t: "button", name: "home" }),
-      });
-    if (deviceButtons.includes("lock"))
-      buttons.push({
-        id: "lock",
-        label: "Lock",
-        disabled: !canTouch,
-        onClick: () => live.conn.send({ t: "button", name: "lock" }),
-      });
-    buttons.push({
-      id: "rotate",
-      label: "Rotate",
-      onClick: () => turnPicture(device.udid),
-    });
-    buttons.push({
-      id: "screenshot",
-      label: "Screenshot",
-      busy: shooting,
-      onClick: () => void takeShot(),
-    });
-    for (const x of POSES)
-      if (deviceButtons.includes(x.name))
-        buttons.push({
-          id: x.name,
-          label: x.short,
-          disabled: !canTouch,
-          onClick: () => setPose(x.name),
-        });
-    if (isTouch && s?.input.text)
-      buttons.push({
+        onClick: () => press("home"),
+      },
+      keyboard: {
         id: "keyboard",
         label: "Keyboard",
+        icon: Keyboard,
         disabled: !canKeys,
         onClick: () => keyboardRef.current?.focus({ preventScroll: true }),
-      });
-    buttons.push({
-      id: held ? "resume" : "pause",
-      label: held ? "Resume" : "Pause",
-      disabled: c.status === "final" || c.status === "lost",
-      onClick: togglePause,
-    });
-    buttons.push({
-      id: "stop",
-      label: "Shut down",
-      busy: stopping,
-      onClick: shutDown,
-    });
+      },
+      screenshot: {
+        id: "screenshot",
+        label: "Screenshot",
+        icon: Camera,
+        busy: shooting,
+        onClick: () => void takeShot(),
+      },
+    };
+    for (const x of POSES) rowTools[x.name] = poseTool(x);
+    const moreTools: Partial<Record<TouchMoreId, SimTool>> = {
+      lock: {
+        id: "lock",
+        label: "Lock",
+        icon: Lock,
+        disabled: !canTouch,
+        onClick: () => press("lock"),
+      },
+      "rotate-left": {
+        id: "rotate-left",
+        label: "Rotate left",
+        icon: RotateCcw,
+        disabled: !canTouch,
+        onClick: () => live.conn.send({ t: "button", name: "rotate-left" }),
+      },
+      "rotate-right": {
+        id: "rotate-right",
+        label: "Rotate right",
+        icon: RotateCw,
+        disabled: !canTouch,
+        onClick: () => live.conn.send({ t: "button", name: "rotate-right" }),
+      },
+      turn: {
+        id: "rotate",
+        label: "Turn the picture",
+        icon: RotateCwSquare,
+        onClick: () => turnPicture(device.udid),
+      },
+      pause: {
+        id: held ? "resume" : "pause",
+        label: held ? "Resume" : "Pause",
+        icon: held ? Play : Pause,
+        disabled: c.status === "final" || c.status === "lost",
+        onClick: togglePause,
+      },
+      stop: {
+        id: "stop",
+        label: "Shut down",
+        icon: Power,
+        danger: true,
+        busy: stopping,
+        onClick: shutDown,
+      },
+    };
+    for (const x of POSES) moreTools[x.name] = poseTool(x);
+    // Nothing to measure once it has ended or is lost: the box says so
+    const measured = c.status !== "final" && c.status !== "lost" && !held;
+    const quality = c.status === "open" ? (s?.quality ?? null) : null;
     // Busy: the notice says it all, no bar under it. Away from the Mac,
     // who was driving is old news: the bar keeps its room, empty
     const driver =
-      notice?.code === "busy" ? null : (
+      notice?.code === "busy" || touchUi ? null : (
         <DriverBar
           driver={s?.driver ?? null}
           lookOnly={lookOnly(s)}
@@ -855,6 +913,16 @@ export function SimulatorPanel({
           fold={poses[device.udid] === "pose-book"}
           zoom={SIM_ZOOMS[zoom]}
           overlay={overlay ?? pausedBox}
+          chip={
+            touchUi && notice?.code !== "busy" ? (
+              <DriverChip
+                driver={s?.driver ?? null}
+                lookOnly={lookOnly(s)}
+                hidden={c.status !== "open"}
+                onDrive={(action) => live.conn.send({ t: "drive", action })}
+              />
+            ) : null
+          }
           banner={
             typingNote || notice?.code === "typing_unmappable" ? (
               <NoticeLine
@@ -890,7 +958,23 @@ export function SimulatorPanel({
             </span>
           </div>
         ) : touchUi ? (
-          <SimButtons buttons={buttons} touch={touchUi} compact={compact} />
+          <SimTouchRow
+            buttons={deviceButtons}
+            keyboard={isTouch && !!s?.input.text}
+            tools={rowTools}
+            more={moreTools}
+            slow={measured && !!quality?.slow}
+            quality={
+              measured ? (
+                <QualityMenuRow
+                  quality={quality}
+                  pref={snap.pref}
+                  onPref={onPref}
+                  jpeg={liveSnap.jpeg}
+                />
+              ) : null
+            }
+          />
         ) : (
           <SimIconBar
             groups={deviceTools}
@@ -898,10 +982,9 @@ export function SimulatorPanel({
             narrow={compact}
           />
         )}
-        {/* Nothing to measure once it has ended or is lost: the box says so */}
-        {c.status !== "final" && c.status !== "lost" && !held && (
+        {!touchUi && measured && (
           <QualityLine
-            quality={c.status === "open" ? (s?.quality ?? null) : null}
+            quality={quality}
             pref={snap.pref}
             onPref={onPref}
             jpeg={liveSnap.jpeg}
@@ -930,16 +1013,7 @@ export function SimulatorPanel({
             : "gap-2.5 px-3.5 pt-2.5 pb-2"
       )}
     >
-      {page && layout.listBack && (
-        <button
-          type="button"
-          onClick={() => runNav("back")}
-          aria-label="Back"
-          className="text-muted-foreground active:bg-accent -mb-2 -ml-2 flex h-[44px] w-[44px] flex-none items-center justify-center rounded-full"
-        >
-          <ChevronLeft className="h-5 w-5" />
-        </button>
-      )}
+      {!touchUi && back}
       {header}
       {body}
       <ScreenshotSheet

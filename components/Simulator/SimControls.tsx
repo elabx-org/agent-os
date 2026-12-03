@@ -1,35 +1,40 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   Bot,
-  Camera,
   Check,
   Circle,
   Hand,
-  House,
-  Keyboard,
-  Lock,
-  Pause,
-  Play,
-  RotateCw,
-  Square,
+  MoreHorizontal,
   TriangleAlert,
 } from "lucide-react";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { PAGE_TEXT, qualityLine, type ChipTone } from "@/lib/sim/client/view";
 import { driverParts } from "@/lib/sim/client/chat-view";
 import {
+  touchRow,
+  type TouchMoreId,
+  type TouchRowId,
+} from "@/lib/sim/client/touch-row";
+import {
   SIM_TEXT,
   type DriverView,
   type QualityView,
+  type SimButton as DeviceButton,
   type SimNotice,
   type SimPref,
 } from "@/lib/sim/protocol";
@@ -163,6 +168,94 @@ export function DriverBar({
 }
 
 /**
+ * Who is driving, on touch: a small chip over the top of the picture. A
+ * state with an action (Take over, Hand back) is a pill with its button,
+ * 44px tall; without one, touches go through the chip to the picture.
+ */
+export function DriverChip({
+  driver,
+  lookOnly,
+  hidden,
+  onDrive,
+}: {
+  driver: DriverView | null;
+  lookOnly: boolean;
+  /** Keeps its place while the picture isn't open */
+  hidden?: boolean;
+  onDrive?: (act: "take" | "give") => void;
+}) {
+  const owner = driver?.kind === "owner";
+  const parts = driverParts(driver, lookOnly ? SIM_TEXT.lookOnlyBar : null);
+  const label = parts.strong;
+  const hint = parts.rest;
+  const action = onDrive ? parts.action : null;
+  const chatDrives = driver?.kind === "chat" && !lookOnly;
+  const Icon = owner ? Hand : chatDrives ? Bot : Circle;
+  return (
+    <div
+      data-sim-driver={driver?.kind ?? "none"}
+      aria-live="polite"
+      title={hint ? `${label} · ${hint}` : label}
+      // The picture under it must not take the button's touch
+      onPointerDown={action ? (e) => e.stopPropagation() : undefined}
+      className={cn(
+        "flex max-w-full min-w-0 items-center gap-1.5 rounded-full border text-[13px] shadow-sm",
+        action
+          ? "pointer-events-auto h-[44px] pr-1 pl-3"
+          : "pointer-events-none h-[30px] px-3",
+        chatDrives
+          ? "bg-nx-acbg border-primary/40"
+          : "bg-card/95 border-border",
+        hidden && "invisible"
+      )}
+    >
+      <Icon
+        aria-hidden
+        className={cn(
+          "h-3.5 w-3.5 flex-none",
+          (owner && driver?.you) || chatDrives
+            ? "text-nx-ac2"
+            : "text-muted-foreground"
+        )}
+      />
+      {action ? (
+        <Named
+          className="min-w-0 font-semibold"
+          text={label}
+          named={parts.strongNamed}
+        />
+      ) : (
+        <span className="min-w-0 truncate">
+          <span className="font-semibold">{label}</span>
+          {hint && <span className="text-muted-foreground"> · {hint}</span>}
+        </span>
+      )}
+      {action && (
+        <button
+          type="button"
+          data-sim-drive={action.act}
+          onClick={() => onDrive?.(action.act)}
+          className={cn(
+            "relative ml-1 h-[36px] flex-none rounded-full px-3 text-[13px] font-medium whitespace-nowrap after:absolute after:inset-x-0 after:-inset-y-[4px] after:content-['']",
+            action.act === "take"
+              ? "bg-primary text-primary-foreground"
+              : "bg-secondary text-foreground"
+          )}
+        >
+          {action.act === "take" && (
+            <Hand
+              aria-hidden
+              className="mr-1 inline h-3.5 w-3.5 align-[-2px]"
+            />
+          )}
+          {action.label}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
  * One line of the driver bar: a chat's long name gives way first, so "is
  * driving" or "waits" always shows
  */
@@ -182,25 +275,6 @@ function Named({
       <span className="flex-none whitespace-pre">{named.tail}</span>
     </span>
   );
-}
-
-export interface SimButton {
-  id:
-    | "home"
-    | "lock"
-    | "rotate"
-    | "screenshot"
-    | "stop"
-    | "keyboard"
-    | "pause"
-    | "resume"
-    | "pose-closed"
-    | "pose-book"
-    | "pose-open";
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  busy?: boolean;
 }
 
 type IconProps = { className?: string; "aria-hidden"?: boolean };
@@ -247,20 +321,6 @@ export function PoseOpenIcon(props: IconProps) {
     </PoseIcon>
   );
 }
-
-const ICONS = {
-  home: House,
-  lock: Lock,
-  rotate: RotateCw,
-  screenshot: Camera,
-  stop: Square,
-  keyboard: Keyboard,
-  pause: Pause,
-  resume: Play,
-  "pose-closed": PoseClosedIcon,
-  "pose-book": PoseBookIcon,
-  "pose-open": PoseOpenIcon,
-};
 
 /** One icon button of a mouse bar: its name is its tooltip */
 export interface SimTool {
@@ -336,77 +396,195 @@ export function SimIconBar({
   );
 }
 
-/** Home, Lock, Screenshot, Stop and (on touch) Keyboard: an icon and its word */
-export function SimButtons({
+/**
+ * The device's buttons on touch: one row of icons under the picture, in
+ * pill groups (Home, Keyboard, Screenshot; a foldable's poses; More). It
+ * never wraps: in a narrow row the gaps and buttons shrink, then the poses
+ * move into More (lib/sim/client/touch-row.ts).
+ */
+export function SimTouchRow({
   buttons,
-  touch,
-  compact,
+  keyboard,
+  tools,
+  more,
+  quality,
+  slow,
 }: {
-  buttons: SimButton[];
-  /** Touch sizes (40px) */
-  touch: boolean;
-  /** The dock's narrow column: icons over small words */
-  compact: boolean;
+  /** The device's own buttons */
+  buttons: readonly DeviceButton[];
+  /** Keyboard shows (a touch screen, a simulator that takes text) */
+  keyboard: boolean;
+  tools: Partial<Record<Exclude<TouchRowId, "more">, SimTool>>;
+  more: Partial<Record<TouchMoreId, SimTool>>;
+  /** The quiet last row of More */
+  quality?: ReactNode;
+  /** A slow connection: More carries a dot */
+  slow?: boolean;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = () => setWidth(Math.floor(el.clientWidth));
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const row = touchRow(buttons, { keyboard, width });
+  const size = { width: row.size, height: row.size };
   return (
     <div
+      ref={ref}
       role="toolbar"
       aria-label="Simulator buttons"
-      className={cn(
-        "flex flex-none flex-wrap items-start justify-center",
-        compact ? "gap-1" : "gap-x-2 gap-y-1"
-      )}
+      data-sim-touch-row=""
+      className="flex w-full min-w-0 flex-none flex-nowrap items-center justify-center"
+      style={{ gap: row.gap }}
     >
-      {buttons.map((b) => {
-        const Icon = ICONS[b.id];
-        const danger = b.id === "stop";
-        return (
-          <button
-            key={b.id}
-            type="button"
-            data-sim-button={b.id}
-            aria-label={b.label}
-            title={b.label}
-            disabled={b.disabled || b.busy}
-            // The keyboard opens only when the field is focused inside the tap
-            onPointerDown={
-              b.id === "keyboard" ? (e) => e.preventDefault() : undefined
-            }
-            onClick={b.onClick}
-            className={cn(
-              "group flex min-w-0 flex-col items-center gap-1 rounded-lg disabled:opacity-45",
-              compact ? "min-h-[48px] flex-1 px-1 py-1" : "w-[68px]",
-              danger ? "text-nx-bad" : "text-foreground/80",
-              compact && "hover:bg-secondary"
-            )}
-          >
-            {compact ? (
-              <Icon aria-hidden className="h-[18px] w-[18px]" />
-            ) : (
-              <span
+      {row.groups.map((g) => (
+        <div
+          key={g[0]}
+          className="border-border bg-card flex flex-none items-center rounded-full border p-[3px]"
+        >
+          {g.map((id) => {
+            if (id === "more")
+              return (
+                <DropdownMenu key={id} modal={false}>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      data-sim-button="more"
+                      aria-label="More"
+                      title="More"
+                      style={size}
+                      className="text-foreground/80 active:bg-secondary relative grid place-items-center rounded-full"
+                    >
+                      <MoreHorizontal aria-hidden className="h-5 w-5" />
+                      {slow && (
+                        <span
+                          aria-hidden
+                          className="bg-nx-warn absolute top-[7px] right-[7px] h-2 w-2 rounded-full"
+                        />
+                      )}
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    collisionPadding={8}
+                    className="min-w-[240px]"
+                  >
+                    {row.more.map((m) => {
+                      const t = more[m];
+                      if (!t) return null;
+                      const body = (
+                        <>
+                          <t.icon aria-hidden />
+                          <span>{t.label}</span>
+                        </>
+                      );
+                      return t.pressed !== undefined ? (
+                        <DropdownMenuCheckboxItem
+                          key={m}
+                          checked={t.pressed}
+                          disabled={t.disabled || t.busy}
+                          onSelect={t.onClick}
+                        >
+                          {body}
+                        </DropdownMenuCheckboxItem>
+                      ) : (
+                        <DropdownMenuItem
+                          key={m}
+                          variant={t.danger ? "destructive" : "default"}
+                          disabled={t.disabled || t.busy}
+                          onSelect={t.onClick}
+                        >
+                          {body}
+                        </DropdownMenuItem>
+                      );
+                    })}
+                    {quality}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              );
+            const t = tools[id];
+            if (!t) return null;
+            return (
+              <button
+                key={id}
+                type="button"
+                data-sim-button={t.id}
+                aria-label={t.label}
+                aria-pressed={t.pressed === undefined ? undefined : t.pressed}
+                title={t.label}
+                disabled={t.disabled || t.busy}
+                // The keyboard opens only when the field is focused inside the tap
+                onPointerDown={
+                  id === "keyboard" ? (e) => e.preventDefault() : undefined
+                }
+                onClick={t.onClick}
+                style={size}
                 className={cn(
-                  "grid place-items-center rounded-full border",
-                  touch ? "h-11 w-11" : "h-[38px] w-[38px]",
-                  danger
-                    ? "border-nx-bad/40"
-                    : "border-border bg-card group-hover:bg-secondary"
+                  "grid flex-none place-items-center rounded-full disabled:opacity-40",
+                  t.pressed
+                    ? "bg-secondary text-foreground"
+                    : "text-foreground/80 active:bg-secondary",
+                  t.busy && "animate-pulse motion-reduce:animate-none"
                 )}
               >
-                <Icon aria-hidden className="h-[18px] w-[18px]" />
-              </span>
-            )}
-            <span
-              className={cn(
-                "max-w-full truncate",
-                compact ? "text-[11px]" : "text-[12px]"
-              )}
-            >
-              {b.busy ? `${b.label}…` : b.label}
-            </span>
-          </button>
-        );
-      })}
+                <t.icon aria-hidden className="h-5 w-5" />
+              </button>
+            );
+          })}
+        </div>
+      ))}
     </div>
+  );
+}
+
+/**
+ * The picture's quality as More's quiet last row, on touch: "Fair · 8 fps ·
+ * 5 ms", what is wrong under it, and the picture's choices behind it
+ */
+export function QualityMenuRow({
+  quality,
+  pref,
+  onPref,
+  jpeg,
+}: {
+  quality: QualityView | null;
+  pref: SimPref;
+  onPref: (p: SimPref) => void;
+  jpeg: boolean;
+}) {
+  const q = qualityLine(quality, { keyboard: false, mac: false, home: false });
+  return (
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger>
+          <span
+            data-sim-quality={q.slow ? "slow" : q.note ? "lowered" : "ok"}
+            className={cn(
+              "flex min-w-0 flex-1 items-center gap-2 text-[13px] tabular-nums",
+              q.slow ? "text-nx-warn" : "text-muted-foreground"
+            )}
+          >
+            {q.slow && (
+              <TriangleAlert aria-hidden className="text-nx-warn h-4 w-4" />
+            )}
+            <span className="flex min-w-0 flex-col leading-tight">
+              <span className="truncate">{q.text}</span>
+              {q.note && <span className="truncate font-medium">{q.note}</span>}
+            </span>
+          </span>
+        </DropdownMenuSubTrigger>
+        <DropdownMenuSubContent className="min-w-[260px]">
+          <PictureChoices pref={pref} onPref={onPref} jpeg={jpeg} />
+        </DropdownMenuSubContent>
+      </DropdownMenuSub>
+    </>
   );
 }
 
@@ -476,29 +654,46 @@ export function QualityLine({
         collisionPadding={8}
         className="min-w-[260px]"
       >
-        <DropdownMenuLabel>Picture</DropdownMenuLabel>
-        <DropdownMenuRadioGroup
-          value={pref}
-          onValueChange={(v) => onPref(v as SimPref)}
-        >
-          {PREFS.map((p) => (
-            <DropdownMenuRadioItem key={p.value} value={p.value}>
-              <span className="flex flex-col">
-                <span>{p.label}</span>
-                <span className="text-muted-foreground text-[12px]">
-                  {p.line}
-                </span>
-              </span>
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-        {jpeg && (
-          <p className="text-muted-foreground px-2 pt-1 pb-1.5 text-[12px]">
-            {PAGE_TEXT.jpegNote}
-          </p>
-        )}
+        <PictureChoices pref={pref} onPref={onPref} jpeg={jpeg} />
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** Auto, Sharp, Data saver: the Picture menu's rows */
+function PictureChoices({
+  pref,
+  onPref,
+  jpeg,
+}: {
+  pref: SimPref;
+  onPref: (p: SimPref) => void;
+  jpeg: boolean;
+}) {
+  return (
+    <>
+      <DropdownMenuLabel>Picture</DropdownMenuLabel>
+      <DropdownMenuRadioGroup
+        value={pref}
+        onValueChange={(v) => onPref(v as SimPref)}
+      >
+        {PREFS.map((p) => (
+          <DropdownMenuRadioItem key={p.value} value={p.value}>
+            <span className="flex flex-col">
+              <span>{p.label}</span>
+              <span className="text-muted-foreground text-[12px]">
+                {p.line}
+              </span>
+            </span>
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
+      {jpeg && (
+        <p className="text-muted-foreground px-2 pt-1 pb-1.5 text-[12px]">
+          {PAGE_TEXT.jpegNote}
+        </p>
+      )}
+    </>
   );
 }
 
