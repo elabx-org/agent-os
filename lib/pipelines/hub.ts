@@ -54,7 +54,30 @@ import {
   stepMinutes,
 } from "./format";
 import { pipelinesOn, PipelineRefused } from "./on";
-import { approvalState, mayChatStart, nextMove, outcomeOf } from "./rules";
+import {
+  againFromIndex,
+  approvalState,
+  mayChatStart,
+  nextMove,
+  outcomeOf,
+  spaceAskMode,
+  spaceModeFor,
+} from "./rules";
+import { endSpaceFor, keptUntil, tellUntold } from "./space-hub";
+import {
+  cleanLogLine,
+  doingWords,
+  emptyCounts,
+  foldCounts,
+  nextStepName,
+  usualMs,
+  type Counts,
+} from "./progress";
+import { readRange, readTail } from "../commands/log-store";
+import { liveTailOf } from "../commands/hub";
+import { CAP_PIPELINES } from "../link/protocol";
+import { linkHub } from "../link/server";
+import { createHash } from "crypto";
 import * as store from "./store";
 import {
   LIVE_MAX,
@@ -72,6 +95,15 @@ import {
   type PipelineListItem,
   type PipelineRunRow,
   type StopReason,
+  type SpaceAsk,
+  type SpaceMode,
+  type StepProgress,
+  FILE_MAX,
+  MACHINE_ID,
+  PROGRESS_READ_MAX,
+  PROGRESS_TAIL,
+  PROJECT_ID,
+  PROJECT_NAME_MAX,
 } from "./types";
 
 const ID = /^[\w-]{1,100}$/;
@@ -90,9 +122,16 @@ const shared = globalThis as typeof globalThis & {
     started: boolean;
     /** Over runs' views don't change: kept, a bounded few */
     views: Map<string, RunView>;
+    /** A going step's progress, by its command run (the owner's page only) */
+    progress?: Map<
+      string,
+      { counts: Counts; doing: string | null; seen: number }
+    >;
+    /** A step's usual time, by `${run}:${idx}`, computed once */
+    usual?: Map<string, number | null>;
   };
 };
-const state = () =>
+const state = (): NonNullable<typeof shared.__agentosPipelines> =>
   (shared.__agentosPipelines ??= {
     timer: null,
     working: null,
@@ -418,7 +457,7 @@ function liveTotal(): number {
 }
 
 interface Begin {
-  project: Project;
+  project: Pick<Project, "id">;
   slug: string;
   name: string;
   hash: string;
@@ -430,13 +469,56 @@ interface Begin {
   session: Session | null;
   allowedBy: AllowedBy;
   againOf: string | null;
+  /** The second slice: decided here when left out */
+  space?: SpaceMode;
+  /** A machine project: its machine and its name */
+  home?: string | null;
+  projectName?: string | null;
+  /** Run again from this step: the steps before it are carried */
+  fromStep?: number | null;
+  /** The earlier run's command runs, by step (carried steps) */
+  carried?: readonly (string | null)[];
+  /** The earlier run whose kept copy this run takes */
+  takes?: string | null;
+}
+
+/** One copy for all the steps where the machine can; else main's fresh copy per step */
+function spaceOfTarget(target: CommandTarget): SpaceMode {
+  return spaceModeFor({
+    machineId: target.id,
+    hasCap: target.machine ? linkHub().hasCap(target.id, CAP_PIPELINES) : null,
+  });
 }
 
 function begin(b: Begin, ctx: ViewContext, now: number): RunView {
   if (liveTotal() >= LIVE_MAX) throw new PipelineRefused(R.all_live, 429);
-  const row = store.insertRun(
+  const from = b.fromStep ?? null;
+  const id = store.newRunId();
+  let row: PipelineRunRow;
+  try {
+    row = insertRunOf(b, id, from, now);
+  } catch (error) {
+    if (error instanceof store.CopyTaken) {
+      const old = b.takes ? store.runRow(b.takes) : null;
+      throw new PipelineRefused(R.copy_taken(old?.number ?? 0), 409);
+    }
+    throw error;
+  }
+  // The first step starts now, in this same block: its refusal is seen at once
+  advance(row, now);
+  ensureTicker();
+  return viewOf(row.id, ctx)!;
+}
+
+function insertRunOf(
+  b: Begin,
+  id: string,
+  from: number | null,
+  now: number
+): PipelineRunRow {
+  return store.insertRun(
     {
-      id: store.newRunId(),
+      id,
       project_id: b.project.id,
       file: b.slug,
       name: b.name,
@@ -450,13 +532,20 @@ function begin(b: Begin, ctx: ViewContext, now: number): RunView {
       allowed_by: b.allowedBy,
       created_at: now,
       again_of: b.againOf,
+      home: b.home ?? null,
+      project_name: b.projectName ?? null,
+      space: b.space ?? spaceOfTarget(b.target),
+      from_step: from,
     },
-    b.def.steps.map((s) => ({ reserved: s.uses !== undefined }))
+    b.def.steps.map((s, i) => ({
+      reserved: s.uses !== undefined,
+      name: s.name,
+      ...(from !== null && i < from && s.uses === undefined
+        ? { carried: b.carried?.[i] ?? null }
+        : {}),
+    })),
+    { takes: b.takes ?? null }
   );
-  // The first step starts now, in this same block: its refusal is seen at once
-  advance(row, now);
-  ensureTicker();
-  return viewOf(row.id, ctx)!;
 }
 
 /** A file's bytes as the server reads them now, checked to be runnable */
@@ -541,7 +630,10 @@ export function startAgain(
   if (!row) throw new PipelineRefused(R.no_run, 404);
   if (typeof body.hash !== "string" || body.hash !== row.hash)
     throw new PipelineRefused(R.changed, 409, { conflict: "changed" });
-  const project = ownerProject(row.project_id);
+  // A machine project's run: its machine checks the version again
+  const project = row.home
+    ? { id: row.project_id }
+    : ownerProject(row.project_id);
   const def = runDefinition(row.text);
   if (!def) throw new PipelineRefused(R.unreadable, 409);
   const target = findCommandTarget(row.machine_id);
@@ -549,9 +641,12 @@ export function startAgain(
     throw new PipelineRefused(R.no_machine(machineNameOf(row.machine_id)), 409);
   const no = whyNotCommand(target, true);
   if (no) throw new PipelineRefused(no, 409);
+  if (row.home && linkHub().hasCap(target.id, CAP_PIPELINES) !== true)
+    throw new PipelineRefused(R.home_old(target.name), 409);
   const codeFrom = JSON.parse(row.code_from) as CodeFrom;
   if (liveTotal() >= LIVE_MAX) throw new PipelineRefused(R.all_live, 429);
-  store.insertApproval(row.project_id, row.file, row.hash, row.text, now);
+  if (!row.home)
+    store.insertApproval(row.project_id, row.file, row.hash, row.text, now);
   return begin(
     {
       project,
@@ -566,6 +661,184 @@ export function startAgain(
       session: null,
       allowedBy: "confirmed",
       againOf: row.id,
+      home: row.home ?? null,
+      projectName: row.project_name ?? null,
+    },
+    ctx,
+    now
+  );
+}
+
+// ---- the second slice: run again from a step, a machine's own project ----
+
+/**
+ * The owner runs a failed or stopped run again from the step it stopped
+ * at: the same version, in the copy of the code it left behind (taken
+ * once), the steps before it carried, not run again
+ */
+export async function startAgainFrom(
+  body: { again: unknown; hash: unknown; from: unknown },
+  ctx: ViewContext,
+  now = Date.now()
+): Promise<RunView> {
+  if (!getFlag("runs")) throw new PipelineRefused("not_found", 404);
+  const id = body.again;
+  const row =
+    typeof id === "string" && PL_ID.test(id) ? store.runRow(id) : null;
+  if (!row) throw new PipelineRefused(R.no_run, 404);
+  if (typeof body.hash !== "string" || body.hash !== row.hash)
+    throw new PipelineRefused(R.changed, 409, { conflict: "changed" });
+  if (row.state !== "failed" && row.state !== "cancelled")
+    throw new PipelineRefused(R.again_from_state, 409);
+  const def = runDefinition(row.text);
+  if (!def) throw new PipelineRefused(R.unreadable, 409);
+  const steps = store.stepRows(row.id);
+  const index = againFromIndex({
+    state: row.state,
+    failedStep: row.failed_step,
+    steps: def.steps.map((s) => ({ reserved: s.uses !== undefined })),
+    outcomes: steps.map((s) =>
+      outcomeOf(s, s.cmd_id ? commandView(s.cmd_id) : null)
+    ),
+  });
+  if (
+    typeof body.from !== "number" ||
+    !Number.isInteger(body.from) ||
+    index === null ||
+    body.from !== index
+  )
+    throw new PipelineRefused(R.again_from_step, 400);
+  if (row.space !== "shared") throw new PipelineRefused(R.copy_fresh, 409);
+  if (row.space_taken) throw new PipelineRefused(R.copy_taken(row.number), 409);
+  const target = findCommandTarget(row.machine_id);
+  if (!target)
+    throw new PipelineRefused(R.no_machine(machineNameOf(row.machine_id)), 409);
+  const no = whyNotCommand(target, true);
+  if (no) throw new PipelineRefused(no, 409);
+  if (target.machine && linkHub().hasCap(target.id, CAP_PIPELINES) !== true)
+    throw new PipelineRefused(R.space_old(target.name), 409);
+  const until = await keptUntil(row, now);
+  if (until === null || until <= now)
+    throw new PipelineRefused(R.copy_gone(row.number), 409);
+  const project = row.home
+    ? { id: row.project_id }
+    : ownerProject(row.project_id);
+  if (liveTotal() >= LIVE_MAX) throw new PipelineRefused(R.all_live, 429);
+  if (!row.home)
+    store.insertApproval(row.project_id, row.file, row.hash, row.text, now);
+  return begin(
+    {
+      project,
+      slug: row.file,
+      name: def.name,
+      hash: row.hash,
+      text: row.text,
+      def,
+      target,
+      codeFrom: JSON.parse(row.code_from) as CodeFrom,
+      via: "again",
+      session: null,
+      allowedBy: "confirmed",
+      againOf: row.id,
+      home: row.home ?? null,
+      projectName: row.project_name ?? null,
+      space: "shared",
+      fromStep: index,
+      carried: steps.map((s) => s.carried_cmd ?? s.cmd_id),
+      takes: row.id,
+    },
+    ctx,
+    now
+  );
+}
+
+const CONTROL_CHARS =
+  // eslint-disable-next-line no-control-regex
+  /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+
+const sha256 = (text: string) =>
+  createHash("sha256").update(text, "utf8").digest("hex");
+
+/**
+ * The owner starts a pipeline of a project that lives only on a linked
+ * machine, after their confirmation showed every step of this exact text:
+ * the hub checks the text's hash and parses it itself, and never takes the
+ * machine's word that it is approved (the machine checks its own approval
+ * before every step). Chats can't
+ */
+export function startHome(
+  body: {
+    home: unknown;
+    project: unknown;
+    projectName: unknown;
+    file: unknown;
+    hash: unknown;
+    text: unknown;
+  },
+  ctx: ViewContext,
+  now = Date.now()
+): RunView {
+  if (!getFlag("runs")) throw new PipelineRefused("not_found", 404);
+  const home = body.home;
+  const machine =
+    typeof home === "string" && MACHINE_ID.test(home)
+      ? machineById(home)
+      : null;
+  if (!machine || machine.status !== "approved")
+    throw new PipelineRefused(R.no_machine("that machine"), 409);
+  if (typeof body.project !== "string" || !PROJECT_ID.test(body.project))
+    throw new PipelineRefused(R.which_project, 400);
+  const projectName =
+    typeof body.projectName === "string"
+      ? body.projectName
+          .replace(CONTROL_CHARS, "")
+          .trim()
+          .slice(0, PROJECT_NAME_MAX)
+      : "";
+  if (!projectName) throw new PipelineRefused(R.which_project, 400);
+  const slug = slugOf(body.file);
+  if (
+    typeof body.hash !== "string" ||
+    !HASH.test(body.hash) ||
+    typeof body.text !== "string" ||
+    Buffer.byteLength(body.text, "utf8") > FILE_MAX ||
+    sha256(body.text) !== body.hash
+  )
+    throw new PipelineRefused(R.changed, 409, { conflict: "changed" });
+  const parsed = parsePipeline(body.text);
+  if (!parsed.ok) throw new PipelineRefused(parsed.error, 409);
+  const def = parsed.def;
+  if (!hasCommandSteps(def)) throw new PipelineRefused(R.no_commands, 409);
+  const target = findCommandTarget(machine.id);
+  if (!target || target.id !== machine.id)
+    throw new PipelineRefused(R.no_machine(machine.name), 409);
+  if (
+    def.machine !== undefined &&
+    findCommandTarget(def.machine)?.id !== machine.id
+  )
+    throw new PipelineRefused(R.home_machine(def.machine, machine.name), 409);
+  const no = whyNotCommand(target, true);
+  if (no) throw new PipelineRefused(no, 409);
+  if (linkHub().hasCap(machine.id, CAP_PIPELINES) !== true)
+    throw new PipelineRefused(R.home_old(machine.name), 409);
+  if (liveTotal() >= LIVE_MAX) throw new PipelineRefused(R.all_live, 429);
+  return begin(
+    {
+      project: { id: body.project },
+      slug,
+      name: def.name,
+      hash: body.hash,
+      text: body.text,
+      def,
+      target,
+      codeFrom: { kind: "project", id: body.project, name: projectName },
+      via: "user",
+      session: null,
+      allowedBy: "confirmed",
+      againOf: null,
+      home: machine.id,
+      projectName,
+      space: "shared",
     },
     ctx,
     now
@@ -676,6 +949,10 @@ async function stopWith(
       );
     }
   }
+  // Its copy of the code is kept a while, to run again from its step
+  await endSpaceFor(row, now).catch((error) =>
+    console.error("[pipelines] copy:", error)
+  );
 }
 
 // ---- views ----
@@ -695,12 +972,18 @@ function inputOf(
   const commands = new Map<string, CommandRun | null>();
   for (const s of steps)
     if (s.cmd_id) commands.set(s.cmd_id, commandView(s.cmd_id));
+  const carriedFrom =
+    row.from_step !== null && row.from_step !== undefined && row.again_of
+      ? (store.runRow(row.again_of)?.number ?? null)
+      : null;
   return {
     row,
     steps,
     commands,
     def: runDefinition(row.text),
     machineName: machineNameOf(row.machine_id),
+    progress: progressFor(row, steps, commands),
+    carriedNumber: carriedFrom,
   };
 }
 
@@ -830,6 +1113,7 @@ function startStep(row: PipelineRunRow, index: number, now: number): void {
             ? { project: codeFrom.id }
             : { session: codeFrom?.id },
       via: row.via,
+      ...(row.space === "shared" ? { space: spaceAskOf(row, def, index) } : {}),
     });
     store.setStepCmd(row.id, index, run.id);
   } catch (error) {
@@ -846,6 +1130,28 @@ function startStep(row: PipelineRunRow, index: number, now: number): void {
     if (!(error instanceof CommandRefused))
       console.error("[pipelines] step:", error);
   }
+}
+
+/** A step's copy of the code: made by the first command step, used by the rest */
+function spaceAskOf(
+  row: PipelineRunRow,
+  def: PipelineDef,
+  index: number
+): SpaceAsk {
+  const mode = spaceAskMode({
+    idx: index,
+    fromStep: row.from_step ?? null,
+    againOf: row.again_of,
+    reserved: def.steps.map((s) => s.uses !== undefined),
+  });
+  return {
+    run: row.id,
+    idx: index,
+    mode,
+    from: mode === "adopt" ? row.again_of : null,
+    key: { project: row.project_id, file: row.file, hash: row.hash },
+    home: row.home ? { projectName: row.project_name ?? "Project" } : false,
+  };
 }
 
 /** Acts on one run's move; a start or a finish may lead straight to the next */
@@ -868,6 +1174,10 @@ function act(
         failedStep: move.failedAt,
         now,
       });
+      // Passed: its copy goes; else it is kept a while
+      void endSpaceFor(row, now).catch((error) =>
+        console.error("[pipelines] copy:", error)
+      );
       return;
   }
 }
@@ -914,7 +1224,14 @@ async function round(): Promise<void> {
         console.error("[pipelines] run", row.id, error);
       }
     }
-    if ((!on || store.liveRuns().length === 0) && s.timer) {
+    let untold = 0;
+    if (on) {
+      untold = await tellUntold().catch(() => 0);
+      await refreshProgress().catch((error) =>
+        console.error("[pipelines] progress:", error)
+      );
+    }
+    if ((!on || (store.liveRuns().length === 0 && untold === 0)) && s.timer) {
       clearInterval(s.timer);
       s.timer = null;
     }
@@ -927,7 +1244,7 @@ async function round(): Promise<void> {
 export function ensureTicker(): void {
   const s = state();
   if (s.timer || !pipelinesOn()) return;
-  if (store.liveRuns().length === 0) return;
+  if (store.liveRuns().length === 0 && !hasUntold()) return;
   s.timer = setInterval(() => {
     if (!state().working) void tick();
   }, TICK_MS);
@@ -947,6 +1264,109 @@ export async function startPipelines(): Promise<void> {
   if (s.started || !pipelinesOn()) return;
   s.started = true;
   ensureTicker();
+}
+
+/** Ended shared runs whose holder (on line or this server) is still to be told */
+function hasUntold(): boolean {
+  return store
+    .untoldEnds(Date.now() - 24 * 60 * 60 * 1000)
+    .some(
+      (r) =>
+        r.machine_id === HERE || linkHub().presence(r.machine_id) === "online"
+    );
+}
+
+// ---- a going step's progress, for the owner's page ----
+
+const progressOf = () => (state().progress ??= new Map());
+const usualOf = () => (state().usual ??= new Map());
+
+/**
+ * Each live run's going step: the new bytes of its log (the hub's own
+ * copy) folded into its counts, and what its newest lines say it is
+ * doing. One read per step per round, at most PROGRESS_READ_MAX
+ */
+async function refreshProgress(): Promise<void> {
+  const progress = progressOf();
+  const live = new Set<string>();
+  for (const row of store.liveRuns()) {
+    for (const step of store.stepRows(row.id)) {
+      if (step.state !== "started" || !step.cmd_id) continue;
+      const cmd = commandView(step.cmd_id);
+      if (!cmd || isOver(cmd.state) || !cmd.startedAt) continue;
+      live.add(cmd.id);
+      const was = progress.get(cmd.id) ?? {
+        counts: emptyCounts(),
+        doing: null,
+        seen: -1,
+      };
+      if (was.seen === cmd.log.size) continue;
+      let counts = was.counts;
+      const range = await readRange(cmd.id, counts.offset, PROGRESS_READ_MAX);
+      if (range.ok) {
+        counts = foldCounts(
+          counts,
+          range.bytes.toString("utf8"),
+          range.from,
+          range.bytes.length,
+          { dropped: cmd.log.dropped, held: cmd.log.held }
+        );
+      } else {
+        counts = { ...counts, reliable: false };
+      }
+      const tailText = cmd.log.held
+        ? (liveTailOf(cmd) ?? "")
+        : (await readTail(cmd.id, PROGRESS_TAIL)).bytes.toString("utf8");
+      const lines = tailText.split("\n").map(cleanLogLine);
+      progress.set(cmd.id, {
+        counts,
+        doing: doingWords(lines, counts),
+        seen: cmd.log.size,
+      });
+    }
+  }
+  for (const id of progress.keys()) if (!live.has(id)) progress.delete(id);
+  const runs = new Set(store.liveRuns().map((r) => r.id));
+  for (const k of usualOf().keys())
+    if (!runs.has(k.split(":")[0])) usualOf().delete(k);
+}
+
+/** The going steps' progress of one run, by index (the owner's page only) */
+function progressFor(
+  row: PipelineRunRow,
+  steps: ReturnType<typeof store.stepRows>,
+  commands: Map<string, CommandRun | null>
+): Map<number, StepProgress> {
+  const out = new Map<number, StepProgress>();
+  if (row.state !== "running") return out;
+  const def = runDefinition(row.text);
+  if (!def) return out;
+  const names = def.steps.map((s) => ({
+    name: s.name,
+    reserved: s.uses !== undefined,
+  }));
+  for (const s of steps) {
+    if (s.state !== "started" || !s.cmd_id) continue;
+    const cmd = commands.get(s.cmd_id);
+    if (!cmd || isOver(cmd.state)) continue;
+    const key = `${row.id}:${s.idx}`;
+    let usual = usualOf().get(key);
+    if (usual === undefined) {
+      const times = store
+        .stepTimes(row, s.name ?? def.steps[s.idx]?.name ?? "", 10)
+        .map((t) => t.ended_at - t.started_at);
+      usual = usualMs(times);
+      usualOf().set(key, usual);
+    }
+    out.set(s.idx, {
+      doing: progressOf().get(s.cmd_id)?.doing ?? null,
+      since: cmd.startedAt,
+      usualMs: usual,
+      machine: machineNameOf(row.machine_id),
+      next: nextStepName(names, s.idx),
+    });
+  }
+  return out;
 }
 
 /** For tests: the ticker's state */
