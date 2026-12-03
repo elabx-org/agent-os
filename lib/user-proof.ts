@@ -117,7 +117,23 @@ export function requireUserPage(req: Request): UserProof {
   return checkUser(req, false);
 }
 
-function checkUser(req: Request, proofCookie: boolean): UserProof {
+/**
+ * requireUser for a WebSocket handshake. Chromium and Safari send no
+ * Sec-Fetch-* on a handshake, on https too, so a missing one is not
+ * another site: a browser always sends Origin there and a page can't set
+ * it, so the Origin match says whose page it is. A Sec-Fetch-Site that is
+ * present must still say same-origin. The proof cookie and the sign-in
+ * are asked for as ever.
+ */
+export function requireUserSocket(req: Request): UserProof {
+  return checkUser(req, true, true);
+}
+
+function checkUser(
+  req: Request,
+  proofCookie: boolean,
+  socket = false
+): UserProof {
   const headers = req.headers;
   if (headers.get("x-agentos-origin")?.toLowerCase() === "agent") {
     return { ok: false, reason: "agent_origin" };
@@ -125,6 +141,7 @@ function checkUser(req: Request, proofCookie: boolean): UserProof {
   const site = headers.get("sec-fetch-site");
   if (
     (site !== "same-origin" &&
+      !(socket && site === null) &&
       !insecureBrowser(site, headers.get("x-forwarded-proto"))) ||
     !originMatches(
       headers.get("origin"),
