@@ -27,6 +27,7 @@ import {
   type PipelineList,
   type PipelineListItem,
 } from "../pipelines/types";
+import { COMMAND_REFUSALS } from "../commands/types";
 import type { MachineReadState } from "./machine-workflows";
 
 export { readCapped } from "./machine-workflows";
@@ -62,6 +63,23 @@ function line(v: unknown, max: number): string | null {
 }
 
 const bytes = (s: string) => new TextEncoder().encode(s).length;
+
+/**
+ * The sentences AgentOS itself says about a pipeline. A machine's words are
+ * drawn only when they are one of these: anything else it writes never
+ * shows in the place where AgentOS speaks
+ */
+const OWN_WORDS: ReadonlySet<string> = new Set(
+  [...Object.values(R), ...Object.values(COMMAND_REFUSALS)].filter(
+    (v): v is string => typeof v === "string"
+  )
+);
+
+/** AgentOS's own sentence, or null when the words are anything else */
+function ownWords(v: unknown): string | null {
+  const one = line(v, ERROR_MAX);
+  return one !== null && OWN_WORDS.has(one) ? one : null;
+}
 
 /** Errors the hub gives when a machine can't be reached (lib/machine-marker.ts) */
 const GONE = new Set([
@@ -144,7 +162,7 @@ function itemOf(v: unknown, machine: MachineOf): PipelineListItem | null {
   });
   if (!clean.ok) {
     return v.steps === null && typeof v.error === "string"
-      ? { ...base, error: line(v.error, ERROR_MAX) ?? R.unreadable }
+      ? { ...base, error: ownWords(v.error) ?? R.unreadable }
       : base;
   }
   return {
@@ -154,7 +172,7 @@ function itemOf(v: unknown, machine: MachineOf): PipelineListItem | null {
     error:
       v.error === null || v.error === undefined
         ? null
-        : (line(v.error, ERROR_MAX) ?? null),
+        : (ownWords(v.error) ?? R.unreadable),
   };
 }
 
@@ -255,9 +273,10 @@ export function checkMachineItem(
 
 /**
  * A machine's own refusal (a 4xx with its sentence: the file changed, no
- * such pipeline, it doesn't parse), as one clipped line of text, with the
- * file-changed conflict kept; null when the answer isn't one (an older
- * machine, the relay's own refusal, a machine that can't be reached)
+ * such pipeline, it doesn't parse), said only when it is one of AgentOS's
+ * own sentences, with the file-changed conflict kept; null otherwise (other
+ * words, an older machine, the relay's own refusal, a machine that can't be
+ * reached), and the page says its own line
  */
 export function machineRefusal(
   status: number,
@@ -268,12 +287,12 @@ export function machineRefusal(
     return null;
   const code = body.code;
   if (typeof code === "string" && GONE.has(code)) return null;
-  const text = line(body.error, ERROR_MAX);
+  // A changed file is said in AgentOS's own words whatever the machine wrote
+  if (body.conflict === "changed")
+    return { text: R.changed, conflict: "changed" };
+  const text = ownWords(body.error);
   if (!text) return null;
-  return {
-    text,
-    conflict: body.conflict === "changed" ? "changed" : null,
-  };
+  return { text, conflict: null };
 }
 
 /** The one plain line under a machine's group when its projects can't be listed */
