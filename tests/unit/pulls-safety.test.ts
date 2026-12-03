@@ -126,6 +126,13 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
     assert.equal(s.match(/"pr",\s*"merge"/g)?.length, 1);
     assert.match(s, /`repos\/\$\{slug\}\/pulls\/\$\{n\}\/reviews`/);
     assert.match(s, /"event=APPROVE"/);
+    // The one review event: never changes requested, a comment or a dismissal
+    assert.deepEqual(s.match(/event=\w*/g), ["event=APPROVE"]);
+    for (const f of all)
+      assert.ok(
+        !/REQUEST_CHANGES|"COMMENT"|event=COMMENT|dismissals/.test(text(f)),
+        f
+      );
     assert.match(s, /"--match-head-commit"/);
     // Named only in the refused set
     const lists = s.slice(
