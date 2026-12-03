@@ -224,6 +224,9 @@ export function StepSummary({
         />
       );
     const live = isLive(run.state);
+    // A step whose command is made and waits its turn on a busy machine
+    // says so, not that it waits for the steps before it
+    const turn = step.state === "waiting" && facts.state === "queued";
     // A pipeline's going step says what it is doing, how long it usually
     // takes and what is next, in place of the command's own sentence
     const words =
@@ -233,7 +236,7 @@ export function StepSummary({
     return (
       <div className="flex min-w-0 flex-col gap-2">
         <p className={cn(TEXT, "[overflow-wrap:anywhere]")}>
-          {step.state === "waiting" || step.state === "skipped"
+          {(step.state === "waiting" && !turn) || step.state === "skipped"
             ? step.state === "waiting"
               ? "It runs once the steps before it are done."
               : "It didn't run."
