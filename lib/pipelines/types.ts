@@ -240,6 +240,7 @@ export const PIPELINE_REFUSALS = {
   keep_going: '"keepGoing" is true or false.',
   no_commands: "This pipeline has no command steps yet.",
   unreadable: "This file can't be read.",
+  write_failed: "The file couldn't be saved.",
   folder_refused: "This folder can't hold pipelines.",
   folder_missing: "This project's folder isn't on this server.",
   no_project: "No such project",

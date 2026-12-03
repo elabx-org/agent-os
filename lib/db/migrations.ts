@@ -966,6 +966,68 @@ const migrations: Migration[] = [
       `);
     }),
   },
+  {
+    id: 80,
+    name: "pipelines",
+    up: atomic((db) => {
+      // Saved pipelines (lib/pipelines): the files live in the project; the
+      // owner's approvals, what chats saved through AgentOS and the runs
+      // live here only, never in the project
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS pipeline_runs (
+          id TEXT PRIMARY KEY,
+          project_id TEXT NOT NULL,
+          file TEXT NOT NULL,
+          number INTEGER NOT NULL,
+          name TEXT NOT NULL,
+          hash TEXT NOT NULL,
+          text TEXT NOT NULL,
+          machine_id TEXT NOT NULL,
+          code_from TEXT NOT NULL,
+          via TEXT NOT NULL,
+          origin_session TEXT,
+          origin_name TEXT,
+          allowed_by TEXT NOT NULL,
+          state TEXT NOT NULL,
+          end_reason TEXT,
+          error TEXT,
+          failed_step INTEGER,
+          created_at INTEGER NOT NULL,
+          ended_at INTEGER,
+          again_of TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_pipeline_runs_file ON pipeline_runs(project_id, file, created_at);
+        CREATE INDEX IF NOT EXISTS idx_pipeline_runs_state ON pipeline_runs(state);
+        CREATE TABLE IF NOT EXISTS pipeline_steps (
+          run_id TEXT NOT NULL,
+          idx INTEGER NOT NULL,
+          cmd_id TEXT,
+          state TEXT NOT NULL,
+          error TEXT,
+          started_at INTEGER,
+          ended_at INTEGER,
+          PRIMARY KEY (run_id, idx)
+        );
+        CREATE INDEX IF NOT EXISTS idx_pipeline_steps_cmd ON pipeline_steps(cmd_id);
+        CREATE TABLE IF NOT EXISTS pipeline_approvals (
+          project_id TEXT NOT NULL,
+          file TEXT NOT NULL,
+          hash TEXT NOT NULL,
+          text TEXT NOT NULL,
+          approved_at INTEGER NOT NULL,
+          PRIMARY KEY (project_id, file, hash)
+        );
+        CREATE TABLE IF NOT EXISTS pipeline_writes (
+          project_id TEXT NOT NULL,
+          file TEXT NOT NULL,
+          hash TEXT NOT NULL,
+          session_id TEXT NOT NULL,
+          written_at INTEGER NOT NULL,
+          PRIMARY KEY (project_id, file, hash, session_id)
+        );
+      `);
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {
