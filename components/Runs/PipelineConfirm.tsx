@@ -81,7 +81,7 @@ export function PipelineConfirmBody({
   /** After a 409: show the pipeline as it is now */
   onShowNew: (() => void) | null;
 }) {
-  const text = confirmText(input);
+  const text = confirmText({ ...input, noChangeList: !changes });
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const [changed, setChanged] = useState(false);

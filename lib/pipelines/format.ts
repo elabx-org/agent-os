@@ -40,6 +40,16 @@ const NAME_CHARS = /^[\p{L}\p{N}][\p{L}\p{N} .,\-_:()+&'/#]*$/u;
  */
 const BLANK_LETTERS = /\p{Default_Ignorable_Code_Point}/u;
 
+/**
+ * What draws as blank space in a command besides a space, a tab and a new
+ * line: the other spaces Unicode has (no-break, em, ideographic and so on),
+ * the letters it calls ignorable (zero width, the Hangul fillers) and the
+ * empty Braille cell. A command may hold none of them, or "swift build"
+ * followed by 3,000 of them would push what really runs out of sight
+ */
+const BLANK_IN_COMMAND =
+  /[^\P{White_Space} \t\n]|\p{Default_Ignorable_Code_Point}|\u2800/u;
+
 /** UTF-8 bytes of a text */
 export const byteLength = (text: string) =>
   new TextEncoder().encode(text).length;
@@ -84,6 +94,7 @@ export function machineProblem(value: unknown): string | null {
  * empty lines, no long run of spaces
  */
 export function commandShapeProblem(command: string): string | null {
+  if (BLANK_IN_COMMAND.test(command)) return R.command_blank;
   const lines = command.split("\n");
   const blank = (line: string) => !line.trim();
   if (blank(lines[0]) || blank(lines[lines.length - 1])) return R.command_edges;

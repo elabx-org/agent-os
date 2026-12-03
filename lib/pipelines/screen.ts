@@ -222,6 +222,8 @@ export interface ConfirmInput {
   state?: ApprovalState;
   /** The chat that saved it ("chat") */
   savedBy?: string | null;
+  /** No list of what changed could be drawn ("changed") */
+  noChangeList?: boolean;
 }
 
 export interface ConfirmText {
@@ -240,7 +242,9 @@ export function confirmText(c: ConfirmInput): ConfirmText {
     approval: c.approved
       ? null
       : c.state === "changed"
-        ? "This changed since you approved it. Look at what changed above. Running it approves the new version."
+        ? c.noChangeList
+          ? "This changed since you approved it. Check each step before you run it. Running it approves the new version."
+          : "This changed since you approved it. Look at what changed above. Running it approves the new version."
         : c.state === "chat"
           ? `${c.savedBy ?? "A chat"} saved this version. You haven't approved it yet. Running it approves it.`
           : "You haven't approved this version yet. Running it approves it.",

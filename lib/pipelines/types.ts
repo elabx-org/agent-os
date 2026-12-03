@@ -244,6 +244,8 @@ export const PIPELINE_REFUSALS = {
     "A step that arrives with the simulator has no time limit, keep going or files to keep.",
   minutes: `A time limit is a whole number of minutes from ${MINUTES_MIN} to ${MINUTES_MAX}.`,
   keep_going: '"keepGoing" is true or false.',
+  command_blank:
+    "A command can't hold characters that draw as blank space, other than ordinary spaces, tabs and new lines.",
   command_edges: "A command can't start or end with an empty line.",
   command_blank_lines: `A command can't have more than ${COMMAND_BLANK_LINES_MAX} empty lines in a row.`,
   command_spaces: `A command can't have more than ${COMMAND_SPACES_MAX} spaces in a row.`,

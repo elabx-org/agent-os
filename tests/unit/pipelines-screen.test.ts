@@ -211,6 +211,16 @@ test("the confirmation for approved, not approved and again", () => {
   const changed = confirmText({ ...base, approved: false, state: "changed" });
   assert.match(changed.approval!, /^This changed since you approved it\./);
   assert.equal(changed.button, "Approve and run");
+  assert.match(changed.approval!, /Look at what changed above\./);
+  // With no list of changes to point at, it never says "above"
+  const bare = confirmText({
+    ...base,
+    approved: false,
+    state: "changed",
+    noChangeList: true,
+  });
+  assert.doesNotMatch(bare.approval!, /above/);
+  assert.match(bare.approval!, /Check each step before you run it\./);
   const chat = confirmText({
     ...base,
     approved: false,
