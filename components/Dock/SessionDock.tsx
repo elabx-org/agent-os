@@ -51,6 +51,9 @@ export function SessionDock({ session }: { session: Session }) {
     tabRefs.current.get(next.id)?.focus();
   };
 
+  // Four tabs (with Labs' Simulator) still fit the bar beside its button
+  const crowded = tabs.length >= 4;
+
   return (
     <aside
       aria-label="Side panel"
@@ -58,7 +61,7 @@ export function SessionDock({ session }: { session: Session }) {
       data-mac-pane="inspector"
       className="bg-sidebar-background border-border flex min-h-0 shrink-0 flex-col border-l"
     >
-      <div data-nx="dock-bar">
+      <div data-nx="dock-bar" style={crowded ? { paddingLeft: 6 } : undefined}>
         <div
           role="tablist"
           aria-label="Side panel"
@@ -87,6 +90,7 @@ export function SessionDock({ session }: { session: Session }) {
                 }
                 tabIndex={selected ? 0 : -1}
                 data-nx="dock-tab"
+                style={crowded ? { padding: "0 7px", gap: 4 } : undefined}
                 onClick={() => setDockTab(t.id)}
               >
                 {t.label}
