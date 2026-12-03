@@ -145,6 +145,9 @@ export const sheetDescription = (action: WriteAction) =>
     ? "Check what you are approving. Nothing is sent until you press Approve."
     : "Check what you are merging. Nothing is sent until you press Merge.";
 
+/** Over a sheet that can't send: no button promises anything */
+export const STOP_DESCRIPTION = "This is what GitHub says about it now.";
+
 export const runningLabel = (action: WriteAction) =>
   action === "approve" ? "Approving…" : "Merging…";
 

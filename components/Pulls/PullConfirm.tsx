@@ -17,6 +17,7 @@ import {
   FORK_BRANCH_LINE,
   READ_AGAIN,
   READING_SHEET,
+  STOP_DESCRIPTION,
   actsAsLine,
   branchChoice,
   commitLine,
@@ -52,9 +53,21 @@ export interface SheetChoice {
 const BTN =
   "pill nx-desk:h-[var(--nx-btn-sm)] nx-desk:text-[length:var(--nx-fs-sm)] h-[44px] min-w-0 px-4 text-[15px] disabled:opacity-50";
 
-function Facts({ rows }: { rows: [string, React.ReactNode][] }) {
+function Facts({
+  rows,
+  tight = false,
+}: {
+  rows: [string, React.ReactNode][];
+  /** A phone or the closed Duo: the sheet fits without scrolling */
+  tight?: boolean;
+}) {
   return (
-    <dl className="nx-desk:text-[length:var(--nx-fs-sm)] grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[14px]">
+    <dl
+      className={cn(
+        "nx-desk:text-[length:var(--nx-fs-sm)] grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-[14px]",
+        tight ? "gap-y-0.5 leading-snug" : "gap-y-1"
+      )}
+    >
       {rows.map(([k, v]) => (
         <div key={k} className="contents">
           <dt className="text-muted-foreground whitespace-nowrap">{k}</dt>
@@ -65,7 +78,7 @@ function Facts({ rows }: { rows: [string, React.ReactNode][] }) {
   );
 }
 
-function Status({ sheet }: { sheet: PullSheet }) {
+function Status({ sheet, tight }: { sheet: PullSheet; tight: boolean }) {
   const risk = hasRisk(sheet);
   const items = statusItems(sheet);
   return (
@@ -73,7 +86,8 @@ function Status({ sheet }: { sheet: PullSheet }) {
       aria-label={statusHeading(sheet)}
       data-pull-sheet-status={risk ? "risk" : "clear"}
       className={cn(
-        "flex min-w-0 flex-col gap-1.5 rounded-[12px] px-3 py-2.5",
+        "flex min-w-0 flex-col rounded-[12px] px-3",
+        tight ? "gap-1 py-2" : "gap-1.5 py-2.5",
         risk ? "bg-nx-warn-bg border-nx-warn/50 border" : "bg-foreground/[0.04]"
       )}
     >
@@ -135,17 +149,22 @@ function MethodPick({
   touch: boolean;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div
+      className={cn(
+        "flex min-w-0 gap-1.5",
+        touch ? "items-center gap-3" : "flex-col"
+      )}
+    >
       <span
         id="pull-merge-method"
-        className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[14px]"
+        className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] flex-none text-[14px]"
       >
         How to merge
       </span>
       <div
         role="radiogroup"
         aria-labelledby="pull-merge-method"
-        className="bg-foreground/[0.06] grid min-w-0 gap-0.5 rounded-[12px] p-[3px]"
+        className="bg-foreground/[0.06] grid min-w-0 flex-1 gap-0.5 rounded-[12px] p-[3px]"
         style={{
           gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))`,
         }}
@@ -159,7 +178,7 @@ function MethodPick({
             disabled={disabled}
             onClick={() => onPick(m)}
             className={cn(
-              "text-muted-foreground aria-checked:bg-background aria-checked:text-foreground nx-desk:text-[length:var(--nx-fs-sm)] min-w-0 truncate rounded-[9px] px-2 text-[14px] font-medium aria-checked:shadow-sm",
+              "text-muted-foreground aria-checked:bg-background aria-checked:text-foreground nx-desk:text-[length:var(--nx-fs-sm)] min-w-0 rounded-[9px] px-1 text-[14px] leading-tight font-medium [overflow-wrap:anywhere] aria-checked:shadow-sm",
               touch ? "h-[38px]" : "h-8"
             )}
           >
@@ -199,10 +218,12 @@ function ReadyBody({
   const branch = branchChoice(sheet);
   return (
     <>
-      <Facts rows={rows} />
-      <Status sheet={sheet} />
+      <Facts rows={rows} tight={touch} />
+      <Status sheet={sheet} tight={touch} />
       {sheet.action === "merge" && !sheet.stop && choice.method && (
-        <div className="flex min-w-0 flex-col gap-3">
+        <div
+          className={cn("flex min-w-0 flex-col", touch ? "gap-2.5" : "gap-3")}
+        >
           {options.length > 1 ? (
             <MethodPick
               options={options}
@@ -215,12 +236,15 @@ function ReadyBody({
               }}
             />
           ) : (
-            <Facts rows={[["Method", onlyMethodLine(choice.method)]]} />
+            <Facts
+              rows={[["Method", onlyMethodLine(choice.method)]]}
+              tight={touch}
+            />
           )}
           {branch === "fork" ? (
-            <Facts rows={[["Branch", FORK_BRANCH_LINE]]} />
+            <Facts rows={[["Branch", FORK_BRANCH_LINE]]} tight={touch} />
           ) : branch === "auto" ? (
-            <Facts rows={[["Branch", AUTO_DELETE_LINE]]} />
+            <Facts rows={[["Branch", AUTO_DELETE_LINE]]} tight={touch} />
           ) : (
             <label
               className={cn(
@@ -372,7 +396,8 @@ export function PullConfirm({
       >
         <div
           className={cn(
-            "flex min-h-0 min-w-0 flex-1 flex-col gap-3.5 overflow-x-hidden overflow-y-auto overscroll-contain",
+            "flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain",
+            touch ? "gap-3" : "gap-3.5",
             touch ? "pb-3" : "px-6 pt-6 pb-4"
           )}
         >
@@ -381,7 +406,7 @@ export function PullConfirm({
               {title}
             </DialogTitle>
             <DialogDescription className="nx-desk:text-[length:var(--nx-fs-sm)] text-[14px]">
-              {sheetDescription(target.action)}
+              {sheet?.stop ? STOP_DESCRIPTION : sheetDescription(target.action)}
             </DialogDescription>
           </DialogHeader>
           {body}
@@ -397,7 +422,9 @@ export function PullConfirm({
         <div
           className={cn(
             "border-border flex flex-none gap-2 border-t",
-            touch ? "pt-3" : "justify-end px-6 py-4"
+            touch ? "pt-3" : "justify-end px-6 py-4",
+            // A long risk label gets the whole width; Cancel stays at the bottom
+            touch && risky && showConfirm && "flex-col-reverse"
           )}
         >
           <button
@@ -436,8 +463,8 @@ export function PullConfirm({
               data-pull-confirm={risky ? "risk" : "clear"}
               className={cn(
                 BTN,
-                "[overflow-wrap:anywhere] whitespace-normal",
-                touch && "h-auto min-h-[44px] flex-[2] py-1.5 leading-tight",
+                "nx-desk:h-auto nx-desk:min-h-[var(--nx-btn-sm)] h-auto min-h-[44px] py-1.5 leading-tight [overflow-wrap:anywhere] whitespace-normal",
+                touch && !risky && "flex-[2]",
                 risky ? "bg-nx-warn text-white dark:text-black" : "pill-primary"
               )}
             >

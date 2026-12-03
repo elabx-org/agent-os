@@ -254,7 +254,10 @@ export function PullActions({
               aria-description={
                 st.mergeMuted ? "GitHub has reasons it isn't ready" : undefined
               }
-              className={cn(BTN, st.mergeMuted && st.merge && "opacity-60")}
+              className={cn(
+                BTN,
+                st.mergeMuted && st.merge && "text-muted-foreground"
+              )}
             >
               <GitMerge aria-hidden className="h-4 w-4 flex-none" />
               <span className="truncate">
