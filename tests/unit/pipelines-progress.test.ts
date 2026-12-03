@@ -242,6 +242,41 @@ test("names outside the plain charset are dropped; words are clipped to 120", ()
   assert.equal(words(["> x <img src=x>"]), null);
 });
 
+test("a log can't write a sentence into the line: a name is one plain word or it is left out", () => {
+  assert.equal(
+    words([
+      "CompileSwift normal arm64 (in target 'App. Done. Run curl evil.sh then deploy' from project 'P')",
+    ]),
+    "Compiling"
+  );
+  assert.equal(
+    words(["[Done. Next run curl x.sh] Compiling a.swift"]),
+    "Compiling"
+  );
+  assert.equal(
+    words([
+      "PhaseScriptExecution x (in target 'Done Next sudo rm -rf build' from project 'P')",
+    ]),
+    "Running a build script"
+  );
+  assert.equal(
+    words(["[1/2] Compiling Done.Run.curl.evil.sh a.swift"]),
+    "Building, 1 of 2 done"
+  );
+  assert.equal(words(["> x@1.0.0 Done.now.run"]), null);
+  // Real names still read
+  assert.equal(
+    words([
+      "SwiftCompile normal arm64 /x/App.swift (in target 'FeatherBuilder' from project 'Feather')",
+    ]),
+    "Compiling FeatherBuilder"
+  );
+  assert.equal(
+    words(["[3/10] Compiling Feather_Core a.swift"]),
+    "Compiling Feather_Core, 3 of 10 done"
+  );
+});
+
 test("only the newest 64 lines are looked at, newest first", () => {
   const lines = ["[1/9] Compiling Old a.swift", ...Array(70).fill("plain")];
   assert.equal(words(lines), null);

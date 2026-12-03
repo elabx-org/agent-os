@@ -301,6 +301,42 @@ test("the sweep never touches a command run's folder of a project named pl", asy
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("a step's progress words reach the owner's page only, never a chat", async () => {
+  const item = pl.saveChat(
+    "s1",
+    {
+      def: {
+        version: 1,
+        name: "Progress",
+        steps: [
+          {
+            name: "Build",
+            run: "echo \"CompileSwift normal arm64 (in target 'Feather' from project 'P')\"; sleep 4",
+          },
+        ],
+      },
+    },
+    false
+  );
+  const view = pl.startChat("s1", { file: item.file }, ctx);
+  const id = view.id;
+  const owner = await until(
+    async () => {
+      await round();
+      return pl.listPipelineRuns(ctx).find((r) => r.id === id)!;
+    },
+    (r) => r.pipeline?.steps[0]?.progress?.doing === "Compiling Feather"
+  );
+  assert.equal(owner.pipeline?.steps[0]?.line, "Compiling Feather");
+  const chat = pl
+    .listPipelineRuns(ctx, { session: "s1" })
+    .find((r) => r.id === id)!;
+  assert.equal(chat.pipeline?.steps[0]?.progress, null);
+  assert.doesNotMatch(chat.pipeline?.steps[0]?.line ?? "", /Compiling|Feather/);
+  assert.equal(pl.viewOf(idOf(id), ctx)?.pipeline?.steps[0]?.progress, null);
+  await over(idOf(id));
+});
+
 test("no request or chat binds a command run to a copy without a live claimed step", () => {
   const ask = {
     run: failedId,

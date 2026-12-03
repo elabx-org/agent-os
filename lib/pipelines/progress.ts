@@ -37,8 +37,10 @@ export function cleanLogLine(raw: string): string {
   return line.replace(CONTROL, "").trimEnd().slice(0, PROGRESS_LINE_MAX);
 }
 
-const TARGET = /^[\w .+-]{1,60}$/;
-const MODULE = /^([A-Za-z_][\w.-]{0,59})\b/;
+// A name is one plain word, the way a build target or module is named: no
+// spaces or full stops, so a log line can't make it read as a sentence
+const TARGET = /^[A-Za-z_][\w+-]{0,39}$/;
+const MODULE = /^([A-Za-z_][\w-]{0,39})(?:\s|$)/;
 
 const P1 =
   /^\[(\d{1,6})\/(\d{1,6})\] (Compiling|Linking|Emitting module|Building|Write|Copying|Planning build|Applying)\b ?(.{0,300})$/;
@@ -54,7 +56,7 @@ const TESTS = [
   /^(not )?ok \d{1,6}\b/,
   /^(PASS|FAIL) +\S.{0,240}$/,
 ];
-const P5 = /^> \S{1,120} ([\w:.-]{1,40})$/;
+const P5 = /^> \S{1,120} ([\w:-]{1,40})$/;
 
 /** A build tool's action, as one word for what it is doing */
 function actionWords(action: string, target: string | null): string {

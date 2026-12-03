@@ -961,14 +961,20 @@ async function stopWith(
 /** A run as Runs shows it */
 export function viewOf(id: string, ctx: ViewContext): RunView | null {
   const row = store.runRow(id);
-  return row ? viewOfRow(row, ctx, store.stepRows(row.id)) : null;
+  return row ? viewOfRow(row, ctx, store.stepRows(row.id), false) : null;
 }
 
 const VIEWS_MAX = 1000;
 
+/**
+ * `withProgress`: the going step's words read from its log, for the
+ * owner's page only. A chat's view keeps AgentOS's own sentence, so no
+ * log text reaches a chat this way
+ */
 function inputOf(
   row: PipelineRunRow,
-  steps: ReturnType<typeof store.stepRows>
+  steps: ReturnType<typeof store.stepRows>,
+  withProgress: boolean
 ): PipelineRunInput {
   const commands = new Map<string, CommandRun | null>();
   for (const s of steps)
@@ -983,7 +989,7 @@ function inputOf(
     commands,
     def: runDefinition(row.text),
     machineName: machineNameOf(row.machine_id),
-    progress: progressFor(row, steps, commands),
+    progress: withProgress ? progressFor(row, steps, commands) : undefined,
     carriedNumber: carriedFrom,
   };
 }
@@ -992,6 +998,7 @@ function viewOfRow(
   row: PipelineRunRow,
   ctx: ViewContext,
   steps: ReturnType<typeof store.stepRows>,
+  withProgress: boolean,
   now = Date.now()
 ): RunView {
   const views = state().views;
@@ -1005,7 +1012,7 @@ function viewOfRow(
   if (hit && ctx.projectNames.get(row.project_id) === hit.project?.name)
     return hit;
   const view = pipelineToRun(
-    inputOf(row, steps),
+    inputOf(row, steps, withProgress),
     ctx.projectNames,
     ctx.hub,
     now
@@ -1028,7 +1035,7 @@ function viewOfRow(
 /** The input a run's page is built from */
 export function pageInput(id: string): PipelineRunInput | null {
   const row = store.runRow(id);
-  return row ? inputOf(row, store.stepRows(row.id)) : null;
+  return row ? inputOf(row, store.stepRows(row.id), true) : null;
 }
 
 /** Pipeline runs for Runs, newest first; a chat's own only when `session` is given */
@@ -1040,7 +1047,7 @@ export function listPipelineRuns(
   wake();
   return store
     .recentRuns(limit, session)
-    .map((r) => viewOfRow(r, ctx, store.stepRows(r.id)));
+    .map((r) => viewOfRow(r, ctx, store.stepRows(r.id), session === undefined));
 }
 
 export const plainCommandIds = (filter: { session?: string; limit: number }) =>
