@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { ChevronRight } from "lucide-react";
+import type { PipelineChange } from "@/lib/pipelines/changes";
 import { diffText } from "@/lib/pipelines/screen";
 import type { DiffLine } from "@/lib/pipelines/types";
 import { cn } from "@/lib/utils";
@@ -89,12 +90,58 @@ export function DiffText({ diff }: { diff: readonly DiffLine[] }) {
           className={cn(
             "block",
             line.kind === "+" && "text-nx-ok bg-nx-ok-bg",
-            line.kind === "-" && "text-nx-bad bg-nx-bad-bg"
+            line.kind === "-" && "text-nx-bad bg-nx-bad-bg",
+            line.kind === "~" && "text-muted-foreground"
           )}
         >
           {diffText(line)}
         </span>
       ))}
     </pre>
+  );
+}
+
+/**
+ * What changed since the approved version, in words, step by step: each
+ * change one sentence, and a changed command shown as it was and as it is
+ * now. The owner reads this first; the file's own lines sit behind a
+ * disclosure
+ */
+export function ChangeList({
+  changes,
+}: {
+  changes: readonly PipelineChange[];
+}) {
+  return (
+    <ul aria-label="What changed" className="flex min-w-0 flex-col gap-3">
+      {changes.map((c, i) => (
+        <li key={i} className="flex min-w-0 flex-col gap-1.5">
+          <p className="nx-desk:text-[length:var(--nx-fs)] text-[15px] [overflow-wrap:anywhere]">
+            {c.text}
+          </p>
+          {c.before !== null && (
+            <CommandAs label={c.after !== null ? "Before" : "Its command"}>
+              {c.before}
+            </CommandAs>
+          )}
+          {c.after !== null && (
+            <CommandAs label={c.before !== null ? "Now" : "Its command"}>
+              {c.after}
+            </CommandAs>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function CommandAs({ label, children }: { label: string; children: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-xs)] text-[12px] font-semibold">
+        {label}
+      </span>
+      <pre className={CODE_BOX}>{children}</pre>
+    </div>
   );
 }

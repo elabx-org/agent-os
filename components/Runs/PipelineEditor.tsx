@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import type { CommandTarget } from "@/data/commands";
 import { PipelineError, editPipeline, savePipeline } from "@/data/pipelines";
-import { targetLine, targetStatus } from "@/lib/commands/screen-text";
+import { canPick, targetLine, targetStatus } from "@/lib/commands/screen-text";
 import { HERE } from "@/lib/commands/types";
 import { serializePipeline, slugFromName } from "@/lib/pipelines/format";
 import {
@@ -16,6 +16,7 @@ import {
   limitShortText,
   moveStep,
   newStep,
+  ownerProblem,
   removeStep,
   reservedTitle,
   toForm,
@@ -31,6 +32,7 @@ import {
   type PipelineDef,
   type PipelineListItem,
 } from "@/lib/pipelines/types";
+import { RESERVED_LINE } from "@/lib/pipelines/rules";
 import { cn } from "@/lib/utils";
 import { isChanged, PILL, useTouchSizes } from "./PipelineConfirm";
 import { FileText, Disclosure } from "./PipelineText";
@@ -120,7 +122,7 @@ export function PipelineEditor({
       else
         setRefused(
           e instanceof PipelineError || e instanceof Error
-            ? e.message
+            ? ownerProblem(e.message)
             : "It couldn't be saved."
         );
     } finally {
@@ -145,7 +147,7 @@ export function PipelineEditor({
           value={form.name}
           onChange={(e) => setForm({ ...form, name: e.target.value })}
           maxLength={NAME_MAX}
-          placeholder="iOS build and check"
+          placeholder="Name this pipeline"
           autoComplete="off"
           aria-invalid={nameProblemShown ? true : undefined}
           aria-describedby={nameProblemShown ? `${ids}-name` : undefined}
@@ -193,7 +195,9 @@ export function PipelineEditor({
           {unknownMachine
             ? R.no_machine(form.machine!)
             : picked
-              ? targetLine(picked)
+              ? canPick(picked)
+                ? "Ready"
+                : targetLine(picked)
               : null}
         </span>
       </label>
@@ -398,7 +402,10 @@ function StepCard({
             {step.name || reservedTitle(step.kind as "screenshots")}
           </p>
           <p className={HINT}>
-            {`${reservedTitle(step.kind as "screenshots")}. Arrives with the live simulator.`}
+            {step.name &&
+            step.name !== reservedTitle(step.kind as "screenshots")
+              ? `${reservedTitle(step.kind as "screenshots")}. ${RESERVED_LINE}`
+              : RESERVED_LINE}
           </p>
         </div>
       ) : (
@@ -409,7 +416,7 @@ function StepCard({
               value={step.name}
               onChange={(e) => onChange({ name: e.target.value })}
               maxLength={STEP_NAME_MAX}
-              placeholder="Build"
+              placeholder="Name this step"
               autoComplete="off"
               aria-invalid={nameProblem ? true : undefined}
               aria-describedby={nameProblem ? `${id}-name` : undefined}
@@ -427,7 +434,7 @@ function StepCard({
               value={step.run}
               onChange={(e) => onChange({ run: e.target.value })}
               rows={2}
-              placeholder="xcodebuild test -scheme App"
+              placeholder="The command, as you would type it"
               autoCapitalize="off"
               autoCorrect="off"
               autoComplete="off"
@@ -488,7 +495,7 @@ function StepCard({
               value={step.keepText}
               onChange={(e) => onChange({ keepText: e.target.value })}
               rows={1}
-              placeholder="build/App.app"
+              placeholder="A path, such as build/App.app"
               autoCapitalize="off"
               autoCorrect="off"
               autoComplete="off"

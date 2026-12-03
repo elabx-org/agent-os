@@ -12,12 +12,18 @@ import { PipelineError } from "@/data/pipelines";
 import { useSpreadFold } from "@/components/views/SessionSpread";
 import { FOLD_CLEAR } from "@/hooks/useHinge";
 import { useViewport } from "@/hooks/useViewport";
-import { confirmText, type ConfirmInput } from "@/lib/pipelines/screen";
+import type { PipelineChanges } from "@/lib/pipelines/changes";
+import {
+  confirmText,
+  ownerProblem,
+  type ConfirmInput,
+} from "@/lib/pipelines/screen";
 import { PIPELINE_REFUSALS, type PipelineStepDef } from "@/lib/pipelines/types";
 import type { RunView } from "@/lib/runs/types";
 import { cn } from "@/lib/utils";
 import { openPage } from "@/stores/workspacePage";
 import { PipelineSteps } from "./PipelineSteps";
+import { ChangeList } from "./PipelineText";
 import { useRunsLayout } from "./layout";
 
 /**
@@ -59,6 +65,7 @@ export const isChanged = (e: unknown) =>
 export function PipelineConfirmBody({
   input,
   steps,
+  changes = null,
   run,
   onCancel,
   onDone,
@@ -66,6 +73,8 @@ export function PipelineConfirmBody({
 }: {
   input: ConfirmInput;
   steps: readonly PipelineStepDef[];
+  /** Changed since the owner approved it: what changed, said first */
+  changes?: PipelineChanges | null;
   run: () => Promise<RunView>;
   onCancel: () => void;
   onDone: () => void;
@@ -87,7 +96,10 @@ export function PipelineConfirmBody({
       openPage({ kind: "runs", runId: started.id });
     } catch (e) {
       if (isChanged(e)) setChanged(true);
-      else setRefused(e instanceof Error ? e.message : "It didn't start.");
+      else
+        setRefused(
+          e instanceof Error ? ownerProblem(e.message) : "It didn't start."
+        );
     } finally {
       setBusy(false);
     }
@@ -103,7 +115,18 @@ export function PipelineConfirmBody({
           {text.again}
         </p>
       )}
-      <PipelineSteps steps={steps} />
+      {changes && (
+        <section
+          aria-label="Changed since you approved it"
+          className="bg-nx-warn-bg flex min-w-0 flex-col gap-2.5 rounded-[10px] px-3 py-2.5"
+        >
+          <h3 className="nx-desk:text-[length:var(--nx-fs)] text-[15px] font-semibold">
+            Changed since you approved it
+          </h3>
+          <ChangeList changes={changes.changes} />
+        </section>
+      )}
+      <PipelineSteps steps={steps} marks={changes?.marks ?? null} />
       {text.approval && (
         <p className="bg-nx-warn-bg nx-desk:text-[length:var(--nx-fs-sm)] rounded-[10px] px-3 py-2 text-[14px]">
           {text.approval}
@@ -199,6 +222,64 @@ export function PipelineConfirmDialog({
             onShowNew={null}
           />
         )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Before a pipeline run is cancelled: the step in flight stops, the rest
+ * don't run. Its own dialog, so on the open Duo it keeps to the right page
+ * and its buttons have the touch size the run page has
+ */
+export function PipelineCancelDialog({
+  open,
+  onClose,
+  onCancelRun,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onCancelRun: () => void;
+}) {
+  const touch = useTouchSizes();
+  const foldStyle = useFoldStyle();
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent
+        showCloseButton={false}
+        style={foldStyle}
+        className="nx-desk:max-w-[420px] gap-4 sm:max-w-[420px]"
+      >
+        <DialogHeader className="text-left">
+          <DialogTitle>Cancel this pipeline run?</DialogTitle>
+          <DialogDescription className="nx-desk:text-[length:var(--nx-fs)] text-[15px]">
+            The step that is running stops now, and the steps after it
+            won&apos;t run. The output so far is kept.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col-reverse gap-2 min-[440px]:flex-row min-[440px]:justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className={cn(PILL, "pill-secondary", touch && "min-h-[44px]")}
+          >
+            Keep it running
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onCancelRun();
+            }}
+            className={cn(
+              PILL,
+              "text-nx-bad border-border border bg-transparent px-5",
+              touch && "min-h-[44px]"
+            )}
+          >
+            Cancel run
+          </button>
+        </div>
       </DialogContent>
     </Dialog>
   );

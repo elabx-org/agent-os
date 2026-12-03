@@ -1,6 +1,7 @@
 "use client";
 
-import { keepWords, stepFacts } from "@/lib/pipelines/screen";
+import type { StepMark } from "@/lib/pipelines/changes";
+import { keepWords, linesWord, stepFacts } from "@/lib/pipelines/screen";
 import type { PipelineStepDef } from "@/lib/pipelines/types";
 import { cn } from "@/lib/utils";
 
@@ -12,21 +13,28 @@ export const CODE_BOX =
  * A pipeline's steps in order, as they will run: each step's name, its
  * exact command, its time limit and what it keeps; a step that arrives
  * with the simulator says that nothing runs for it. Every word is drawn as
- * text: names and commands are the file's, never followed
+ * text: names and commands are the file's, never followed. A command is
+ * drawn in full, never in a box of its own height that hides later lines,
+ * and says how many lines it has
  */
 export function PipelineSteps({
   steps,
   failedAt = null,
+  marks = null,
 }: {
   steps: readonly PipelineStepDef[];
   /** A step to mark as the one that failed */
   failedAt?: number | null;
+  /** Steps new or changed since the approved version, in words */
+  marks?: Readonly<Record<number, StepMark>> | null;
 }) {
   return (
     <ol aria-label="Steps" className="flex min-w-0 flex-col gap-3">
       {steps.map((s, i) => {
         const f = stepFacts(s);
+        const mark = marks?.[i] ?? null;
         const meta = [
+          f.command !== null ? linesWord(f.command) : null,
           f.limit,
           f.keepGoing ? "Keeps going if it fails" : null,
           keepWords(f.keep),
@@ -35,7 +43,7 @@ export function PipelineSteps({
           <li
             key={i}
             className="flex min-w-0 gap-2.5"
-            aria-label={`Step ${i + 1}: ${f.name}`}
+            aria-label={`Step ${i + 1}: ${f.name}${mark ? `, ${mark}` : ""}`}
           >
             <span
               aria-hidden
@@ -54,9 +62,14 @@ export function PipelineSteps({
                 {failedAt === i && (
                   <span className="text-nx-bad font-normal"> · Failed</span>
                 )}
+                {mark && (
+                  <span className="bg-nx-warn-bg nx-desk:text-[length:var(--nx-fs-xs)] ml-2 inline-block rounded-full px-2 py-px align-[1px] text-[12px] font-semibold">
+                    {mark}
+                  </span>
+                )}
               </p>
               {f.command !== null ? (
-                <pre className={cn(CODE_BOX, "max-h-[30vh]")}>{f.command}</pre>
+                <pre className={CODE_BOX}>{f.command}</pre>
               ) : (
                 <p className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[14px]">
                   {f.note}

@@ -22,6 +22,7 @@ import {
   usePipelines,
 } from "@/data/pipelines";
 import { useViewport } from "@/hooks/useViewport";
+import { changesSince } from "@/lib/pipelines/changes";
 import { hasCommandSteps, parsePipeline } from "@/lib/pipelines/format";
 import {
   approvalWords,
@@ -29,7 +30,9 @@ import {
   confirmText,
   machineLine,
   machineName,
+  ownerProblem,
   rowLine,
+  sameLooking,
 } from "@/lib/pipelines/screen";
 import type {
   PipelineFull,
@@ -48,7 +51,7 @@ import {
 } from "./PipelineConfirm";
 import { PipelineEditor } from "./PipelineEditor";
 import { PipelineSteps } from "./PipelineSteps";
-import { DiffText, Disclosure, FileText } from "./PipelineText";
+import { ChangeList, DiffText, Disclosure, FileText } from "./PipelineText";
 
 const LABEL =
   "text-muted-foreground nx-desk:text-[length:var(--nx-fs-xs)] text-[13px] font-semibold";
@@ -215,27 +218,19 @@ function Sheet({
     title = shownName ?? `${view.file}.json`;
   } else if (view.kind === "confirm") {
     const item = view.item;
+    const to: View =
+      view.from === "one" ? { kind: "one", file: item.file } : { kind: "list" };
     back = {
       label: view.from === "one" ? (item.name ?? "Pipelines") : "Pipelines",
-      to:
-        view.from === "one"
-          ? { kind: "one", file: item.file }
-          : { kind: "list" },
+      to,
     };
-    const input = {
-      name: item.name ?? item.file,
-      machine: machineName(item.machine),
-      codeName: projectName,
-      approved: item.approval === "approved",
-      again: null,
-    };
-    title = confirmText(input).title;
+    title = confirmText(confirmInput(item, projectName)).title;
     body = (
-      <PipelineConfirmBody
-        input={input}
-        steps={item.steps ?? []}
-        run={() => startPipeline(project, item.file, item.hash)}
-        onCancel={() => setView(back!.to)}
+      <ConfirmView
+        project={project}
+        projectName={projectName}
+        listed={item}
+        onCancel={() => setView(to)}
         onDone={() => {
           refresh();
           onClose();
@@ -405,55 +400,63 @@ function ListView({
     body = (
       <div className="flex min-w-0 flex-col gap-3">
         <ul aria-label="Pipelines" className="flex min-w-0 flex-col">
-          {list.pipelines.map((item) => (
-            <li
-              key={item.file}
-              className="border-border flex min-w-0 items-center gap-2 border-b last:border-b-0"
-            >
-              <button
-                type="button"
-                onClick={() => onOpen(item.file)}
-                className={cn(
-                  "hover:bg-accent active:bg-accent focus-visible:ring-ring -mx-1.5 flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] px-1.5 text-left focus-visible:ring-2 focus-visible:outline-none",
-                  touch ? "min-h-[60px] py-2" : "min-h-[48px] py-1.5"
-                )}
+          {list.pipelines.map((item) => {
+            const twin = sameLooking(item, list.pipelines);
+            return (
+              <li
+                key={item.file}
+                className="border-border flex min-w-0 items-center gap-2 border-b last:border-b-0"
               >
-                <Workflow
-                  aria-hidden
-                  className="text-muted-foreground h-4 w-4 flex-none"
-                />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="nx-desk:text-[length:var(--nx-fs)] truncate text-[15px] font-medium">
-                    {item.name ?? `${item.file}.json`}
+                <button
+                  type="button"
+                  onClick={() => onOpen(item.file)}
+                  className={cn(
+                    "hover:bg-accent active:bg-accent focus-visible:ring-ring -mx-1.5 flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] px-1.5 text-left focus-visible:ring-2 focus-visible:outline-none",
+                    touch ? "min-h-[60px] py-2" : "min-h-[48px] py-1.5"
+                  )}
+                >
+                  <Workflow
+                    aria-hidden
+                    className="text-muted-foreground h-4 w-4 flex-none"
+                  />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="nx-desk:text-[length:var(--nx-fs)] truncate text-[15px] font-medium">
+                      {item.name ?? `${item.file}.json`}
+                      {twin && (
+                        <span className="text-muted-foreground font-normal">
+                          {` (${item.file}.json)`}
+                        </span>
+                      )}
+                    </span>
+                    <span
+                      className={cn(
+                        "nx-desk:text-[length:var(--nx-fs-sm)] text-[13px] [overflow-wrap:anywhere]",
+                        item.error || item.approval === "changed"
+                          ? "text-nx-warn"
+                          : "text-muted-foreground"
+                      )}
+                    >
+                      {rowLine(item)}
+                    </span>
                   </span>
-                  <span
-                    className={cn(
-                      "nx-desk:text-[length:var(--nx-fs-sm)] text-[13px] [overflow-wrap:anywhere]",
-                      item.error || item.approval === "changed"
-                        ? "text-nx-warn"
-                        : "text-muted-foreground"
-                    )}
-                  >
-                    {rowLine(item)}
-                  </span>
-                </span>
-                <ChevronRight
-                  aria-hidden
-                  className="text-muted-foreground h-4 w-4 flex-none"
-                />
-              </button>
-              <button
-                type="button"
-                onClick={() => onRun(item)}
-                disabled={!canRun(item)}
-                title={item.machine.why ?? undefined}
-                aria-label={`Run ${item.name ?? item.file}`}
-                className={cn(PILL, "pill-secondary flex-none")}
-              >
-                Run
-              </button>
-            </li>
-          ))}
+                  <ChevronRight
+                    aria-hidden
+                    className="text-muted-foreground h-4 w-4 flex-none"
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onRun(item)}
+                  disabled={!canRun(item)}
+                  title={item.machine.why ?? undefined}
+                  aria-label={`Run ${item.name ?? item.file}`}
+                  className={cn(PILL, "pill-secondary flex-none")}
+                >
+                  Run
+                </button>
+              </li>
+            );
+          })}
         </ul>
         {list.more && (
           <p className={MUTED}>Only the first 20 pipelines are shown.</p>
@@ -543,7 +546,10 @@ function OneView({
           "This pipeline changed since you opened it. Look at it again."
         );
         void one.refetch();
-      } else setRefused(e instanceof Error ? e.message : "It wasn't approved.");
+      } else
+        setRefused(
+          e instanceof Error ? ownerProblem(e.message) : "It wasn't approved."
+        );
     } finally {
       setApproving(false);
     }
@@ -566,6 +572,10 @@ function OneView({
 
   const approved = item.approval === "approved";
   const runnable = hasCommandSteps({ steps: item.steps });
+  const changes =
+    item.approval === "changed"
+      ? changesSince(full.approvedText, full.text)
+      : null;
   const why = item.machine.why;
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -597,21 +607,27 @@ function OneView({
         </p>
       </div>
 
-      <PipelineSteps steps={item.steps} />
+      {item.approval === "changed" && (
+        <section
+          aria-label="Changed since you approved it"
+          className="bg-nx-warn-bg flex min-w-0 flex-col gap-2.5 rounded-[10px] px-3 py-2.5"
+        >
+          <h3 className="nx-desk:text-[length:var(--nx-fs)] text-[15px] font-semibold">
+            Changed since you approved it
+          </h3>
+          {changes && <ChangeList changes={changes.changes} />}
+        </section>
+      )}
+
+      <PipelineSteps steps={item.steps} marks={changes?.marks ?? null} />
       {!runnable && (
         <p className={MUTED}>This pipeline has no command steps yet.</p>
       )}
 
       {item.approval === "changed" && full.diff && (
-        <section
-          aria-label="Changed since you approved it"
-          className="flex min-w-0 flex-col gap-1"
-        >
-          <h3 className={LABEL}>Changed since you approved it</h3>
-          <Disclosure label="See what changed" touch={touch}>
-            <DiffText diff={full.diff} />
-          </Disclosure>
-        </section>
+        <Disclosure label="See the changed lines in the file" touch={touch}>
+          <DiffText diff={full.diff} />
+        </Disclosure>
       )}
       <Disclosure label="See the file" touch={touch}>
         <FileText text={full.text} />
@@ -664,6 +680,85 @@ function OneView({
         </button>
       </div>
     </div>
+  );
+}
+
+/** What the confirmation says about a listed pipeline */
+function confirmInput(item: PipelineListItem, projectName: string) {
+  return {
+    name: item.name ?? item.file,
+    machine: machineName(item.machine),
+    codeName: projectName,
+    approved: item.approval === "approved",
+    again: null,
+    state: item.approval,
+    savedBy: item.savedBy?.name ?? null,
+  };
+}
+
+/**
+ * Before a pipeline runs from the sheet: a version changed since the owner
+ * approved it is read in full first, so the confirmation says what changed
+ * and marks the steps, and runs exactly the version it shows
+ */
+function ConfirmView({
+  project,
+  projectName,
+  listed,
+  onCancel,
+  onDone,
+  onShowNew,
+}: {
+  project: string;
+  projectName: string;
+  listed: PipelineListItem;
+  onCancel: () => void;
+  onDone: () => void;
+  onShowNew: () => void;
+}) {
+  const changed = listed.approval === "changed";
+  const one = usePipeline(project, listed.file, changed);
+  if (changed && one.isPending) return <Rows />;
+  if (changed && !one.data)
+    return (
+      <Problem
+        text="Couldn't read this pipeline."
+        retry={() => void one.refetch()}
+      />
+    );
+  // What runs is what is shown: the version read here, by its hash
+  const item = changed && one.data ? one.data.item : listed;
+  const changes =
+    changed && one.data
+      ? changesSince(one.data.approvedText, one.data.text)
+      : null;
+  if (item.error || !item.steps || !canRun(item))
+    return (
+      <div className="flex min-w-0 flex-col items-start gap-3">
+        <p className={TEXT}>
+          {item.error
+            ? approvalWords(item)
+            : (item.machine.why ?? "This pipeline has no command steps yet.")}
+        </p>
+        <button
+          type="button"
+          onClick={onShowNew}
+          className={cn(PILL, "pill-secondary")}
+        >
+          Show the pipeline
+        </button>
+      </div>
+    );
+  return (
+    <PipelineConfirmBody
+      input={confirmInput(item, projectName)}
+      steps={item.steps}
+      changes={changes}
+      run={() => startPipeline(project, item.file, item.hash)}
+      onCancel={onCancel}
+      onDone={onDone}
+      onShowNew={onShowNew}
+    />
   );
 }
 

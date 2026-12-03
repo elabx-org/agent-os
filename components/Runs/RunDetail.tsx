@@ -35,7 +35,7 @@ import { openSubagent } from "@/stores/agentOpen";
 import { backPage, openPage } from "@/stores/workspacePage";
 import { CommandFactsList } from "./CommandFacts";
 import { EarlierRuns } from "./EarlierRuns";
-import { PipelineConfirmDialog } from "./PipelineConfirm";
+import { PipelineCancelDialog, PipelineConfirmDialog } from "./PipelineConfirm";
 import { PipelinesSheet, type PipelinesAt } from "./PipelinesSheet";
 import { NoteButton, useRunClock } from "./RunList";
 import {
@@ -289,6 +289,7 @@ export function RunDetail({
   const root = useRef<HTMLDivElement>(null);
   // A pipeline run: "Run again" asks first; "Open the pipeline" opens its sheet
   const [pipelineAgain, setPipelineAgain] = useState(false);
+  const [pipelineCancel, setPipelineCancel] = useState(false);
   const [pipelineAt, setPipelineAt] = useState<PipelinesAt | null>(null);
 
   const touch = !bar && (isTouch || mode !== "desktop");
@@ -335,23 +336,16 @@ export function RunDetail({
     }
   };
 
-  /** A pipeline: stopped after asking; the step in flight stops, the rest don't run */
+  /** A pipeline, once asked: the step in flight stops, the rest don't run */
   const pipelineStop = async (current: RunView) => {
-    const ok = await confirmAction({
-      title: "Stop this pipeline?",
-      message:
-        "The step that is running stops now. The steps after it won't run.",
-      confirmLabel: "Stop it",
-      cancelLabel: "Keep it running",
-      destructive: true,
-    });
-    if (!ok) return;
     setBusy("cancel");
     try {
       await stopPipeline(current.sourceId);
       await client.refetchQueries({ queryKey: runKeys.all });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "It didn't stop.");
+      toast.error(
+        error instanceof Error ? error.message : "It wasn't cancelled."
+      );
     } finally {
       setBusy(null);
     }
@@ -360,7 +354,7 @@ export function RunDetail({
   const doAction = async (kind: "cancel" | "again", action: RunAction) => {
     if (run?.source === "pipeline") {
       if (kind === "again") return setPipelineAgain(true);
-      return pipelineStop(run);
+      return setPipelineCancel(true);
     }
     if (kind === "again" && run?.command) return commandAgain(run);
     if (kind === "cancel") {
@@ -488,8 +482,8 @@ export function RunDetail({
   if (cancel && live)
     buttons.push({
       id: "cancel",
-      label: isPipeline ? "Stop" : "Cancel run",
-      busyLabel: isPipeline ? "Stopping…" : "Cancelling…",
+      label: "Cancel run",
+      busyLabel: "Cancelling…",
       busy: busy === "cancel",
       disabled: busy !== null,
       tone: "danger",
@@ -627,6 +621,11 @@ export function RunDetail({
           run={() => runPipelineAgain(run.sourceId, data.pipeline!.facts.hash)}
         />
       )}
+      <PipelineCancelDialog
+        open={pipelineCancel}
+        onClose={() => setPipelineCancel(false)}
+        onCancelRun={() => void pipelineStop(run)}
+      />
       <PipelinesSheet
         open={pipelineAt !== null}
         onClose={() => setPipelineAt(null)}
