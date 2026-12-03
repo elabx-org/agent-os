@@ -18,12 +18,6 @@ import {
   type SimChatUse,
   type SimChatsHere,
 } from "@/lib/sim/chat-types";
-
-/**
- * With no Mac allowing chats: asked again this often, so a page left open
- * still learns when the switch is turned on from another device
- */
-const SIGN_QUIET_MS = 5 * 60_000;
 import { parseAllowedMacs, parseChatUses } from "@/lib/sim/client/chat-view";
 import type {
   SimDevicesView,
@@ -248,6 +242,12 @@ export async function simSetChats(place: SimPlace, on: boolean) {
     throw e;
   }
 }
+
+/**
+ * With no Mac allowing chats: asked again this often, so a page left open
+ * still learns when the switch is turned on from another device
+ */
+const SIGN_QUIET_MS = 5 * 60_000;
 
 /** The sign's answer: the uses now, and how many Macs allow chats */
 export interface SimChatSignData {

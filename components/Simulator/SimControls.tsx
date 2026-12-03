@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import {
+  Bot,
   Camera,
   Check,
   Circle,
@@ -83,7 +84,9 @@ export function DriverBar({
   const label = parts.strong;
   const hint = parts.rest;
   const action = onDrive ? parts.action : null;
-  const Icon = owner ? Hand : Circle;
+  // A chat drives: the bar is tinted and names it with a robot, as the mock
+  const chatDrives = driver?.kind === "chat" && !lookOnly;
+  const Icon = owner ? Hand : chatDrives ? Bot : Circle;
   return (
     <div
       data-sim-driver={driver?.kind ?? "none"}
@@ -92,7 +95,8 @@ export function DriverBar({
       // One line at one height in every state: a change of driver never
       // resizes the picture under a finger
       className={cn(
-        "bg-card border-border nx-desk:h-[34px] nx-desk:rounded-[9px] nx-desk:text-[length:var(--nx-fs-sm)] flex h-[40px] min-w-0 flex-none items-center gap-2 rounded-2xl border px-3 text-[14px]",
+        "nx-desk:h-[34px] nx-desk:rounded-[9px] nx-desk:text-[length:var(--nx-fs-sm)] flex h-[40px] min-w-0 flex-none items-center gap-2 rounded-2xl border px-3 text-[14px]",
+        chatDrives ? "bg-nx-acbg border-primary/40" : "bg-card border-border",
         className
       )}
     >
@@ -100,7 +104,9 @@ export function DriverBar({
         aria-hidden
         className={cn(
           "h-4 w-4 flex-none",
-          owner && driver?.you ? "text-nx-ac2" : "text-muted-foreground"
+          (owner && driver?.you) || chatDrives
+            ? "text-nx-ac2"
+            : "text-muted-foreground"
         )}
       />
       {action ? (
@@ -140,6 +146,12 @@ export function DriverBar({
               : "bg-secondary text-foreground hover:bg-accent"
           )}
         >
+          {action.act === "take" && (
+            <Hand
+              aria-hidden
+              className="mr-1 inline h-3.5 w-3.5 align-[-2px]"
+            />
+          )}
           {action.label}
         </button>
       )}
