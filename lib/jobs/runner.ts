@@ -516,13 +516,21 @@ async function localApi<T>(
 export async function makeWorkFolder(
   row: JobRow,
   kept: Kept,
-  options: { strip: boolean }
+  options: { strip: boolean; at?: string }
 ): Promise<{ dir: string; cwd: string; cache: string; stripped: number }> {
   const id = row.id;
   await ensureBase();
   // The whole id: two jobs never share a folder
-  const dir = path.join(workDir(), `${kept.slug}-${id.slice(4)}`);
-  updateJob(id, row.role, { step: "Setting up its folder", folder: dir });
+  let dir = path.join(workDir(), `${kept.slug}-${id.slice(4)}`);
+  // A pipeline run's one copy (lib/pipelines/space.ts): its folder is the
+  // run's own, and the step's row never names it (its end doesn't remove it)
+  if (options.at !== undefined) {
+    if (!inside(workDir(), options.at)) throw new Error("Not a work folder");
+    dir = options.at;
+    updateJob(id, row.role, { step: "Setting up its folder" });
+  } else {
+    updateJob(id, row.role, { step: "Setting up its folder", folder: dir });
+  }
   if (row.repo && kept.head) {
     const bundle = bundleFile(id);
     if (fs.existsSync(bundle)) {

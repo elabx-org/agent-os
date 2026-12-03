@@ -21,12 +21,15 @@ export function PipelineSteps({
   steps,
   failedAt = null,
   marks = null,
+  start = 0,
 }: {
   steps: readonly PipelineStepDef[];
   /** A step to mark as the one that failed */
   failedAt?: number | null;
   /** Steps new or changed since the approved version, in words */
   marks?: Readonly<Record<number, StepMark>> | null;
+  /** The first step's index in the pipeline ("run again from" shows the rest) */
+  start?: number;
 }) {
   return (
     <ol aria-label="Steps" className="flex min-w-0 flex-col gap-3">
@@ -43,7 +46,7 @@ export function PipelineSteps({
           <li
             key={i}
             className="flex min-w-0 gap-2.5"
-            aria-label={`Step ${i + 1}: ${f.name}${mark ? `, ${mark}` : ""}`}
+            aria-label={`Step ${i + start + 1}: ${f.name}${mark ? `, ${mark}` : ""}`}
           >
             <span
               aria-hidden
@@ -54,7 +57,7 @@ export function PipelineSteps({
                   : "bg-foreground/[0.08] text-muted-foreground"
               )}
             >
-              {i + 1}
+              {i + start + 1}
             </span>
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
               <p className="nx-desk:text-[length:var(--nx-fs)] text-[15px] font-medium [overflow-wrap:anywhere]">

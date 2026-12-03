@@ -35,6 +35,7 @@ import {
   CAP_AGENT_LIST,
   CAP_HELD,
   CAP_COMMANDS,
+  CAP_PIPELINES,
   CAP_JOBS,
   CAP_MARKS,
   CAP_PEER,
@@ -62,6 +63,14 @@ import {
   type UpAllowed,
   type UpKind,
 } from "./protocol";
+
+/**
+ * Requests the hub sends this server go to it on a fresh connection each
+ * time: Node's shared agent keeps connections open, and one this server
+ * closes as idle (after 5 s) while a request is written on it answers
+ * "read ECONNRESET"
+ */
+const LOCAL_AGENT = new http.Agent({ keepAlive: false });
 
 /** One request this machine asks of the hub (lib/link/up.ts) */
 export interface UpInit {
@@ -636,6 +645,7 @@ export class LinkClient {
           CAP_PEER,
           CAP_JOBS,
           CAP_COMMANDS,
+          CAP_PIPELINES,
           CAP_MARKS,
           ...(this.options.simHere?.() === false ? [] : [CAP_SIM]),
         ],
@@ -1092,6 +1102,8 @@ export class LinkClient {
       {
         host: "127.0.0.1",
         port: this.options.localPort,
+        // Never a reused connection: one this server just closed resets
+        agent: LOCAL_AGENT,
         method: frame.method,
         path: as.path,
         headers: this.localHeaders(

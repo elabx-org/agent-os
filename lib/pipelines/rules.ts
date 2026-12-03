@@ -22,6 +22,8 @@ import {
   type ReservedKind,
   type StepRowState,
   type StopReason,
+  type SpaceMode,
+  type SpaceStepMode,
 } from "./types";
 
 export interface MoveInput {
@@ -58,6 +60,7 @@ export function nextMove({
     switch (o.at) {
       case "reserved":
       case "passed":
+      case "carried":
         continue;
       case "going":
         return { kind: "wait" };
@@ -116,6 +119,8 @@ export function outcomeOf(
       return { at: "reserved" };
     case "not_run":
       return { at: "stopped", reason: "cancelled" };
+    case "carried":
+      return { at: "carried" };
     case "started":
       break;
   }
@@ -197,6 +202,8 @@ export interface WhereStep {
   row: StepRowState;
   /** Its command run, once it started */
   command: { state: CommandRun["state"]; stage: CommandStage | null } | null;
+  /** false: a later step of a shared copy, which sends no code */
+  sendsCode?: boolean;
 }
 
 export interface WhereInput {
@@ -223,6 +230,7 @@ export function pipelineWhere(w: WhereInput): string {
       case "queued":
         return `Waiting its turn on ${m}`;
       case "sending":
+        if (going.sendsCode === false) return `Starting ${going.name} on ${m}`;
         return here
           ? `Getting the code ready for ${going.name}`
           : `Sending the code to ${m} for ${going.name}`;
@@ -288,6 +296,90 @@ export function stepLine({
         ? `Didn't run because ${names[failedStep]} failed.`
         : "Didn't run because the run was cancelled.";
     case "started":
+    case "carried":
       return null;
   }
+}
+
+// ---- the second slice: one copy of the code per run, run again from a step ----
+
+/** The line of a step kept from an earlier run */
+export const carriedLine = (n: number) =>
+  `Kept from #${n}. It doesn't run again.`;
+
+/**
+ * The step a failed or stopped run can run again from: the step it failed
+ * at, or the first command step a stop left unfinished. null otherwise
+ */
+export function againFromIndex({
+  state,
+  failedStep,
+  steps,
+  outcomes,
+}: {
+  state: PipelineRunRow["state"];
+  failedStep: number | null;
+  steps: readonly { reserved: boolean }[];
+  outcomes: readonly Outcome[];
+}): number | null {
+  if (state === "failed") {
+    return failedStep !== null &&
+      Number.isInteger(failedStep) &&
+      failedStep >= 0 &&
+      failedStep < steps.length &&
+      !steps[failedStep].reserved
+      ? failedStep
+      : null;
+  }
+  if (state !== "cancelled") return null;
+  for (let i = 0; i < steps.length; i++) {
+    if (steps[i].reserved) continue;
+    const at = outcomes[i]?.at;
+    if (at === "passed" || at === "carried") continue;
+    return i;
+  }
+  return null;
+}
+
+/**
+ * How a step of a shared run gets its copy: the first command step at or
+ * after where the run starts makes it (or, running again from a step,
+ * takes the earlier run's kept copy); every later one uses it
+ */
+export function spaceAskMode({
+  idx,
+  fromStep,
+  againOf,
+  reserved,
+}: {
+  idx: number;
+  fromStep: number | null;
+  againOf: string | null;
+  reserved: readonly boolean[];
+}): SpaceStepMode {
+  const start = fromStep ?? 0;
+  let first = -1;
+  for (let i = start; i < reserved.length; i++) {
+    if (!reserved[i]) {
+      first = i;
+      break;
+    }
+  }
+  if (idx === first) return againOf && fromStep !== null ? "adopt" : "make";
+  return "use";
+}
+
+/**
+ * One copy for all the steps: always on this server, and on a machine that
+ * names the capability; an older (or unknown) machine gets main's fresh
+ * copy per step
+ */
+export function spaceModeFor({
+  machineId,
+  hasCap,
+}: {
+  machineId: string;
+  hasCap: boolean | null | undefined;
+}): SpaceMode {
+  return machineId === HERE || hasCap === true ? "shared" : "fresh";
 }

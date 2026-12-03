@@ -6,6 +6,8 @@ import { isLive } from "@/lib/runs/format";
 import { usualText } from "@/lib/runs/history";
 import type { RunPageData } from "@/lib/runs/page";
 import { agentEndText, reportedText } from "@/lib/runs/screen";
+import { progressWords } from "@/lib/pipelines/screen";
+import type { StepProgress } from "@/lib/pipelines/types";
 import type { RunStep } from "@/lib/runs/steps";
 import type { RunSummary, SummaryQuote } from "@/lib/runs/summary";
 import { cn } from "@/lib/utils";
@@ -188,6 +190,8 @@ export function StepSummary({
   onOpenChat,
   onOpenAgent,
   onOpenJobChat,
+  progress = null,
+  pipelineStep = false,
 }: {
   data: RunPageData;
   step: RunStep | null;
@@ -197,6 +201,10 @@ export function StepSummary({
   onOpenChat: (() => void) | null;
   onOpenAgent: ((agentId: string) => void) | null;
   onOpenJobChat: (() => void) | null;
+  /** A pipeline's going step: what it is doing, in everyday words */
+  progress?: StepProgress | null;
+  /** A step of a pipeline run (its command is that step's own) */
+  pipelineStep?: boolean;
 }) {
   const { run } = data;
   const btn = touch
@@ -219,22 +227,37 @@ export function StepSummary({
         />
       );
     const live = isLive(run.state);
+    // A step whose command is made and waits its turn on a busy machine
+    // says so, not that it waits for the steps before it
+    const turn =
+      pipelineStep && step.state === "waiting" && facts.state === "queued";
+    // A pipeline's going step says what it is doing, how long it usually
+    // takes and what is next, in place of the command's own sentence
+    const words =
+      live && progress && step.state === "going" && facts.state === "running"
+        ? progressWords(progress, now)
+        : null;
     return (
       <div className="flex min-w-0 flex-col gap-2">
         <p className={cn(TEXT, "[overflow-wrap:anywhere]")}>
-          {step.state === "waiting" || step.state === "skipped"
+          {(step.state === "waiting" && !turn) || step.state === "skipped"
             ? step.state === "waiting"
               ? "It runs once the steps before it are done."
               : "It didn't run."
-            : commandSentence(run.machine.name, facts, now)}
+            : words
+              ? words.doing
+              : commandSentence(run.machine.name, facts, now)}
         </p>
+        {words?.after && (
+          <p className={cn("text-muted-foreground", TEXT)}>{words.after}</p>
+        )}
         {live && facts.offline && run.state !== "queued" && (
           <p className={cn("text-muted-foreground", TEXT)}>
             The command keeps going there. Its output catches up here when the
             machine is back.
           </p>
         )}
-        {live && data.usual && step.state === "going" && (
+        {live && data.usual && step.state === "going" && !words && (
           <p className={cn("text-muted-foreground", TEXT)}>
             {usualText(data.usual, run.machine.name)}
           </p>
