@@ -673,6 +673,9 @@ export const SIM_TEXT = {
   offHere: "The simulator was turned off in Labs.",
   idle: "The simulator closed after a while with nothing on screen.",
   stalled: "The picture stopped arriving. Reconnecting.",
+  notRunning: (device: string) => `${device} isn't running.`,
+  rotateFailed: (device: string, mac: string) =>
+    `${device} didn't turn on ${mac}. Try again.`,
   notOurs: (mac: string) =>
     `AgentOS only stops simulators it started. Stop this one in Xcode on ${mac}.`,
   simOff: (mac: string) =>
@@ -777,5 +780,6 @@ export type SimRouteError =
   | "no_device"
   | "most"
   | "not_ours"
+  | "not_running"
   | "busy"
   | "bad_request";

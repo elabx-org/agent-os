@@ -72,6 +72,18 @@ export function turnedRects(
   };
 }
 
+/** The picture sizes a viewer can pick: 1 fills the panel */
+export const SIM_ZOOMS = [1, 0.8, 0.6, 0.45] as const;
+
+/** A rectangle made smaller about its own middle (zoom 1: the same one) */
+export function zoomRect(r: Rect, zoom: number): Rect {
+  const z = Number.isFinite(zoom) ? Math.min(1, Math.max(0.25, zoom)) : 1;
+  if (z === 1) return r;
+  const w = r.w * z;
+  const h = r.h * z;
+  return { x: r.x + (r.w - w) / 2, y: r.y + (r.h - h) / 2, w, h };
+}
+
 /**
  * A point on the turned picture as the same point on the unturned canvas
  * box, so everything after it works as if nothing were turned

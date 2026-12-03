@@ -15,6 +15,7 @@ import type { LivePicture, LiveSnapshot } from "@/lib/sim/client/live";
 import {
   TouchTracker,
   turnedRects,
+  zoomRect,
   unturn,
   type PointerIn,
   type Turn,
@@ -44,6 +45,7 @@ export function SimViewer({
   mac,
   keyboardRef,
   onUnmappable,
+  zoom = 1,
   overlay,
   banner,
   turn = 0,
@@ -61,6 +63,8 @@ export function SimViewer({
   mac: boolean;
   keyboardRef: RefObject<HTMLInputElement | null>;
   onUnmappable: () => void;
+  /** How much of the panel the picture fills (1: all it can) */
+  zoom?: number;
   /** Words over the picture (Lost, with its Try again) */
   overlay?: React.ReactNode;
   /** A short note over the top of the picture, without moving it */
@@ -81,7 +85,10 @@ export function SimViewer({
   const surfaceH = snap.size?.surfaceHeight ?? FALLBACK.h;
   // Turned, the canvas keeps its own shape and CSS rotates it; touches are
   // turned back, so the tracker works on the unturned box
-  const { canvas: rect } = turnedRects(box.w, box.h, surfaceW, surfaceH, turn);
+  const rect = zoomRect(
+    turnedRects(box.w, box.h, surfaceW, surfaceH, turn).canvas,
+    zoom
+  );
   const rectRef = useRef(rect);
   rectRef.current = rect;
   const turnRef = useRef(turn);
@@ -307,7 +314,11 @@ export function SimViewer({
           visibility: rect.w > 0 ? "visible" : "hidden",
         }}
       />
-      {(waiting || (grey && c.status !== "lost" && c.status !== "final")) && (
+      {(waiting ||
+        (grey &&
+          c.status !== "lost" &&
+          c.status !== "final" &&
+          !(c.status === "paused" && overlay))) && (
         <div
           className="pointer-events-none absolute inset-0 grid place-items-center"
           aria-hidden={waiting ? undefined : true}
