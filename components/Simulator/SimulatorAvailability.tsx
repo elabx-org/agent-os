@@ -18,9 +18,8 @@ export function SimulatorAvailability() {
 
 function SimulatorAvailabilityOn() {
   const open = useOpenSimulator();
-  const available = !!open;
   useEffect(() => {
-    simStore.available = available;
+    simStore.available = true;
     setSimOpener(open);
   });
   useEffect(

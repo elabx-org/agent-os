@@ -254,6 +254,15 @@ export function SimulatorPanel({
     client
   );
 
+  // The simulator being watched stays the one shown after it stops, so
+  // "was stopped" lands on it rather than on another one in the list
+  const watchedId = showLive && target && device ? target.id : null;
+  const watchedUdid = showLive && device ? device.udid : null;
+  useEffect(() => {
+    if (watchedId && watchedUdid && simStore.device[watchedId] !== watchedUdid)
+      setSimDevice(watchedId, watchedUdid);
+  }, [watchedId, watchedUdid]);
+
   // Started and now running: not starting any more (or given up after 3 min)
   useEffect(() => {
     if (!target || !device || !starting) return;
@@ -556,9 +565,11 @@ export function SimulatorPanel({
         busy: stopping,
         onClick: () => void stop(),
       });
-    const driver = (
-      <DriverBar driver={s?.driver ?? null} lookOnly={lookOnly(s)} />
-    );
+    // Busy: the notice says it all, no bar under it
+    const driver =
+      notice?.code === "busy" ? null : (
+        <DriverBar driver={s?.driver ?? null} lookOnly={lookOnly(s)} />
+      );
     body = (
       <>
         {page && driver}

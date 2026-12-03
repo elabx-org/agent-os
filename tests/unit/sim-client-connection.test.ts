@@ -63,6 +63,25 @@ class FakeClock implements Clock {
   }
 }
 
+/** The machine's first answer to a hello */
+const STATE = {
+  t: "state",
+  v: 1,
+  device: {
+    udid: "A27E077A-EB5C-4588-99A7-0567DA63FCEB",
+    name: "iPhone Air",
+    runtime: "iOS 27.1",
+  },
+  machine: "Mac Studio",
+  mode: "live",
+  live: true,
+  driver: { kind: "none", you: false, label: "No one is driving", hint: null },
+  viewers: 1,
+  quality: null,
+  input: { touch: true, keys: true, text: true, buttons: ["home"] },
+  notice: null,
+};
+
 // ---- a fake socket ----
 class FakeSocket implements SocketLike {
   binaryType = "blob";
@@ -84,10 +103,11 @@ class FakeSocket implements SocketLike {
     this.closedWith = code ?? 1000;
     this.readyState = 3;
   }
-  // the server side
-  accept() {
+  // the server side: it opens and (as the machine does) answers the hello
+  accept(answer = true) {
     this.readyState = 1;
     this.onopen?.({});
+    if (answer) this.text(STATE);
   }
   drop(code: number) {
     this.readyState = 3;
@@ -227,7 +247,7 @@ test("no reconnect after 4403, 4404, 4409 or 4410; the machine's words are kept"
 test("a machine's text is checked: junk is ignored, state is kept", () => {
   const { conn, sockets } = rig();
   conn.start();
-  sockets[0].accept();
+  sockets[0].accept(false);
   sockets[0].onmessage?.({ data: "{nope" });
   sockets[0].text({ t: "state", v: 9 });
   assert.equal(conn.getSnapshot().state, null);
@@ -454,4 +474,31 @@ test("the page's viewer id is one the machine takes", async () => {
     );
     assert.ok(hello, viewer);
   }
+});
+
+test("open counts at the machine's first answer: a socket that opens and drops keeps backing off", () => {
+  const { conn, sockets, clock } = rig();
+  conn.start();
+  sockets[0].accept(false);
+  assert.equal(conn.getSnapshot().status, "connecting");
+  sockets[0].text(STATE);
+  assert.equal(conn.getSnapshot().status, "open");
+  sockets[0].drop(1006);
+  // Opens and drops at once, again and again: the gaps still grow
+  const at: number[] = [];
+  let seen = sockets.length;
+  for (let ms = 0; ms < 8000; ms += 50) {
+    clock.advance(50);
+    if (sockets.length > seen) {
+      at.push(clock.t);
+      seen = sockets.length;
+      sockets[seen - 1].accept(false);
+      sockets[seen - 1].drop(1011);
+    }
+  }
+  const gaps = at.map((t, i) => (i ? t - at[i - 1] : t));
+  assert.deepEqual(gaps.slice(1, 4), [1000, 2000, 4000]);
+  assert.equal(conn.getSnapshot().showReconnecting, true);
+  assert.notEqual(conn.getSnapshot().status, "open");
+  conn.close();
 });

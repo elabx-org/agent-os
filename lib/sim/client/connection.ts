@@ -162,17 +162,8 @@ export class SimConnection {
       } catch {
         return;
       }
-      this.attempts = 0;
-      this.droppedAt = null;
-      this.clear("show", "lost", "giveup");
-      this.set({
-        status: "open",
-        showReconnecting: false,
-        retrying: true,
-        ended: null,
-        error: null,
-        closeCode: null,
-      });
+      // Open only counts once the machine answers: a socket that opens and
+      // drops at once keeps backing off and still says Reconnecting
       this.ping();
     };
     ws.onmessage = (ev) => {
@@ -200,6 +191,19 @@ export class SimConnection {
     if (!msg) return;
     switch (msg.t) {
       case "state":
+        if (this.snap.status !== "open") {
+          this.attempts = 0;
+          this.droppedAt = null;
+          this.clear("show", "lost", "giveup");
+          this.set({
+            status: "open",
+            showReconnecting: false,
+            retrying: true,
+            ended: null,
+            error: null,
+            closeCode: null,
+          });
+        }
         this.set({ state: msg });
         break;
       case "pong":

@@ -7,7 +7,6 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import type { Session } from "@/lib/db";
-import { useSimTargets } from "@/data/simulator";
 import { useFlag } from "@/hooks/useFlags";
 import { useLayoutMode } from "@/hooks/useLayoutMode";
 import { toggleMacInspector, useMacApp } from "@/hooks/useMacHost";
@@ -20,15 +19,14 @@ import { openPage } from "@/stores/workspacePage";
 
 /**
  * Where "Simulator" opens it: the dock's tab where there is a dock, the
- * right page on the open Duo, the simulator's page anywhere else. Null
- * while no Mac can show one (call only with Labs' iOS Simulator on)
+ * right page on the open Duo, the simulator's page anywhere else. Offered
+ * whenever Labs' iOS Simulator is on: with no Mac to show, the panel says
+ * why (call only with the flag on)
  */
-export function useOpenSimulator(): (() => void) | null {
-  const { data } = useSimTargets();
+export function useOpenSimulator(): () => void {
   const { room } = useSnapshot(dockStore);
   const mode = useLayoutMode();
   const mac = useMacApp();
-  if (!data?.targets.length) return null;
   return () => {
     if (room) {
       if (mac && !inspectorShown(macHostStore, mobileNavStore.viewMode))
@@ -40,10 +38,7 @@ export function useOpenSimulator(): (() => void) | null {
   };
 }
 
-/**
- * The session's More menu: "Simulator", while Labs' iOS Simulator is on and
- * a Mac can show one
- */
+/** The session's More menu: "Simulator", while Labs' iOS Simulator is on */
 export function SimulatorMenuItem(_: { session: Session }) {
   const on = useFlag("simulator");
   if (!on) return null;
@@ -52,7 +47,6 @@ export function SimulatorMenuItem(_: { session: Session }) {
 
 function SimulatorMenuItemOn() {
   const open = useOpenSimulator();
-  if (!open) return null;
   return (
     <>
       <DropdownMenuItem onSelect={open}>

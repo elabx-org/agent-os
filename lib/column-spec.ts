@@ -764,7 +764,7 @@ export interface MoreSources {
   runners?: boolean;
   /** Labs' Runs is on */
   runs?: boolean;
-  /** Labs' iOS Simulator is on and a Mac can show one */
+  /** Labs' iOS Simulator is on */
   simulator?: boolean;
   /** The focused session started a web server: its page can be previewed */
   preview?: boolean;
@@ -835,8 +835,10 @@ export function moreExtras(src: MoreSources): Base[] {
   if (src.surface === "beside") out.push(BASE.closeAll);
   // The page the session's own web server serves
   if (inSession && src.preview) out.push(BASE.preview);
-  // Labs' iOS Simulator: the Duo's header has no menu of its own
-  if (inSession && src.simulator) out.push(BASE.simulator);
+  // Labs' iOS Simulator: the Duo's header has no menu of its own (beside
+  // Now on the open Duo too)
+  if (src.simulator && (inSession || (src.wide && src.surface === "now")))
+    out.push(BASE.simulator);
   // Runs, Running, every session as tiles, Mocks and the machines chats
   // hand work to (lib/places.ts)
   out.push(...morePlaces(src));

@@ -320,8 +320,11 @@ export function finalText(
 }
 
 /** The bar's words when nothing can be touched (stills with this Xcode) */
-export function lookOnly(s: { input: { touch: boolean } } | null): boolean {
-  return !!s && !s.input.touch;
+export function lookOnly(
+  s: { input: { touch: boolean }; notice?: { code: string } | null } | null
+): boolean {
+  // Busy says why itself: Xcode isn't the reason then
+  return !!s && !s.input.touch && s.notice?.code !== "busy";
 }
 
 /** How a page says where it is to the machine */

@@ -405,3 +405,14 @@ test("every page line is plain: no jargon, no em dash, sentence case", () => {
     assert.equal(s[0], s[0].toUpperCase(), s);
   }
 });
+
+test("lookOnly: no touch, except while busy says why itself", async () => {
+  const { lookOnly } = await import("../../lib/sim/client/view");
+  assert.equal(lookOnly(null), false);
+  assert.equal(lookOnly({ input: { touch: true } }), false);
+  assert.equal(lookOnly({ input: { touch: false } }), true);
+  assert.equal(
+    lookOnly({ input: { touch: false }, notice: { code: "busy" } }),
+    false
+  );
+});

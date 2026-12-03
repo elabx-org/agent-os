@@ -1084,7 +1084,7 @@ test("columnChoices: Runs is offered only when passed (its Labs flag)", async ()
   assert.equal(fmt(columnFor("runs", "phone", CTX)).includes("now"), true);
 });
 
-test("moreExtras: Simulator over a session while Labs' iOS Simulator has a Mac", () => {
+test("moreExtras: Simulator over a session while Labs' iOS Simulator is on", () => {
   const session = {
     model: false,
     scripts: false,
@@ -1102,6 +1102,11 @@ test("moreExtras: Simulator over a session while Labs' iOS Simulator has a Mac",
     }).map((i) => i.id);
   assert.ok(ids({ simulator: true }).includes("simulator"));
   assert.ok(ids({ surface: "beside", simulator: true }).includes("simulator"));
+  // The open Duo's Now has the session beside it
+  assert.ok(
+    ids({ surface: "now", wide: true, simulator: true }).includes("simulator")
+  );
+  assert.ok(!ids({ surface: "now", simulator: true }).includes("simulator"));
   // Off, or off a session: not listed
   assert.ok(!ids({}).includes("simulator"));
   assert.ok(!ids({ simulator: false }).includes("simulator"));

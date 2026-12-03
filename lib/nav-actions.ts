@@ -732,7 +732,7 @@ export const NAV_ROUTES: Record<NavAction, (leftPage: boolean) => void> = {
   markUnread: () => attentionRoute("markUnread"),
   snooze: () => attentionRoute("snooze"),
   pin: () => attentionRoute("pin"),
-  // Labs' iOS Simulator; nothing while the flag is off or no Mac shows one
+  // Labs' iOS Simulator; nothing while the flag is off
   simulator: () => openSimulator(),
   // Labs' Runs: every run on one page; nothing while the flag is off
   runs: () => {

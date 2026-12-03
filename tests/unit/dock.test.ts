@@ -47,7 +47,7 @@ test("dockTabs: Notes only while the owner's marks are available", () => {
   );
 });
 
-test("dockTabs: Simulator only while Labs' iOS Simulator has a Mac to show", () => {
+test("dockTabs: Simulator only while Labs' iOS Simulator is on", () => {
   assert.equal(
     ids(dockTabs({ folder: true, attention: true, simulator: true })),
     "activity changes notes simulator"

@@ -25,8 +25,8 @@ export const simStore = proxy({
   ended: {} as Record<string, { reason: string; text: string }>,
   /** <target> Start's refusal, said under it */
   startNote: {} as Record<string, string>,
-  /** Labs' iOS Simulator is on and a Mac can show one: the column's More
-      lists Simulator (components/Simulator/SimulatorAvailability.tsx) */
+  /** Labs' iOS Simulator is on: the column's More lists Simulator
+      (components/Simulator/SimulatorAvailability.tsx) */
   available: false,
 });
 

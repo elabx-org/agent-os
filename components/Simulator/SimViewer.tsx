@@ -261,13 +261,14 @@ export function SimViewer({
       onKeyDown={onKeyDown}
       onPaste={onPaste}
       onContextMenu={(e) => e.preventDefault()}
-      className="focus-visible:ring-ring relative min-h-0 flex-1 touch-none rounded-[14px] outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-2"
+      className="group relative min-h-0 flex-1 touch-none outline-none select-none [-webkit-touch-callout:none]"
     >
       <canvas
         ref={canvasRef}
         aria-hidden
         className={cn(
-          "absolute bg-black transition-[filter,opacity] duration-300",
+          // The keyboard's ring hugs the picture, not the box around it
+          "group-focus-visible:ring-ring group-focus-visible:ring-offset-background absolute bg-black transition-[filter,opacity] duration-300 group-focus-visible:ring-2 group-focus-visible:ring-offset-2",
           grey && "opacity-60 grayscale",
           touchOn && "cursor-pointer"
         )}

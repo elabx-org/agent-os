@@ -143,7 +143,7 @@ function SimulatorFacts({ target }: { target: SimTarget }) {
   const settings = h.settings;
   const runtimes = h.runtimes.length ? h.runtimes.join(", ") : null;
   const select =
-    "bg-secondary text-foreground nx-touch:min-h-[38px] rounded-lg px-2 py-1 text-[13px]";
+    "bg-secondary text-foreground nx-touch:min-h-[38px] flex-none rounded-lg px-2 py-1 text-[13px]";
 
   return shell(
     <>
@@ -202,8 +202,8 @@ function SimulatorFacts({ target }: { target: SimTarget }) {
           detail="No Screen Recording or Accessibility access asked for"
         />
       </ul>
-      <label className="flex flex-wrap items-center justify-between gap-2">
-        <span className="min-w-0">
+      <label className="flex items-center justify-between gap-3">
+        <span className="min-w-0 flex-1">
           <span className="block text-[15px]">Keep it running for</span>
           <span className="text-muted-foreground block text-[13px]">
             After the last viewer closes. Then AgentOS shuts down a simulator it
@@ -228,8 +228,8 @@ function SimulatorFacts({ target }: { target: SimTarget }) {
           ))}
         </select>
       </label>
-      <label className="flex flex-wrap items-center justify-between gap-2">
-        <span className="block text-[15px]">Most at once</span>
+      <label className="flex items-center justify-between gap-3">
+        <span className="block min-w-0 flex-1 text-[15px]">Most at once</span>
         <select
           aria-label="Most at once"
           value={settings.most}

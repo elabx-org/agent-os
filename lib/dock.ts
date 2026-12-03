@@ -18,7 +18,7 @@ export interface DockTab {
   icon: string;
   /**
    * Shown only when the session has a folder, the owner's marks are on, or
-   * Labs' iOS Simulator is on with a Mac to show
+   * Labs' iOS Simulator is on
    */
   needs?: "folder" | "attention" | "simulator";
 }
@@ -41,7 +41,7 @@ export interface DockContext {
   folder: boolean;
   /** The owner's marks are available (data/attention.ts) */
   attention?: boolean;
-  /** Labs' iOS Simulator is on and a Mac can show one (data/simulator.ts) */
+  /** Labs' iOS Simulator is on */
   simulator?: boolean;
 }
 
