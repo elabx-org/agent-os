@@ -149,6 +149,19 @@ export function simChatUses(
   return allowed ? { v: 1, uses, allowedMacs: allowed.length } : { v: 1, uses };
 }
 
+/**
+ * How many chats use a simulator now, from memory only (nothing read, no
+ * call): the marker the session list carries so the page asks for the
+ * sign only while a chat really uses one
+ */
+export function simChatsNow(now: number): number {
+  const r = registry();
+  if (r.uses.size === 0) return 0;
+  for (const [k, u] of r.uses)
+    if (now - u.last >= CHAT_IDLE_MS) r.uses.delete(k);
+  return r.uses.size;
+}
+
 /** The owner turned chats off for this Mac: its uses end on the sign at once */
 export function dropMachineUses(machineId: string): void {
   const r = registry();

@@ -13,6 +13,7 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchOn, hubFetch } from "@/lib/client/machine";
 import { reprove } from "@/lib/client/user-fetch";
 import { useFlag } from "@/hooks/useFlags";
+import { sessionKeys } from "@/data/sessions/keys";
 import {
   SIGN_POLL_MS,
   type SimChatUse,
@@ -243,12 +244,6 @@ export async function simSetChats(place: SimPlace, on: boolean) {
   }
 }
 
-/**
- * With no Mac allowing chats: asked again this often, so a page left open
- * still learns when the switch is turned on from another device
- */
-const SIGN_QUIET_MS = 5 * 60_000;
-
 /** The sign's answer: the uses now, and how many Macs allow chats */
 export interface SimChatSignData {
   uses: SimChatUse[];
@@ -257,33 +252,55 @@ export interface SimChatSignData {
 }
 
 /**
+ * The marker on the session list the page already asks for every 10 s
+ * (app/api/sessions, lib/sim/chat-marker.ts): how many chats use a
+ * simulator now, 0 when the field is missing (no chat, or an older hub).
+ * This only reads what that query has; it never asks itself
+ */
+function useSimChatsMarker(on: boolean): number {
+  const { data } = useQuery({
+    queryKey: sessionKeys.list(),
+    enabled: false,
+    select: (d: unknown) => {
+      const n = (d as { simChats?: unknown } | null)?.simChats;
+      return typeof n === "number" && Number.isInteger(n) && n > 0
+        ? Math.min(n, 50)
+        : 0;
+    },
+  });
+  return on ? (data ?? 0) : 0;
+}
+
+/**
  * Which chats use a simulator now, from the hub's own record (the sign
- * outside the panel). One shared query while the page is in view: every
- * 10 s while some Mac allows chats, so a chat's first use shows at once,
- * and every 5 minutes while none does (at once when the switch changes
- * here). Nothing at all with
- * Labs' iOS Simulator or Linked machines off
+ * outside the panel). It costs no request of its own while no chat uses
+ * one: the session list's marker says when one does, and only then is the
+ * owner's /api/sim/chats asked, at once and every 10 s while a use lasts,
+ * never in the background. Nothing at all with Labs' iOS Simulator or
+ * Linked machines off
  */
 export function useSimChatUses() {
   const sim = useFlag("simulator");
   const machines = useFlag("machines");
   const on = sim && machines;
-  return useQuery({
-    queryKey: simKeys.chats(),
+  const marker = useSimChatsMarker(on);
+  const enabled = on && marker > 0;
+  const q = useQuery({
+    // The marker in the key: a new count asks at once
+    queryKey: [...simKeys.chats(), marker],
     queryFn: async (): Promise<SimChatSignData> => {
       const v = await simJson<unknown>("hub", "/api/sim/chats", {});
       return { uses: parseChatUses(v), allowedMacs: parseAllowedMacs(v) };
     },
-    enabled: on,
-    staleTime: (q) =>
-      q.state.data?.allowedMacs === 0 ? SIGN_QUIET_MS : SIGN_POLL_MS / 2,
+    enabled,
+    staleTime: SIGN_POLL_MS / 2,
     retry: noRetry,
-    refetchInterval: (q) => {
-      const d = q.state.data;
-      if (!on || !d) return false;
-      if (d.allowedMacs === 0) return SIGN_QUIET_MS;
-      return SIGN_POLL_MS;
-    },
+    refetchInterval: (query) =>
+      enabled && (query.state.data?.uses.length ?? 0) > 0
+        ? SIGN_POLL_MS
+        : false,
     refetchIntervalInBackground: false,
   });
+  // No chat uses one now: the sign goes, whatever was asked before
+  return enabled ? q : { ...q, data: undefined };
 }

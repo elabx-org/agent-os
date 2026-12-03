@@ -35,6 +35,7 @@ import { isMachineMode, hubUp } from "@/lib/link/machine";
 import { machineById } from "@/lib/link/store";
 import { isRunning } from "@/lib/session-launch";
 import { safeBranch } from "@/lib/session-move-types";
+import { simChatsMarker } from "@/lib/sim/chat-marker";
 
 // GET /api/sessions - List all sessions and groups
 export async function GET(request: NextRequest) {
@@ -53,7 +54,12 @@ export async function GET(request: NextRequest) {
       expanded: Boolean(g.expanded),
     }));
 
-    return NextResponse.json({ sessions, groups: formattedGroups });
+    return NextResponse.json({
+      sessions,
+      groups: formattedGroups,
+      // The simulator sign's marker: only while a chat uses one
+      ...simChatsMarker(request),
+    });
   } catch (error) {
     console.error("Error fetching sessions:", error);
     return NextResponse.json(

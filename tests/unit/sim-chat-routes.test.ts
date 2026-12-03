@@ -143,3 +143,55 @@ test("chats route: the owner's page only", async () => {
   assert.equal(r.status, 200);
   assert.deepEqual(await r.json(), { v: 1, uses: [], allowedMacs: 0 });
 });
+
+test("the session list carries the sign's marker only while a chat uses a simulator, and only for the owner's page", async () => {
+  const { NextRequest } = await import("next/server");
+  const list = (await import("../../app/api/sessions/route")).GET;
+  const { resetChatHub } = await import("../../lib/sim/chat-hub");
+  const get = async (headers: Record<string, string>) =>
+    (await (
+      await list(new NextRequest(`https://${HOST}/api/sessions`, { headers }))
+    ).json()) as Record<string, unknown>;
+  const page = { host: HOST };
+  flags.setFlags({ simulator: true, machines: true });
+  resetChatHub();
+  // No chat uses one: the answer is exactly main's
+  let v = await get(page);
+  assert.deepEqual(Object.keys(v).sort(), ["groups", "sessions"]);
+  const now = Date.now();
+  (
+    globalThis as unknown as {
+      __agentosSimChatHub: { uses: Map<string, unknown> };
+    }
+  ).__agentosSimChatHub.uses.set("s1", {
+    session: "s1",
+    title: "Toolbar fix",
+    machineId: "m_0123456789ab",
+    machineName: "Mac Studio",
+    device: "A27E077A-EB5C-4588-99A7-0567DA63FCEB",
+    deviceName: "iPhone Air",
+    since: now,
+    last: now,
+  });
+  v = await get(page);
+  assert.equal(v.simChats, 1);
+  // never for a chat
+  v = await get(agent());
+  assert.equal("simChats" in v, false);
+  // nothing with Labs' iOS Simulator off
+  flags.setFlags({ simulator: false, machines: true });
+  v = await get(page);
+  assert.equal("simChats" in v, false);
+  flags.setFlags({ simulator: true, machines: true });
+  // a use idle for a minute is over
+  const reg = (
+    globalThis as unknown as {
+      __agentosSimChatHub: { uses: Map<string, { last: number }> };
+    }
+  ).__agentosSimChatHub;
+  reg.uses.get("s1")!.last = now - 61_000;
+  v = await get(page);
+  assert.equal("simChats" in v, false);
+  assert.equal(reg.uses.size, 0);
+  resetChatHub();
+});

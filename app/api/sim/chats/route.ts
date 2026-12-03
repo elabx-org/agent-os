@@ -31,7 +31,8 @@ export async function POST(request: Request) {
     return owner;
   }
   const approved = listMachines()
-    .filter((m) => m.status === "approved")
+    // Only Macs whose sessions here may use them count as allowing chats
+    .filter((m) => m.status === "approved" && m.agents === 1)
     .map((m) => m.id);
   return NextResponse.json(
     simChatUses(Date.now(), hubChatsMachines(approved)),
