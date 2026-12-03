@@ -245,7 +245,10 @@ export function DevicePicker({
           title="Choose simulator"
           className={cn(
             "hover:bg-secondary -mx-1.5 flex min-w-0 items-center gap-1 rounded-md px-1.5 text-left",
-            touch ? "min-h-[40px]" : "min-h-[32px]",
+            // 40px on any touch screen, whatever the panel was told
+            touch
+              ? "min-h-[40px]"
+              : "nx-touch:min-h-[40px] min-h-[32px] pointer-coarse:min-h-[40px]",
             className
           )}
         >

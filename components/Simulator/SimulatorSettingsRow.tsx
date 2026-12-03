@@ -148,7 +148,7 @@ function SimulatorFacts({ target }: { target: SimTarget }) {
   const settings = h.settings;
   const runtimes = h.runtimes.length ? h.runtimes.join(", ") : null;
   const select =
-    "bg-secondary text-foreground flex-none rounded-lg px-2 py-1 text-[13px] pointer-coarse:min-h-10";
+    "bg-secondary text-foreground flex-none rounded-lg px-2 py-1 text-[13px] nx-touch:min-h-10 pointer-coarse:min-h-10";
 
   return shell(
     <>
@@ -161,7 +161,7 @@ function SimulatorFacts({ target }: { target: SimTarget }) {
           type="button"
           onClick={() => void check()}
           disabled={busy || h.state === "building"}
-          className="pill pill-sm ml-auto disabled:opacity-60 pointer-coarse:min-h-10"
+          className="pill pill-sm nx-touch:min-h-10 ml-auto disabled:opacity-60 pointer-coarse:min-h-10"
         >
           {busy || h.state === "building" ? "Checking" : "Check again"}
         </button>

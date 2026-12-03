@@ -467,7 +467,11 @@ export function SimulatorPanel({
         <PanelClose
           label="Simulator"
           onClose={onClose}
-          className={touchUi ? "h-10 w-10" : undefined}
+          className={
+            touchUi
+              ? "h-10 w-10"
+              : "nx-touch:h-10 nx-touch:w-10 pointer-coarse:h-10 pointer-coarse:w-10"
+          }
         />
       )}
     </header>
