@@ -36,3 +36,22 @@ export function parseGithubSlug(remote: unknown): string | null {
   rest = rest.replace(/\/$/, "").replace(/\.git$/i, "");
   return isRepoSlug(rest) ? rest : null;
 }
+
+/**
+ * A branch name AgentOS passes on: 1 to 255 characters, starts with a
+ * letter or digit (never "-"), only letters, digits and . _ / + -, and none
+ * of git's forbidden pieces. Pure.
+ */
+export function isBranchName(value: unknown): value is string {
+  if (typeof value !== "string" || value.length < 1 || value.length > 255)
+    return false;
+  if (!/^[A-Za-z0-9][A-Za-z0-9._/+-]*$/.test(value)) return false;
+  if (
+    value.includes("..") ||
+    value.includes("//") ||
+    value.includes("@{") ||
+    value.includes(".lock/")
+  )
+    return false;
+  return !/(?:\/|\.|\.lock)$/.test(value);
+}
