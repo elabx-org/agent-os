@@ -53,7 +53,7 @@ import {
   slugFromName,
   stepMinutes,
 } from "./format";
-import { pipelinesOn, PipelineRefused } from "./guard";
+import { pipelinesOn, PipelineRefused } from "./on";
 import { approvalState, mayChatStart, nextMove, outcomeOf } from "./rules";
 import * as store from "./store";
 import {

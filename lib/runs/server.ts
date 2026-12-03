@@ -14,7 +14,7 @@ import { here } from "../backup/peer";
 import { jobsView } from "../jobs/hub";
 import { getFlag } from "../flags";
 import { listCommands, targetsOn } from "../commands/hub";
-import { pipelinesOn } from "../pipelines/guard";
+import { pipelinesOn } from "../pipelines/on";
 import { listPipelineRuns, pipelineCommandIds } from "../pipelines/hub";
 import { isMachineMode } from "../link/machine";
 import { machinesOn } from "../link/server";

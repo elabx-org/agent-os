@@ -62,7 +62,7 @@ import {
   type StepSummary,
 } from "./summary";
 import type { RunView } from "./types";
-import { pipelinesOn } from "../pipelines/guard";
+import { pipelinesOn } from "../pipelines/on";
 import { runOfCommand } from "../pipelines/hub";
 import { PL_ID, type PipelinePage } from "../pipelines/types";
 import { pipelinePage } from "./pipeline-page";

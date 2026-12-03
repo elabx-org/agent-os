@@ -11,28 +11,15 @@ import { NextResponse } from "next/server";
 import { agentActorSessionId } from "../agent-actions";
 import { isAgentOrigin } from "../agent-origin";
 import { CommandRefused } from "../commands/hub";
-import { getFlag } from "../flags";
 import { fromMachine } from "../link/from-machine";
-import { isMachineMode } from "../link/machine";
 import { isUserPageRequest, requireUser } from "../user-proof";
+import { pipelinesOn, PipelineRefused } from "./on";
 
 export const noStore = { "Cache-Control": "no-store" };
 
 export type Caller = { session: string } | { user: true };
 
-export class PipelineRefused extends Error {
-  constructor(
-    message: string,
-    readonly status = 400,
-    readonly extra: Record<string, unknown> = {}
-  ) {
-    super(message);
-  }
-}
-
-/** Runs and Pipelines on, and this is the hub */
-export const pipelinesOn = () =>
-  getFlag("runs") && getFlag("pipelines") && !isMachineMode();
+export { pipelinesOn, PipelineRefused };
 
 export const answer = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: noStore });
