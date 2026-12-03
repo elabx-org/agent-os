@@ -52,8 +52,12 @@ export function wasStarted(dir: string, udid: string): boolean {
   return udid in readStarted(dir);
 }
 
-/** A boot AgentOS asked for shows in simctl's lastBootedAt within this */
-export const BOOT_SLACK_MS = 120_000;
+/**
+ * AgentOS marks a device after `simctl boot` returns, so simctl's
+ * lastBootedAt for that boot is before the mark; this much later is
+ * someone else's boot
+ */
+export const BOOT_SLACK_MS = 30_000;
 /** Right after a boot the listing may still say shut down for a moment */
 const JUST_STARTED_MS = 15_000;
 
@@ -62,8 +66,11 @@ const JUST_STARTED_MS = 15_000;
  * (and is removed) when its device was seen shut down after the boot AgentOS
  * asked for, when simctl says it was booted again well after that boot, or
  * when the device is gone: a simulator someone else boots later is never
- * taken for one AgentOS started. An empty listing (simctl failed) changes
- * nothing.
+ * taken for one AgentOS started. Where simctl doesn't say when a device
+ * booted, an entry from before this server started (`since`) can't be
+ * checked and is dropped too: AgentOS then leaves that simulator running
+ * rather than risk shutting down someone else's. An empty listing (simctl
+ * failed) changes nothing.
  */
 export function ownStarted(
   dir: string,
@@ -72,7 +79,8 @@ export function ownStarted(
     state: string;
     bootedAt?: number;
   }[],
-  now: number
+  now: number,
+  since = 0
 ): Started {
   const s = readStarted(dir);
   if (list.length === 0) return s;
@@ -82,7 +90,8 @@ export function ownStarted(
     const gone =
       !d ||
       (d.state === "shutdown" && now - e.at > JUST_STARTED_MS) ||
-      (d.bootedAt !== undefined && d.bootedAt > e.at + BOOT_SLACK_MS);
+      (d.bootedAt !== undefined && d.bootedAt > e.at + BOOT_SLACK_MS) ||
+      (d.bootedAt === undefined && d.state !== "shutdown" && e.at < since);
     if (gone) {
       delete s[udid];
       changed = true;
@@ -90,4 +99,13 @@ export function ownStarted(
   }
   if (changed) write(dir, s);
   return s;
+}
+
+/** ownStarted now, for this server (which started process.uptime() ago) */
+export function ownStartedNow(
+  dir: string,
+  list: Parameters<typeof ownStarted>[1]
+): Started {
+  const now = Date.now();
+  return ownStarted(dir, list, now, now - process.uptime() * 1000);
 }

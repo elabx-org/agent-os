@@ -94,3 +94,29 @@ test("an entry stops counting once the device was seen shut down or booted again
   assert.deepEqual(readStarted(dir), {});
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("where simctl doesn't say when it booted, an entry from before this server started is dropped", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sim-started-"));
+  markStarted(dir, U1, 1000);
+  markStarted(dir, U2, 9000);
+  const booted = (udid: string) => ({ udid, state: "booted" });
+  // this server started at 5000: U1 was marked by an earlier run
+  assert.deepEqual(
+    Object.keys(ownStarted(dir, [booted(U1), booted(U2)], 10_000, 5000)),
+    [U2]
+  );
+  // with lastBootedAt it is checked instead: the same boot stays ours
+  markStarted(dir, U1, 1000);
+  assert.deepEqual(
+    Object.keys(
+      ownStarted(
+        dir,
+        [{ ...booted(U1), bootedAt: 900 }, booted(U2)],
+        10_000,
+        5000
+      )
+    ).sort(),
+    [U1, U2]
+  );
+  fs.rmSync(dir, { recursive: true, force: true });
+});

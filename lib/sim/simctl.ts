@@ -196,8 +196,10 @@ const fail = (text: string): RunResult => ({
 export function fakeSimctl(fake: FakeSim, bootMs = 300): Simctl {
   const devices = fake.devices;
   const find = (udid: string) => devices.find((d) => d.udid === udid);
-  /** lastBootedAt, for the boots this fake made */
+  /** lastBootedAt: booted when the fake was made, or by its own boot */
   const bootedAt = new Map<string, number>();
+  for (const d of devices)
+    if (d.state === "Booted") bootedAt.set(d.udid, Date.now());
   return {
     async list() {
       return devices.map((d) => ({
