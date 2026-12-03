@@ -8,7 +8,12 @@ import { confirmAction } from "@/components/ui/confirm";
 import type { PageProps } from "@/components/WorkspacePage/pages";
 import { useTabMachineId } from "@/data/machines";
 import { runCommandAgain } from "@/data/commands";
-import { runPipelineAgain, stopPipeline } from "@/data/pipelines";
+import {
+  PipelineError,
+  runPipelineAgain,
+  runPipelineAgainFrom,
+  stopPipeline,
+} from "@/data/pipelines";
 import { RunPageError, runKeys, useRunAction, useRunPage } from "@/data/runs";
 import { lastSeenWhere } from "@/lib/runs/machine-workflows";
 import { useViewport } from "@/hooks/useViewport";
@@ -27,7 +32,7 @@ import { findStep, flatSteps } from "@/lib/runs/steps";
 import { usualText } from "@/lib/runs/history";
 import { footActions } from "@/lib/runs/screen";
 import { pipelineStepData } from "@/lib/runs/pipeline-steps";
-import { ownerApproved } from "@/lib/pipelines/screen";
+import { copyLine, ownerApproved } from "@/lib/pipelines/screen";
 import { summarizeStep } from "@/lib/runs/summary";
 import type { RunAction, RunOpen, RunView } from "@/lib/runs/types";
 import { cn } from "@/lib/utils";
@@ -192,10 +197,17 @@ function AboutRun({
               />
               <span className="min-w-0 [overflow-wrap:anywhere]">
                 {run.machine.name}
-                {run.project ? ` · ${run.project.name}` : ""}
+                {run.project && !run.pipeline?.home
+                  ? ` · ${run.project.name}`
+                  : ""}
               </span>
             </span>
           </Field>
+          {run.pipeline?.home && run.project && (
+            <Field label="Project">
+              {`${run.project.name} on ${run.pipeline.home.machineName}`}
+            </Field>
+          )}
           {run.pipeline && (
             <Field label="Version">{run.pipeline.version}</Field>
           )}
@@ -289,6 +301,12 @@ export function RunDetail({
   const root = useRef<HTMLDivElement>(null);
   // A pipeline run: "Run again" asks first; "Open the pipeline" opens its sheet
   const [pipelineAgain, setPipelineAgain] = useState(false);
+  // "Run again from <step>": asks first; a refusal that the copy is gone hides it
+  const [pipelineFrom, setPipelineFrom] = useState<{
+    index: number;
+    name: string;
+  } | null>(null);
+  const [fromRefused, setFromRefused] = useState<string | null>(null);
   const [pipelineCancel, setPipelineCancel] = useState(false);
   const [pipelineAt, setPipelineAt] = useState<PipelinesAt | null>(null);
 
@@ -510,9 +528,89 @@ export function RunDetail({
     buttons.push({
       id: "open",
       label: OPEN_LABEL[openTo.kind],
-      tone: failure?.kind === "send" ? "secondary" : "primary",
+      // "Run again from <step>" is the page's main action when it is offered
+      tone:
+        failure?.kind === "send" || run.pipeline?.againFrom
+          ? "secondary"
+          : "primary",
       onClick: () => open(openTo),
     });
+
+  // A pipeline run's second-slice parts: its copy of the code, a step kept
+  // from an earlier run, and the going step's progress
+  const pf = run.pipeline ?? null;
+  const machineWord =
+    run.machine.id === "hub" ? "this server" : run.machine.name;
+  const againFrom =
+    pf?.againFrom && fromRefused !== run.id && data.pipeline
+      ? pf.againFrom
+      : null;
+  const copyText = pf
+    ? fromRefused === run.id && pf.againFrom
+      ? copyLine(
+          { space: pf.space, againFrom: null, copyGone: true },
+          run.state,
+          machineWord,
+          now
+        )
+      : copyLine(pf, run.state, machineWord, now)
+    : null;
+  const stepIndex =
+    step && /^s\d+$/.test(step.id) ? Number(step.id.slice(1)) : -1;
+  const stepFacts = pf && stepIndex >= 0 ? (pf.steps[stepIndex] ?? null) : null;
+  const carried =
+    stepFacts?.carriedFrom != null && pf?.againOf
+      ? { number: stepFacts.carriedFrom, runId: `pipeline:${pf.againOf}` }
+      : null;
+  const copyNote =
+    copyText || againFrom ? (
+      <div
+        data-pipeline-copy=""
+        className="bg-nx-b1 border-border flex min-w-0 flex-col items-start gap-2 rounded-[10px] border px-3 py-2.5"
+      >
+        {copyText && (
+          <p className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[14px] [overflow-wrap:anywhere]">
+            {copyText}
+          </p>
+        )}
+        {againFrom && (
+          <button
+            type="button"
+            onClick={() => setPipelineFrom(againFrom)}
+            disabled={busy !== null}
+            className={cn(
+              "pill focus-visible:ring-ring max-w-full focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50",
+              failure?.kind === "send" ? "pill-secondary" : "pill-primary",
+              touch
+                ? "h-[44px] px-4 text-[15px]"
+                : "h-[var(--nx-btn-sm)] px-3 text-[length:var(--nx-fs-sm)]"
+            )}
+          >
+            <span className="truncate">{`Run again from ${againFrom.name}`}</span>
+          </button>
+        )}
+      </div>
+    ) : null;
+  const carriedNote = carried ? (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+      <p className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[14px]">
+        {`Kept from #${carried.number}. It doesn't run again.`}
+      </p>
+      <button
+        type="button"
+        onClick={() => openPage({ kind: "runs", runId: carried.runId })}
+        className={cn(
+          "text-nx-ac2 inline-flex items-center gap-0.5 font-medium hover:underline",
+          touch
+            ? "min-h-[38px] text-[14px]"
+            : "min-h-[26px] text-[length:var(--nx-fs-sm)]"
+        )}
+      >
+        {`Open #${carried.number}`}
+        <ChevronRight aria-hidden className="h-3.5 w-3.5 flex-none" />
+      </button>
+    </div>
+  ) : null;
 
   const graphView = (
     <StepGraph
@@ -552,6 +650,9 @@ export function RunDetail({
       onOpenAgent={openAgent}
       onOpenJobChat={jobChat}
       onRefetch={() => void refetch()}
+      progress={stepFacts?.progress ?? null}
+      note={carriedNote}
+      pipelineStep={isPipeline}
     />
   );
   const aside = (
@@ -574,6 +675,12 @@ export function RunDetail({
                 setPipelineAt({
                   project: run.project!.id,
                   file: run.pipeline!.file,
+                  machine: run.pipeline!.home
+                    ? {
+                        id: run.pipeline!.home.machineId,
+                        name: run.pipeline!.home.machineName,
+                      }
+                    : null,
                 })
             : null
         }
@@ -616,9 +723,54 @@ export function RunDetail({
               number: data.pipeline.facts.number,
               version: data.pipeline.facts.version,
             },
+            copy: data.pipeline.facts.space,
+            home: !!data.pipeline.facts.home,
           }}
           steps={data.pipeline.definition.steps}
           run={() => runPipelineAgain(run.sourceId, data.pipeline!.facts.hash)}
+        />
+      )}
+      {data.pipeline && pipelineFrom && (
+        <PipelineConfirmDialog
+          open
+          onClose={() => setPipelineFrom(null)}
+          input={{
+            name: data.pipeline.definition.name,
+            machine: machineWord,
+            codeName: data.pipeline.facts.codeFrom.name,
+            approved: ownerApproved(data.pipeline.facts.allowedBy),
+            again: {
+              number: data.pipeline.facts.number,
+              version: data.pipeline.facts.version,
+            },
+            againFrom: {
+              step: pipelineFrom.name,
+              number: data.pipeline.facts.number,
+              first: data.pipeline.definition.steps
+                .slice(0, pipelineFrom.index)
+                .every((s) => s.uses !== undefined),
+            },
+          }}
+          steps={data.pipeline.definition.steps.slice(pipelineFrom.index)}
+          stepsFrom={pipelineFrom.index}
+          run={() =>
+            runPipelineAgainFrom(
+              run.sourceId,
+              data.pipeline!.facts.hash,
+              pipelineFrom.index
+            )
+          }
+          onRefused={(e) => {
+            // Only a copy that is gone or taken hides the button; any
+            // other refusal keeps the server's own words in the dialog
+            if (
+              e instanceof PipelineError &&
+              (e.conflict === "copy_gone" || e.conflict === "copy_taken")
+            ) {
+              setFromRefused(run.id);
+              void refetch();
+            }
+          }}
         />
       )}
       <PipelineCancelDialog
@@ -689,6 +841,7 @@ export function RunDetail({
               touch={false}
             />
             {partOf}
+            {copyNote}
           </div>
           <div
             className={cn(
@@ -774,6 +927,7 @@ export function RunDetail({
       {partOf}
       {staleNote}
       {extra && <p className="text-[14px]">{extra}</p>}
+      {copyNote}
       {data.usual && live && run.state !== "queued" && (
         <p className="text-muted-foreground text-[14px]">
           {usualText(

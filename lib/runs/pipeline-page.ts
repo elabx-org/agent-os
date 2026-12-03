@@ -46,12 +46,25 @@ export async function pipelinePage(
         continue;
       }
     }
+    // Kept from an earlier run: that run's own step page, under its line
+    if (s.state === "carried" && s.carried_cmd) {
+      const page = await commandPage(s.carried_cmd, now);
+      if (page) {
+        stepPages[key] = page;
+        continue;
+      }
+    }
     steps[key] = {
       sentences: facts[i]?.line ? [facts[i].line!] : [],
       text: null,
     };
   }
-  const history = runsOf(input.row.project_id, input.row.file, HISTORY_ROWS + 1)
+  const history = runsOf(
+    input.row.project_id,
+    input.row.file,
+    HISTORY_ROWS + 1,
+    input.row.home ?? null
+  )
     .filter((r) => r.id !== input.row.id)
     .map((r) => pipelineHistoryRow(r, input.machineName));
   const live = run.state === "running" || run.state === "queued";

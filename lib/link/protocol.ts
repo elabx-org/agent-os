@@ -103,6 +103,12 @@ export const CAP_COMMANDS = "cmd1";
  * owner snoozed ("snoozes")
  */
 export const CAP_MARKS = "marks1";
+/**
+ * Saved pipelines (lib/pipelines/space*.ts): a machine that keeps one copy
+ * of the code for all the steps of a pipeline run, takes "run again from a
+ * step", and answers its own projects' pipelines to the owner
+ */
+export const CAP_PIPELINES = "pipe1";
 
 /** agent: a session's tool call; system: AgentOS itself (copies) */
 export type UpKind = "agent" | "system";

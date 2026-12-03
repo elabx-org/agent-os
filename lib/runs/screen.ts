@@ -48,6 +48,9 @@ export function panelTabs(
 /** "Failed · 48s", "Running · 1m 09s", "Passed · 3m 12s · 135k tokens", "Skipped" */
 export function stepMeta(step: RunStep, now: number): string {
   const took = stepDuration(step, now);
+  // A pipeline step kept from an earlier run ("run again from") says so
+  const kept = step.line ? KEPT_LINE.exec(step.line) : null;
+  if (step.state === "passed" && kept) return `Passed · Kept from #${kept[1]}`;
   return [
     stepWord(step),
     took === null ? null : durationText(took),
@@ -56,6 +59,9 @@ export function stepMeta(step: RunStep, now: number): string {
     .filter(Boolean)
     .join(" · ");
 }
+
+/** lib/pipelines/rules.ts carriedLine, as the server words it */
+const KEPT_LINE = /^Kept from #(\d{1,9})\. It doesn't run again\.$/;
 
 /** What a screen reader says for a step: "Unit tests, Failed, 48s" */
 export function stepLabel(step: RunStep, now: number): string {

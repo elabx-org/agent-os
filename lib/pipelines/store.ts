@@ -23,26 +23,48 @@ export type NewRun = Omit<
   "number" | "state" | "end_reason" | "error" | "failed_step" | "ended_at"
 >;
 
+/** One step of a new run */
+export interface NewStep {
+  reserved: boolean;
+  /** Its name when the run was made (for usual times) */
+  name?: string;
+  /** Running again from a later step: the earlier run's command run for this one */
+  carried?: string | null;
+}
+
 /**
- * A new run and its steps (reserved ones marked so), numbered after the
- * newest of the same pipeline, in one transaction
+ * A new run and its steps (reserved ones marked so, carried ones kept from
+ * the run it runs again from), numbered after the newest of the same
+ * pipeline, in one transaction. Taking an earlier run's kept copy
+ * (`takes`) happens in the same transaction, once: a second taker is
+ * refused
  */
 export function insertRun(
   run: NewRun,
-  steps: readonly { reserved: boolean }[]
+  steps: readonly NewStep[],
+  { takes = null }: { takes?: string | null } = {}
 ): PipelineRunRow {
   const db = getDb();
+  const home = run.home ?? null;
   db.transaction(() => {
+    if (takes) {
+      const took = db
+        .prepare(
+          `UPDATE pipeline_runs SET space_taken = ? WHERE id = ? AND space_taken IS NULL`
+        )
+        .run(run.id, takes).changes;
+      if (took === 0) throw new CopyTaken();
+    }
     const { n } = db
       .prepare(
-        `SELECT COALESCE(MAX(number), 0) AS n FROM pipeline_runs WHERE project_id = ? AND file = ?`
+        `SELECT COALESCE(MAX(number), 0) AS n FROM pipeline_runs WHERE project_id = ? AND file = ? AND home IS ?`
       )
-      .get(run.project_id, run.file) as { n: number };
+      .get(run.project_id, run.file, home) as { n: number };
     db.prepare(
       `INSERT INTO pipeline_runs (id, project_id, file, number, name, hash, text,
          machine_id, code_from, via, origin_session, origin_name, allowed_by,
-         state, created_at, again_of)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?)`
+         state, created_at, again_of, home, project_name, space, from_step)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)`
     ).run(
       run.id,
       run.project_id,
@@ -58,18 +80,35 @@ export function insertRun(
       run.origin_name,
       run.allowed_by,
       run.created_at,
-      run.again_of
+      run.again_of,
+      home,
+      run.project_name ?? null,
+      run.space ?? null,
+      run.from_step ?? null
     );
     const step = db.prepare(
-      `INSERT INTO pipeline_steps (run_id, idx, state) VALUES (?, ?, ?)`
+      `INSERT INTO pipeline_steps (run_id, idx, state, name, carried_cmd) VALUES (?, ?, ?, ?, ?)`
     );
     steps.forEach((s, i) =>
-      step.run(run.id, i, s.reserved ? "reserved" : "waiting")
+      step.run(
+        run.id,
+        i,
+        s.reserved
+          ? "reserved"
+          : s.carried !== undefined
+            ? "carried"
+            : "waiting",
+        s.name ?? null,
+        s.reserved ? null : (s.carried ?? null)
+      )
     );
     pruneRuns(run.project_id, run.file);
   })();
   return runRow(run.id)!;
 }
+
+/** The earlier run's kept copy was taken by another run already */
+export class CopyTaken extends Error {}
 
 /** The newest RUNS_KEPT ended runs of one pipeline stay; live ones always */
 function pruneRuns(projectId: string, file: string): void {
@@ -214,18 +253,19 @@ export function finishRun(
   })();
 }
 
-/** A pipeline's runs, newest first */
+/** A pipeline's runs, newest first; `home`: a machine project's (its m_ id) */
 export function runsOf(
   projectId: string,
   file: string,
-  limit: number
+  limit: number,
+  home: string | null = null
 ): PipelineRunRow[] {
   return getDb()
     .prepare(
-      `SELECT * FROM pipeline_runs WHERE project_id = ? AND file = ?
+      `SELECT * FROM pipeline_runs WHERE project_id = ? AND file = ? AND home IS ?
        ORDER BY created_at DESC, number DESC LIMIT ?`
     )
-    .all(projectId, file, limit) as PipelineRunRow[];
+    .all(projectId, file, home, limit) as PipelineRunRow[];
 }
 
 /**
@@ -271,6 +311,23 @@ export function isApproved(
       `SELECT 1 FROM pipeline_approvals WHERE project_id = ? AND file = ? AND hash = ?`
     )
     .get(projectId, file, hash);
+}
+
+/** The approved text of one exact version; null when it isn't approved */
+export function approvedText(
+  projectId: string,
+  file: string,
+  hash: string
+): string | null {
+  return (
+    (
+      getDb()
+        .prepare(
+          `SELECT text FROM pipeline_approvals WHERE project_id = ? AND file = ? AND hash = ?`
+        )
+        .get(projectId, file, hash) as { text: string } | undefined
+    )?.text ?? null
+  );
 }
 
 /** The newest approved version of a pipeline */
@@ -411,4 +468,84 @@ export function runOfCommand(
   if (!step) return null;
   const run = runRow(step.run_id);
   return run ? { run, idx: step.idx } : null;
+}
+
+// ---- the second slice: copies of the code, as the hub records them ----
+
+/** The holder's word on a run's copy: until when it is kept (0: gone); told once */
+export function setSpaceUntil(
+  id: string,
+  until: number | null,
+  told: boolean
+): void {
+  getDb()
+    .prepare(
+      `UPDATE pipeline_runs SET space_until = ?, space_told = CASE WHEN ? THEN 1 ELSE space_told END WHERE id = ?`
+    )
+    .run(until, told ? 1 : 0, id);
+}
+
+/** Ended shared runs whose holder hasn't been told yet, ended since `since` */
+export function untoldEnds(since: number): PipelineRunRow[] {
+  return getDb()
+    .prepare(
+      `SELECT * FROM pipeline_runs WHERE state != 'running' AND space = 'shared'
+         AND (space_told IS NULL OR space_told = 0) AND ended_at >= ?
+       ORDER BY ended_at LIMIT 50`
+    )
+    .all(since) as PipelineRunRow[];
+}
+
+/**
+ * A live run with step `idx` claimed and not yet given its command run,
+ * on `machineId`: the only run a step's copy may be bound to
+ */
+export function liveRunFor(
+  runId: string,
+  idx: number,
+  machineId: string
+): PipelineRunRow | null {
+  const db = getDb();
+  const run = db
+    .prepare(
+      `SELECT * FROM pipeline_runs WHERE id = ? AND state = 'running' AND machine_id = ?`
+    )
+    .get(runId, machineId) as PipelineRunRow | undefined;
+  if (!run) return null;
+  const step = db
+    .prepare(
+      `SELECT 1 FROM pipeline_steps WHERE run_id = ? AND idx = ? AND state = 'started' AND cmd_id IS NULL`
+    )
+    .get(runId, idx);
+  return step ? run : null;
+}
+
+/**
+ * The newest passed times of one step (by its name) of one pipeline on one
+ * machine: its command runs' start to end, newest first
+ */
+export function stepTimes(
+  run: Pick<PipelineRunRow, "project_id" | "file" | "machine_id" | "home">,
+  name: string,
+  limit: number
+): { started_at: number; ended_at: number }[] {
+  return getDb()
+    .prepare(
+      `SELECT j.started_at AS started_at, j.ended_at AS ended_at
+         FROM pipeline_steps s
+         JOIN pipeline_runs r ON r.id = s.run_id
+         JOIN machine_jobs j ON j.id = s.cmd_id AND j.role = 'sent'
+        WHERE r.project_id = ? AND r.file = ? AND r.home IS ? AND r.machine_id = ?
+          AND s.name = ? AND s.state = 'started' AND j.state = 'done'
+          AND j.started_at IS NOT NULL AND j.ended_at IS NOT NULL
+        ORDER BY j.ended_at DESC LIMIT ?`
+    )
+    .all(
+      run.project_id,
+      run.file,
+      run.home ?? null,
+      run.machine_id,
+      name,
+      limit
+    ) as { started_at: number; ended_at: number }[];
 }

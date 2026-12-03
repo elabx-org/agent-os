@@ -35,6 +35,11 @@ import { isOver } from "../jobs/types";
 import { readState, readTailSnapshot, runPaths, runsRoot } from "./exec";
 import { cleanKeepList, parseKept, type KeptReport } from "./keep";
 import { removeKept } from "./kept-store";
+import { homeStartOptions, homeStepCheck } from "../pipelines/machine";
+import { PipelineRefused } from "../pipelines/on";
+import { prepareSpace, SpaceRefused } from "../pipelines/space";
+import { cleanSpaceWire } from "../pipelines/space-wire";
+import type { SpaceWire } from "../pipelines/types";
 import {
   ensureSupervisor,
   logMetaOf,
@@ -67,6 +72,8 @@ export interface CommandPrepareBody extends Pick<
   title: string;
   /** keep: what to set aside when it ends (lib/commands/keep.ts); [] for none */
   run: { command: string; limitMs: number; keep: string[] };
+  /** A pipeline step in its run's one copy of the code (lib/pipelines/space.ts) */
+  space?: SpaceWire;
 }
 
 /** The hub's prepare body for a command run, field by field; null when wrong */
@@ -80,6 +87,17 @@ export function cleanCommandPrepare(value: unknown): CommandPrepareBody | null {
   // Checked here again: the hub's word on what to keep is a path inside the code
   const keep = cleanKeepList(v.run?.keep);
   if (!keep.ok) return null;
+  // A pipeline step's copy: asked for and wrong, it is refused, never run
+  // without it. A step that doesn't make the copy, or a machine project's,
+  // brings no code
+  let space: SpaceWire | undefined;
+  if (v.space !== undefined) {
+    const clean = cleanSpaceWire(v.space);
+    if (!clean) return null;
+    if ((clean.mode !== "make" || clean.home) && code.repo !== null)
+      return null;
+    space = clean;
+  }
   return {
     kind: "command",
     title: cleanTitle(v.title) || defaultTitle(command.text),
@@ -90,6 +108,7 @@ export function cleanCommandPrepare(value: unknown): CommandPrepareBody | null {
       limitMs: clampLimitMs(v.run?.limitMs),
       keep: keep.paths,
     },
+    ...(space ? { space } : {}),
   };
 }
 
@@ -121,6 +140,21 @@ export async function prepareCommand(
     throw new JobRefused("This machine is nearly out of disk space", 507);
   }
   const { repo, have, slug } = await locateRepo(body);
+  // A pipeline step: a machine project's checked here (its Labs, the project,
+  // the approved version, the step word for word), then its copy
+  if (body.space) {
+    if (body.space.home) {
+      const check = homeStepCheck(body.space.key, body.space.idx, body.run);
+      if (!check.ok) throw new JobRefused(check.error, check.status);
+    }
+    try {
+      prepareSpace(id, body.space, "run");
+    } catch (error) {
+      if (error instanceof SpaceRefused)
+        throw new JobRefused(error.message, error.status);
+      throw error;
+    }
+  }
   const kept: Kept = {
     subdir: body.repo?.subdir ?? "",
     head: body.head,
@@ -159,7 +193,17 @@ export function startCommand(id: string): void {
     void stopRun(row, "switch_off");
     throw new JobRefused(OFF, 403);
   }
-  startRun(row);
+  // A machine project's step: checked again, and its code is this machine's own
+  let options: ReturnType<typeof homeStartOptions>;
+  try {
+    options = homeStartOptions(row);
+  } catch (error) {
+    void stopRun(row, "cancelled");
+    if (error instanceof PipelineRefused)
+      throw new JobRefused(error.message, error.status);
+    throw error;
+  }
+  startRun(row, options);
 }
 
 /** How it is doing, for the hub */
