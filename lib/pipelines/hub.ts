@@ -229,6 +229,7 @@ function itemOf(
           ? whyNotCommand(target, user)
           : R.no_machine(machineName)
         : null,
+      ...(target ? { copy: spaceOfTarget(target) } : {}),
     },
     steps: def?.steps ?? null,
     version: read.hash.slice(0, 8),

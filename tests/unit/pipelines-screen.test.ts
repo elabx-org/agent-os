@@ -196,7 +196,7 @@ test("the confirmation for approved, not approved and again", () => {
   assert.equal(a.title, "Run iOS build?");
   assert.equal(
     a.body,
-    "On Mac Studio, with feather's code as it is now. Each step runs in its own fresh copy of the code."
+    "On Mac Studio, with feather's code as it is now, unsaved changes included. The code is copied once, and every step works in that one copy, so each step sees what the steps before it made."
   );
   assert.equal(a.approval, null);
   assert.equal(a.again, null);

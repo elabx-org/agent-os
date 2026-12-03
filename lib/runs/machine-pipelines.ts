@@ -244,6 +244,38 @@ export function checkMachineFull(
   };
 }
 
+/** One saved or approved pipeline (op save, op approve), rebuilt; null when it isn't one */
+export function checkMachineItem(
+  body: unknown,
+  machine: MachineOf
+): PipelineListItem | null {
+  if (!isObject(body) || body.v !== PIPELINES_V) return null;
+  return itemOf(body.item, machine);
+}
+
+/**
+ * A machine's own refusal (a 4xx with its sentence: the file changed, no
+ * such pipeline, it doesn't parse), as one clipped line of text, with the
+ * file-changed conflict kept; null when the answer isn't one (an older
+ * machine, the relay's own refusal, a machine that can't be reached)
+ */
+export function machineRefusal(
+  status: number,
+  body: unknown
+): { text: string; conflict: "changed" | null } | null {
+  if (status < 400 || status >= 500 || status === 403) return null;
+  if (!isObject(body) || body.error === "not_found" || body.off === true)
+    return null;
+  const code = body.code;
+  if (typeof code === "string" && GONE.has(code)) return null;
+  const text = line(body.error, ERROR_MAX);
+  if (!text) return null;
+  return {
+    text,
+    conflict: body.conflict === "changed" ? "changed" : null,
+  };
+}
+
 /** The one plain line under a machine's group when its projects can't be listed */
 export function machinePipelinesNote(
   state: Exclude<MachinePipelinesState, "ok">,

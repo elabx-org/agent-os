@@ -132,6 +132,8 @@ export interface PipelineListItem {
     id: string | null;
     /** Why it can't run there now (the command-run words); null when it can */
     why: string | null;
+    /** How its steps would share the code there: one copy, or a fresh one each (an older machine) */
+    copy?: SpaceMode;
   };
   steps: PipelineStepDef[] | null;
   /** The first 8 hex of the hash */
