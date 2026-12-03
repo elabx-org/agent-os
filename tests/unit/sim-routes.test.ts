@@ -210,8 +210,9 @@ test("a simulator someone else boots later is never stopped as one AgentOS start
     202
   );
   await booted();
-  markStarted(simHome(), OFF, Date.now() - 20_000);
   assert.equal((await devices()).startedByAgentOS, true);
+  // (its mark moved back, as if that was a while ago)
+  markStarted(simHome(), OFF, Date.now() - 20_000);
   await simctl().shutdown(OFF);
   forgetDeviceList();
   assert.equal((await devices()).startedByAgentOS, false);

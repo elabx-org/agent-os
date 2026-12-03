@@ -127,3 +127,13 @@ test("rows from each store say where they stood", () => {
   assert.equal(s.where, "Failed with code 2");
   assert.equal(s.state, "failed");
 });
+
+test("a numbered run keeps its number in the earlier list; others have none", () => {
+  const rows = [
+    row(1, "passed", 1000),
+    { ...row(2, "failed", 2000), label: "#7" },
+  ];
+  const out = earlierRuns(rows, "none");
+  assert.equal(out[0].label, "#7");
+  assert.equal("label" in out[1], false);
+});
