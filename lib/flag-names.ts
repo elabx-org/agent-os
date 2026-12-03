@@ -21,6 +21,7 @@ export const FLAG_NAMES = [
   "machines",
   "newLook",
   "runs",
+  "pullRequests",
 ] as const;
 
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -69,6 +70,8 @@ export const FLAG_DEFAULTS: Flags = {
   // AgentOS Next: every run (jobs, scripts, workflows, background agents)
   // on one page
   runs: false,
+  // AgentOS Next phase 4: open pull requests of every project, read-only
+  pullRequests: false,
 };
 
 export const FLAGS_PREFERENCE_KEY = "flags";
@@ -172,6 +175,10 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   runs: {
     label: "Runs",
     hint: "One page for the work AgentOS runs for you: jobs sent to machines, project scripts, workflows and background agents",
+  },
+  pullRequests: {
+    label: "Pull requests",
+    hint: "One page for your projects' open pull requests, with their changes, review threads and checks. Reads GitHub with this server's GitHub sign-in",
   },
 };
 
