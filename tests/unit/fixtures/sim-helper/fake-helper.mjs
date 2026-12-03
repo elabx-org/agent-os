@@ -204,6 +204,11 @@ function stream() {
   };
   const json = (o) => Buffer.from(JSON.stringify(o));
   const helloJson = JSON.parse(hello.bytes.subarray(12).toString("utf8"));
+  // FAKE_SIM_BUTTONS=pose-open,turn-left: buttons the recorded hello lacks
+  for (const b of (process.env.FAKE_SIM_BUTTONS || "")
+    .split(",")
+    .filter(Boolean))
+    if (!helloJson.input.buttons.includes(b)) helloJson.input.buttons.push(b);
   if (udid && helloJson.device) helloJson.device.udid = udid;
   frameOut(0x80, 0, json(helloJson));
 
