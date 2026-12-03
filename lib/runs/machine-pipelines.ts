@@ -12,7 +12,11 @@
  */
 
 import { lineDiff } from "../pipelines/diff";
-import { cleanPipelineInput, parsePipeline } from "../pipelines/format";
+import {
+  cleanPipelineInput,
+  machineProblem,
+  parsePipeline,
+} from "../pipelines/format";
 import {
   FILE_MAX,
   MACHINE_MAX,
@@ -154,7 +158,8 @@ function itemOf(v: unknown, machine: MachineOf): PipelineListItem | null {
         : 0,
     last: null,
     // The machine its file names (display and a check on this page only)
-    named: line(v.named, MACHINE_MAX),
+    // Kept only when it passes the rule a parsed file's machine must pass
+    named: machineProblem(v.named) === null ? (v.named as string) : null,
   };
   if (!hash) return base;
   // The steps as a pipeline file must have them, checked again here
