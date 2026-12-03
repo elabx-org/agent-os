@@ -21,7 +21,10 @@ import {
 
 /** The sign asks this often while a Mac allows chats but none uses one */
 const SIGN_POLL_IDLE_MS = 30_000;
-/** With no Mac allowing chats: asked again only when the page comes back after this */
+/**
+ * With no Mac allowing chats: asked again this often, so a page left open
+ * still learns when the switch is turned on from another device
+ */
 const SIGN_QUIET_MS = 5 * 60_000;
 import { parseAllowedMacs, parseChatUses } from "@/lib/sim/client/chat-view";
 import type {
@@ -257,11 +260,9 @@ export interface SimChatSignData {
 
 /**
  * Which chats use a simulator now, from the hub's own record (the sign
- * outside the panel). One shared query: asked once when a page opens, then
- * again only while some Mac allows chats (every 10 s while one is in use,
- * every 30 s otherwise) and the page is in view. With no Mac allowing
- * chats it isn't asked again until the switch changes here, or the page
- * comes back into view at least 5 minutes later. Nothing at all with
+ * outside the panel). One shared query while the page is in view: every
+ * 10 s while a chat uses one, every 30 s while some Mac allows chats, and
+ * every 5 minutes while none does (at once when the switch changes here). Nothing at all with
  * Labs' iOS Simulator or Linked machines off
  */
 export function useSimChatUses() {
@@ -280,7 +281,8 @@ export function useSimChatUses() {
     retry: noRetry,
     refetchInterval: (q) => {
       const d = q.state.data;
-      if (!on || !d || d.allowedMacs === 0) return false;
+      if (!on || !d) return false;
+      if (d.allowedMacs === 0) return SIGN_QUIET_MS;
       return d.uses.length > 0 ? SIGN_POLL_MS : SIGN_POLL_IDLE_MS;
     },
     refetchIntervalInBackground: false,
