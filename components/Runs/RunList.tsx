@@ -1,9 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, CirclePlay, SquareTerminal } from "lucide-react";
+import {
+  ChevronLeft,
+  CirclePlay,
+  SquareTerminal,
+  Workflow,
+} from "lucide-react";
 import { ShimmeringLoader } from "@/components/ui/skeleton";
 import { RunsError, useMachineWorkflows, useRuns } from "@/data/runs";
+import { useFlag } from "@/hooks/useFlags";
 import { useViewport } from "@/hooks/useViewport";
 import { reprove } from "@/lib/client/user-fetch";
 import { runNav } from "@/lib/nav-actions";
@@ -20,6 +26,7 @@ import { setMacPageDetail } from "@/stores/macHost";
 import { openSettings } from "@/stores/settingsPage";
 import { openPage } from "@/stores/workspacePage";
 import { CommandSheet } from "./CommandSheet";
+import { PipelinesSheet } from "./PipelinesSheet";
 import { NO_FILTER, RunMenus, RunSegments, type RunFilter } from "./RunFilters";
 import { RunRow } from "./RunRow";
 import { pagePad, useRunsLayout } from "./layout";
@@ -231,6 +238,35 @@ export function RunList({
       </span>
     </button>
   );
+  // Saved pipelines (Labs' Pipelines, needs Runs): nothing of it with the flag off
+  const pipelinesOn = useFlag("pipelines");
+  const [pipelinesSheet, setPipelinesSheet] = useState(false);
+  if (!pipelinesOn) hiddenKinds.push("pipeline");
+  const pipelinesButton = pipelinesOn && (
+    <button
+      type="button"
+      onClick={() => setPipelinesSheet(true)}
+      aria-label="Pipelines"
+      title="Pipelines"
+      className={cn(
+        "pill pill-secondary flex flex-none items-center gap-1.5 whitespace-nowrap",
+        bar
+          ? "h-[var(--nx-btn-sm)] px-2 text-[length:var(--nx-fs-sm)] min-[1200px]:px-3"
+          : "h-[44px] px-4 text-[15px]"
+      )}
+    >
+      <Workflow aria-hidden className="h-4 w-4 flex-none" />
+      <span className={cn(bar && "hidden min-[1200px]:inline")}>Pipelines</span>
+    </button>
+  );
+  const pipelinesSheetView = pipelinesOn && (
+    <PipelinesSheet
+      open={pipelinesSheet}
+      onClose={() => setPipelinesSheet(false)}
+      at={null}
+      defaultSession={defaultSession}
+    />
+  );
   const commandSheet = canCommand && (
     <CommandSheet
       open={sheet}
@@ -369,12 +405,14 @@ export function RunList({
           <span className="min-w-0 flex-1" />
           {menus}
           {commandButton}
+          {pipelinesButton}
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-2 pt-1 pb-6">
           {notes}
           {body}
         </div>
         {commandSheet}
+        {pipelinesSheetView}
       </div>
     );
 
@@ -405,11 +443,18 @@ export function RunList({
             </p>
           </div>
           {wide && commandButton}
+          {wide && pipelinesButton}
           {!wide && <div className="flex flex-none pb-0.5">{menus}</div>}
         </div>
-        {!wide && commandButton && (
+        {!wide && commandButton && !pipelinesButton && (
           <div className="flex min-w-0 [&>button]:w-full min-[440px]:[&>button]:w-auto">
             {commandButton}
+          </div>
+        )}
+        {!wide && pipelinesButton && (
+          <div className="flex min-w-0 gap-2 [&>button]:min-w-0 [&>button]:flex-1 [&>button]:justify-center min-[440px]:[&>button]:flex-none">
+            {commandButton}
+            {pipelinesButton}
           </div>
         )}
         <div className="flex min-w-0 items-center gap-2">
@@ -422,6 +467,7 @@ export function RunList({
       {notes}
       {body}
       {commandSheet}
+      {pipelinesSheetView}
     </div>
   );
 }

@@ -6,6 +6,7 @@
  */
 
 import type { KeptView } from "../commands/keep";
+import type { PipelineFacts } from "../pipelines/types";
 
 export const RUN_SOURCES = [
   "job",
@@ -13,6 +14,7 @@ export const RUN_SOURCES = [
   "workflow",
   "agent",
   "command",
+  "pipeline",
 ] as const;
 export type RunSource = (typeof RUN_SOURCES)[number];
 
@@ -125,6 +127,8 @@ export interface RunView {
   };
   /** Only for source "command" */
   command?: CommandFacts;
+  /** Only for source "pipeline" (Labs' Pipelines) */
+  pipeline?: PipelineFacts;
 }
 
 export interface RunCounts {
