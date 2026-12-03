@@ -750,16 +750,12 @@ export function listPipelineRuns(
   if (!pipelinesOn()) return [];
   wake();
   return store
-    .recentRuns(limit)
-    .filter(
-      (r) =>
-        session === undefined ||
-        (r.via === "chat" && r.origin_session === session)
-    )
+    .recentRuns(limit, session)
     .map((r) => viewOfRow(r, ctx, store.stepRows(r.id)));
 }
 
-export const pipelineCommandIds = () => store.pipelineCommandIds();
+export const plainCommandIds = (filter: { session?: string; limit: number }) =>
+  store.plainCommandIds(filter);
 export const runOfCommand = (cmdId: string) => store.runOfCommand(cmdId);
 
 // ---- the runner ----

@@ -191,7 +191,7 @@ test("an owner's run: steps in order, keep going, a reserved step, failed at the
   );
   assert.ok(v.actions.again && !v.actions.cancel);
   // The step commands belong to the pipeline
-  assert.ok(pl.pipelineCommandIds().has(s[0].cmd_id!));
+  assert.ok(!pl.plainCommandIds({ limit: 200 }).includes(s[0].cmd_id!));
   assert.equal(pl.runOfCommand(s[1].cmd_id!)?.idx, 1);
 });
 

@@ -13,9 +13,10 @@ import { getDb, type Session } from "../db";
 import { here } from "../backup/peer";
 import { jobsView } from "../jobs/hub";
 import { getFlag } from "../flags";
-import { listCommands, targetsOn } from "../commands/hub";
+import { commandView, listCommands, targetsOn } from "../commands/hub";
+import type { CommandRun } from "../commands/types";
 import { pipelinesOn } from "../pipelines/on";
-import { listPipelineRuns, pipelineCommandIds } from "../pipelines/hub";
+import { listPipelineRuns, plainCommandIds } from "../pipelines/hub";
 import { isMachineMode } from "../link/machine";
 import { machinesOn } from "../link/server";
 import { HUB_TARGET } from "../machine-marker";
@@ -149,10 +150,15 @@ function jobRuns(ctx: Context, scope: RunScope): RunView[] | "off" {
 function commandRuns(ctx: Context, scope: RunScope): RunView[] | "off" {
   if (isMachineMode() || !getFlag("runs")) return "off";
   const session = "agentSession" in scope ? scope.agentSession : undefined;
-  // A saved pipeline's steps are shown as that pipeline's run, not on their own
-  const steps = pipelinesOn() ? pipelineCommandIds() : null;
-  return listCommands({ session, limit: 200 })
-    .filter((run) => !steps?.has(run.id))
+  const recent = listCommands({ session, limit: 200 });
+  if (!pipelinesOn())
+    return recent.map((run) => commandToRun(run, ctx.projectNames, ctx.hub));
+  // A saved pipeline's steps are shown as that pipeline's run, not on their
+  // own: left out before the limit, so steps never push a plain run off
+  const read = new Map(recent.map((run) => [run.id, run]));
+  return plainCommandIds({ session, limit: 200 })
+    .map((id) => read.get(id) ?? commandView(id))
+    .filter((run): run is CommandRun => run !== null)
     .map((run) => commandToRun(run, ctx.projectNames, ctx.hub));
 }
 

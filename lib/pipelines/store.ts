@@ -228,8 +228,18 @@ export function runsOf(
     .all(projectId, file, limit) as PipelineRunRow[];
 }
 
-/** Every run, newest first, for the Runs list */
-export function recentRuns(limit: number): PipelineRunRow[] {
+/**
+ * Every run, newest first, for the Runs list; a chat's own (started by it)
+ * when `session` is given, chosen before the limit
+ */
+export function recentRuns(limit: number, session?: string): PipelineRunRow[] {
+  if (session !== undefined)
+    return getDb()
+      .prepare(
+        `SELECT * FROM pipeline_runs WHERE via = 'chat' AND origin_session = ?
+         ORDER BY created_at DESC LIMIT ?`
+      )
+      .all(session, limit) as PipelineRunRow[];
   return getDb()
     .prepare(`SELECT * FROM pipeline_runs ORDER BY created_at DESC LIMIT ?`)
     .all(limit) as PipelineRunRow[];
@@ -356,6 +366,39 @@ export function pipelineCommandIds(): Set<string> {
         .all() as { cmd_id: string }[]
     ).map((r) => r.cmd_id)
   );
+}
+
+/**
+ * The newest command runs that are not a pipeline's steps, newest first:
+ * the steps are left out before the limit, so many pipeline runs never
+ * push a plain command run off the list. `session`: a chat's own (as
+ * listCommands keeps them)
+ */
+export function plainCommandIds({
+  session,
+  limit,
+}: {
+  session?: string;
+  limit: number;
+}): string[] {
+  const where = [
+    "role = 'sent'",
+    "kind = 'command'",
+    "id NOT IN (SELECT cmd_id FROM pipeline_steps WHERE cmd_id IS NOT NULL)",
+  ];
+  const values: (string | number)[] = [];
+  if (session !== undefined) {
+    where.push("origin_session = ?", "via = 'chat'");
+    values.push(session);
+  }
+  return (
+    getDb()
+      .prepare(
+        `SELECT id FROM machine_jobs WHERE ${where.join(" AND ")}
+         ORDER BY created_at DESC LIMIT ?`
+      )
+      .all(...values, limit) as { id: string }[]
+  ).map((r) => r.id);
 }
 
 /** The pipeline run a command run is a step of */
