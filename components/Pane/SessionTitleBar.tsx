@@ -1037,7 +1037,7 @@ export function SessionTitleBar({
         )}
       </div>
       {header}
-      {!hidden && <SimChatSign variant="pill" />}
+      {session && !hidden && <SimChatSign variant="pill" />}
       {session && switchable && (
         <SwitchSheet
           session={session}
