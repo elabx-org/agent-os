@@ -19,23 +19,17 @@ import { openSimBeside } from "@/stores/simulator";
 import { openPage } from "@/stores/workspacePage";
 
 /**
- * The session's More menu: "Simulator", while Labs' iOS Simulator is on and
- * a Mac can show one. It opens the dock's tab where there is a dock, the
- * right page on the open Duo, and the simulator's page anywhere else
+ * Where "Simulator" opens it: the dock's tab where there is a dock, the
+ * right page on the open Duo, the simulator's page anywhere else. Null
+ * while no Mac can show one (call only with Labs' iOS Simulator on)
  */
-export function SimulatorMenuItem(_: { session: Session }) {
-  const on = useFlag("simulator");
-  if (!on) return null;
-  return <SimulatorMenuItemOn />;
-}
-
-function SimulatorMenuItemOn() {
+function useOpenSimulator(): (() => void) | null {
   const { data } = useSimTargets();
   const { room } = useSnapshot(dockStore);
   const mode = useLayoutMode();
   const mac = useMacApp();
   if (!data?.targets.length) return null;
-  const open = () => {
+  return () => {
     if (room) {
       if (mac && !inspectorShown(macHostStore, mobileNavStore.viewMode))
         toggleMacInspector();
@@ -44,6 +38,21 @@ function SimulatorMenuItemOn() {
     } else if (mode === "duo-open" || mode === "book") openSimBeside();
     else openPage({ kind: "simulator" });
   };
+}
+
+/**
+ * The session's More menu: "Simulator", while Labs' iOS Simulator is on and
+ * a Mac can show one
+ */
+export function SimulatorMenuItem(_: { session: Session }) {
+  const on = useFlag("simulator");
+  if (!on) return null;
+  return <SimulatorMenuItemOn />;
+}
+
+function SimulatorMenuItemOn() {
+  const open = useOpenSimulator();
+  if (!open) return null;
   return (
     <>
       <DropdownMenuItem onSelect={open}>
@@ -53,4 +62,20 @@ function SimulatorMenuItemOn() {
       <DropdownMenuSeparator />
     </>
   );
+}
+
+/**
+ * The column's ⋯ over a session (the Duo, whose header has no menu, and
+ * the phone): "Simulator", the same way in
+ */
+export function SimulatorColumnItem() {
+  const on = useFlag("simulator");
+  if (!on) return null;
+  return <SimulatorColumnItemOn />;
+}
+
+function SimulatorColumnItemOn() {
+  const open = useOpenSimulator();
+  if (!open) return null;
+  return <DropdownMenuItem onSelect={open}>Simulator</DropdownMenuItem>;
 }

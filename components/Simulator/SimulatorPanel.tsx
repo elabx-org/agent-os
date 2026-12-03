@@ -183,7 +183,7 @@ export function SimulatorPanel({
   const [typingNote, setTypingNote] = useState(false);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [cmdKey, setCmdKey] = useState(true);
-  useEffect(() => setCmdKey(isMacPlatform(navigator)), []);
+  useEffect(() => setCmdKey(mac || isMacPlatform(navigator)), [mac]);
   useEffect(
     () => () => {
       if (typingTimer.current) clearTimeout(typingTimer.current);

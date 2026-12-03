@@ -36,6 +36,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SYNC_OPTIONS } from "@/components/GitPanel/GitMenu";
+import { SimulatorColumnItem } from "@/components/Simulator/SimulatorMenuItem";
 import { ColumnItem } from "./ColumnItem";
 import { columnIcon } from "./icons";
 
@@ -286,6 +287,8 @@ function MoreMenu({ shown, ...props }: MoreProps) {
             Open beside
           </DropdownMenuItem>
         )}
+        {/* Labs' iOS Simulator (nothing with it off) */}
+        {inSession && <SimulatorColumnItem />}
         {takenOut.map((it) => (
           <DropdownMenuItem key={it.id} onSelect={go(it.id)}>
             {it.label}

@@ -241,7 +241,11 @@ export function QualityLine({
           {q.slow && <span className="font-medium">{PAGE_TEXT.slow}</span>}
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-[260px]">
+      <DropdownMenuContent
+        align="start"
+        collisionPadding={8}
+        className="min-w-[260px]"
+      >
         <DropdownMenuLabel>Picture</DropdownMenuLabel>
         <DropdownMenuRadioGroup
           value={pref}
