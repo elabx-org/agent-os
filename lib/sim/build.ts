@@ -169,6 +169,41 @@ export function buildArgs(o: {
   return args;
 }
 
+/** The file name of the program that runs inside a simulator */
+export const INJECT_SOURCE = "inject.c";
+
+/**
+ * The arguments to xcrun for the small program that runs INSIDE a
+ * simulator (scripts/sim-helper/inject.c), built for the simulator's
+ * system and this Mac's processor; run with DEVELOPER_DIR set.
+ */
+export function injectArgs(o: {
+  src: string;
+  out: string;
+  arch: string;
+}): string[] {
+  const cpu = o.arch === "arm64" ? "arm64" : "x86_64";
+  return [
+    "--sdk",
+    "iphonesimulator",
+    "clang",
+    "-std=gnu17",
+    "-O2",
+    "-Wall",
+    "-Werror=implicit-function-declaration",
+    "-fstack-protector-strong",
+    "-target",
+    `${cpu}-apple-ios15.0-simulator`,
+    "-framework",
+    "CoreFoundation",
+    "-framework",
+    "IOKit",
+    "-o",
+    o.out,
+    o.src,
+  ];
+}
+
 function plistString(xml: string, key: string): string | null {
   const m = xml.match(
     new RegExp(`<key>${key}</key>\\s*<string>([^<]{1,64})</string>`)
@@ -528,6 +563,29 @@ export async function ensureHelper(
       });
       return { state: "failed", text: t.failed, logTail: tail.slice(-2000) };
     }
+    // The program for simulators that only take input from inside. Without
+    // it (no iOS simulator SDK, say) the helper keeps to its classic route.
+    const injectSrc = srcFiles.find((f) => path.basename(f) === INJECT_SOURCE);
+    if (injectSrc) {
+      const injectOut = `${out}-inject`;
+      const ri = await deps.exec(
+        "xcrun",
+        injectArgs({ src: injectSrc, out: injectOut, arch: os.arch() }),
+        { env, timeoutMs: BUILD_TIMEOUT_MS }
+      );
+      if (ri.code === 0 && fs.existsSync(injectOut)) {
+        fs.chmodSync(injectOut, 0o700);
+        fs.renameSync(injectOut, `${bin}-inject`);
+      } else {
+        fs.appendFileSync(
+          path.join(dir, "build.log"),
+          capLog(
+            `\n$ xcrun (inject)\n${ri.stdout.toString("utf8")}${ri.stderr}`
+          ),
+          { mode: 0o600 }
+        );
+      }
+    }
     fs.renameSync(out, bin);
     writeState(deps.home, {
       hash,
@@ -542,7 +600,10 @@ export async function ensureHelper(
       prev?.bin ? path.basename(prev.bin) : "",
     ]);
     for (const name of fs.readdirSync(dir)) {
-      if (name.startsWith("agentos-simhelper-") && !keep.has(name))
+      if (
+        name.startsWith("agentos-simhelper-") &&
+        !keep.has(name.replace(/-inject$/, ""))
+      )
         fs.rmSync(path.join(dir, name), { force: true });
     }
     return { state: "ready", bin, hash, xcode: xc, built: true };

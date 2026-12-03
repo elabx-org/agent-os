@@ -202,10 +202,10 @@ export function SimulatorPanel({
       setTurns(parseTurns(localStorage.getItem(SIM_TURN_KEY)));
     } catch {}
   }, []);
-  // Rotate turns on from what is shown now, and is kept from then on
-  const turnPicture = (udid: string, shown: Turn) =>
+  // Rotate adds a quarter turn on top of the screen's own, and is kept
+  const turnPicture = (udid: string) =>
     setTurns((was) => {
-      const next = { ...was, [udid]: ((shown + 1) % 4) as Turn };
+      const next = { ...was, [udid]: (((was[udid] ?? 0) + 1) % 4) as Turn };
       try {
         localStorage.setItem(SIM_TURN_KEY, JSON.stringify(next));
       } catch {}
@@ -594,7 +594,7 @@ export function SimulatorPanel({
     buttons.push({
       id: "rotate",
       label: "Rotate",
-      onClick: () => turnPicture(device.udid, turn),
+      onClick: () => turnPicture(device.udid),
     });
     buttons.push({
       id: "screenshot",

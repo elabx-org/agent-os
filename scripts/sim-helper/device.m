@@ -249,6 +249,7 @@ int dev_find(NSString *udid, const char **reason, NSString **state) {
 
 id dev_device(void) { return gDevice; }
 id dev_screen(void) { return gScreen; }
+NSString *dev_developer_dir(void) { return gDevDir; }
 
 NSString *dev_state(void) {
   @try {
@@ -350,7 +351,9 @@ int dev_find_screen(long want, const char **reason, NSString **missing) {
       id st = [desc respondsToSelector:SEL_("state")] ? msg0(desc, "state") : nil;
       if (st && [st respondsToSelector:SEL_("displayClass")])
         isMain = ((unsigned short (*)(id, SEL))objc_msgSend)(st, SEL_("displayClass")) == 0;
-      long sid = screen_id_of(st);
+      // The number devicectl calls displayId is screenProperties.screenID.
+      long sid = [desc respondsToSelector:SEL_("screenProperties")] ? screen_id_of(msg0(desc, "screenProperties")) : -1;
+      if (sid < 0) sid = screen_id_of(st);
       if (sid < 0) sid = screen_id_of(desc);
       LOGI("screen %ld: %zux%zu%s", sid, IOSurfaceGetWidth(s), IOSurfaceGetHeight(s), isMain ? " main" : "");
       if (want >= 0 && sid == want && !wanted) wanted = desc;

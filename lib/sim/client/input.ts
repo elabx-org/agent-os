@@ -92,11 +92,11 @@ export function unturn(
   return { px: ox - dy, py: oy + dx };
 }
 
-export const SIM_TURN_KEY = "agentos:sim-turn";
+export const SIM_TURN_KEY = "agentos:sim-turn-extra";
 
 /**
- * The turns the owner chose per simulator on this device (with Rotate);
- * a kept 0 is a choice too. Anything odd is dropped
+ * The quarter turns the owner added per simulator on this device (with
+ * Rotate), on top of the turn the Mac reports. Anything odd is dropped
  */
 export function parseTurns(
   raw: string | null | undefined
@@ -113,14 +113,14 @@ export function parseTurns(
 }
 
 /**
- * The turn a simulator's picture is shown at: the owner's own, once they
- * have pressed Rotate for it, else what the Mac says, else none
+ * The turn the picture is shown with: the screen's own turn as the Mac
+ * reports it, plus the quarter turns the owner added with Rotate
  */
 export function effectiveTurn(
-  saved: Turn | undefined,
+  extra: Turn | undefined,
   auto: Turn | undefined
 ): Turn {
-  return saved ?? auto ?? 0;
+  return (((extra ?? 0) + (auto ?? 0)) % 4) as Turn;
 }
 
 export interface Point {
