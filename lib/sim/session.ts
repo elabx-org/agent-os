@@ -35,6 +35,8 @@ import {
   swipeSpec,
   tapSpec,
   toNorm,
+  unturnPoint,
+  uprightPoints,
   type ChatLimiter,
   type UnwatchedBudget,
 } from "./chat-rules";
@@ -90,6 +92,7 @@ import {
 } from "./protocol";
 import { RttMeter, StepController, h264Step, jpegStep } from "./quality";
 import { classifyExit, restartDelay } from "./restart";
+import { fitShot, type FittedShot } from "./png";
 import type { ListedDevice } from "./simctl";
 import {
   StillLimiter,
@@ -349,6 +352,10 @@ export class SimSession {
   private chatHold: ChatHold | null = null;
   /** Bumped whenever a chat loses the screen: its in-flight call is taken over */
   private chatGen = 0;
+  /** Bumped only when chats are turned off (endChats) */
+  private chatsOffGen = 0;
+  /** The screen in points from the last helper, kept after it stops */
+  private knownPts: { w: number; h: number; scale: number } | null = null;
   /** One chat action at a time on this device */
   private chatBusy = false;
   /** The screen the helper was started on, when devicectl said */
@@ -917,6 +924,7 @@ export class SimSession {
   private attach(helper: SimHelper): void {
     this.helper = helper;
     this.hello = helper.hello;
+    if (helper.hello.surface) this.knownPts = pointsOf(helper.hello.surface);
     this.mode = "live";
     this.inputOff = !helper.hello.input.touch;
     this.helperAcked = { h264: 0, jpeg: 0 };
@@ -1096,14 +1104,14 @@ export class SimSession {
   }
 
   /**
-   * While watched and live, every few seconds: the lit screen moved (the
+   * While watched or held by a chat and live, every few seconds: the lit screen moved (the
    * iPhone Duo folded or unfolded) restarts the helper on it; a new turn of
    * the same screen only goes to the viewers
    */
   private async checkScreen(now: number): Promise<void> {
     if (!this.deps.displays || this.displaysBusy || this.starting) return;
-    if (!this.helper || this.mode !== "live" || this.visibleCount() === 0)
-      return;
+    // A chat holding it with nobody watching needs the lit screen too
+    if (!this.helper || this.mode !== "live" || !this.wantsHelper()) return;
     const every =
       this.displaysFails >= DISPLAYS_FAILS_SLOW
         ? DISPLAYS_SLOW_MS
@@ -1134,7 +1142,7 @@ export class SimSession {
     } finally {
       this.starting = false;
     }
-    if (this.viewers.size === 0) return this.maybeIdle();
+    if (this.viewers.size === 0 && !this.chatHeldNow()) return this.maybeIdle();
     await this.ensureRunning();
   }
 
@@ -1680,11 +1688,29 @@ export class SimSession {
     const now = this.deps.now();
     this.driveEvent({ t: "driveSwitchOff", at: now });
     this.chatGen++;
+    this.chatsOffGen++;
     this.endHold(now, true, "off");
   }
 
   private refuse(code: ChatCode, params?: ChatRefusalParams): ChatRefusal {
     return params ? { code, params } : { code };
+  }
+
+  /**
+   * A chat's call lost the screen while it waited: chats were turned off,
+   * or the owner (or the chat's own end) took it; null when it still has it
+   */
+  private lostWhileWaiting(
+    gen: number,
+    offGen: number,
+    at: number
+  ): ChatRefusal | null {
+    if (offGen !== this.chatsOffGen) return this.refuse("chats_off");
+    if (gen !== this.chatGen)
+      return this.refuse("taken_over", {
+        retryS: retryS(this.drive, "owner_hold", at),
+      });
+    return null;
   }
 
   /** The driving lock's answer to a chat, in the chat tools' codes */
@@ -1795,14 +1821,13 @@ export class SimSession {
       if (d.refuse) return this.driveRefusal(c, d.refuse, now);
       this.applyDrive(d, now);
       const gen = this.chatGen;
+      const offGen = this.chatsOffGen;
       const recheck = (): ChatRefusal | null => {
         const at = this.deps.now();
+        const lost = this.lostWhileWaiting(gen, offGen, at);
+        if (lost) return lost;
         const dr = this.drive.driver;
-        if (
-          gen !== this.chatGen ||
-          dr.kind !== "chat" ||
-          dr.sessionId !== c.session
-        )
+        if (dr.kind !== "chat" || dr.sessionId !== c.session)
           return this.refuse("taken_over", {
             retryS: retryS(this.drive, "owner_hold", at),
           });
@@ -1897,7 +1922,10 @@ export class SimSession {
     this.chatBusy = true;
     try {
       this.hold(c, now);
+      // Read before the wait: chats turned off meanwhile end this call
+      const offGen = this.chatsOffGen;
       const ready = await this.chatReady();
+      if (offGen !== this.chatsOffGen) return this.refuse("chats_off");
       if (ready) return ready;
       const input = this.inputView();
       if (
@@ -1913,12 +1941,18 @@ export class SimSession {
       let send: () => Promise<void>;
       if (a.kind === "tap" || a.kind === "swipe") {
         if (!pts) return this.refuse("no_touch", { device: this.device.name });
-        const p1 = toNorm(a.x, a.y, pts);
-        const p2 = a.kind === "swipe" ? toNorm(a.toX, a.toY, pts) : p1;
+        // The chat's points are on the upright picture its screenshot gave
+        const turn = this.screen?.turn ?? 0;
+        const norm = (x: number, y: number) => {
+          const u = unturnPoint(x, y, pts, turn);
+          return u ? toNorm(u.x, u.y, pts) : null;
+        };
+        const p1 = norm(a.x, a.y);
+        const p2 = a.kind === "swipe" ? norm(a.toX, a.toY) : p1;
         if (!p1 || !p2)
           return this.refuse("off_screen", {
             device: this.device.name,
-            points: { w: pts.w, h: pts.h },
+            points: uprightPoints(pts, turn),
           });
         const spec =
           a.kind === "tap" ? tapSpec(p1) : swipeSpec(p1, p2, a.durationMs);
@@ -1947,15 +1981,16 @@ export class SimSession {
         this.chatHold.last = after;
         this.chatHold.until = after + this.holdMs();
       }
+      const lost = this.lostWhileWaiting(gen, offGen, after);
+      if (lost) return lost;
       const dr = this.drive.driver;
-      if (
-        gen !== this.chatGen ||
-        dr.kind !== "chat" ||
-        dr.sessionId !== c.session
-      )
+      if (dr.kind !== "chat" || dr.sessionId !== c.session)
         return this.refuse("taken_over", {
           retryS: retryS(this.drive, "owner_hold", after),
         });
+      // Nothing was pressed: the chat lets go, so the owner's next touch
+      // works at once instead of only taking over
+      if (failed) this.driveEvent({ t: "chatEnded", sessionId: c.session });
       if (failed === "rate_limited") return this.refuse("rate", { retryS: 1 });
       if (failed === "busy") return this.refuse("busy", { retryS: 1 });
       if (failed) return this.refuse("no_touch", { device: this.device.name });
@@ -2005,11 +2040,19 @@ export class SimSession {
     try {
       this.hold(c, now);
       c.limiter.take("shot", now);
+      // Read before every wait: chats turned off meanwhile get no picture
+      const offGen = this.chatsOffGen;
+      // The live picture's size is the one taps use: the helper first, as
+      // a tap brings it up (a refusal falls through to simctl's still)
+      if (!this.helper || this.mode !== "live") await this.chatReady();
+      if (offGen !== this.chatsOffGen) return this.refuse("chats_off");
+      // Stood upright the way the viewers turn it; the chat's taps are
+      // turned back the same way (chatAct)
+      const turn = this.screen?.turn ?? 0;
       let shot: Extract<ChatShot, { ok: true }> | null = null;
       const surface = this.hello?.surface;
       if (this.helper && this.mode === "live" && surface) {
-        const pts = pointsOf(surface);
-        const long = shotLongSide(pts);
+        const long = shotLongSide(pointsOf(surface));
         const take = async (format: "png" | "jpeg") => {
           try {
             return await this.helper!.still(
@@ -2021,50 +2064,41 @@ export class SimSession {
             return null;
           }
         };
-        let r = await take("png");
-        if (r && r.data.length > CHAT_SHOT_MAX) r = await take("jpeg");
-        if (r && r.data.length <= CHAT_SHOT_MAX) {
-          const kind = imageKind(r.data);
-          const side = Math.max(r.width, r.height);
-          if (kind)
-            shot = {
-              ok: true,
-              data: r.data,
-              mime: kind === "png" ? "image/png" : "image/jpeg",
-              width: r.width,
-              height: r.height,
-              unit: side === long ? "points" : "pixels",
-              scale:
-                side === long
-                  ? 1
-                  : // Pixels a point: a tap's point is the pixel over this
-                    Math.min(
-                      4,
-                      Math.max(0.01, Math.round((side / long) * 1000) / 1000)
-                    ),
-            };
+        const png = await take("png");
+        let fit = png
+          ? fitShot(png.data, { turn, max: CHAT_SHOT_MAX, longSide: long })
+          : null;
+        // Not a PNG this can read: the helper's JPEG, only when unturned
+        if (!fit && turn === 0) {
+          const jpeg = await take("jpeg");
+          if (jpeg) fit = fitShot(jpeg.data, { turn, max: CHAT_SHOT_MAX });
         }
+        if (fit) shot = shotOf(fit, long);
       } else {
-        // No live picture: a full-size still through simctl
+        // No live picture: simctl's full-size still, made the point size
+        // the last helper gave (so its scale is the device's own)
         const data = await (this.deps.shot ?? this.deps.screenshot)(this.udid);
-        const kind = data ? imageKind(data) : null;
-        const size =
-          data && kind === "png"
-            ? pngSize(data)
-            : data && kind === "jpeg"
-              ? jpegSize(data)
-              : null;
-        if (data && kind && size && data.length <= CHAT_SHOT_FULL_MAX)
+        const pts = this.knownPts;
+        const long = pts ? shotLongSide(pts) : undefined;
+        const fit = data
+          ? fitShot(data, {
+              turn,
+              max: CHAT_SHOT_FULL_MAX,
+              ...(long ? { longSide: long } : {}),
+            })
+          : null;
+        if (fit && long) shot = shotOf(fit, long);
+        else if (fit && data)
           shot = {
             ok: true,
-            data,
-            mime: kind === "png" ? "image/png" : "image/jpeg",
-            width: size.width,
-            height: size.height,
+            ...fit,
             unit: "pixels",
-            scale: 3,
+            // Never seen live here: the usual scale for the kind of device,
+            // and less when the picture was made smaller to fit
+            scale: guessScale(this.device.name, data, fit),
           };
       }
+      if (offGen !== this.chatsOffGen) return this.refuse("chats_off");
       if (!shot)
         return this.refuse("shot_failed", { device: this.device.name });
       // The owner touched or typed while it was taken: it is dropped
@@ -2317,6 +2351,41 @@ export class SimSession {
   static stoppedText(device: string, by: SimClient): string {
     return `${device} was stopped ${clientPlace(by)}.`;
   }
+}
+
+/** A chat's screenshot from a fitted still: points, or pixels with the scale */
+function shotOf(
+  fit: FittedShot,
+  long: number
+): Extract<ChatShot, { ok: true }> {
+  const side = Math.max(fit.width, fit.height);
+  return {
+    ok: true,
+    ...fit,
+    unit: side === long ? "points" : "pixels",
+    scale:
+      side === long
+        ? 1
+        : // Pixels a point: a tap's point is the pixel over this
+          Math.min(4, Math.max(0.01, Math.round((side / long) * 1000) / 1000)),
+  };
+}
+
+/**
+ * Pixels a point for a device never seen live here: 2 for an iPad or an
+ * iPhone SE, 3 for other iPhones, times how much smaller the still was made
+ */
+function guessScale(
+  name: string,
+  original: Uint8Array,
+  fit: FittedShot
+): number {
+  const base = /\b(iPad|SE)\b/i.test(name) ? 2 : 3;
+  const size =
+    imageKind(original) === "png" ? pngSize(original) : jpegSize(original);
+  if (!size) return base;
+  const k = Math.max(fit.width, fit.height) / Math.max(size.width, size.height);
+  return Math.round(base * k * 1000) / 1000;
 }
 
 /** A PNG's size from its header; null when it isn't one */

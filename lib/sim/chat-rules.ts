@@ -480,6 +480,42 @@ export function toNorm(
   return { x: n(x, pts.w), y: n(y, pts.h) };
 }
 
+/** The screen in points as a person sees it: turned, its sides swap */
+export function uprightPoints(
+  pts: { w: number; h: number },
+  turn: number
+): { w: number; h: number } {
+  return turn % 2 === 1 ? { w: pts.h, h: pts.w } : { w: pts.w, h: pts.h };
+}
+
+/**
+ * A chat's point on the upright picture as the same point on the helper's
+ * unturned surface (the maths of unturn in lib/sim/client/input.ts); null
+ * when it is off the screen. Then toNorm as if nothing were turned
+ */
+export function unturnPoint(
+  x: number,
+  y: number,
+  pts: { w: number; h: number },
+  turn: number
+): { x: number; y: number } | null {
+  const up = uprightPoints(pts, turn);
+  if (!(x >= 0 && x < up.w && y >= 0 && y < up.h)) return null;
+  const t = turn % 4;
+  const p =
+    t === 1
+      ? { x: y, y: up.w - x }
+      : t === 2
+        ? { x: up.w - x, y: up.h - y }
+        : t === 3
+          ? { x: up.h - y, y: x }
+          : { x, y };
+  // The far edge turns onto the near one: kept just inside the screen
+  const inside = (v: number, max: number) =>
+    Math.min(Math.max(0, v), Math.max(0, max - 0.001));
+  return { x: inside(p.x, pts.w), y: inside(p.y, pts.h) };
+}
+
 export const TAP_MS = 80;
 const DRAG_SPACING_MS = 17;
 
