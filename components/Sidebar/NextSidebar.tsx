@@ -73,6 +73,7 @@ import {
   shortAge,
   sidebarProjects,
 } from "./model";
+import { SimChatSign } from "@/components/Simulator/SimChatSign";
 
 /** The new look's sidebar width (the kit's 224px) */
 export const NEXT_SIDEBAR_WIDTH = 224;
@@ -770,6 +771,7 @@ export function NextSidebar({
           />
         </div>
       )}
+      <SimChatSign variant="row" className="px-2 pb-2" />
 
       <nav
         aria-label="Places and sessions"

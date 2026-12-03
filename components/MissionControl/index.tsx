@@ -36,6 +36,7 @@ import {
   othersNeedCount,
   othersWorkingCount,
 } from "@/lib/machine-now";
+import { SimChatSign } from "@/components/Simulator/SimChatSign";
 
 /** The mocks' page padding per posture (Main, E-iPhone, Open-Now) */
 /** The Undo toasts' sides: the page's gutters (narrow pages) */
@@ -266,6 +267,7 @@ export function MissionControl({
           </header>
         )}
 
+        <SimChatSign variant="card" />
         <NeedsSection {...sectionProps} skipFirst={cardOnBase} />
         <LimitedSection {...sectionProps} />
         <WorkingSection {...sectionProps} />

@@ -117,6 +117,7 @@ import {
   BackgroundBadge,
   IN_BACKGROUND_CLASS,
 } from "@/components/Session/InBackground";
+import { SimChatSign } from "@/components/Simulator/SimChatSign";
 
 interface SessionTitleBarProps {
   session: Session | null | undefined;
@@ -1036,6 +1037,7 @@ export function SessionTitleBar({
         )}
       </div>
       {header}
+      {!hidden && <SimChatSign variant="pill" />}
       {session && switchable && (
         <SwitchSheet
           session={session}
