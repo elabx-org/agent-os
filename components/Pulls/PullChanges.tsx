@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { FileDiffCard } from "@/components/DiffViewer/FileDiffCard";
 import { usePullDiff } from "@/data/pulls";
+import { cn } from "@/lib/utils";
 import { parseMultiDiff, type ParsedDiff } from "@/lib/diff-parser";
 import type { PullView } from "@/lib/pulls/types";
 import {
@@ -72,10 +73,13 @@ function FileCard({
 export function ChangesTab({
   view,
   wrap,
+  touch,
 }: {
   view: PullView;
   /** A phone or the closed Duo: long lines wrap */
   wrap: boolean;
+  /** A touch layout: the diff cards' Fold buttons get a 38px target */
+  touch: boolean;
 }) {
   const { data, isPending, isError, refetch } = usePullDiff(
     view.pull.repo,
@@ -94,7 +98,11 @@ export function ChangesTab({
     return <Retry line={partLine(data.state, "the changes")} retry={retry} />;
   return (
     <div
-      className="flex min-w-0 flex-col gap-2 pointer-coarse:[&_button:not([aria-expanded])]:min-h-[38px] pointer-coarse:[&_button:not([aria-expanded])]:min-w-[38px]"
+      className={cn(
+        "flex min-w-0 flex-col gap-2 pointer-coarse:[&_button:not([aria-expanded])]:min-h-[38px] pointer-coarse:[&_button:not([aria-expanded])]:min-w-[38px]",
+        touch &&
+          "[&_button:not([aria-expanded])]:min-h-[38px] [&_button:not([aria-expanded])]:min-w-[38px]"
+      )}
       data-pull-tab="changes"
     >
       {data.cut && (

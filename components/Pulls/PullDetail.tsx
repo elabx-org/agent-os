@@ -355,7 +355,7 @@ export function PullDetail({
           }}
         />
       ) : tab === "changes" ? (
-        <ChangesTab view={pv} wrap={short} />
+        <ChangesTab view={pv} wrap={short} touch={touch} />
       ) : tab === "threads" ? (
         <ThreadsTab view={pv} send={send} now={now} touch={touch} />
       ) : (
