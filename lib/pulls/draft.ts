@@ -9,6 +9,7 @@
  */
 
 import { cleanLine, DRAFT_MAX, fenceFor } from "../runs/draft";
+import { stripHidden } from "./text";
 
 export { DRAFT_MAX };
 
@@ -53,8 +54,12 @@ export interface ThreadsDraftInput extends PullFacts {
   }[];
 }
 
+// Hidden characters (tag characters, zero-width marks) go first: a model
+// reads them, the owner reading the draft never sees them
 const one = (text: unknown, max = LINE) =>
-  typeof text === "string" ? cleanLine(text, max).trim() : "";
+  typeof text === "string"
+    ? cleanLine(stripHidden(text.slice(0, max * 4)), max).trim()
+    : "";
 
 /** Lines of a block, each cleaned, at most `maxLines` */
 function lines(text: unknown, maxLines: number, maxChars: number): string[] {
@@ -63,7 +68,7 @@ function lines(text: unknown, maxLines: number, maxChars: number): string[] {
   let chars = 0;
   for (const l of text.slice(0, maxChars * 2).split(/\r?\n/)) {
     if (out.length >= maxLines) break;
-    const c = cleanLine(l, LINE);
+    const c = cleanLine(stripHidden(l), LINE);
     if (chars + c.length + 1 > maxChars) break;
     out.push(c);
     chars += c.length + 1;

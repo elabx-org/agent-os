@@ -19,16 +19,19 @@ import {
   type PullItem,
   type PullThread,
 } from "./types";
+import { markHidden, stripHidden } from "./text";
 
 // Controls and bidi marks, as lib/runs/draft.ts strips them, but keeping
-// tabs and new lines
+// tabs and new lines (stripHidden takes the other invisible characters)
 const BLOCK_CONTROLS =
   // eslint-disable-next-line no-control-regex
   /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
-/** One line of someone else's text: controls gone, capped */
+/** One line of someone else's text: controls and hidden characters gone, capped */
 export const clean1 = (value: unknown, max: number): string =>
-  typeof value === "string" ? cleanLine(value, max).trim() : "";
+  typeof value === "string"
+    ? cleanLine(stripHidden(value.slice(0, max * 4)), max).trim()
+    : "";
 
 /** A block of someone else's text: lines kept, controls and HTML comments gone, capped */
 export function cleanBlock(
@@ -41,7 +44,7 @@ export function cleanBlock(
   let s = value.length > max * 4 ? value.slice(0, max * 4) : value;
   s = s.replace(/\r\n?/g, "\n");
   if (opts.dropComments) s = s.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
-  s = s.replace(BLOCK_CONTROLS, "").trim();
+  s = stripHidden(s.replace(BLOCK_CONTROLS, "")).trim();
   if (s.length > max) return { text: `${s.slice(0, max - 1)}…`, cut: true };
   return { text: s, cut: value.length > max * 4 };
 }
@@ -360,7 +363,7 @@ export function parseThreads(
         hunk = cleanBlock(c.diffHunk, 4000)
           .text.split("\n")
           .slice(-CAPS.hunkLines)
-          .map((l) => cleanLine(l, CAPS.logLine));
+          .map((l) => clean1(l, CAPS.logLine));
       }
       comments.push({
         author: loginOf(c.author),
@@ -386,32 +389,53 @@ export function parseThreads(
   return { threads, total, open: threads.filter((t) => !t.resolved).length };
 }
 
-/** A diff cut to whole files: at most 1,000,000 characters and 200 files */
+/**
+ * A diff cut to whole files: at most 1,000,000 characters, 20,000 lines and
+ * 200 files. Hidden characters (direction marks and the like) are shown as
+ * their codes, because there they change how the code reads; hidden counts
+ * them.
+ */
 export function trimDiff(
   text: string,
   cut: boolean
-): { text: string; cut: boolean; files: number; shownFiles: number } {
-  const clean = text.replace(/\r\n/g, "\n");
+): {
+  text: string;
+  cut: boolean;
+  files: number;
+  shownFiles: number;
+  hidden: number;
+} {
+  const marked = markHidden(text.replace(/\r\n/g, "\n"));
+  const clean = marked.text;
   const starts: number[] = [];
   const re = /^diff --git /gm;
   for (let m = re.exec(clean); m; m = re.exec(clean)) starts.push(m.index);
-  if (!starts.length) return { text: "", cut, files: 0, shownFiles: 0 };
+  if (!starts.length)
+    return { text: "", cut, files: 0, shownFiles: 0, hidden: 0 };
   // A file cut off by the byte cap isn't shown half
   const ends = [...starts.slice(1), clean.length];
   let blocks = starts.map((s, i) => [s, ends[i]] as const);
   if (cut) blocks = blocks.slice(0, -1);
   let shown = 0;
+  let lines = 0;
   let end = starts[0];
-  for (const [, e] of blocks) {
+  for (const [s, e] of blocks) {
     if (shown >= COUNTS.diffFiles || e - starts[0] > COUNTS.diffChars) break;
+    let n = 0;
+    for (let k = clean.indexOf("\n", s); k !== -1 && k < e; )
+      (n++, (k = clean.indexOf("\n", k + 1)));
+    if (lines + n > COUNTS.diffLines) break;
+    lines += n;
     shown++;
     end = e;
   }
+  const out = clean.slice(starts[0], end);
   return {
-    text: clean.slice(starts[0], end),
+    text: out,
     cut: cut || shown < starts.length,
     files: starts.length,
     shownFiles: shown,
+    hidden: marked.count && (out.match(/\[U\+[0-9A-F]{4,6}\]/g) ?? []).length,
   };
 }
 
@@ -467,7 +491,10 @@ export function logTail(text: string): string[] {
   for (let k = lines.length - 1; k >= 0 && out.length < COUNTS.logLines; k--) {
     let l = lines[k].replace(ANSI, "").replace(STAMP, "");
     l = l.replace(/^##\[(?:group|endgroup)\]/, "");
-    const c = cleanLine(l, CAPS.logLine);
+    const c = cleanLine(
+      stripHidden(l.slice(0, CAPS.logLine * 4)),
+      CAPS.logLine
+    );
     if (c.trim()) out.unshift(c);
   }
   return out;

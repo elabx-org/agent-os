@@ -377,6 +377,7 @@ export async function pullDiff(
       cut: d.cut || d.shownFiles < files,
       files,
       shownFiles: d.shownFiles,
+      hidden: d.hidden,
     };
     mem.diffs.set(key, out, TTL.diff);
     return out;

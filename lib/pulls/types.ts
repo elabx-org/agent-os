@@ -190,6 +190,8 @@ export type PullDiffResponse =
       cut: boolean;
       files: number;
       shownFiles: number;
+      /** Hidden characters drawn as codes ("[U+202E]") in text */
+      hidden: number;
     }
   | { state: GhProblem };
 
@@ -261,5 +263,6 @@ export const COUNTS = {
   commentsPerThread: 20,
   diffChars: 1_000_000,
   diffFiles: 200,
+  diffLines: 20_000,
   logLines: 60,
 } as const;
