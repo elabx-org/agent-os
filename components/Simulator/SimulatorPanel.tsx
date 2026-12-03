@@ -13,7 +13,6 @@ import {
   Camera,
   ChevronLeft,
   House,
-  Layers,
   Lock,
   Pause,
   Play,
@@ -66,7 +65,6 @@ import {
 } from "@/lib/sim/client/live";
 import { downloadBlob, screenshotWay } from "@/lib/sim/client/screenshot";
 import {
-  APP_SWITCHER_GAP_MS,
   PAGE_TEXT,
   chipFor,
   clientKind,
@@ -713,16 +711,6 @@ export function SimulatorPanel({
                 disabled: !canTouch,
                 onClick: () => press("home"),
               },
-              {
-                id: "apps",
-                label: "App switcher",
-                icon: Layers,
-                disabled: !canTouch,
-                onClick: () => {
-                  press("home");
-                  setTimeout(() => press("home"), APP_SWITCHER_GAP_MS);
-                },
-              },
             ]
           : []),
         ...(deviceButtons.includes("lock")
@@ -891,7 +879,7 @@ export function SimulatorPanel({
           />
         )}
         {/* Nothing to measure once it has ended or is lost: the box says so */}
-        {c.status !== "final" && c.status !== "lost" && (
+        {c.status !== "final" && c.status !== "lost" && !held && (
           <QualityLine
             quality={c.status === "open" ? (s?.quality ?? null) : null}
             pref={snap.pref}

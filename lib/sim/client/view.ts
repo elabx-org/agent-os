@@ -273,9 +273,6 @@ export function byRuntime(
 
 export type ChipTone = "ok" | "warn" | "q" | "run";
 
-/** Between the two Home presses that open the app switcher */
-export const APP_SWITCHER_GAP_MS = 160;
-
 /** The chip beside the device: what the picture is now, in a word */
 export function chipFor(
   c: Pick<ConnSnapshot, "status" | "state" | "showReconnecting"> | null
