@@ -190,7 +190,9 @@ export function PullsPage({ page, view, onOpenSession }: PageProps<"pulls">) {
         back={back}
         compact={compact}
         short={short}
-        touch={isTouch}
+        // A phone or either Duo display is a touch layout even where the
+        // browser doesn't report a coarse pointer
+        touch={isTouch || mode !== "desktop"}
         pad={pad}
         ctx={{
           view,
