@@ -149,7 +149,7 @@ export function DriverBar({
           {action.act === "take" && (
             <Hand
               aria-hidden
-              className="mr-1 inline h-3.5 w-3.5 align-[-2px] pointer-fine:hidden"
+              className="mr-1 hidden h-3.5 w-3.5 align-[-2px] pointer-coarse:inline"
             />
           )}
           {action.label}
