@@ -596,6 +596,7 @@ export function SimulatorPanel({
           driver={s?.driver ?? null}
           lookOnly={lookOnly(s)}
           className={c.status === "open" ? undefined : "invisible"}
+          onDrive={(action) => live.conn.send({ t: "drive", action })}
         />
       );
     body = (

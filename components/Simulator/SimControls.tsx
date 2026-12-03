@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { PAGE_TEXT, qualityLine, type ChipTone } from "@/lib/sim/client/view";
+import { driverParts } from "@/lib/sim/client/chat-view";
 import {
   SIM_TEXT,
   type DriverView,
@@ -60,21 +61,28 @@ export function LiveChip({ label, tone }: { label: string; tone: ChipTone }) {
   );
 }
 
-/** Who is driving: the machine's words, a hand when it is you or your device */
+/**
+ * Who is driving: the machine's words, a hand when it is you or your device.
+ * While a chat drives, Take over; while you drive and a chat waits, Hand
+ * back (only when the Mac's state offers it, so an older Mac never gets
+ * the message)
+ */
 export function DriverBar({
   driver,
   lookOnly,
   className,
+  onDrive,
 }: {
   driver: DriverView | null;
   lookOnly: boolean;
   className?: string;
+  onDrive?: (act: "take" | "give") => void;
 }) {
   const owner = driver?.kind === "owner";
-  const label = lookOnly
-    ? SIM_TEXT.lookOnlyBar
-    : (driver?.label ?? "No one is driving");
-  const hint = lookOnly ? null : (driver?.hint ?? null);
+  const parts = driverParts(driver, lookOnly ? SIM_TEXT.lookOnlyBar : null);
+  const label = parts.strong;
+  const hint = parts.rest;
+  const action = onDrive ? parts.action : null;
   const Icon = owner ? Hand : Circle;
   return (
     <div
@@ -99,6 +107,23 @@ export function DriverBar({
         <span className="font-semibold">{label}</span>
         {hint && <span className="text-muted-foreground"> · {hint}</span>}
       </span>
+      {action && (
+        <button
+          type="button"
+          data-sim-drive={action.act}
+          onClick={() => onDrive?.(action.act)}
+          className={cn(
+            // 28px drawn in a bar of fixed height; the touch area reaches
+            // 40px so the bar never grows under a finger
+            "nx-desk:h-[26px] relative ml-auto h-[30px] flex-none rounded-full px-3 text-[13px] font-medium whitespace-nowrap after:absolute after:inset-x-0 after:-inset-y-[5px] after:content-['']",
+            action.act === "take"
+              ? "bg-primary text-primary-foreground"
+              : "bg-secondary text-foreground hover:bg-accent"
+          )}
+        >
+          {action.label}
+        </button>
+      )}
     </div>
   );
 }
