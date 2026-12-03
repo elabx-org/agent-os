@@ -194,6 +194,7 @@ function ReadyBody({
   sheet,
   hubName,
   sending,
+  answered,
   touch,
   choice,
   setChoice,
@@ -201,6 +202,8 @@ function ReadyBody({
   sheet: PullSheet;
   hubName: string;
   sending: boolean;
+  /** GitHub answered: what will happen is no longer ahead */
+  answered: boolean;
   touch: boolean;
   choice: SheetChoice;
   setChoice: (c: SheetChoice) => void;
@@ -273,7 +276,7 @@ function ReadyBody({
           )}
         </div>
       )}
-      {!sheet.stop && (
+      {!sheet.stop && !answered && (
         <p className="nx-desk:text-[length:var(--nx-fs)] text-[15px] font-medium [overflow-wrap:anywhere]">
           {whatHappens(
             sheet,
@@ -360,7 +363,9 @@ export function PullConfirm({
       <ReadyBody
         sheet={state.sheet}
         hubName={hubName}
-        sending={sending}
+        // After GitHub answered, the choices stay as they were sent
+        sending={sending || state.phase === "answered"}
+        answered={state.phase === "answered"}
         touch={touch}
         choice={choice}
         setChoice={setChoice}
@@ -375,6 +380,7 @@ export function PullConfirm({
   const risky = sheet ? labelIsRisky(verb, sheet) : false;
   const showConfirm =
     (state.phase === "ready" || state.phase === "sending") && !stop;
+  const stacked = touch && risky && showConfirm;
   const closeWord =
     state.phase === "answered" || stop || state.phase === "unread"
       ? "Close"
@@ -424,14 +430,19 @@ export function PullConfirm({
             "border-border flex flex-none gap-2 border-t",
             touch ? "pt-3" : "justify-end px-6 py-4",
             // A long risk label gets the whole width; Cancel stays at the bottom
-            touch && risky && showConfirm && "flex-col-reverse"
+            stacked && "flex-col-reverse"
           )}
         >
           <button
             type="button"
             onClick={onClose}
             disabled={sending}
-            className={cn(BTN, "pill-secondary", touch && "flex-1")}
+            className={cn(
+              BTN,
+              "pill-secondary",
+              // Stacked, the row's share would squash its height
+              touch && (stacked ? "w-full flex-none" : "flex-1")
+            )}
           >
             {closeWord}
           </button>
