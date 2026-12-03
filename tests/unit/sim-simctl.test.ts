@@ -10,7 +10,9 @@ import {
   DEVICES_MAX,
   fakeSimctl,
   parseDevices,
+  realSimctl,
   runtimeLabel,
+  type RunResult,
 } from "../../lib/sim/simctl";
 import { readFakeSim } from "../../lib/sim/platform";
 
@@ -241,4 +243,94 @@ test("the fake simctl boots, waits, shuts down and takes a still", async () => {
   assert.equal((await s.list())[0].state, "shutdown");
   await assert.rejects(s.boot("bad"));
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("the fake simctl installs an app folder on a booted device, then opens it", async () => {
+  const dir = tmpDir();
+  const app = path.join(dir, "build", "Feather.app");
+  fs.mkdirSync(app, { recursive: true });
+  fs.writeFileSync(
+    path.join(app, "Info.plist"),
+    JSON.stringify({ CFBundleIdentifier: "com.example.Feather" })
+  );
+  const s = fakeSimctl(
+    {
+      name: "Mac",
+      devices: [
+        { udid: U1, name: "iPhone", runtime: "iOS 27.1", state: "Shutdown" },
+      ],
+      helper: ["/x"],
+      still: path.join(dir, "none"),
+    },
+    10
+  );
+  assert.equal((await s.install(U1, app)).code, 1, "not booted");
+  await s.boot(U1);
+  await s.bootstatus(U1);
+  assert.equal(await s.appInstalled(U1, "com.example.Feather"), false);
+  assert.equal((await s.launch(U1, "com.example.Feather")).code, 1);
+  assert.equal((await s.install(U1, app)).code, 0);
+  assert.equal(await s.appInstalled(U1, "com.example.Feather"), true);
+  assert.equal((await s.launch(U1, "com.example.Feather")).code, 0);
+  assert.deepEqual(await s.readAppInfo(app), {
+    CFBundleIdentifier: "com.example.Feather",
+  });
+  // an app with no bundle id isn't installed
+  const bare = path.join(dir, "Bare.app");
+  fs.mkdirSync(bare);
+  assert.equal((await s.install(U1, bare)).code, 1);
+  await assert.rejects(s.install(U1, "relative/X.app"));
+  await assert.rejects(s.install(U1, path.join(dir, "notanapp")));
+  await assert.rejects(s.launch(U1, "-x.y"));
+  await assert.rejects(s.appInstalled(U1, "a;b"));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("the real simctl's argument lists for install, open and the app check; plutil's", async () => {
+  const calls: { args: string[]; ms: number }[] = [];
+  const plists: string[][] = [];
+  const ok = (stdout = ""): RunResult => ({
+    code: 0,
+    stdout: Buffer.from(stdout),
+    stderr: "",
+  });
+  const s = realSimctl(
+    null,
+    async (args, ms) => {
+      calls.push({ args, ms });
+      return args[0] === "get_app_container"
+        ? { code: 2, stdout: Buffer.alloc(0), stderr: "No such app" }
+        : ok();
+    },
+    async (args) => {
+      plists.push(args);
+      return ok(JSON.stringify({ CFBundleIdentifier: "com.example.App" }));
+    }
+  );
+  await s.install(U1, "/Users/me/.agent-os/sim/tmp/install-1/b/X.app");
+  await s.launch(U1, "com.example.App");
+  assert.equal(await s.appInstalled(U1, "com.example.App"), false);
+  assert.deepEqual(await s.readAppInfo("/t/My App.app"), {
+    CFBundleIdentifier: "com.example.App",
+  });
+  assert.deepEqual(calls, [
+    {
+      args: ["install", U1, "/Users/me/.agent-os/sim/tmp/install-1/b/X.app"],
+      ms: 300_000,
+    },
+    { args: ["launch", U1, "com.example.App"], ms: 30_000 },
+    {
+      args: ["get_app_container", U1, "com.example.App", "app"],
+      ms: 10_000,
+    },
+  ]);
+  assert.deepEqual(plists, [
+    ["-convert", "json", "-o", "-", "/t/My App.app/Info.plist"],
+  ]);
+  // nothing reaches simctl that isn't checked
+  await assert.rejects(s.install("bad", "/x/X.app"));
+  await assert.rejects(s.install(U1, "-x.app"));
+  await assert.rejects(s.launch(U1, "--console"));
+  await assert.rejects(s.launch(U1, "com.example.App;reboot"));
+  assert.equal(calls.length, 3);
 });
