@@ -68,6 +68,11 @@ export interface InstallDeps {
   macName(): string;
   usage(line: UsageLine): void;
   now(): number;
+  /**
+   * Asked again just before simctl install: the owner may have taken the
+   * screen while the app was unpacked (lib/sim/session.ts chatApp)
+   */
+  beforeInstall?(): { code: ChatCode; params?: ChatRefusalParams } | null;
 }
 
 export type InstallOutcome =
@@ -231,6 +236,8 @@ export async function installKept(
       cleanName(info?.CFBundleName) ||
       cleanName(path.basename(item.path).replace(/\.app$/, "")) ||
       bundleId;
+    const held = deps.beforeInstall?.() ?? null;
+    if (held) return held;
     const r = await deps.simctl().install(device.udid, app);
     if (r.code !== 0)
       return {

@@ -155,9 +155,9 @@ test("a chat's tap with nobody watching starts the helper; the hold keeps it up,
     code: "off_screen",
     params: { device: "iPhone Air", points: { w: 420, h: 912 } },
   });
-  // a button it lacks
+  // a button it lacks: its own answer, the rest still works
   assert.deepEqual(await s.chatAct(c, { kind: "button", name: "lock" }), {
-    code: "no_touch",
+    code: "no_button",
     params: { device: "iPhone Air" },
   });
   assert.deepEqual(await s.chatAct(c, { kind: "button", name: "home" }), {
@@ -272,13 +272,20 @@ test("a chat's screenshot: point size; refused while the owner drives and for 30
   clock.shift = 31_000;
   const later = await s.chatShot(c);
   assert.ok("ok" in later, JSON.stringify(later));
-  // a picture taken while the owner touches is dropped
+  // a picture taken while the owner touches is dropped. The first viewer
+  // never acked its frames, so it would be dropped as stalled once the
+  // clock jumps: a fresh viewer joins after the jump instead
+  s.removeViewer(A, ws);
   clock.shift = 70_000;
+  const ws2 = new FakeWs();
+  const B = "b".padEnd(16, "x");
+  s.addViewer(ws2, hello("b"), "link");
+  await until(() => ws2.state?.input.touch === true, "live for the owner");
   const racing = s.chatShot(c);
-  s.onTouch(A, { phase: "down", x: 1, y: 1 });
+  s.onTouch(B, { phase: "down", x: 1, y: 1 });
   const dropped = await racing;
   assert.equal("code" in dropped && dropped.code, "owner_driving");
-  s.onTouch(A, { phase: "up", x: 1, y: 1 });
+  s.onTouch(B, { phase: "up", x: 1, y: 1 });
   void helpers;
   s.dispose();
 });
@@ -336,5 +343,107 @@ test("keep-alive never shuts down a device while a chat holds it", async () => {
     "shut down after",
     4000
   );
+  s.dispose();
+});
+
+const PNG_420x912 = (() => {
+  const b = new Uint8Array(64);
+  b.set([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48,
+    0x44, 0x52, 0, 0, 1, 0xa4, 0, 0, 3, 0x90,
+  ]);
+  return b;
+})();
+
+test("unwatched time used up: a screenshot is refused too and the hold ends; one total per chat", async () => {
+  const { s } = makeSession();
+  (s as unknown as { deps: SessionDeps }).deps.shot = async () => PNG_420x912;
+  const c = caller();
+  const shot = await s.chatShot(c);
+  assert.ok("ok" in shot, JSON.stringify(shot));
+  assert.equal(s.chatHeldNow(), true);
+  // looking holds the device: that time counts
+  await sleep(120);
+  assert.ok(c.budget.usedMs >= 100, `counted ${c.budget.usedMs}`);
+  c.budget.usedMs = 10 * 60_000;
+  const tap = await s.chatAct(c, { kind: "tap", x: 10, y: 10 });
+  assert.equal("code" in tap && tap.code, "unwatched");
+  assert.equal(s.chatHeldNow(), false, "the hold ends at once");
+  const again = await s.chatShot(c);
+  assert.equal("code" in again && again.code, "unwatched");
+  assert.equal(s.chatHeldNow(), false, "a refused screenshot holds nothing");
+  // the same chat's budget on another device: still used up
+  const { s: other } = makeSession();
+  const elsewhere = await other.chatShot(c);
+  assert.equal("code" in elsewhere && elsewhere.code, "unwatched");
+  // an owner watching gives it back
+  const ws = new FakeWs();
+  s.addViewer(ws, hello("a"), "link");
+  await until(() => ws.state?.input.touch === true, "live");
+  assert.ok("ok" in (await s.chatShot(c)));
+  other.dispose();
+  s.dispose();
+});
+
+test("open and install go through the lock: never while the owner drives, holds or types, or another chat holds it", async () => {
+  const { s, helpers } = makeSession();
+  const ws = new FakeWs();
+  const A = "a".padEnd(16, "x");
+  s.addViewer(ws, hello("a"), "link");
+  await until(
+    () => helpers.length === 1 && ws.state?.input.text === true,
+    "live"
+  );
+  const c = caller();
+  let ran = 0;
+  const job = async (recheck: () => unknown) => {
+    const held = recheck();
+    if (held) return held as { code: "taken_over" };
+    ran++;
+    return { done: true };
+  };
+  // the owner drives: refused, nothing runs
+  s.onTouch(A, { phase: "down", x: 1, y: 1 });
+  s.onTouch(A, { phase: "up", x: 1, y: 1 });
+  const driving = await s.chatApp(c, job);
+  assert.deepEqual(driving, { code: "owner_driving", params: { retryS: 30 } });
+  // handed back, but within the hold after their input
+  s.onMessage(A, { t: "text", text: "secret" });
+  s.onMessage(A, { t: "drive", action: "give" });
+  const typed = await s.chatApp(c, job);
+  assert.equal("code" in typed && typed.code, "owner_hold");
+  assert.equal(ran, 0);
+  // later (the typing went in, the holds are over): allowed, and the
+  // owner's bar names the chat while it runs
+  const inner = s as unknown as { typing: boolean; textQueue: unknown[] };
+  await until(() => !inner.typing && inner.textQueue.length === 0, "typed");
+  (
+    s as unknown as { drive: { lastOwnerType: number; lastOwnerInput: number } }
+  ).drive.lastOwnerType = 0;
+  (s as unknown as { drive: { lastOwnerInput: number } }).drive.lastOwnerInput =
+    0;
+  let seen = "";
+  const ok = await s.chatApp(c, async (recheck) => {
+    seen = ws.state?.driver.label ?? "";
+    assert.equal(recheck(), null);
+    ran++;
+    return { done: true };
+  });
+  assert.deepEqual(ok, { done: true });
+  assert.equal(seen, "Toolbar fix is driving");
+  // another chat can't open its app on this device meanwhile
+  const other = await s.chatApp(caller("s_other", "Other"), job);
+  assert.equal("code" in other && other.code, "other_chat");
+  // the owner touches while it works: the step that changes the screen is refused
+  const late = await s.chatApp(c, async (recheck) => {
+    s.onTouch(A, { phase: "down", x: 1, y: 1 });
+    const held = recheck();
+    if (held) return held;
+    ran++;
+    return { done: true };
+  });
+  assert.equal("code" in late && late.code, "taken_over");
+  s.onTouch(A, { phase: "up", x: 1, y: 1 });
+  assert.equal(ran, 1);
   s.dispose();
 });

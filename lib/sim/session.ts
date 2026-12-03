@@ -1530,13 +1530,8 @@ export class SimSession {
       };
     }
     const cur = this.chatHold!;
-    cur.budget.note(
-      now,
-      this.drive.driver.kind === "chat" &&
-        this.drive.driver.sessionId === c.session,
-      this.visibleCount() > 0,
-      this.holdMs()
-    );
+    // Every moment a chat holds the device counts, driving or only looking
+    cur.budget.note(now, true, this.visibleCount() > 0, this.holdMs());
     cur.last = now;
     cur.until = now + this.holdMs();
     // Being used: no keep-alive countdown and no helper stop meanwhile
@@ -1619,6 +1614,110 @@ export class SimSession {
     });
   }
 
+  /**
+   * The chat's unwatched time, one total per chat on this Mac (every device
+   * counts toward it). Once it is used up the chat's hold ends at once, so
+   * the keep-alive and other chats are free again
+   */
+  private unwatched(c: ChatCaller, now: number): ChatRefusal | null {
+    if (this.chatHold?.session === c.session && now < this.chatHold.until)
+      c.budget.note(now, true, this.visibleCount() > 0, this.holdMs());
+    else c.budget.note(now, false, this.visibleCount() > 0, 0);
+    const budget = c.budget.check(now);
+    if (!("code" in budget)) return null;
+    if (this.chatHold?.session === c.session && !this.chatBusy)
+      this.endHold(now);
+    return this.refuse("unwatched", {
+      minutes: budget.minutes,
+      device: this.device.name,
+    });
+  }
+
+  /**
+   * A chat opening or installing an app: it changes what is on the screen,
+   * so it goes through the same lock as a tap. Refused while the owner
+   * drives, within the hold after their input, after they typed and while
+   * their typing goes in, while another chat holds the device, and once the
+   * unwatched time is used up. The chat then drives (the owner's bar names
+   * it) for as long as the work takes. run gets a recheck to call just
+   * before the step that changes the screen: the owner may have come
+   */
+  async chatApp<T extends object>(
+    c: ChatCaller,
+    run: (recheck: () => ChatRefusal | null) => Promise<T | ChatRefusal>
+  ): Promise<T | ChatRefusal> {
+    let now = this.deps.now();
+    if (this.ended) return this.refuse("not_running");
+    const other = this.otherChat(c, now);
+    if (other) return other;
+    const ev = {
+      t: "chatInput" as const,
+      sessionId: c.session,
+      title: c.title,
+      hubName: c.hub,
+      canDrive: true,
+    };
+    const typing = () => this.typing || this.textQueue.length > 0;
+    const lookFirst = (at: number): ChatRefusal | null => {
+      const d = driveStep(this.drive, { ...ev, at });
+      if (d.refuse) return this.driveRefusal(c, d.refuse, at);
+      const look = chatLook(this.drive, at, typing());
+      if ("refuse" in look) {
+        this.driveEvent({
+          t: "chatWait",
+          sessionId: c.session,
+          waiting: true,
+          title: c.title,
+          at,
+        });
+        return this.refuse(look.refuse, { retryS: look.retryS });
+      }
+      return null;
+    };
+    const first = lookFirst(now);
+    if (first) return first;
+    const unwatched = this.unwatched(c, now);
+    if (unwatched) return unwatched;
+    if (this.chatBusy) return this.refuse("busy", { retryS: 1 });
+    this.chatBusy = true;
+    try {
+      this.hold(c, now);
+      now = this.deps.now();
+      const d = driveStep(this.drive, { ...ev, at: now });
+      if (d.refuse) return this.driveRefusal(c, d.refuse, now);
+      this.applyDrive(d, now);
+      const gen = this.chatGen;
+      const recheck = (): ChatRefusal | null => {
+        const at = this.deps.now();
+        const dr = this.drive.driver;
+        if (
+          gen !== this.chatGen ||
+          dr.kind !== "chat" ||
+          dr.sessionId !== c.session
+        )
+          return this.refuse("taken_over", {
+            retryS: retryS(this.drive, "owner_hold", at),
+          });
+        const look = chatLook(this.drive, at, typing());
+        return "refuse" in look
+          ? this.refuse(look.refuse, { retryS: look.retryS })
+          : null;
+      };
+      const out = await run(recheck);
+      const after = this.deps.now();
+      if (this.chatHold?.session === c.session) {
+        this.chatHold.last = after;
+        this.chatHold.until = after + this.holdMs();
+      }
+      const dr = this.drive.driver;
+      if (dr.kind === "chat" && dr.sessionId === c.session)
+        this.applyDrive(driveStep(this.drive, { ...ev, at: after }), after);
+      return out;
+    } finally {
+      this.chatBusy = false;
+    }
+  }
+
   /** Waits for the live helper; the refusal when it isn't there */
   private async chatReady(): Promise<ChatRefusal | null> {
     if (!this.helper || this.mode !== "live") {
@@ -1670,20 +1769,8 @@ export class SimSession {
         retryS: lim.retryS,
         ...(lim.minutes ? { minutes: lim.minutes } : {}),
       });
-    if (this.chatHold?.session === c.session)
-      c.budget.note(
-        now,
-        this.drive.driver.kind === "chat",
-        this.visibleCount() > 0,
-        this.holdMs()
-      );
-    else if (this.visibleCount() > 0) c.budget.note(now, false, true, 0);
-    const budget = c.budget.check(now);
-    if ("code" in budget)
-      return this.refuse("unwatched", {
-        minutes: budget.minutes,
-        device: this.device.name,
-      });
+    const unwatched = this.unwatched(c, now);
+    if (unwatched) return unwatched;
     if (this.chatBusy) return this.refuse("busy", { retryS: 1 });
     this.chatBusy = true;
     try {
@@ -1693,10 +1780,12 @@ export class SimSession {
       const input = this.inputView();
       if (
         ((a.kind === "tap" || a.kind === "swipe") && !input.touch) ||
-        (a.kind === "button" && !input.buttons.includes(a.name)) ||
         (a.kind === "type" && !input.text)
       )
         return this.refuse("no_touch", { device: this.device.name });
+      // A button this helper doesn't have: the rest still works
+      if (a.kind === "button" && !input.buttons.includes(a.name))
+        return this.refuse("no_button", { device: this.device.name });
       const surface = this.hello?.surface;
       const pts = surface ? pointsOf(surface) : null;
       let send: () => Promise<void>;
@@ -1785,6 +1874,9 @@ export class SimSession {
     }
     const lim = c.limiter.check("shot", now);
     if ("code" in lim) return this.refuse(lim.code, { retryS: lim.retryS });
+    // Looking holds the device too: it counts toward the unwatched time
+    const unwatched = this.unwatched(c, now);
+    if (unwatched) return unwatched;
     if (this.chatBusy) return this.refuse("busy", { retryS: 1 });
     this.chatBusy = true;
     try {
@@ -1920,14 +2012,11 @@ export class SimSession {
     const now = this.deps.now();
     const h = this.chatHold;
     if (h) {
-      const d = this.drive.driver;
-      h.budget.note(
-        now,
-        d.kind === "chat" && d.sessionId === h.session,
-        this.visibleCount() > 0,
-        this.holdMs()
-      );
-      if (now >= h.until) this.endHold(now);
+      h.budget.note(now, true, this.visibleCount() > 0, this.holdMs());
+      // A long call (an install) keeps its hold until it answers
+      if (this.chatBusy) h.until = Math.max(h.until, now + this.holdMs());
+      else if (now >= h.until || "code" in h.budget.check(now))
+        this.endHold(now);
     }
     const deadline = nextDeadline(this.drive);
     if (deadline !== null && now >= deadline)

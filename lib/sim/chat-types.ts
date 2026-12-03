@@ -93,6 +93,7 @@ export const CHAT_CODES = [
   "shot_failed",
   "bad_request",
   "start_failed",
+  "no_button",
 ] as const;
 export type ChatCode = (typeof CHAT_CODES)[number];
 
@@ -178,6 +179,11 @@ export interface SimChatsView {
   v: 1;
   /** Newest first, at most 10 */
   uses: SimChatUse[];
+  /**
+   * How many Macs the owner let chats use, on this hub's side: 0 means no
+   * chat can use one, so the page stops asking (absent from older hubs)
+   */
+  allowedMacs?: number;
 }
 
 /** The Mac's "here" answer, the switch's part (SimHere.chats) */

@@ -70,10 +70,14 @@ export type ChatMacAnswer =
 interface Registry {
   /** One chat's limits on this Mac */
   limiters: Map<string, ChatLimiter>;
-  /** One chat's unwatched time on one device ("session|udid") */
+  /** One chat's unwatched time on this Mac, all its devices together */
   budgets: Map<string, UnwatchedBudget>;
   /** The device each chat used last, and when */
   lastDevice: Map<string, { udid: string; name: string; at: number }>;
+  /** A chat's call in flight: one at a time, so two can't race the checks */
+  busy: Set<string>;
+  /** Starts one after another: Most at once is checked and booted as one step */
+  starting: Promise<unknown>;
 }
 
 const shared = globalThis as typeof globalThis & {
@@ -85,6 +89,8 @@ function registry(): Registry {
     limiters: new Map(),
     budgets: new Map(),
     lastDevice: new Map(),
+    busy: new Set(),
+    starting: Promise.resolve(),
   };
   return shared.__agentosSimChatMac;
 }
@@ -111,9 +117,9 @@ function limiterFor(session: string): ChatLimiter {
   return l;
 }
 
-function budgetFor(session: string, udid: string): UnwatchedBudget {
+function budgetFor(session: string): UnwatchedBudget {
   const r = registry();
-  const k = `${session}|${udid}`;
+  const k = session;
   let b = r.budgets.get(k);
   if (!b) {
     b = new UnwatchedBudget();
@@ -175,8 +181,36 @@ function installDeps(): InstallDeps {
   };
 }
 
-/** One chat's call, after the route's guards */
+/** Starts on this Mac, one after another */
+function oneStartAtATime<T>(f: () => Promise<T>): Promise<T> {
+  const r = registry();
+  const next = r.starting.then(f, f);
+  r.starting = next.catch(() => {});
+  return next;
+}
+
+/**
+ * One chat's call, after the route's guards. A chat's calls on this Mac go
+ * one at a time (the hub lets two through): a second answers busy, so two
+ * starts at once can't both pass one device per chat
+ */
 export async function chatOp(
+  op: ChatOp,
+  chat: ChatWho & { hub: string },
+  args: ChatArgs
+): Promise<ChatMacAnswer> {
+  if (op === "list") return chatOpNow(op, chat, args);
+  const r = registry();
+  if (r.busy.has(chat.session)) return refuse("busy", { retryS: 1 });
+  r.busy.add(chat.session);
+  try {
+    return await chatOpNow(op, chat, args);
+  } finally {
+    r.busy.delete(chat.session);
+  }
+}
+
+async function chatOpNow(
   op: ChatOp,
   chat: ChatWho & { hub: string },
   args: ChatArgs
@@ -241,7 +275,7 @@ export async function chatOp(
     title: chat.title,
     hub: chat.hub,
     limiter,
-    budget: budgetFor(chat.session, device.udid),
+    budget: budgetFor(chat.session),
   };
   const usage = (
     kind: "start" | "stop" | "launch",
@@ -269,7 +303,16 @@ export async function chatOp(
       const lim = limiter.check("start", now);
       if ("code" in lim)
         return refuse(lim.code, { retryS: lim.retryS, minutes: lim.minutes });
-      const r = await startDevice(device, settings, dir, () => usage("start"));
+      const r = await oneStartAtATime(async () => {
+        // Looked at again inside the lock: another start may have just booted
+        forgetDeviceList();
+        const fresh = (await listDevices(0)).find(
+          (d) => d.udid === device.udid
+        );
+        return startDevice(fresh ?? device, settings, dir, () =>
+          usage("start")
+        );
+      });
       if ("most" in r) return refuse("most", { most: r.most });
       if ("failed" in r) return refuse("start_failed", { device: device.name });
       limiter.take("start", now);
@@ -359,8 +402,14 @@ export async function chatOp(
       const lim = limiter.check("install", now);
       if ("code" in lim)
         return refuse(lim.code, { retryS: lim.retryS, minutes: lim.minutes });
-      limiter.take("install", now);
-      const r = await installKept(chat, args.install!, ref, installDeps());
+      // Through the driving lock: never while the owner uses the screen
+      const r = await s.chatApp(caller, (recheck) => {
+        limiter.take("install", Date.now());
+        return installKept(chat, args.install!, ref, {
+          ...installDeps(),
+          beforeInstall: recheck,
+        });
+      });
       if (!("ok" in r)) return refuse(r.code, r.params);
       used();
       return done({ device: ref, app: r.app });
@@ -369,13 +418,23 @@ export async function chatOp(
       const id = args.bundleId!;
       const lim = limiter.check("action", now);
       if ("code" in lim) return refuse(lim.code, { retryS: lim.retryS });
-      limiter.take("action", now);
-      if (!(await simctl().appInstalled(device.udid, id)))
-        return refuse("not_installed", { device: device.name });
-      const r = await simctl().launch(device.udid, id);
-      if (r.code !== 0) {
+      // Through the driving lock: an app never comes to the front while
+      // the owner uses the screen
+      const r = await s.chatApp(caller, async (recheck) => {
+        limiter.take("action", Date.now());
+        if (!(await simctl().appInstalled(device.udid, id)))
+          return { code: "not_installed" as const };
+        const held = recheck();
+        if (held) return held;
+        return { launched: await simctl().launch(device.udid, id) };
+      });
+      if (!("launched" in r))
+        return r.code === "not_installed"
+          ? refuse("not_installed", { device: device.name })
+          : refuse(r.code, r.params);
+      if (r.launched.code !== 0) {
         const line = cleanName(
-          r.stderr
+          r.launched.stderr
             .split("\n")
             .filter((l) => l.trim())
             .pop() ?? "",
