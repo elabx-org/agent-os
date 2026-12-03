@@ -4,6 +4,7 @@
 import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import {
+  chatWords,
   hubChatCall,
   pickApp,
   readParams,
@@ -138,6 +139,31 @@ test("hub: refused before the link", async () => {
     calls.length + off.calls.length + old.calls.length + noAgents.calls.length,
     0
   );
+});
+
+test("hub: the sign ends when the Mac goes back to an older AgentOS or sessions may no longer use it", async () => {
+  const tap = {
+    op: "tap",
+    machine: "Mac Studio",
+    device: "iPhone Air",
+    x: 1,
+    y: 1,
+  };
+  const ok = deps();
+  assert.equal((await hubChatCall("s_a", tap, ok.d)).status, 200);
+  assert.equal((await hubChatCall("s_b", tap, ok.d)).status, 200);
+  assert.equal(simChatUses(1_000_000).uses.length, 2);
+  const old = deps({ hasCap: () => false });
+  assert.equal((await hubChatCall("s_a", tap, old.d)).status, 409);
+  assert.equal(simChatUses(1_000_000).uses.length, 0, "an old Mac has no uses");
+
+  assert.equal((await hubChatCall("s_a", tap, ok.d)).status, 200);
+  const noAgents = deps({ findMachine: () => ({ ...MAC, agents: 0 }) });
+  assert.equal(
+    (await hubChatCall("s_a", tap, noAgents.d)).body.code,
+    "agents_off"
+  );
+  assert.equal(simChatUses(1_000_000).uses.length, 0);
 });
 
 test("hub: a flood never reaches the link; one device per chat across Macs", async () => {
@@ -381,6 +407,23 @@ test("hub: install takes only this chat's run on that Mac, and its one kept .app
   assert.deepEqual(pickApp(two, "Two.app"), {
     item: { n: 1, sha256: SHA, path: "b/Two.app" },
   });
+  // one app, but the chat named another: say the one there is
+  const one = run({
+    items: [{ n: 0, path: "build/Feather.app", kind: "folder", sha256: SHA }],
+  });
+  assert.deepEqual(pickApp(one, "../../etc/passwd"), {
+    code: "which_app",
+    params: { apps: ["Feather.app"] },
+  });
+  const ctx = { mac: "Mac Studio", hub: "Unraid", device: "iPhone Air" };
+  assert.equal(
+    chatWords("which_app", { apps: ["Feather.app"] }, ctx),
+    'That run kept one app, "Feather.app". Leave out app, or name that one.'
+  );
+  assert.equal(
+    chatWords("which_app", { apps: ["One.app", "Two.app"] }, ctx),
+    'That run kept several apps: "One.app", "Two.app". Say which with app.'
+  );
 });
 
 test("hub: the hub's half of the switch off refuses before the link and ends the sign", async () => {

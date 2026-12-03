@@ -271,7 +271,9 @@ export function chatWords(
     case "no_app":
       return 'That run kept no .app. Keep the app folder, e.g. keep: ["build/Feather.app"].';
     case "which_app":
-      return `That run kept several apps: ${(p.apps ?? []).map(quoted).join(", ")}. Say which with app.`;
+      return (p.apps ?? []).length === 1
+        ? `That run kept one app, ${quoted(p.apps![0])}. Leave out app, or name that one.`
+        : `That run kept several apps: ${(p.apps ?? []).map(quoted).join(", ")}. Say which with app.`;
     case "install_failed":
       return `${device} didn't take the app.`;
     case "bad_bundle":
@@ -632,7 +634,10 @@ export async function hubChatCall(
       },
     };
   const ctx: Ctx = { mac: m.name, hub, device: named };
-  if (m.agents !== 1) return refusal("agents_off", {}, ctx);
+  if (m.agents !== 1) {
+    dropUse(session, m.id);
+    return refusal("agents_off", {}, ctx);
+  }
   if (deps.presence(m.id) !== "online")
     return {
       status: 503,
@@ -641,8 +646,11 @@ export async function hubChatCall(
         code: "offline",
       },
     };
-  if (deps.hasCap(m.id, "simchat1") !== true)
+  if (deps.hasCap(m.id, "simchat1") !== true) {
+    // A Mac that no longer takes a chat's calls: none of its uses go on
+    dropMachineUses(m.id);
     return refusal("old_mac", {}, ctx);
+  }
   // Both halves of the switch: the hub's here, the Mac's own there
   if (!deps.chatsAllowed(m.id)) {
     dropUse(session, m.id);
