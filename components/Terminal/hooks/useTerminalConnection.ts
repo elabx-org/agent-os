@@ -1,5 +1,7 @@
 "use client";
 
+import { uploadFilesToTemp } from "@/lib/file-upload";
+import { clipboardForPaste } from "@/lib/clipboard-paste";
 import { canSendTerminalSize } from "@/lib/terminal-size";
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { Terminal as XTerm } from "@xterm/xterm";
@@ -295,7 +297,7 @@ export function useTerminalConnection({
         {
           onPaste: async () => {
             try {
-              const text = await navigator.clipboard?.readText?.();
+              const text = await clipboardForPaste();
               if (text && wsRef.current?.readyState === WebSocket.OPEN) {
                 wsRef.current.send(
                   JSON.stringify({ type: "paste", data: text })
@@ -306,6 +308,17 @@ export function useTerminalConnection({
             }
             // Refocus terminal — right-click mousedown is stopped from
             // reaching xterm, and the async clipboard read can steal focus
+            term.focus();
+          },
+          onPasteData: async (pictures, text) => {
+            let data = text;
+            if (pictures.length) {
+              const paths = await uploadFilesToTemp(pictures);
+              // Nothing uploaded: the text is better than nothing
+              if (paths.length) data = `${paths.join(" ")} `;
+            }
+            if (data && wsRef.current?.readyState === WebSocket.OPEN)
+              wsRef.current.send(JSON.stringify({ type: "paste", data }));
             term.focus();
           },
           onCopyFallback: async () => {
