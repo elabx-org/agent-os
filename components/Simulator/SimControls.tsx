@@ -107,11 +107,17 @@ export function DriverBar({
         // A chat's states: two short lines, so the name and what it means
         // both show in the dock's narrow column
         <span className="flex min-w-0 flex-1 flex-col leading-tight">
-          <span className="truncate font-semibold">{label}</span>
+          <Named
+            className="font-semibold"
+            text={label}
+            named={parts.strongNamed}
+          />
           {hint && (
-            <span className="text-muted-foreground nx-desk:text-[11.5px] truncate text-[12.5px]">
-              {hint}
-            </span>
+            <Named
+              className="text-muted-foreground nx-desk:text-[11.5px] text-[12.5px]"
+              text={hint}
+              named={parts.restNamed}
+            />
           )}
         </span>
       ) : (
@@ -138,6 +144,28 @@ export function DriverBar({
         </button>
       )}
     </div>
+  );
+}
+
+/**
+ * One line of the driver bar: a chat's long name gives way first, so "is
+ * driving" or "waits" always shows
+ */
+function Named({
+  text,
+  named,
+  className,
+}: {
+  text: string;
+  named?: { name: string; tail: string };
+  className?: string;
+}) {
+  if (!named) return <span className={cn("truncate", className)}>{text}</span>;
+  return (
+    <span className={cn("flex min-w-0", className)}>
+      <span className="min-w-0 truncate">{named.name}</span>
+      <span className="flex-none whitespace-pre">{named.tail}</span>
+    </span>
   );
 }
 

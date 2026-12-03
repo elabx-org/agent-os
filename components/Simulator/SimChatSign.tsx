@@ -56,7 +56,7 @@ function SimChatSignOn({
   const { data } = useSimChatUses();
   const newLook = useFlag("newLook");
   const mode = useLayoutMode();
-  const words = signWords(data ?? []);
+  const words = signWords(data?.uses ?? [], data?.allowedMacs ?? 2);
   if (!words) return null;
   if (variant === "pill" && mode === "desktop") return null;
 
@@ -77,7 +77,17 @@ function SimChatSignOn({
         >
           <LiveDot />
           <Smartphone aria-hidden className="h-4 w-4 flex-none" />
-          <span className="max-w-[160px] min-w-0 truncate">{words.short}</span>
+          {words.pill ? (
+            // The chat's name gives way first: what it is doing always shows
+            <span className="flex min-w-0">
+              <span className="min-w-0 truncate">{words.pill.name}</span>
+              <span className="flex-none whitespace-pre">
+                {words.pill.tail}
+              </span>
+            </span>
+          ) : (
+            <span className="min-w-0 truncate">{words.short}</span>
+          )}
         </button>
       </div>
     );
@@ -101,15 +111,17 @@ function SimChatSignOn({
           <Smartphone className="h-[18px] w-[18px]" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
+          {/* The chat's name on its own line, so a long one never hides
+              what it is doing: "Using iPhone Air on Mac Studio" below */}
           <span className="flex min-w-0 items-center gap-2">
             <LiveDot />
             <span className="min-w-0 truncate text-[15px] font-medium">
-              {words.line}
+              {words.pill ? words.head : words.line}
             </span>
           </span>
           <span className="text-muted-foreground truncate text-[13px]">
-            {words.where
-              ? `${words.open.machineName} · ${CHAT_TEXT.openSimulator}`
+            {words.pill
+              ? `Using ${words.open.deviceName} on ${words.open.machineName}`
               : CHAT_TEXT.openSimulator}
           </span>
         </span>

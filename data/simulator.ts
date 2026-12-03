@@ -13,8 +13,17 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchOn, hubFetch } from "@/lib/client/machine";
 import { reprove } from "@/lib/client/user-fetch";
 import { useFlag } from "@/hooks/useFlags";
-import { SIGN_POLL_MS, type SimChatsHere } from "@/lib/sim/chat-types";
-import { parseChatUses } from "@/lib/sim/client/chat-view";
+import {
+  SIGN_POLL_MS,
+  type SimChatUse,
+  type SimChatsHere,
+} from "@/lib/sim/chat-types";
+
+/** The sign asks this often while a Mac allows chats but none uses one */
+const SIGN_POLL_IDLE_MS = 30_000;
+/** With no Mac allowing chats: asked again only when the page comes back after this */
+const SIGN_QUIET_MS = 5 * 60_000;
+import { parseAllowedMacs, parseChatUses } from "@/lib/sim/client/chat-view";
 import type {
   SimDevicesView,
   SimHere,
@@ -210,20 +219,50 @@ export async function simScreenshot(
 }
 
 /**
- * "Let chats use the simulator" on a Mac: kept on the Mac, written only by
- * the owner's page reaching it (an older Mac answers 400)
+ * "Let chats use the simulator" on a Mac: one half kept on the hub, one on
+ * the Mac, both written only by the owner's page, and chats need both. On:
+ * the hub's half first, and back off if the Mac says no. Off: both, the
+ * hub's first, so chats stop at the hub at once even if the Mac can't be
+ * reached (an older Mac answers 400)
  */
-export function simSetChats(place: SimPlace, on: boolean) {
-  return simJson<{ chats: SimChatsHere }>(place, "/api/sim", {
-    op: "chats",
-    on,
-  });
+export async function simSetChats(place: SimPlace, on: boolean) {
+  const hub = (v: boolean) =>
+    simJson<{ chats: boolean }>("hub", "/api/sim/settings", {
+      machineId: place.id,
+      chats: v,
+    });
+  const mac = () =>
+    simJson<{ chats: SimChatsHere }>(place, "/api/sim", { op: "chats", on });
+  if (!on) {
+    const [h, m] = await Promise.allSettled([hub(false), mac()]);
+    if (h.status === "rejected") throw h.reason;
+    if (m.status === "rejected") throw m.reason;
+    return m.value;
+  }
+  await hub(true);
+  try {
+    return await mac();
+  } catch (e) {
+    await hub(false).catch(() => {});
+    throw e;
+  }
+}
+
+/** The sign's answer: the uses now, and how many Macs allow chats */
+export interface SimChatSignData {
+  uses: SimChatUse[];
+  /** null from an older hub, which doesn't say */
+  allowedMacs: number | null;
 }
 
 /**
  * Which chats use a simulator now, from the hub's own record (the sign
- * outside the panel). One shared query, every 10 s while the page is in
- * view; nothing at all with Labs' iOS Simulator or Linked machines off
+ * outside the panel). One shared query: asked once when a page opens, then
+ * again only while some Mac allows chats (every 10 s while one is in use,
+ * every 30 s otherwise) and the page is in view. With no Mac allowing
+ * chats it isn't asked again until the switch changes here, or the page
+ * comes back into view at least 5 minutes later. Nothing at all with
+ * Labs' iOS Simulator or Linked machines off
  */
 export function useSimChatUses() {
   const sim = useFlag("simulator");
@@ -231,12 +270,19 @@ export function useSimChatUses() {
   const on = sim && machines;
   return useQuery({
     queryKey: simKeys.chats(),
-    queryFn: async () =>
-      parseChatUses(await simJson<unknown>("hub", "/api/sim/chats", {})),
+    queryFn: async (): Promise<SimChatSignData> => {
+      const v = await simJson<unknown>("hub", "/api/sim/chats", {});
+      return { uses: parseChatUses(v), allowedMacs: parseAllowedMacs(v) };
+    },
     enabled: on,
-    staleTime: SIGN_POLL_MS / 2,
+    staleTime: (q) =>
+      q.state.data?.allowedMacs === 0 ? SIGN_QUIET_MS : SIGN_POLL_MS / 2,
     retry: noRetry,
-    refetchInterval: on ? SIGN_POLL_MS : false,
+    refetchInterval: (q) => {
+      const d = q.state.data;
+      if (!on || !d || d.allowedMacs === 0) return false;
+      return d.uses.length > 0 ? SIGN_POLL_MS : SIGN_POLL_IDLE_MS;
+    },
     refetchIntervalInBackground: false,
   });
 }

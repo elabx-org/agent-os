@@ -163,7 +163,7 @@ function SimulatorFacts({
   };
 
   // "Let chats use the simulator": kept on the Mac, flipped only from here
-  const chats = chatSwitchView(h.chats, hubName, mac, agents);
+  const chats = chatSwitchView(h.chats, hubName, mac, agents, target.chats);
   const flipChats = async (next: boolean) => {
     // Turning it off needs no asking
     if (next) {
@@ -185,6 +185,9 @@ function SimulatorFacts({
     }
     setChatsSaving(false);
     void queryClient.invalidateQueries({ queryKey: simKeys.here(target.id) });
+    // The hub's half shows in the targets; the sign asks again at once
+    void queryClient.invalidateQueries({ queryKey: simKeys.targets() });
+    void queryClient.invalidateQueries({ queryKey: simKeys.chats() });
   };
 
   const devices = devicesQ.data?.devices ?? [];
@@ -322,6 +325,17 @@ function SimulatorFacts({
           onCheckedChange={(next) => void flipChats(next)}
         />
       </div>
+      {chats.clearMac && (
+        <button
+          type="button"
+          data-sim-chats-clear
+          disabled={chatsSaving}
+          onClick={() => void flipChats(false)}
+          className="bg-secondary hover:bg-accent nx-touch:h-11 h-8 self-start rounded-full px-3 text-[13px] font-medium"
+        >
+          {CHAT_TEXT.clearMac(mac)}
+        </button>
+      )}
       <div className="flex flex-col gap-0.5">
         <span className="flex items-baseline justify-between gap-2">
           <span className="text-[15px]">Simulators now</span>
@@ -335,6 +349,9 @@ function SimulatorFacts({
             <span className="text-muted-foreground">
               {" · "}
               {d.live ? "Live" : "Not watched"}
+              {typeof d.chat === "string" && d.chat
+                ? ` · Used by ${Array.from(d.chat).slice(0, 60).join("")}`
+                : ""}
               {d.startedByAgentOS ? " · Started by AgentOS" : ""}
             </span>
           </span>

@@ -15,7 +15,7 @@ export const CHAT_TEXT = {
     `On: chats on ${hub} can use simulators on ${mac}. You always win the screen.`,
   confirmTitle: (mac: string) => `Let chats use the simulator on ${mac}?`,
   confirmMessage: (hub: string, mac: string) =>
-    `Any chat on ${hub} will be able to list, start and stop simulators AgentOS started on ${mac}, take screenshots, tap, swipe, type, press Home or Lock, and open apps. Installing an app also needs commands allowed for ${mac}, and only an app that the same chat's own run built there. When you touch the simulator, the chat stops at once and waits. Chats can't see the screen while you use it. Every use is listed under Recent use. You can turn this off at any time.`,
+    `Any chat on ${hub} will be able to see and start any simulator on ${mac}, stop the ones AgentOS started, take screenshots, tap, swipe, type, press Home or Lock, and open any app installed there. Installing an app also needs commands allowed for ${mac}, and only an app that the same chat's own run built there. When you touch the simulator, the chat stops at once and waits. Chats can't see the screen while you use it. A chat stops after 10 minutes with nobody watching. Every use is listed under Recent use. You can turn this off at any time.`,
   allow: "Allow",
   notNow: "Not now",
   savedOn: "Saved",
@@ -29,11 +29,15 @@ export const CHAT_TEXT = {
   ownerOnly: (mac: string) =>
     `Only you can watch and touch the simulator, from your own signed-in pages. Chats can't use it through AgentOS. A chat that runs commands on ${mac} can still use Apple's own simulator tools there.`,
   chatsOn: (hub: string, mac: string, installs: boolean) =>
-    `Chats on ${hub} can start and stop simulators AgentOS started on ${mac}, take screenshots, tap, swipe, type, press Home or Lock, and open apps. ${
+    `Chats on ${hub} can see and start any simulator on ${mac}, stop the ones AgentOS started, take screenshots, tap, swipe, type, press Home or Lock, and open any app installed there. ${
       installs
         ? `They can also install an app their own run built on ${mac}.`
         : `Installing apps also needs commands allowed for ${mac}.`
-    } Touch the simulator or press Take over and the chat stops at once; chats can't see the screen while you use it. Every use is listed under Recent use.`,
+    } Touch the simulator or press Take over and the chat stops at once; chats can't see the screen while you use it. A chat stops after 10 minutes with nobody watching. Every use is listed under Recent use.`,
+  /** The Mac says on, but the owner never turned it on from here */
+  macOnly: (mac: string) =>
+    `${mac} says chats may use its simulator, but you didn't turn that on here, so chats still can't. Something on ${mac} may have changed it.`,
+  clearMac: (mac: string) => `Turn it off on ${mac}`,
   takeOver: "Take over",
   handBack: "Hand back",
   openSimulator: "Open the simulator",
@@ -46,6 +50,8 @@ export interface ChatSwitchView {
   on: boolean;
   detail: string;
   note: string | null;
+  /** The Mac's half is on without the hub's: offer to turn it off there */
+  clearMac: boolean;
   sentence: string;
 }
 
@@ -53,7 +59,13 @@ export function chatSwitchView(
   chats: SimChatsHere | undefined,
   hub: string,
   mac: string,
-  agents: boolean
+  agents: boolean,
+  /**
+   * The hub's own half (SimTarget.chats): chats need both on, so a process
+   * on the Mac can't turn them on by writing the Mac's half. Undefined
+   * from an older hub, which has only the Mac's
+   */
+  hubOn?: boolean
 ): ChatSwitchView {
   if (!chats)
     return {
@@ -61,14 +73,16 @@ export function chatSwitchView(
       on: false,
       detail: CHAT_TEXT.switchOff,
       note: CHAT_TEXT.older(mac, hub),
+      clearMac: false,
       sentence: CHAT_TEXT.ownerOnly(mac),
     };
-  if (!chats.on)
+  if (!chats.on || hubOn === false)
     return {
       older: false,
       on: false,
       detail: CHAT_TEXT.switchOff,
-      note: null,
+      note: chats.on ? CHAT_TEXT.macOnly(mac) : null,
+      clearMac: chats.on,
       sentence: CHAT_TEXT.ownerOnly(mac),
     };
   return {
@@ -76,6 +90,7 @@ export function chatSwitchView(
     on: true,
     detail: CHAT_TEXT.switchOn(hub, mac),
     note: agents ? null : CHAT_TEXT.needsAgents,
+    clearMac: false,
     sentence: CHAT_TEXT.chatsOn(hub, mac, chats.installs),
   };
 }
@@ -85,6 +100,21 @@ export function chatSwitchView(
  * rest ("You are driving" · "Toolbar fix waits"), and its button. A label
  * from an older Mac has no act and is drawn as before
  */
+/** A line whose name may be cut, but never what it says about it */
+export interface NamedLine {
+  /** The chat's name: cut with an ellipsis when it doesn't fit */
+  name: string;
+  /** " is driving", " waits": always shown */
+  tail: string;
+}
+
+/** "<name><tail>" split so the tail survives a narrow column */
+export function namedLine(text: string, tail: string): NamedLine | null {
+  return text.endsWith(tail) && text.length > tail.length
+    ? { name: text.slice(0, -tail.length), tail }
+    : null;
+}
+
 export function driverParts(
   driver: DriverView | null,
   lookOnlyLabel: string | null
@@ -92,6 +122,10 @@ export function driverParts(
   strong: string;
   rest: string | null;
   action: { act: "take" | "give"; label: string } | null;
+  /** The strong line as a name and a tail that is never cut ("take") */
+  strongNamed?: NamedLine;
+  /** The muted line as a name and a tail that is never cut ("give") */
+  restNamed?: NamedLine;
 } {
   if (lookOnlyLabel !== null)
     return { strong: lookOnlyLabel, rest: null, action: null };
@@ -99,20 +133,25 @@ export function driverParts(
   const hint = driver?.hint ?? null;
   if (driver?.act === "give") {
     const at = label.indexOf(" · ");
+    const rest = at > 0 ? label.slice(at + 3) || null : hint;
+    const restNamed = rest ? namedLine(rest, " waits") : null;
     return {
       strong: at > 0 ? label.slice(0, at) : label,
-      rest: at > 0 ? label.slice(at + 3) || null : hint,
+      rest,
       action: { act: "give", label: CHAT_TEXT.handBack },
+      ...(restNamed ? { restNamed } : {}),
     };
   }
-  return {
-    strong: label,
-    rest: hint,
-    action:
-      driver?.act === "take"
-        ? { act: "take", label: CHAT_TEXT.takeOver }
-        : null,
-  };
+  if (driver?.act === "take") {
+    const strongNamed = namedLine(label, " is driving");
+    return {
+      strong: label,
+      rest: hint,
+      action: { act: "take", label: CHAT_TEXT.takeOver },
+      ...(strongNamed ? { strongNamed } : {}),
+    };
+  }
+  return { strong: label, rest: hint, action: null };
 }
 
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
@@ -125,6 +164,14 @@ const clean = (v: unknown, n: number): string | null => {
 };
 
 /** The hub's answer read field by field; anything odd is left out */
+/** How many Macs allow chats, from the hub's sign answer; null from an older hub */
+export function parseAllowedMacs(v: unknown): number | null {
+  const n = (v as { allowedMacs?: unknown } | null)?.allowedMacs;
+  return typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 1000
+    ? n
+    : null;
+}
+
 export function parseChatUses(v: unknown): SimChatUse[] {
   if (!v || typeof v !== "object") return [];
   const uses = (v as { uses?: unknown }).uses;
@@ -165,7 +212,14 @@ export function parseChatUses(v: unknown): SimChatUse[] {
 }
 
 /** The sign's words for the uses now (newest first); null with none */
-export function signWords(uses: readonly SimChatUse[]): {
+export function signWords(
+  uses: readonly SimChatUse[],
+  /**
+   * How many Macs allow chats: with one, the Mac's name is left out of the
+   * short lines (it is always in the spoken name and the tooltip)
+   */
+  allowedMacs = 2
+): {
   /** "Toolbar fix is using iPhone Air", or "2 chats are using simulators" */
   line: string;
   /** " on Mac Studio" (muted), when there is one use */
@@ -175,6 +229,11 @@ export function signWords(uses: readonly SimChatUse[]): {
   /** Two lines for a narrow sidebar: "Toolbar fix" over "Using iPhone Air on Mac Studio" */
   head: string;
   sub: string;
+  /**
+   * The title bar's pill: a name that may be cut and a tail that never is
+   * ("Toolbar fix" + " is using iPhone Air"); null with several uses
+   */
+  pill: NamedLine | null;
   /** The spoken name of the sign */
   aria: string;
   /** Which one a click opens: the newest */
@@ -182,13 +241,15 @@ export function signWords(uses: readonly SimChatUse[]): {
 } | null {
   const first = uses[0];
   if (!first) return null;
+  const onMac = allowedMacs === 1 ? "" : ` on ${first.machineName}`;
   if (uses.length === 1)
     return {
       line: `${first.title} is using ${first.deviceName}`,
       where: ` on ${first.machineName}`,
       short: `${first.title} on ${first.deviceName}`,
       head: first.title,
-      sub: `Using ${first.deviceName} on ${first.machineName}`,
+      sub: `Using ${first.deviceName}${onMac}`,
+      pill: { name: first.title, tail: ` is using ${first.deviceName}` },
       aria: `${first.title} is using ${first.deviceName} on ${first.machineName}. ${CHAT_TEXT.openSimulator}`,
       open: first,
     };
@@ -199,6 +260,7 @@ export function signWords(uses: readonly SimChatUse[]): {
     short: line,
     head: `${uses.length} chats`,
     sub: "Using simulators",
+    pill: null,
     aria: `${line}. ${first.title} is using ${first.deviceName} on ${first.machineName}. ${CHAT_TEXT.openSimulator}`,
     open: first,
   };

@@ -6,6 +6,7 @@ import {
   CHAT_TEXT,
   chatSwitchView,
   driverParts,
+  parseAllowedMacs,
   parseChatUses,
   signWords,
 } from "../../lib/sim/client/chat-view";
@@ -62,7 +63,15 @@ test("switch on: says what chats can do, and whether they can install", () => {
     on.detail,
     "On: chats on Unraid can use simulators on Mac Studio. You always win the screen."
   );
-  assert.match(on.sentence, /^Chats on Unraid can start and stop simulators/);
+  assert.match(
+    on.sentence,
+    /^Chats on Unraid can see and start any simulator on Mac Studio, stop the ones AgentOS started,/
+  );
+  assert.match(on.sentence, /open any app installed there\./);
+  assert.match(
+    on.sentence,
+    /A chat stops after 10 minutes with nobody watching\./
+  );
   assert.match(
     on.sentence,
     /They can also install an app their own run built on Mac Studio\./
@@ -113,6 +122,8 @@ test("driver bar: a chat drives, Take over", () => {
     strong: "Toolbar fix is driving",
     rest: "From a chat on Unraid",
     action: { act: "take", label: "Take over" },
+    // the name may be cut, "is driving" never is
+    strongNamed: { name: "Toolbar fix", tail: " is driving" },
   });
 });
 
@@ -131,6 +142,7 @@ test("driver bar: you drive and a chat waits, Hand back", () => {
     strong: "You are driving",
     rest: "Toolbar fix waits",
     action: { act: "give", label: "Hand back" },
+    restNamed: { name: "Toolbar fix", tail: " waits" },
   });
 });
 
@@ -224,4 +236,69 @@ test("parseChatUses keeps good rows, cleans titles and drops odd ones", () => {
   assert.deepEqual(parseChatUses({ uses: "x" }), []);
   const many = parseChatUses({ uses: Array.from({ length: 30 }, () => use()) });
   assert.equal(many.length, 10);
+});
+
+test("switch: both halves must be on; the Mac's half alone is shown as off, with a way to clear it", () => {
+  const both = chatSwitchView(
+    { on: true, installs: false },
+    "Unraid",
+    "Mac Studio",
+    true,
+    true
+  );
+  assert.equal(both.on, true);
+  assert.equal(both.clearMac, false);
+  const macOnly = chatSwitchView(
+    { on: true, installs: false },
+    "Unraid",
+    "Mac Studio",
+    true,
+    false
+  );
+  assert.equal(macOnly.on, false);
+  assert.equal(macOnly.clearMac, true);
+  assert.equal(
+    macOnly.note,
+    "Mac Studio says chats may use its simulator, but you didn't turn that on here, so chats still can't. Something on Mac Studio may have changed it."
+  );
+  assert.equal(macOnly.sentence, CHAT_TEXT.ownerOnly("Mac Studio"));
+  const hubOnly = chatSwitchView(
+    { on: false, installs: false },
+    "Unraid",
+    "Mac Studio",
+    true,
+    true
+  );
+  assert.equal(hubOnly.on, false);
+  assert.equal(hubOnly.note, null);
+  // an older hub says nothing of its half: the Mac's decides, as before
+  assert.equal(
+    chatSwitchView({ on: true, installs: false }, "Unraid", "Mac Studio", true)
+      .on,
+    true
+  );
+});
+
+test("sign: a long name never hides what the chat is doing; one Mac leaves its name out", () => {
+  const long = "Fix the closed layout toolbar so it sits above the fold on…";
+  const use = {
+    session: "s_1",
+    title: long,
+    machineId: "m_0123456789ab",
+    machineName: "Mac Studio",
+    device: "A27E077A-EB5C-4588-99A7-0567DA63FCEB",
+    deviceName: "iPhone Air",
+    since: 1,
+    last: 2,
+  };
+  const one = signWords([use], 1)!;
+  assert.deepEqual(one.pill, { name: long, tail: " is using iPhone Air" });
+  assert.equal(one.head, long);
+  assert.equal(one.sub, "Using iPhone Air");
+  assert.match(one.aria, /on Mac Studio/);
+  assert.equal(signWords([use], 2)!.sub, "Using iPhone Air on Mac Studio");
+  assert.equal(signWords([use, { ...use, session: "s_2" }], 1)!.pill, null);
+  assert.equal(parseAllowedMacs({ v: 1, uses: [], allowedMacs: 0 }), 0);
+  assert.equal(parseAllowedMacs({ v: 1, uses: [] }), null);
+  assert.equal(parseAllowedMacs({ allowedMacs: -1 }), null);
 });
