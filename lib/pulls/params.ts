@@ -55,7 +55,7 @@ export function isParamError(value: unknown): value is ParamError {
   );
 }
 
-// The bodies of POST /api/pulls/approve and /merge: exactly these keys
+// The bodies of the approve and merge routes: exactly these keys
 
 const APPROVE_KEYS = ["repo", "number", "head", "base"] as const;
 const MERGE_KEYS = [

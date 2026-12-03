@@ -109,7 +109,7 @@ const REVIEWS_PATH = /^repos\/(.+)\/pulls\/([1-9]\d{0,8})\/reviews$/;
 
 /**
  * Throws unless `args` is exactly one of the two write shapes, rebuilt from
- * its own fields. Runs inside runGhWrite before anything starts, real or
+ * its own fields. Runs inside the write runner (gh.ts) before anything starts, real or
  * recorded.
  */
 export function assertWriteAllowed(args: readonly unknown[]): void {

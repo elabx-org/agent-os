@@ -184,7 +184,7 @@ async function guardedWrite(
   };
 }
 
-/** POST /api/pulls/approve, after the guard and the body check */
+/** The approve route, after the guard and the body check */
 export function approvePull(
   body: ApproveBody,
   known: ReadonlyMap<string, string>
@@ -192,7 +192,7 @@ export function approvePull(
   return write("approve", body, known);
 }
 
-/** POST /api/pulls/merge, after the guard and the body check */
+/** The merge route, after the guard and the body check */
 export function mergePull(
   body: MergeBody,
   known: ReadonlyMap<string, string>

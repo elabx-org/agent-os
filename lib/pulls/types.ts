@@ -383,7 +383,7 @@ export interface PullSheet {
 
 export type PullSheetResponse = PullSheet | { state: GhProblem };
 
-/** POST /api/pulls/approve: exactly these keys */
+/** What the approve route takes: exactly these keys */
 export interface ApproveBody {
   repo: string;
   number: number;
@@ -393,7 +393,7 @@ export interface ApproveBody {
   base: string;
 }
 
-/** POST /api/pulls/merge: exactly these keys */
+/** What the merge route takes: exactly these keys */
 export interface MergeBody extends ApproveBody {
   method: MergeMethod;
   deleteBranch: boolean;
