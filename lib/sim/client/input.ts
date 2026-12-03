@@ -37,6 +37,78 @@ export function contentRect(
   };
 }
 
+/** Quarter turns clockwise the picture is shown at (0: as the Mac sends it) */
+export type Turn = 0 | 1 | 2 | 3;
+
+export function isTurn(v: unknown): v is Turn {
+  return v === 0 || v === 1 || v === 2 || v === 3;
+}
+
+/**
+ * The picture turned inside a box. `shown` is where it is seen; `canvas`
+ * is the canvas's own unturned box, centred on the same spot, which CSS
+ * then rotates by the turn. With no turn the two are the same.
+ */
+export function turnedRects(
+  boxW: number,
+  boxH: number,
+  surfaceW: number,
+  surfaceH: number,
+  turn: Turn
+): { shown: Rect; canvas: Rect } {
+  const side = turn % 2 === 1;
+  const shown = side
+    ? contentRect(boxW, boxH, surfaceH, surfaceW)
+    : contentRect(boxW, boxH, surfaceW, surfaceH);
+  if (!side) return { shown, canvas: shown };
+  return {
+    shown,
+    canvas: {
+      x: shown.x + (shown.w - shown.h) / 2,
+      y: shown.y + (shown.h - shown.w) / 2,
+      w: shown.h,
+      h: shown.w,
+    },
+  };
+}
+
+/**
+ * A point on the turned picture as the same point on the unturned canvas
+ * box, so everything after it works as if nothing were turned
+ */
+export function unturn(
+  px: number,
+  py: number,
+  canvas: Rect,
+  turn: Turn
+): { px: number; py: number } {
+  if (turn === 0) return { px, py };
+  const ox = canvas.x + canvas.w / 2;
+  const oy = canvas.y + canvas.h / 2;
+  const dx = px - ox;
+  const dy = py - oy;
+  if (turn === 1) return { px: ox + dy, py: oy - dx };
+  if (turn === 2) return { px: ox - dx, py: oy - dy };
+  return { px: ox - dy, py: oy + dx };
+}
+
+export const SIM_TURN_KEY = "agentos:sim-turn";
+
+/** The turns kept per simulator on this device; anything odd is dropped */
+export function parseTurns(
+  raw: string | null | undefined
+): Record<string, Turn> {
+  const out: Record<string, Turn> = {};
+  if (!raw) return out;
+  try {
+    const v = JSON.parse(raw) as unknown;
+    if (!v || typeof v !== "object" || Array.isArray(v)) return out;
+    for (const [k, t] of Object.entries(v).slice(0, 200))
+      if (/^[0-9A-Fa-f-]{36}$/.test(k) && isTurn(t) && t !== 0) out[k] = t;
+  } catch {}
+  return out;
+}
+
 export interface Point {
   /** 0..65535 across the screen */
   x: number;

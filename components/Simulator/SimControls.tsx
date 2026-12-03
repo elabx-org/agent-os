@@ -9,6 +9,7 @@ import {
   House,
   Keyboard,
   Lock,
+  RotateCw,
   Square,
   TriangleAlert,
 } from "lucide-react";
@@ -104,7 +105,7 @@ export function DriverBar({
 }
 
 export interface SimButton {
-  id: "home" | "lock" | "screenshot" | "stop" | "keyboard";
+  id: "home" | "lock" | "rotate" | "screenshot" | "stop" | "keyboard";
   label: string;
   onClick: () => void;
   disabled?: boolean;
@@ -114,6 +115,7 @@ export interface SimButton {
 const ICONS = {
   home: House,
   lock: Lock,
+  rotate: RotateCw,
   screenshot: Camera,
   stop: Square,
   keyboard: Keyboard,

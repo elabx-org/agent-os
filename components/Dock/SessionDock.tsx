@@ -1,17 +1,29 @@
 "use client";
 
-import { useRef, type KeyboardEvent } from "react";
+import {
+  useRef,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { useSnapshot } from "valtio";
 import { PanelRightClose } from "lucide-react";
 import type { Session } from "@/lib/db";
 import {
   changedFiles,
+  clampDockWidth,
+  DOCK_WIDTH_MIN,
+  DOCK_WIDTH_STEP,
   dockTabs,
   pickDockTab,
   type DockTabId,
 } from "@/lib/dock";
 import { useGitStatus } from "@/data/git/queries";
-import { dockStore, setDockOpen, setDockTab } from "@/stores/dock";
+import {
+  dockStore,
+  setDockOpen,
+  setDockTab,
+  setDockWidth,
+} from "@/stores/dock";
 import { toggleMacInspector, useMacApp } from "@/hooks/useMacHost";
 import { useAttention } from "@/data/attention";
 import { useFlag } from "@/hooks/useFlags";
@@ -23,7 +35,51 @@ import { DOCK_BODIES } from "./tabs";
  * Mac window floats it as its inspector (data-mac-pane).
  */
 export function SessionDock({ session }: { session: Session }) {
-  const { tab: saved } = useSnapshot(dockStore);
+  const { tab: saved, width } = useSnapshot(dockStore);
+  const asideRef = useRef<HTMLElement>(null);
+  const drag = useRef<{ x: number; from: number } | null>(null);
+  /** The width the session and the dock share, and the dock's own now */
+  const measure = () => {
+    const el = asideRef.current;
+    return {
+      row: el?.parentElement?.clientWidth ?? window.innerWidth,
+      now: el?.getBoundingClientRect().width ?? DOCK_WIDTH_MIN,
+    };
+  };
+  const onEdgeDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, from: measure().now };
+  };
+  const onEdgeMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    // The edge is the dock's left side: left is wider
+    setDockWidth(
+      clampDockWidth(d.from + d.x - e.clientX, measure().row),
+      false
+    );
+  };
+  const onEdgeUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return;
+    drag.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId))
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    setDockWidth(dockStore.width); // kept once, when the drag ends
+  };
+  const onEdgeKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const { row, now } = measure();
+    let next: number | null;
+    if (e.key === "ArrowLeft") next = now + DOCK_WIDTH_STEP;
+    else if (e.key === "ArrowRight") next = now - DOCK_WIDTH_STEP;
+    else if (e.key === "Home") next = DOCK_WIDTH_MIN;
+    else if (e.key === "End") next = row;
+    else if (e.key === "Enter") next = null;
+    else return;
+    e.preventDefault();
+    setDockWidth(next === null ? null : clampDockWidth(next, row));
+  };
   const mac = useMacApp();
   const folder = session.working_directory ?? "";
   // Notes only while the owner's marks are there (the new look, 1E)
@@ -56,11 +112,34 @@ export function SessionDock({ session }: { session: Session }) {
 
   return (
     <aside
+      ref={asideRef}
       aria-label="Side panel"
       data-nx="dock"
       data-mac-pane="inspector"
-      className="bg-sidebar-background border-border flex min-h-0 shrink-0 flex-col border-l"
+      // A dragged width never leaves the session beside it without room
+      style={
+        width === null
+          ? undefined
+          : { width: `min(${width}px, max(${DOCK_WIDTH_MIN}px, 100% - 380px))` }
+      }
+      className="bg-sidebar-background border-border relative flex min-h-0 shrink-0 flex-col border-l"
     >
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Side panel width"
+        aria-valuenow={width ?? undefined}
+        aria-valuemin={DOCK_WIDTH_MIN}
+        title="Drag to resize. Double-click for the usual width."
+        tabIndex={0}
+        data-nx="dock-edge"
+        onPointerDown={onEdgeDown}
+        onPointerMove={onEdgeMove}
+        onPointerUp={onEdgeUp}
+        onPointerCancel={onEdgeUp}
+        onDoubleClick={() => setDockWidth(null)}
+        onKeyDown={onEdgeKey}
+      />
       <div data-nx="dock-bar" style={crowded ? { paddingLeft: 6 } : undefined}>
         <div
           role="tablist"

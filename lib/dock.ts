@@ -67,9 +67,27 @@ export function pickDockTab(
 export interface DockState {
   open: boolean;
   tab: DockTabId | null;
+  /** The width the person dragged it to, in px; null is the usual width */
+  width: number | null;
 }
 
-export const DOCK_DEFAULT: DockState = { open: true, tab: null };
+export const DOCK_DEFAULT: DockState = { open: true, tab: null, width: null };
+
+/** The narrowest the dock is dragged to, and what the session always keeps */
+export const DOCK_WIDTH_MIN = 260;
+export const DOCK_SESSION_MIN = 380;
+/** One press of an arrow key on the dock's edge */
+export const DOCK_WIDTH_STEP = 24;
+
+/**
+ * A dragged width kept inside what the row can give: never narrower than
+ * the dock reads at, never so wide the session beside it has no room.
+ * `row` is the width the session and the dock share.
+ */
+export function clampDockWidth(width: number, row: number): number {
+  const most = Math.max(DOCK_WIDTH_MIN, Math.floor(row) - DOCK_SESSION_MIN);
+  return Math.round(Math.min(most, Math.max(DOCK_WIDTH_MIN, width)));
+}
 export const DOCK_STORAGE_KEY = "agentos:dock";
 
 /** Reads what localStorage kept; bad JSON or an unknown tab gives defaults */
@@ -81,7 +99,14 @@ export function parseDock(raw: string | null | undefined): DockState {
     const tab = DOCK_TABS.some((t) => t.id === v.tab)
       ? (v.tab as DockTabId)
       : null;
-    return { open: typeof v.open === "boolean" ? v.open : true, tab };
+    const width =
+      typeof v.width === "number" &&
+      Number.isFinite(v.width) &&
+      v.width >= DOCK_WIDTH_MIN &&
+      v.width <= 4000
+        ? Math.round(v.width)
+        : null;
+    return { open: typeof v.open === "boolean" ? v.open : true, tab, width };
   } catch {
     return { ...DOCK_DEFAULT };
   }

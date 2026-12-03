@@ -713,6 +713,33 @@ html[data-look="next"] [data-nx="split-fold"] {
 html[data-look="next"] [data-nx="dock"] {
   width: var(--nx-dock);
 }
+/* Its left edge: drag for the width, a thin line that shows on hover */
+html[data-look="next"] [data-nx="dock-edge"] {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 9px;
+  z-index: 5;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+html[data-look="next"] [data-nx="dock-edge"]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background 0.12s;
+}
+html[data-look="next"] [data-nx="dock-edge"]:hover::after,
+html[data-look="next"] [data-nx="dock-edge"]:active::after,
+html[data-look="next"] [data-nx="dock-edge"]:focus-visible::after {
+  background: var(--nx-ac2);
+}
 html[data-look="next"] [data-nx="dock-bar"] {
   display: flex;
   align-items: center;

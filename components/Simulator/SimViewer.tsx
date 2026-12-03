@@ -14,8 +14,10 @@ import { LoaderCircle } from "lucide-react";
 import type { LivePicture, LiveSnapshot } from "@/lib/sim/client/live";
 import {
   TouchTracker,
-  contentRect,
+  turnedRects,
+  unturn,
   type PointerIn,
+  type Turn,
 } from "@/lib/sim/client/input";
 import { RepeatGate, mapKey, splitText } from "@/lib/sim/client/keys";
 import { PAGE_TEXT } from "@/lib/sim/client/view";
@@ -44,7 +46,10 @@ export function SimViewer({
   onUnmappable,
   overlay,
   banner,
+  turn = 0,
 }: {
+  /** Quarter turns clockwise the picture is shown at */
+  turn?: Turn;
   live: LivePicture;
   snap: LiveSnapshot;
   deviceName: string;
@@ -74,10 +79,16 @@ export function SimViewer({
 
   const surfaceW = snap.size?.surfaceWidth ?? FALLBACK.w;
   const surfaceH = snap.size?.surfaceHeight ?? FALLBACK.h;
-  const rect = contentRect(box.w, box.h, surfaceW, surfaceH);
+  // Turned, the canvas keeps its own shape and CSS rotates it; touches are
+  // turned back, so the tracker works on the unturned box
+  const { canvas: rect } = turnedRects(box.w, box.h, surfaceW, surfaceH, turn);
   const rectRef = useRef(rect);
   rectRef.current = rect;
-  const radius = Math.round(rect.w * (/iPad/i.test(deviceName) ? 0.04 : 0.13));
+  const turnRef = useRef(turn);
+  turnRef.current = turn;
+  const radius = Math.round(
+    Math.min(rect.w, rect.h) * (/iPad/i.test(deviceName) ? 0.04 : 0.13)
+  );
 
   // The box's size, as it changes
   useLayoutEffect(() => {
@@ -121,8 +132,12 @@ export function SimViewer({
       isPrimary: e.isPrimary,
       pointerType: e.pointerType,
       button: e.button,
-      px: e.clientX - r.left,
-      py: e.clientY - r.top,
+      ...unturn(
+        e.clientX - r.left,
+        e.clientY - r.top,
+        rectRef.current,
+        turnRef.current
+      ),
     };
   };
 
@@ -288,6 +303,7 @@ export function SimViewer({
           width: rect.w,
           height: rect.h,
           borderRadius: radius,
+          transform: turn ? `rotate(${turn * 90}deg)` : undefined,
           visibility: rect.w > 0 ? "visible" : "hidden",
         }}
       />
