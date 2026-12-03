@@ -127,5 +127,6 @@ void input_handle(uint8_t type, uint32_t id, const uint8_t *b, uint32_t n);
 void input_tick(void);
 void input_release_for_exit(void);
 NSDictionary *input_stats(void);
+NSArray<NSString *> *input_extra_buttons(void);
 
 #endif

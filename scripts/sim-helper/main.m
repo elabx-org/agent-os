@@ -496,6 +496,7 @@ int main(int argc, char **argv) {
         start_failed("unsupported", @[ @"the touch connection" ], &xcode,
                      @"This Xcode has changed what the live picture needs: the touch connection.", SIM_EXIT_UNSUPPORTED);
       }
+      buttons = [buttons arrayByAddingObjectsFromArray:input_extra_buttons()];
       deviceInfo = dev_hello_device();
       IOSurfaceRef s = dev_copy_surface();
       if (s) {

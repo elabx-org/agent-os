@@ -4,6 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  heldAfter,
   parseDisplays,
   pickDisplay,
   readDisplays,
@@ -176,4 +177,24 @@ test("on the rig the fake's displays answer, and never xcrun", async () => {
   } finally {
     resetFakeSim(undefined);
   }
+});
+
+test("a quarter turn is worked out from the lit screen, and never lands upside down", () => {
+  const at = (turn: 0 | 1 | 2 | 3, inner: 0 | 1 = 0) => ({
+    turn,
+    primary: !inner,
+  });
+  // The outer screen, made upright
+  assert.equal(heldAfter(at(0), "right"), "turn-right");
+  assert.equal(heldAfter(at(0), "left"), "turn-left");
+  assert.equal(heldAfter(at(1), "left"), "turn-portrait");
+  assert.equal(heldAfter(at(1), "right"), "turn-left");
+  assert.equal(heldAfter(at(3), "right"), "turn-portrait");
+  assert.equal(heldAfter(at(3), "left"), "turn-right");
+  // A foldable's inner screen reads a quarter turn on: upright is rot90
+  assert.equal(heldAfter(at(1, 1), "right"), "turn-right");
+  assert.equal(heldAfter(at(2, 1), "left"), "turn-portrait");
+  assert.equal(heldAfter(at(0, 1), "right"), "turn-portrait");
+  // Nothing known about the screen: as if upright
+  assert.equal(heldAfter(null, "right"), "turn-right");
 });

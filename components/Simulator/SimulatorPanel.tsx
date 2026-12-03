@@ -21,6 +21,9 @@ import {
   RotateCw,
   RotateCwSquare,
   Scan,
+  Smartphone,
+  Tablet,
+  BookOpen,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -33,7 +36,6 @@ import {
   simCheck,
   simKeys,
   simScreenshot,
-  simRotate,
   simStart,
   simStop,
   useSimDevices,
@@ -115,6 +117,18 @@ export type SimVariant = "dock" | "page" | "beside";
 
 /** Stops asked on this page: their "was stopped" isn't news here */
 const stoppingHere = new Set<string>();
+
+/** A foldable's poses, as Xcode's Device Hub orders them */
+const POSES = [
+  { name: "pose-closed", label: "Closed", short: "Closed", icon: Smartphone },
+  {
+    name: "pose-book",
+    label: "Book (half open)",
+    short: "Book",
+    icon: BookOpen,
+  },
+  { name: "pose-open", label: "Open", short: "Open", icon: Tablet },
+] as const;
 
 const noSub = () => () => {};
 const noSnap = () => null;
@@ -232,7 +246,6 @@ export function SimulatorPanel({
   const [stopping, setStopping] = useState(false);
   // Shut down asks first when AgentOS didn't start this simulator
   const [askOff, setAskOff] = useState(false);
-  const [turning, setTurning] = useState(false);
   const [zoom, setZoom] = useState(0);
   // The picture this viewer paused (a new picture starts live)
   const [heldLive, setHeldLive] = useState<LivePicture | null>(null);
@@ -451,21 +464,6 @@ export function SimulatorPanel({
     void queryClient.invalidateQueries({
       queryKey: simKeys.devices(target.id),
     });
-  };
-
-  const rotate = async (direction: "left" | "right") => {
-    if (!place || !device) return;
-    setTurning(true);
-    try {
-      await simRotate(place, device.udid, direction);
-    } catch (e) {
-      toast.error(
-        e instanceof SimError && e.text
-          ? e.text
-          : `Couldn't turn ${device.name}`
-      );
-    }
-    setTurning(false);
   };
 
   // Another simulator: the question about the last one goes
@@ -734,24 +732,22 @@ export function SimulatorPanel({
           onClick: () => void takeShot(),
         },
       ],
-      [
-        {
-          id: "rotate-left",
-          label: "Rotate left",
-          icon: RotateCcw,
-          busy: turning,
-          disabled: device.state !== "booted",
-          onClick: () => void rotate("left"),
-        },
-        {
-          id: "rotate-right",
-          label: "Rotate right",
-          icon: RotateCw,
-          busy: turning,
-          disabled: device.state !== "booted",
-          onClick: () => void rotate("right"),
-        },
-      ],
+      (["rotate-left", "rotate-right"] as const)
+        .filter((b) => deviceButtons.includes(b))
+        .map((b) => ({
+          id: b,
+          label: b === "rotate-left" ? "Rotate left" : "Rotate right",
+          icon: b === "rotate-left" ? RotateCcw : RotateCw,
+          disabled: !canTouch,
+          onClick: () => live.conn.send({ t: "button", name: b }),
+        })),
+      POSES.filter((x) => deviceButtons.includes(x.name)).map((x) => ({
+        id: x.name,
+        label: x.label,
+        icon: x.icon,
+        disabled: !canTouch,
+        onClick: () => live.conn.send({ t: "button", name: x.name }),
+      })),
     ];
     const buttons: SimButtonSpec[] = [];
     if (deviceButtons.includes("home"))
@@ -779,6 +775,14 @@ export function SimulatorPanel({
       busy: shooting,
       onClick: () => void takeShot(),
     });
+    for (const x of POSES)
+      if (deviceButtons.includes(x.name))
+        buttons.push({
+          id: x.name,
+          label: x.short,
+          disabled: !canTouch,
+          onClick: () => live.conn.send({ t: "button", name: x.name }),
+        });
     if (isTouch && s?.input.text)
       buttons.push({
         id: "keyboard",

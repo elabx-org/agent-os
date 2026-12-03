@@ -204,6 +204,16 @@ function stream() {
   };
   const json = (o) => Buffer.from(JSON.stringify(o));
   const helloJson = JSON.parse(hello.bytes.subarray(12).toString("utf8"));
+  // A third word "pose": a foldable's buttons, which the recorded hello lacks
+  if (process.argv[3] === "pose")
+    helloJson.input.buttons.push(
+      "pose-closed",
+      "pose-book",
+      "pose-open",
+      "turn-portrait",
+      "turn-right",
+      "turn-left"
+    );
   if (udid && helloJson.device) helloJson.device.udid = udid;
   frameOut(0x80, 0, json(helloJson));
 

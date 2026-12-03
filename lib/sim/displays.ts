@@ -45,6 +45,32 @@ const size = (v: unknown): [number, number] | null =>
     ? [v[0] as number, v[1] as number]
     : null;
 
+/** The ways a device can be held, by quarter turns clockwise; an iPhone has no upside-down */
+const HELD = ["turn-portrait", "turn-right", null, "turn-left"] as const;
+export type HeldButton = "turn-portrait" | "turn-right" | "turn-left";
+export const HELD_BUTTONS: readonly HeldButton[] = [
+  "turn-portrait",
+  "turn-right",
+  "turn-left",
+];
+
+/**
+ * The way to hold the device after a quarter turn left or right from how the
+ * lit screen shows it now. A turn that would land upside down goes on to the
+ * other side. A foldable's inner screen (the one that isn't primary) reads a
+ * quarter turn on from its outer one: measured on the iPhone Duo, Xcode 27.2.
+ */
+export function heldAfter(
+  screen: Pick<SimDisplay, "turn" | "primary"> | null,
+  direction: "left" | "right"
+): HeldButton {
+  const by = direction === "right" ? 1 : 3;
+  const inner = screen && !screen.primary ? 1 : 0;
+  let at = (((screen?.turn ?? 0) - inner + 4) % 4) + by;
+  if (!HELD[at % 4]) at += by;
+  return HELD[at % 4] as HeldButton;
+}
+
 /** One display as devicectl writes it, or null */
 export function parseDisplay(v: unknown): SimDisplay | null {
   if (!isObj(v)) return null;

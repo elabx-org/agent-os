@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import {
+  BookOpen,
   Camera,
   Check,
   Circle,
@@ -12,7 +13,9 @@ import {
   Pause,
   Play,
   RotateCw,
+  Smartphone,
   Square,
+  Tablet,
   TriangleAlert,
 } from "lucide-react";
 import {
@@ -115,7 +118,10 @@ export interface SimButton {
     | "stop"
     | "keyboard"
     | "pause"
-    | "resume";
+    | "resume"
+    | "pose-closed"
+    | "pose-book"
+    | "pose-open";
   label: string;
   onClick: () => void;
   disabled?: boolean;
@@ -131,6 +137,9 @@ const ICONS = {
   keyboard: Keyboard,
   pause: Pause,
   resume: Play,
+  "pose-closed": Smartphone,
+  "pose-book": BookOpen,
+  "pose-open": Tablet,
 };
 
 /** One icon button of a mouse bar: its name is its tooltip */
