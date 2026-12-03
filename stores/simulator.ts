@@ -25,7 +25,22 @@ export const simStore = proxy({
   ended: {} as Record<string, { reason: string; text: string }>,
   /** <target> Start's refusal, said under it */
   startNote: {} as Record<string, string>,
+  /** Labs' iOS Simulator is on and a Mac can show one: the column's More
+      lists Simulator (components/Simulator/SimulatorAvailability.tsx) */
+  available: false,
 });
+
+let opener: (() => void) | null = null;
+
+/** The way "Simulator" opens it here, from the mounted availability */
+export function setSimOpener(fn: (() => void) | null) {
+  opener = fn;
+}
+
+/** runNav("simulator"): the dock's tab, the open Duo's page, or the page */
+export function openSimulator() {
+  if (simStore.available) opener?.();
+}
 
 const DEVICE_KEY = "agentos:sim:device";
 const PREF_KEY = "agentos:sim:pref";

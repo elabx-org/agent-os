@@ -1083,3 +1083,31 @@ test("columnChoices: Runs is offered only when passed (its Labs flag)", async ()
   assert.equal(fmt(columnFor("runs", "duo-closed", CTX)), "back | more");
   assert.equal(fmt(columnFor("runs", "phone", CTX)).includes("now"), true);
 });
+
+test("moreExtras: Simulator over a session while Labs' iOS Simulator has a Mac", () => {
+  const session = {
+    model: false,
+    scripts: false,
+    settle: false,
+    copyId: false,
+  };
+  const ids = (src: Partial<MoreSources>) =>
+    moreExtras({
+      surface: "session",
+      viewMode: "chat",
+      shown: [],
+      running: false,
+      session,
+      ...src,
+    }).map((i) => i.id);
+  assert.ok(ids({ simulator: true }).includes("simulator"));
+  assert.ok(ids({ surface: "beside", simulator: true }).includes("simulator"));
+  // Off, or off a session: not listed
+  assert.ok(!ids({}).includes("simulator"));
+  assert.ok(!ids({ simulator: false }).includes("simulator"));
+  assert.ok(
+    !ids({ surface: "projects", viewMode: null, simulator: true }).includes(
+      "simulator"
+    )
+  );
+});

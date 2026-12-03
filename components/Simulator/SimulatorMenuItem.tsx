@@ -23,7 +23,7 @@ import { openPage } from "@/stores/workspacePage";
  * right page on the open Duo, the simulator's page anywhere else. Null
  * while no Mac can show one (call only with Labs' iOS Simulator on)
  */
-function useOpenSimulator(): (() => void) | null {
+export function useOpenSimulator(): (() => void) | null {
   const { data } = useSimTargets();
   const { room } = useSnapshot(dockStore);
   const mode = useLayoutMode();
@@ -62,20 +62,4 @@ function SimulatorMenuItemOn() {
       <DropdownMenuSeparator />
     </>
   );
-}
-
-/**
- * The column's ⋯ over a session (the Duo, whose header has no menu, and
- * the phone): "Simulator", the same way in
- */
-export function SimulatorColumnItem() {
-  const on = useFlag("simulator");
-  if (!on) return null;
-  return <SimulatorColumnItemOn />;
-}
-
-function SimulatorColumnItemOn() {
-  const open = useOpenSimulator();
-  if (!open) return null;
-  return <DropdownMenuItem onSelect={open}>Simulator</DropdownMenuItem>;
 }
