@@ -10,6 +10,7 @@ import {
   DEVICES_MAX,
   fakeSimctl,
   parseDevices,
+  appFolderOf,
   realSimctl,
   runtimeLabel,
   type RunResult,
@@ -333,4 +334,51 @@ test("the real simctl's argument lists for install, open and the app check; plut
   await assert.rejects(s.launch(U1, "--console"));
   await assert.rejects(s.launch(U1, "com.example.App;reboot"));
   assert.equal(calls.length, 3);
+});
+
+test("an installed app's folder: simctl's answer is checked, and the fake keeps what the app said", async () => {
+  const real = realSimctl(
+    null,
+    async (args) => ({
+      code: 0,
+      stdout: Buffer.from(
+        args[2] === "com.example.App"
+          ? "/Users/me/Library/Developer/CoreSimulator/Devices/x/data/Containers/Bundle/Application/y/Feather.app\n"
+          : "relative/X.app\n"
+      ),
+      stderr: "",
+    }),
+    async () => ({ code: 1, stdout: Buffer.alloc(0), stderr: "" })
+  );
+  assert.equal(
+    await real.appContainer!(U1, "com.example.App"),
+    "/Users/me/Library/Developer/CoreSimulator/Devices/x/data/Containers/Bundle/Application/y/Feather.app"
+  );
+  assert.equal(await real.appContainer!(U1, "com.example.Other"), null);
+  assert.equal(appFolderOf(Buffer.from("/a/X.app\n/b/Y.app")), null);
+  assert.equal(appFolderOf(Buffer.from("/a/notes")), null);
+  const dir = tmpDir();
+  const app = path.join(dir, "Feather.app");
+  fs.mkdirSync(app);
+  fs.writeFileSync(
+    path.join(app, "Info.plist"),
+    JSON.stringify({
+      CFBundleIdentifier: "com.example.Feather",
+      CFBundleName: "Feather",
+    })
+  );
+  const s = fakeSimctl({
+    name: "Mac",
+    devices: [
+      { udid: U1, name: "iPhone", runtime: "iOS 27.1", state: "Booted" },
+    ],
+    helper: ["/x"],
+    still: path.join(dir, "none"),
+  });
+  assert.equal(await s.appContainer!(U1, "com.example.Feather"), null);
+  assert.equal((await s.install(U1, app)).code, 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+  const folder = await s.appContainer!(U1, "com.example.Feather");
+  assert.ok(folder);
+  assert.equal((await s.readAppInfo(folder!))?.CFBundleName, "Feather");
 });

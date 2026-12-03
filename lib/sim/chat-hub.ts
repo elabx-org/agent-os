@@ -292,13 +292,13 @@ export function chatWords(
         ? `That run kept one app, ${quoted(p.apps![0])}. Leave out app, or name that one.`
         : `That run kept several apps: ${(p.apps ?? []).map(quoted).join(", ")}. Say which with app.`;
     case "install_failed":
-      return `${device} didn't take the app.`;
+      return `${device} didn't take the app. Check that the run built it for the iOS simulator (an iphonesimulator build)${p.details ? ", read what the Mac said" : ""}, then build it again or tell the owner.`;
     case "bad_bundle":
       return "That isn't an app's bundle id, such as com.example.App.";
     case "not_installed":
-      return `No app with that bundle id is installed on ${device}.`;
+      return `No app with that bundle id is installed on ${device}. Install it with simulator_install, or check the bundle id in the app's Info.plist.`;
     case "open_failed":
-      return `That app didn't open on ${device}.`;
+      return `That app didn't open on ${device}. ${p.details ? "Read what the Mac said, take" : "Take"} a screenshot to see the screen, then try again or tell the owner.`;
     case "shot_failed":
       return `${device} didn't give a screenshot. Try again.`;
     case "start_failed":

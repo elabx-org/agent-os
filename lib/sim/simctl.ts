@@ -50,6 +50,20 @@ export interface Simctl {
   appInstalled(udid: string, bundleId: string): Promise<boolean>;
   /** An app folder's Info.plist as data; null when unreadable */
   readAppInfo(appPath: string): Promise<Record<string, unknown> | null>;
+  /** Where an installed app's folder is (an absolute .app path); null when not installed */
+  appContainer?(udid: string, bundleId: string): Promise<string | null>;
+}
+
+/** simctl's answer as an app folder's path, or null when it isn't one */
+export function appFolderOf(stdout: Buffer): string | null {
+  if (stdout.length > 4096) return null;
+  const p = stdout.toString("utf8").trim();
+  if (!p || p.includes("\n")) return null;
+  try {
+    return checkedApp(p);
+  } catch {
+    return null;
+  }
 }
 
 /** Install, open and what an app says it is: the chat tools (lib/sim/chat-install.ts) */
@@ -316,6 +330,13 @@ export function realSimctl(
         return null;
       }
     },
+    async appContainer(udid, bundleId) {
+      const r = await exec(
+        ["get_app_container", checked(udid), checkedBundle(bundleId), "app"],
+        10_000
+      );
+      return r.code === 0 ? appFolderOf(r.stdout) : null;
+    },
   };
 }
 
@@ -334,6 +355,13 @@ export function fakeSimctl(fake: FakeSim, bootMs = 300): Simctl {
   const bootedAt = new Map<string, number>();
   /** Installed apps by device */
   const installed = new Map<string, Set<string>>();
+  /**
+   * Each installed app's folder, by device and bundle id, and what its
+   * Info.plist said: simctl copies the app into the device, so the folder
+   * it was installed from may go
+   */
+  const folders = new Map<string, string>();
+  const infos = new Map<string, Record<string, unknown>>();
   for (const d of devices)
     if (d.state === "Booted") bootedAt.set(d.udid, Date.now());
   return {
@@ -389,6 +417,9 @@ export function fakeSimctl(fake: FakeSim, bootMs = 300): Simctl {
       const set = installed.get(d.udid) ?? new Set<string>();
       set.add(id);
       installed.set(d.udid, set);
+      const kept = `/fake-sim/${d.udid}/${id}.app`;
+      folders.set(`${d.udid} ${id}`, kept);
+      infos.set(kept, info!);
       console.log(`[sim] fake install ${id} on ${d.name}`);
       return ok();
     },
@@ -406,7 +437,14 @@ export function fakeSimctl(fake: FakeSim, bootMs = 300): Simctl {
         installed.get(checked(udid))?.has(checkedBundle(bundleId)) ?? false
       );
     },
+    async appContainer(udid, bundleId) {
+      const id = checkedBundle(bundleId);
+      if (!installed.get(checked(udid))?.has(id)) return null;
+      return folders.get(`${udid} ${id}`) ?? null;
+    },
     async readAppInfo(appPath) {
+      const copy = infos.get(appPath);
+      if (copy) return copy;
       // The rig's "Info.plist" is JSON: an app a command run made on Linux
       try {
         const f = path.join(checkedApp(appPath), "Info.plist");

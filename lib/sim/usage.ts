@@ -183,8 +183,15 @@ export function chatUseText(g: Pick<ChatGroup, "title" | "events">): string {
   for (const l of lines)
     if (l.kind === "install")
       once(`installed ${l.app || l.bundle || "an app"} from run ${l.run}`);
+  // An app opened by its bundle id is named as the chat's install named it
+  const installedAs = (bundle?: string) =>
+    bundle
+      ? lines.find((i) => i.kind === "install" && i.bundle === bundle && i.app)
+          ?.app
+      : undefined;
   for (const l of lines)
-    if (l.kind === "launch") once(`opened ${l.app || l.bundle || "an app"}`);
+    if (l.kind === "launch")
+      once(`opened ${l.app || installedAs(l.bundle) || l.bundle || "an app"}`);
   for (const l of lines) if (l.kind === "stop") once(`stopped ${l.name}`);
   const sum = (kind: UsageKind) =>
     lines.filter((l) => l.kind === kind).reduce((a, l) => a + l.n, 0);
@@ -205,9 +212,11 @@ export function chatUseText(g: Pick<ChatGroup, "title" | "events">): string {
     .filter((l) => l.kind === "hold")
     .reduce((a, l) => a + (l.seconds ?? 0), 0);
   if (held) parts.push(`${Math.max(1, Math.round(held / 60))} min`);
-  if (lines.some((l) => l.kind === "hold" && l.why === "unwatched"))
+  // How it ended: only the last hold says, an earlier stop was taken up again
+  const last = lines.filter((l) => l.kind === "hold").pop();
+  if (last?.why === "unwatched")
     parts.push("stopped after 10 minutes with nobody watching");
-  else if (lines.some((l) => l.kind === "hold" && l.why === "off"))
+  else if (last?.why === "off")
     parts.push("stopped when chats were turned off");
   return `${g.title}: ${parts.length ? parts.join(", ") : "used the simulator"}`;
 }

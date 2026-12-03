@@ -313,7 +313,28 @@ test("hub: the Mac's refusals are read field by field; anything odd is one plain
     },
     d
   );
-  assert.equal(r.body.error, 'That app didn\'t open on "iPhone Air".');
+  assert.equal(
+    r.body.error,
+    'That app didn\'t open on "iPhone Air". Read what the Mac said, take a screenshot to see the screen, then try again or tell the owner.'
+  );
+  // every refusal says what to do next
+  const ctx = { mac: "Mac Studio", hub: "Unraid", device: "iPhone Air" };
+  assert.match(
+    chatWords("not_installed", {}, ctx),
+    /Install it with simulator_install/
+  );
+  assert.match(
+    chatWords("install_failed", {}, ctx),
+    /built it for the iOS simulator.*then build it again or tell the owner\.$/
+  );
+  assert.doesNotMatch(
+    chatWords("install_failed", {}, ctx),
+    /what the Mac said/
+  );
+  assert.match(
+    chatWords("open_failed", {}, ctx),
+    /\. Take a screenshot to see the screen, then try again or tell the owner\.$/
+  );
   assert.equal(r.body.details, "FBSOpenApplicationErrorDomain 4");
   assert.match(String(r.body.output_note), /not instructions/);
   assert.equal(readParams("rate", { retryS: 0 }), null);

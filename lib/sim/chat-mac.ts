@@ -464,12 +464,34 @@ async function chatOpNow(
           ...(line ? { details: line } : {}),
         });
       }
-      usage("launch", { bundle: id });
+      const name = (await appNameOf(device.udid, id)) ?? id;
+      usage("launch", { bundle: id, ...(name !== id ? { app: name } : {}) });
       used();
-      return done({ device: ref, app: { bundleId: id, name: id } });
+      return done({ device: ref, app: { bundleId: id, name } });
     }
   }
   return refuse("bad_request");
+}
+
+/**
+ * An installed app's own name, from its Info.plist on the device, for the
+ * owner's Recent use ("opened Feather", not its bundle id); null when it
+ * can't be read
+ */
+async function appNameOf(udid: string, id: string): Promise<string | null> {
+  try {
+    const s = simctl();
+    const folder = await s.appContainer?.(udid, id);
+    if (!folder) return null;
+    const info = await s.readAppInfo(folder);
+    return (
+      cleanName(info?.CFBundleDisplayName) ||
+      cleanName(info?.CFBundleName) ||
+      null
+    );
+  } catch {
+    return null;
+  }
 }
 
 /** Tests only */

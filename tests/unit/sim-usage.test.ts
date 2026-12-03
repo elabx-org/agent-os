@@ -174,6 +174,55 @@ test("a chat's use that ran out of unwatched time, or was turned off, says so", 
   );
 });
 
+test("only the last hold says how a chat's use ended", () => {
+  const t0 = 3_000_000;
+  const out = usageViews([
+    chatLine({ at: t0, kind: "tap", n: 2 }),
+    chatLine({ at: t0 + 67_000, kind: "hold", seconds: 67, why: "off" }),
+    chatLine({ at: t0 + 120_000, kind: "tap", n: 6 }),
+    chatLine({ at: t0 + 172_000, kind: "hold", seconds: 52 }),
+  ]);
+  assert.equal(out[0].text, "Toolbar fix: 8 taps, 2 min");
+  const again = usageViews([
+    chatLine({ at: t0, kind: "tap", n: 2 }),
+    chatLine({ at: t0 + 67_000, kind: "hold", seconds: 67 }),
+    chatLine({ at: t0 + 120_000, kind: "tap", n: 1 }),
+    chatLine({ at: t0 + 130_000, kind: "hold", seconds: 10, why: "off" }),
+  ]);
+  assert.equal(
+    again[0].text,
+    "Toolbar fix: 3 taps, 1 min, stopped when chats were turned off"
+  );
+});
+
+test("an opened app reads by its name, never its bundle id when a name is known", () => {
+  const t0 = 4_000_000;
+  const named = usageViews([
+    chatLine({
+      at: t0,
+      kind: "launch",
+      bundle: "com.example.Feather",
+      app: "Feather",
+    }),
+  ]);
+  assert.equal(named[0].text, "Toolbar fix: opened Feather");
+  // an older line with only the bundle: the install in the same use names it
+  const fromInstall = usageViews([
+    chatLine({
+      at: t0,
+      kind: "install",
+      run: "cmd_1a2b3c4d5e6f",
+      app: "Feather",
+      bundle: "com.example.Feather",
+    }),
+    chatLine({ at: t0 + 1000, kind: "launch", bundle: "com.example.Feather" }),
+  ]);
+  assert.equal(
+    fromInstall[0].text,
+    "Toolbar fix: installed Feather from run cmd_1a2b3c4d5e6f, opened Feather"
+  );
+});
+
 test("chats and the owner: separate views, newest first; owner views unchanged", () => {
   const owner: UsageLine[] = [
     { at: 1000, ...base, who: "owner", kind: "open", n: 1 },
