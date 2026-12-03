@@ -18,6 +18,7 @@ import {
 } from "@/lib/sim/protocol";
 import {
   buildHelper,
+  chatUsing,
   endAllChats,
   sweepStarted,
   thisMacName,
@@ -64,14 +65,18 @@ export async function POST(request: Request): Promise<NextResponse> {
       const started = ownStartedNow(dir, list);
       const view: SimDevicesView = {
         v: SIM_V,
-        devices: list.map((d) => ({
-          udid: d.udid,
-          name: d.name,
-          runtime: d.runtime,
-          state: d.state,
-          startedByAgentOS: d.udid in started,
-          live: watching(d.udid),
-        })),
+        devices: list.map((d) => {
+          const chat = chatUsing(d.udid)?.title;
+          return {
+            udid: d.udid,
+            name: d.name,
+            runtime: d.runtime,
+            state: d.state,
+            startedByAgentOS: d.udid in started,
+            live: watching(d.udid),
+            ...(chat ? { chat } : {}),
+          };
+        }),
         most: settings.most,
         booted: list.filter(
           (d) => d.state !== "shutdown" && d.state !== "other"

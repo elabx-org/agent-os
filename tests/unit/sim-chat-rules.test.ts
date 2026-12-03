@@ -279,7 +279,15 @@ test("app paths", () => {
 
 test("titles and names: no controls, no bidi, capped", () => {
   assert.equal(cleanTitle("  Toolbar‮ fix\n\tnow "), "Toolbar fix now");
-  assert.equal(cleanTitle("x".repeat(80)), "x".repeat(60));
+  assert.equal(cleanTitle("x".repeat(80)), `${"x".repeat(59)}…`);
+  assert.equal(cleanTitle("x".repeat(60)), "x".repeat(60));
+  // a long name is cut at a word, never in the middle of one
+  assert.equal(
+    cleanTitle(
+      "Fix the closed layout toolbar so it sits above the fold on every Duo posture"
+    ),
+    "Fix the closed layout toolbar so it sits above the fold on…"
+  );
   assert.equal(cleanTitle(""), "A chat");
   assert.equal(cleanTitle("‏⁦"), "A chat");
   assert.equal(cleanTitle(null), "A chat");

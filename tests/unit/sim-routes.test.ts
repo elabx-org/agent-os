@@ -357,3 +357,72 @@ test("the owner's start answers are as before: already running, most at once", a
   });
   setSimctl(null);
 });
+
+test("the hub's half of Let chats use the simulator: the owner's page only, through settings; never through preferences", async () => {
+  flags.setFlags({ simulator: true, machines: true });
+  const store = await import("../../lib/link/store");
+  const hubWord = await import("../../lib/sim/hub-word");
+  const m = store.createPendingMachine({
+    name: "Mac Studio",
+    publicKey: "k".repeat(44),
+    platform: "darwin",
+    sha: null,
+    signedInAs: null,
+  });
+  // not approved yet: not there
+  assert.equal(
+    (await settings(req("/api/sim/settings", { machineId: m.id, chats: true })))
+      .status,
+    404
+  );
+  store.approveMachine(m.id);
+  // never a chat's, never another machine's, never without the proof
+  for (const headers of [
+    { ...owner(), "x-agentos-origin": "agent", "x-agentos-actor": "claude-s1" },
+    { ...owner(), "x-agentos-from-machine": "m_00000000000a" },
+    { host: HOST, "content-type": "application/json" },
+  ]) {
+    const r = await settings(
+      req("/api/sim/settings", { machineId: m.id, chats: true }, headers)
+    );
+    assert.equal(r.status, 403, JSON.stringify(headers));
+  }
+  assert.equal(hubWord.hubChatsOn(m.id), false);
+  assert.equal(
+    (
+      await settings(
+        req("/api/sim/settings", { machineId: m.id, chats: "yes" })
+      )
+    ).status,
+    400
+  );
+  const on = await settings(
+    req("/api/sim/settings", { machineId: m.id, chats: true })
+  );
+  assert.deepEqual(await on.json(), { chats: true });
+  assert.equal(hubWord.hubChatsOn(m.id), true);
+  // the keep and most settings are untouched by it
+  assert.deepEqual(hubWord.simSettingsFor(m.id), { keepMinutes: 10, most: 2 });
+  // a session can't write it (or the keep and most settings) as a preference
+  const prefs = (await import("../../app/api/preferences/route")).PUT;
+  for (const key of ["simulatorChats", "simulator"]) {
+    const r = await prefs(
+      new Request(`https://${HOST}/api/preferences`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          key,
+          value: { [m.id]: { on: false, most: 3 } },
+        }),
+      })
+    );
+    assert.equal(r.status, 400, key);
+  }
+  assert.equal(hubWord.hubChatsOn(m.id), true);
+  const off = await settings(
+    req("/api/sim/settings", { machineId: m.id, chats: false })
+  );
+  assert.deepEqual(await off.json(), { chats: false });
+  assert.equal(hubWord.hubChatsOn(m.id), false);
+  store.removeMachine(m.id);
+});

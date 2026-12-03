@@ -88,6 +88,8 @@ export interface ChatHubDeps {
   presence(id: string): "online" | "offline" | string;
   hasCap(id: string, cap: string): boolean | null;
   commandsOn(m: HubMachine): boolean;
+  /** The owner let chats use this Mac, on the hub's side (the Mac checks its own) */
+  chatsAllowed(machineId: string): boolean;
   run(id: string): HubRun | null;
   call(
     machineId: string,
@@ -120,15 +122,33 @@ function registry(): Registry {
 
 const USES_MAX = 50;
 
-/** Which chats use a simulator now, newest first (the owner's sign) */
-export function simChatUses(now: number): SimChatsView {
+/**
+ * Which chats use a simulator now, newest first (the owner's sign).
+ * allowed: the Macs the owner lets chats use, on the hub's side; a use on
+ * any other Mac is over (the owner just turned it off), and none allowed
+ * tells the page it needn't ask again
+ */
+export function simChatUses(
+  now: number,
+  allowed?: readonly string[]
+): SimChatsView {
   const r = registry();
   for (const [k, u] of r.uses)
-    if (now - u.last >= CHAT_IDLE_MS) r.uses.delete(k);
+    if (
+      now - u.last >= CHAT_IDLE_MS ||
+      (allowed && !allowed.includes(u.machineId))
+    )
+      r.uses.delete(k);
   const uses = [...r.uses.values()]
     .sort((a, b) => b.last - a.last)
     .slice(0, SIGN_USES_MAX);
-  return { v: 1, uses };
+  return allowed ? { v: 1, uses, allowedMacs: allowed.length } : { v: 1, uses };
+}
+
+/** The owner turned chats off for this Mac: its uses end on the sign at once */
+export function dropMachineUses(machineId: string): void {
+  const r = registry();
+  for (const [k, u] of r.uses) if (u.machineId === machineId) r.uses.delete(k);
 }
 
 function noteUse(u: SimChatUse): void {
@@ -169,13 +189,22 @@ export interface Ctx {
 
 const n = (v: number | undefined, d = 1) => v ?? d;
 
+/**
+ * A simulator's or an app's name in a chat's sentence: the Mac (or the
+ * chat's own build) chose it, so it is quoted as a name, never read as
+ * AgentOS's own words
+ */
+export const quoted = (name: string) =>
+  `"${cleanName(name, 120).replace(/["“”]/g, "'")}"`;
+
 /** The sentence a chat reads for a refusal; only from known codes */
 export function chatWords(
   code: ChatCode | "old_mac" | "generic",
   p: ChatRefusalParams,
   c: Ctx
 ): string {
-  const device = p.device || c.device || "the simulator";
+  const device =
+    p.device || c.device ? quoted(p.device || c.device) : "the simulator";
   switch (code) {
     case "owner_hold":
     case "owner_driving":
@@ -196,9 +225,9 @@ export function chatWords(
     case "old_mac":
       return `${c.mac} needs to update AgentOS before chats can use its simulator. It updates itself within a few minutes of ${c.hub}.`;
     case "no_device":
-      return `There's no simulator called "${device}" on ${c.mac}. Use list_simulators.`;
+      return `There's no simulator called ${device} on ${c.mac}. Use list_simulators.`;
     case "several":
-      return `Several simulators on ${c.mac} are called "${device}". Use its id from list_simulators.`;
+      return `Several simulators on ${c.mac} are called ${device}. Use its id from list_simulators.`;
     case "not_running":
       return `${device} isn't running on ${c.mac}. Start it with start_simulator.`;
     case "most":
@@ -208,9 +237,9 @@ export function chatWords(
     case "owner_watching":
       return `The owner is watching ${device}. Leave it running.`;
     case "one_device":
-      return `This chat is already using ${device} on ${c.mac}. Stop it, or leave it for a minute, before using another.`;
+      return `This chat is already using ${device} on ${c.mac}. Leave it for a minute before using another, or stop it first if AgentOS started it.`;
     case "unwatched":
-      return `This chat has used the simulator for 10 minutes with nobody watching, the most AgentOS allows. Stop here and tell the owner. It opens again when the owner watches ${device}, or in ${n(p.minutes, 60)} minutes.`;
+      return `This chat has used the simulator for 10 minutes with nobody watching, the most AgentOS allows. Stop here and tell the owner. It opens again when the owner watches the simulator, or in ${n(p.minutes, 60)} minutes.`;
     case "rate":
       return `Too many actions at once. Try again in ${n(p.retryS)} seconds.`;
     case "shots_rate":
@@ -242,7 +271,7 @@ export function chatWords(
     case "no_app":
       return 'That run kept no .app. Keep the app folder, e.g. keep: ["build/Feather.app"].';
     case "which_app":
-      return `That run kept several apps: ${(p.apps ?? []).join(", ")}. Say which with app.`;
+      return `That run kept several apps: ${(p.apps ?? []).map(quoted).join(", ")}. Say which with app.`;
     case "install_failed":
       return `${device} didn't take the app.`;
     case "bad_bundle":
@@ -255,6 +284,8 @@ export function chatWords(
       return `${device} didn't give a screenshot. Try again.`;
     case "start_failed":
       return `${device} didn't start on ${c.mac}. Try again.`;
+    case "no_button":
+      return `${device} can't press that button here. Home, tap, swipe and type still work.`;
     case "bad_request":
       return "That call isn't one the simulator tools take. Check its fields.";
     default:
@@ -533,13 +564,14 @@ export function pickApp(
 }
 
 const ONE_LINE = {
-  tap: (a: ChatArgs, name: string) => `Tapped at ${a.x}, ${a.y} on ${name}.`,
+  tap: (a: ChatArgs, name: string) =>
+    `Tapped at ${a.x}, ${a.y} on ${quoted(name)}.`,
   swipe: (a: ChatArgs, name: string) =>
-    `Swiped from ${a.x}, ${a.y} to ${a.toX}, ${a.toY} on ${name}.`,
+    `Swiped from ${a.x}, ${a.y} to ${a.toX}, ${a.toY} on ${quoted(name)}.`,
   button: (a: ChatArgs, name: string) =>
-    `Pressed ${a.button === "lock" ? "Lock" : "Home"} on ${name}.`,
+    `Pressed ${a.button === "lock" ? "Lock" : "Home"} on ${quoted(name)}.`,
   type: (a: ChatArgs, name: string) =>
-    `Typed ${Array.from(a.text ?? "").length} characters on ${name}.`,
+    `Typed ${Array.from(a.text ?? "").length} characters on ${quoted(name)}.`,
 };
 
 /**
@@ -611,6 +643,11 @@ export async function hubChatCall(
     };
   if (deps.hasCap(m.id, "simchat1") !== true)
     return refusal("old_mac", {}, ctx);
+  // Both halves of the switch: the hub's here, the Mac's own there
+  if (!deps.chatsAllowed(m.id)) {
+    dropUse(session, m.id);
+    return refusal("chats_off", {}, ctx);
+  }
 
   // One device per chat, across Macs
   const use = r.uses.get(session);
@@ -752,20 +789,20 @@ function readReply(
     case "start":
       text =
         d.state === "running"
-          ? `${name} is already running on ${m.name}.`
-          : `Started ${name} on ${m.name}. AgentOS shuts it down ${d.keepMinutes === 0 ? "when the owner stops it" : `${d.keepMinutes ?? 10} minutes after nobody uses it`}.`;
+          ? `${quoted(name)} is already running on ${m.name}.`
+          : `Started ${quoted(name)} on ${m.name}. AgentOS shuts it down ${d.keepMinutes === 0 ? "when the owner stops it" : `${d.keepMinutes ?? 10} minutes after nobody uses it`}.`;
       break;
     case "stop":
-      text = `Stopped ${name} on ${m.name}.`;
+      text = `Stopped ${quoted(name)} on ${m.name}.`;
       break;
     case "install":
       if (!d.app) return generic;
-      text = `Installed ${d.app.name} (${d.app.bundleId}) from run ${args.run} on ${name}.`;
+      text = `Installed ${quoted(d.app.name)} (${d.app.bundleId}) from run ${args.run} on ${quoted(name)}.`;
       extra.bundle_id = d.app.bundleId;
       extra.app = d.app.name;
       break;
     case "open":
-      text = `Opened ${args.bundleId} on ${name}.`;
+      text = `Opened ${args.bundleId} on ${quoted(name)}.`;
       extra.bundle_id = args.bundleId;
       break;
     default:

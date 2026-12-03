@@ -141,5 +141,5 @@ test("chats route: the owner's page only", async () => {
   assert.equal(r.status, 403);
   r = await chats(req("/api/sim/chats", owner()));
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { v: 1, uses: [] });
+  assert.deepEqual(await r.json(), { v: 1, uses: [], allowedMacs: 0 });
 });

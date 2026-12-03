@@ -752,6 +752,8 @@ export interface SimDevice {
   state: SimDeviceState;
   startedByAgentOS: boolean;
   live: { viewers: number } | null;
+  /** The chat holding it now (chats using the simulator), when one does */
+  chat?: string;
 }
 
 export interface SimDevicesView {
@@ -780,6 +782,11 @@ export interface SimTarget {
   platform: string;
   state: "ready" | "older" | "offline";
   settings: SimSettings;
+  /**
+   * The owner let chats use this Mac's simulator, on the hub's side (the
+   * Mac keeps its own half; both must say on)
+   */
+  chats?: boolean;
 }
 
 export interface SimTargetsView {

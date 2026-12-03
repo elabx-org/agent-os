@@ -52,7 +52,12 @@ export function cleanTitle(s: unknown): string {
     .replace(INVISIBLE, "")
     .replace(/\s+/g, " ")
     .trim();
-  return Array.from(t).slice(0, 60).join("").trim() || "A chat";
+  const chars = Array.from(t);
+  if (chars.length <= 60) return t || "A chat";
+  // Too long: cut at a word where there is one, and say it was cut
+  const head = chars.slice(0, 59).join("");
+  const space = head.lastIndexOf(" ");
+  return `${(space >= 30 ? head.slice(0, space) : head).trim()}…`;
 }
 
 /** A device name or app name from outside, as plain words: ≤ max characters */

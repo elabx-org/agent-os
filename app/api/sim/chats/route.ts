@@ -3,8 +3,9 @@ import { isAgentOrigin } from "@/lib/agent-origin";
 import { fromMachine } from "@/lib/link/from-machine";
 import { isMachineMode } from "@/lib/link/machine";
 import { ownerOnly } from "@/lib/owner-only";
+import { listMachines } from "@/lib/link/store";
 import { simChatUses } from "@/lib/sim/chat-hub";
-import { hubSimOn } from "@/lib/sim/hub-word";
+import { hubChatsMachines, hubSimOn } from "@/lib/sim/hub-word";
 
 export const dynamic = "force-dynamic";
 
@@ -29,5 +30,11 @@ export async function POST(request: Request) {
     owner.headers.set("Cache-Control", "no-store");
     return owner;
   }
-  return NextResponse.json(simChatUses(Date.now()), { headers: noStore });
+  const approved = listMachines()
+    .filter((m) => m.status === "approved")
+    .map((m) => m.id);
+  return NextResponse.json(
+    simChatUses(Date.now(), hubChatsMachines(approved)),
+    { headers: noStore }
+  );
 }

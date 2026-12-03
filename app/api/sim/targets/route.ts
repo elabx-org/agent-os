@@ -8,7 +8,7 @@ import { CAP_SIM } from "@/lib/link/sim-word";
 import { linkHub } from "@/lib/link/server";
 import { listMachines, serverName } from "@/lib/link/store";
 import { ownerOnly } from "@/lib/owner-only";
-import { hubSimOn, simSettingsFor } from "@/lib/sim/hub-word";
+import { hubChatsOn, hubSimOn, simSettingsFor } from "@/lib/sim/hub-word";
 import { json, refused } from "@/lib/sim/http";
 import { simSettingsHere } from "@/lib/sim/gate";
 import { simPlatform } from "@/lib/sim/platform";
@@ -67,6 +67,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       platform: m.platform ?? "",
       state: cap === null ? "offline" : cap ? "ready" : "older",
       settings: simSettingsFor(m.id),
+      chats: hubChatsOn(m.id),
     });
   }
   if (simPlatform()) targets.unshift(here());
