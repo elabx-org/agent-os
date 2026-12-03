@@ -69,10 +69,10 @@ const bytes = (s: string) => new TextEncoder().encode(s).length;
  * drawn only when they are one of these: anything else it writes never
  * shows in the place where AgentOS speaks
  */
-const OWN_WORDS: ReadonlySet<string> = new Set(
-  [...Object.values(R), ...Object.values(COMMAND_REFUSALS)].filter(
-    (v): v is string => typeof v === "string"
-  )
+const OWN_WORDS: ReadonlySet<string> = new Set<string>(
+  (
+    [...Object.values(R), ...Object.values(COMMAND_REFUSALS)] as unknown[]
+  ).filter((v): v is string => typeof v === "string")
 );
 
 /** AgentOS's own sentence, or null when the words are anything else */
