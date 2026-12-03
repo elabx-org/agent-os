@@ -42,6 +42,7 @@ export function EarlierRuns({
       <ul className="flex flex-col">
         {earlier.map((r) => {
           const meta = [
+            r.label ?? null,
             whenText(r.startedAt, now),
             r.durationMs === null ? null : durationText(r.durationMs),
           ]

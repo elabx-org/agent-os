@@ -250,6 +250,7 @@ export function pipelineHistoryRow(
   }));
   return {
     runId: `pipeline:${row.id}`,
+    label: `#${row.number}`,
     state: row.state,
     at: row.created_at,
     ranFrom: row.created_at,

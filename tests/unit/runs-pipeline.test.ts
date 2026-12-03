@@ -588,3 +588,37 @@ test("the list: step commands fold into their pipeline only with Pipelines on; a
     undefined
   );
 });
+
+test("a pipeline's earlier runs are told apart by their number", async () => {
+  const { pipelineHistoryRow } = await import("../../lib/runs/pipeline-steps");
+  const r = pipelineHistoryRow(
+    {
+      id: "pl_000000000abc",
+      project_id: "p1",
+      file: "x",
+      number: 129,
+      name: "iOS build",
+      hash: "0".repeat(64),
+      text: JSON.stringify({
+        version: 1,
+        name: "iOS build",
+        steps: [{ name: "A", run: "ls" }],
+      }),
+      machine_id: "hub",
+      code_from: JSON.stringify({ kind: "project", id: "p1", name: "proj" }),
+      via: "user",
+      origin_session: null,
+      origin_name: null,
+      allowed_by: "confirmed",
+      state: "passed",
+      end_reason: "passed",
+      error: null,
+      failed_step: null,
+      created_at: 1,
+      ended_at: 2,
+      again_of: null,
+    },
+    "This server"
+  );
+  assert.equal(r.label, "#129");
+});
