@@ -2,7 +2,6 @@
 
 import type { ReactNode } from "react";
 import {
-  BookOpen,
   Camera,
   Check,
   Circle,
@@ -13,9 +12,7 @@ import {
   Pause,
   Play,
   RotateCw,
-  Smartphone,
   Square,
-  Tablet,
   TriangleAlert,
 } from "lucide-react";
 import {
@@ -128,6 +125,51 @@ export interface SimButton {
   busy?: boolean;
 }
 
+type IconProps = { className?: string; "aria-hidden"?: boolean };
+
+function PoseIcon({ children, ...props }: IconProps & { children: ReactNode }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+    >
+      {children}
+    </svg>
+  );
+}
+
+/** A foldable's poses, drawn the way Xcode's Device Hub draws them */
+export function PoseClosedIcon(props: IconProps) {
+  return (
+    <PoseIcon {...props}>
+      <rect x="8" y="4" width="8" height="16" rx="2" />
+    </PoseIcon>
+  );
+}
+
+/** Half open: the two halves at an angle, seen from above */
+export function PoseBookIcon(props: IconProps) {
+  return (
+    <PoseIcon {...props}>
+      <path d="M12 7 4 5v13l8 2 8-2V5l-8 2Z" />
+      <path d="M12 7v13" />
+    </PoseIcon>
+  );
+}
+
+export function PoseOpenIcon(props: IconProps) {
+  return (
+    <PoseIcon {...props}>
+      <rect x="3" y="5" width="18" height="14" rx="2.5" />
+    </PoseIcon>
+  );
+}
+
 const ICONS = {
   home: House,
   lock: Lock,
@@ -137,9 +179,9 @@ const ICONS = {
   keyboard: Keyboard,
   pause: Pause,
   resume: Play,
-  "pose-closed": Smartphone,
-  "pose-book": BookOpen,
-  "pose-open": Tablet,
+  "pose-closed": PoseClosedIcon,
+  "pose-book": PoseBookIcon,
+  "pose-open": PoseOpenIcon,
 };
 
 /** One icon button of a mouse bar: its name is its tooltip */

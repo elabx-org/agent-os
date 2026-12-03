@@ -47,6 +47,7 @@ export function SimViewer({
   onUnmappable,
   zoom = 1,
   overlay,
+  fold = false,
   banner,
   turn = 0,
 }: {
@@ -67,6 +68,8 @@ export function SimViewer({
   zoom?: number;
   /** Words over the picture (Lost, with its Try again) */
   overlay?: React.ReactNode;
+  /** A foldable held half open: its crease is drawn across the picture */
+  fold?: boolean;
   /** A short note over the top of the picture, without moving it */
   banner?: React.ReactNode;
 }) {
@@ -314,6 +317,25 @@ export function SimViewer({
           visibility: rect.w > 0 ? "visible" : "hidden",
         }}
       />
+      {fold && rect.w > 0 && (
+        <div
+          aria-hidden
+          data-sim-fold
+          className="pointer-events-none absolute"
+          style={{
+            left: rect.x,
+            top: rect.y,
+            width: rect.w,
+            height: rect.h,
+            borderRadius: radius,
+            transform: turn ? `rotate(${turn * 90}deg)` : undefined,
+            // The hinge runs across the middle of the inner screen's long
+            // side: a thin line with a soft shadow either side
+            background:
+              "linear-gradient(to bottom, rgba(0,0,0,0) 38%, rgba(0,0,0,0.1) 48.5%, rgba(0,0,0,0.32) 49.8%, rgba(0,0,0,0.32) 50.2%, rgba(0,0,0,0.1) 51.5%, rgba(0,0,0,0) 62%)",
+          }}
+        />
+      )}
       {(waiting ||
         (grey &&
           c.status !== "lost" &&
