@@ -72,6 +72,7 @@ test("dockTabs: Simulator only while Labs' iOS Simulator is on", () => {
   assert.deepEqual(parseDock('{"open":true,"tab":"simulator"}'), {
     open: true,
     tab: "simulator",
+    width: null,
   });
 });
 
@@ -90,10 +91,12 @@ test("parseDock: tolerant", () => {
   assert.deepEqual(parseDock('{"open":false,"tab":"changes"}'), {
     open: false,
     tab: "changes",
+    width: null,
   });
   assert.deepEqual(parseDock('{"open":1,"tab":"browser"}'), {
     open: true,
     tab: null,
+    width: null,
   });
 });
 
@@ -119,4 +122,23 @@ test("changedFiles: unique paths across staged, unstaged and new", () => {
     }).length,
     3
   );
+});
+
+test("a dragged width is kept, and anything odd goes back to the usual", async () => {
+  const { parseDock, clampDockWidth, DOCK_WIDTH_MIN } =
+    await import("../../lib/dock");
+  assert.equal(
+    parseDock(JSON.stringify({ open: true, width: 512.4 })).width,
+    512
+  );
+  for (const width of [12, -1, "500", null, 1e9, Number.NaN])
+    assert.equal(parseDock(JSON.stringify({ open: true, width })).width, null);
+  assert.equal(parseDock(null).width, null);
+  // Never narrower than it reads at
+  assert.equal(clampDockWidth(10, 1600), DOCK_WIDTH_MIN);
+  // Never so wide the session has no room
+  assert.equal(clampDockWidth(5000, 1600), 1600 - 380);
+  assert.equal(clampDockWidth(700.6, 1600), 701);
+  // A row too small for both: the dock stays at its least
+  assert.equal(clampDockWidth(900, 500), DOCK_WIDTH_MIN);
 });

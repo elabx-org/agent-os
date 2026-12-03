@@ -33,6 +33,7 @@ import { useMacApp } from "@/hooks/useMacHost";
 import { useViewport } from "@/hooks/useViewport";
 import { reprove } from "@/lib/client/user-fetch";
 import { runNav } from "@/lib/nav-actions";
+import { SIM_TURN_KEY, parseTurns, type Turn } from "@/lib/sim/client/input";
 import { isMacPlatform } from "@/lib/sim/client/keys";
 import {
   everyLive,
@@ -189,6 +190,24 @@ export function SimulatorPanel({
   const keyboardRef = useRef<HTMLInputElement>(null);
   const [checking, setChecking] = useState(false);
   const [shooting, setShooting] = useState(false);
+  // How each simulator's picture is turned, kept on this device
+  const [turns, setTurns] = useState<Record<string, Turn>>({});
+  useEffect(() => {
+    try {
+      setTurns(parseTurns(localStorage.getItem(SIM_TURN_KEY)));
+    } catch {}
+  }, []);
+  const turnPicture = (udid: string) =>
+    setTurns((was) => {
+      const next = { ...was };
+      const t = (((was[udid] ?? 0) + 1) % 4) as Turn;
+      if (t === 0) delete next[udid];
+      else next[udid] = t;
+      try {
+        localStorage.setItem(SIM_TURN_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
   const [stopping, setStopping] = useState(false);
   const [shot, setShot] = useState<{ blob: Blob; name: string } | null>(null);
   const [typingNote, setTypingNote] = useState(false);
@@ -569,6 +588,11 @@ export function SimulatorPanel({
         onClick: () => live.conn.send({ t: "button", name: "lock" }),
       });
     buttons.push({
+      id: "rotate",
+      label: "Rotate",
+      onClick: () => turnPicture(device.udid),
+    });
+    buttons.push({
       id: "screenshot",
       label: "Screenshot",
       busy: shooting,
@@ -615,6 +639,7 @@ export function SimulatorPanel({
           mac={cmdKey}
           keyboardRef={keyboardRef}
           onUnmappable={onUnmappable}
+          turn={turns[device.udid] ?? 0}
           overlay={overlay}
           banner={
             typingNote || notice?.code === "typing_unmappable" ? (
