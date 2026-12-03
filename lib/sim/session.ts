@@ -564,7 +564,9 @@ export class SimSession {
         this.flashNotice({ code: "typing_full", text: SIM_TEXT.typingFull });
         return;
       }
-      this.textQueue.push({ run: send });
+      // A viewer that left meanwhile: its key is never pressed, so none
+      // is left down with nobody to lift it
+      this.textQueue.push({ run: () => (v.closed ? undefined : send()) });
       return;
     }
     send()?.catch((e) => this.onInputError(e));

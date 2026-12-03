@@ -53,21 +53,22 @@ export function wasStarted(dir: string, udid: string): boolean {
 }
 
 /**
- * AgentOS marks a device after `simctl boot` returns, so simctl's
- * lastBootedAt for that boot is before the mark; this much later is
- * someone else's boot
+ * AgentOS marks a device after `simctl boot` returns, so the time that boot
+ * started is before the mark; a start this much after the mark is someone
+ * else's. Small on purpose: when in doubt AgentOS leaves a simulator running
  */
-export const BOOT_SLACK_MS = 30_000;
+export const BOOT_SLACK_MS = 5_000;
 /** Right after a boot the listing may still say shut down for a moment */
 const JUST_STARTED_MS = 15_000;
 
 /**
  * started.json checked against what simctl says now. An entry stops counting
  * (and is removed) when its device was seen shut down after the boot AgentOS
- * asked for, when simctl says it was booted again well after that boot, or
+ * asked for, when it was started again after that boot (simctl's
+ * lastBootedAt, or the device's own start file where simctl doesn't say), or
  * when the device is gone: a simulator someone else boots later is never
- * taken for one AgentOS started. Where simctl doesn't say when a device
- * booted, an entry from before this server started (`since`) can't be
+ * taken for one AgentOS started. Where neither says when a device
+ * started, an entry from before this server started (`since`) can't be
  * checked and is dropped too: AgentOS then leaves that simulator running
  * rather than risk shutting down someone else's. An empty listing (simctl
  * failed) changes nothing.

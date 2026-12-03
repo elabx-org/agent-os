@@ -569,3 +569,32 @@ test("a key or button sent after typed text waits behind it on the Mac", async (
   assert.equal(order.at(-1), "key 4");
   s.dispose();
 });
+
+test("a key waiting behind typed text is never pressed once its viewer has left", async () => {
+  const { s, helpers } = makeSession();
+  const a = new FakeWs();
+  const b = new FakeWs();
+  const A = "a".padEnd(16, "x");
+  s.addViewer(a, hello("a"), "local");
+  s.addViewer(b, hello("b", { client: "phone" }), "link");
+  await until(() => a.state?.input.text === true, "text input on");
+  const calls: string[] = [];
+  const h = helpers[0];
+  const text = h.text.bind(h);
+  const key = h.key.bind(h);
+  h.text = (t) => {
+    calls.push(`text ${t.length}`);
+    return text(t);
+  };
+  h.key = (u, act, m) => {
+    calls.push(`key ${u} ${act}`);
+    return key(u, act, m);
+  };
+  // text on its way, Control down behind it, and the page closes at once
+  s.onMessage(A, { t: "text", text: "x".repeat(100) });
+  s.onMessage(A, { t: "key", usage: 224, action: "down", mods: 0 });
+  s.removeViewer(A);
+  await sleep(1500);
+  assert.deepEqual(calls, ["text 100"]);
+  s.dispose();
+});

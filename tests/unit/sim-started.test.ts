@@ -5,9 +5,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
+  BOOT_SLACK_MS,
   forgetStarted,
-  ownStarted,
   markStarted,
+  ownStarted,
   readStarted,
   wasStarted,
 } from "../../lib/sim/started";
@@ -92,6 +93,36 @@ test("an entry stops counting once the device was seen shut down or booted again
     []
   );
   assert.deepEqual(readStarted(dir), {});
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("on the owner's Mac: a device they shut down and started again themselves is never taken for ours", () => {
+  // The times a real Mac gave (Xcode 27.2): the start file is written while
+  // `simctl boot` runs, so before AgentOS's mark, and again at the next start
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sim-started-"));
+  const asked = 1_796_269_895_210;
+  const fileTime = 1_796_269_895_415;
+  const marked = 1_796_269_895_560;
+  markStarted(dir, U1, marked);
+  const booted = (bootedAt: number) => [
+    { udid: U1, state: "booted", bootedAt },
+  ];
+  assert.ok(asked < fileTime && fileTime < marked);
+  // the boot AgentOS asked for: ours, however long ago, across a restart
+  assert.deepEqual(
+    Object.keys(
+      ownStarted(dir, booted(fileTime), marked + 3_600_000, marked + 60_000)
+    ),
+    [U1]
+  );
+  // shut down and started again outside AgentOS 14 seconds later, with no
+  // listing in between: not ours, and it stays forgotten
+  assert.deepEqual(
+    Object.keys(ownStarted(dir, booted(1_796_269_909_052), marked + 20_000)),
+    []
+  );
+  assert.equal(wasStarted(dir, U1), false);
+  assert.ok(BOOT_SLACK_MS <= 5_000);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

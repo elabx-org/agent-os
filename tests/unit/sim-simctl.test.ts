@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
+  bootFileTime,
   DEVICES_MAX,
   fakeSimctl,
   parseDevices,
@@ -99,6 +100,67 @@ test("names are cut and stripped of control characters; the list is capped", () 
 function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "sim-simctl-"));
 }
+
+test("where simctl gives no start time, a running device's own start file gives it", () => {
+  const root = fs.realpathSync(tmpDir());
+  const data = path.join(root, "Devices", U1, "data");
+  const run = path.join(data, "var", "run");
+  fs.mkdirSync(run, { recursive: true });
+  const plist = path.join(run, "launchd_bootstrap.plist");
+  fs.writeFileSync(plist, "x");
+  fs.utimesSync(plist, 1_796_269_895.415, 1_796_269_895.415);
+  assert.equal(Math.round(bootFileTime(U1, data)!), 1_796_269_895_415);
+  // a later start rewrites the file: a different time
+  fs.utimesSync(plist, 1_796_269_909.052, 1_796_269_909.052);
+  assert.equal(Math.round(bootFileTime(U1, data)!), 1_796_269_909_052);
+  // only this device's own data folder is looked at
+  assert.equal(bootFileTime(U2, data), undefined);
+  assert.equal(bootFileTime(U1, `${data}/../data`), undefined);
+  assert.equal(bootFileTime(U1, `relative/${U1}/data`), undefined);
+  assert.equal(bootFileTime(U1, path.join(root, "Devices", U1)), undefined);
+  assert.equal(bootFileTime(U1, `${data}\0`), undefined);
+  assert.equal(bootFileTime("nope", data), undefined);
+  // a link in place of the file is not followed
+  fs.rmSync(plist);
+  fs.symlinkSync("/etc/hosts", plist);
+  assert.equal(bootFileTime(U1, data), undefined);
+  fs.rmSync(plist);
+  assert.equal(bootFileTime(U1, data), undefined);
+
+  // The list as Xcode 27.2 prints it: no lastBootedAt, a dataPath
+  const json = {
+    devices: {
+      "com.apple.CoreSimulator.SimRuntime.iOS-27-1": [
+        { udid: U1, name: "iPhone Air", state: "Booted", dataPath: data },
+        { udid: U2, name: "Duo", state: "Shutdown", dataPath: "/x/y" },
+        {
+          udid: U3,
+          name: "Said",
+          state: "Booted",
+          dataPath: data,
+          lastBootedAt: "2026-12-03T03:51:35Z",
+        },
+      ],
+    },
+  };
+  const asked: string[] = [];
+  const list = parseDevices(json, (udid, dataPath) => {
+    asked.push(`${udid} ${dataPath}`);
+    return 1234;
+  });
+  const of = (u: string) => list.find((d) => d.udid === u)!;
+  // only the running device without a time from simctl is looked up
+  assert.deepEqual(asked, [`${U1} ${data}`]);
+  assert.equal(of(U1).bootedAt, 1234);
+  assert.equal(of(U2).bootedAt, undefined);
+  assert.equal(of(U3).bootedAt, Date.parse("2026-12-03T03:51:35Z"));
+  // without a reader nothing is looked up at all
+  assert.equal(
+    parseDevices(json).find((d) => d.udid === U1)!.bootedAt,
+    undefined
+  );
+  fs.rmSync(root, { recursive: true, force: true });
+});
 
 function fakeFile(dir: string, body: unknown, mode = 0o600) {
   const f = path.join(dir, "fake.json");

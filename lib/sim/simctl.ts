@@ -10,6 +10,7 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
+import path from "node:path";
 import type { SimDeviceState } from "./protocol";
 import { UDID_RE } from "./protocol";
 import { fakeSim, type FakeSim } from "./platform";
@@ -20,7 +21,7 @@ export interface ListedDevice {
   /** "iOS 27.1" */
   runtime: string;
   state: SimDeviceState;
-  /** simctl's lastBootedAt (ms), when it says */
+  /** When it was last started (ms): simctl's lastBootedAt, or its start file */
   bootedAt?: number;
 }
 
@@ -80,7 +81,11 @@ function versionKey(runtime: string): number[] {
  * `xcrun simctl list devices available --json` as data: iOS devices only,
  * each checked, at most DEVICES_MAX, booted first, then newest iOS, then name
  */
-export function parseDevices(json: unknown): ListedDevice[] {
+export function parseDevices(
+  json: unknown,
+  bootedAtOf: (udid: string, dataPath: string) => number | undefined = () =>
+    undefined
+): ListedDevice[] {
   if (!json || typeof json !== "object") return [];
   const byRuntime = (json as { devices?: unknown }).devices;
   if (!byRuntime || typeof byRuntime !== "object" || Array.isArray(byRuntime))
@@ -99,16 +104,25 @@ export function parseDevices(json: unknown): ListedDevice[] {
       if (typeof o.name !== "string" || !o.name.trim()) continue;
       if (o.isAvailable === false) continue;
       if (out.some((x) => x.udid === o.udid)) continue;
-      const bootedAt =
+      const state = deviceState(o.state);
+      const said =
         typeof o.lastBootedAt === "string" && o.lastBootedAt.length <= 40
           ? Date.parse(o.lastBootedAt)
           : NaN;
+      // Xcode 27.2 doesn't say: the device's own start file does
+      const bootedAt = Number.isFinite(said)
+        ? said
+        : state !== "shutdown" && typeof o.dataPath === "string"
+          ? bootedAtOf(o.udid, o.dataPath)
+          : undefined;
       out.push({
         udid: o.udid,
         name: o.name.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 120),
         runtime,
-        state: deviceState(o.state),
-        ...(Number.isFinite(bootedAt) ? { bootedAt } : {}),
+        state,
+        ...(bootedAt !== undefined && Number.isFinite(bootedAt)
+          ? { bootedAt }
+          : {}),
       });
     }
   }
@@ -123,6 +137,31 @@ export function parseDevices(json: unknown): ListedDevice[] {
     }
     return a.name.localeCompare(b.name);
   });
+}
+
+/**
+ * When a running simulator was started (ms): the time CoreSimulator wrote
+ * the file it starts the device's launchd from. It is written once per
+ * start, while `simctl boot` runs, and not touched again (checked on Xcode
+ * 27.2). Only a path that is this device's own data folder is looked at
+ */
+export function bootFileTime(
+  udid: string,
+  dataPath: string
+): number | undefined {
+  if (!UDID_RE.test(udid) || dataPath.length > 1024) return undefined;
+  if (!path.isAbsolute(dataPath) || dataPath.includes("\0")) return undefined;
+  if (path.normalize(dataPath) !== dataPath.replace(/\/+$/, ""))
+    return undefined;
+  if (!dataPath.replace(/\/+$/, "").endsWith(`/${udid}/data`)) return undefined;
+  try {
+    const st = fs.lstatSync(
+      path.join(dataPath, "var", "run", "launchd_bootstrap.plist")
+    );
+    return st.isFile() ? st.mtimeMs : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 type Exec = (args: string[], timeoutMs: number) => Promise<RunResult>;
@@ -172,7 +211,10 @@ export function realSimctl(developerDir: string | null = null): Simctl {
       const r = await exec(["list", "devices", "available", "--json"], 10_000);
       if (r.code !== 0) return [];
       try {
-        return parseDevices(JSON.parse(r.stdout.toString("utf8")));
+        return parseDevices(
+          JSON.parse(r.stdout.toString("utf8")),
+          bootFileTime
+        );
       } catch {
         return [];
       }

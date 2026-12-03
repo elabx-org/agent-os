@@ -223,6 +223,8 @@ export function QualityLine({
   home: boolean;
 }) {
   const q = qualityLine(quality, { keyboard, mac, home });
+  // The second line: what is wrong when something is, else the shortcut
+  const second = q.note ?? q.hint.replace(/^ · /, "");
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
@@ -231,22 +233,25 @@ export function QualityLine({
           data-sim-quality={q.slow ? "slow" : q.note ? "lowered" : "ok"}
           aria-label={`Picture: ${q.text}${q.note ? `. ${q.note}` : ""}. Change the picture`}
           className={cn(
-            "hover:bg-secondary nx-desk:min-h-[30px] nx-desk:text-[length:var(--nx-fs-xs)] flex min-h-[38px] w-full min-w-0 flex-none flex-col items-start justify-center rounded-lg px-2 py-1 text-left text-[12.5px] tabular-nums",
+            // Two lines, always: the picture above must never move when
+            // "Slow connection" comes and goes under a finger
+            "hover:bg-secondary nx-desk:h-[38px] nx-desk:text-[length:var(--nx-fs-xs)] flex h-[44px] w-full min-w-0 flex-none flex-col items-start justify-center rounded-lg px-2 text-left text-[12.5px] leading-[1.35] tabular-nums",
             q.slow ? "text-nx-warn" : "text-muted-foreground"
           )}
         >
-          <span className="flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5">
+          <span className="flex max-w-full min-w-0 items-center gap-x-1.5">
             {q.slow && (
               <TriangleAlert aria-hidden className="h-3.5 w-3.5 flex-none" />
             )}
-            <span>{q.text}</span>
-            {q.hint && (
-              <span className="whitespace-nowrap">
-                {q.hint.replace(/^ · /, "· ")}
-              </span>
-            )}
+            <span className="truncate">{q.text}</span>
           </span>
-          {q.note && <span className="font-medium">{q.note}</span>}
+          <span
+            data-sim-quality-second
+            title={second || undefined}
+            className={cn("max-w-full truncate", q.note && "font-medium")}
+          >
+            {second || "\u00a0"}
+          </span>
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
