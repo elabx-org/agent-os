@@ -747,6 +747,9 @@ function OneView({
       ? changesSince(full.approvedText, full.text)
       : null;
   const why = item.machine.why;
+  // A file that names another machine is fixed with Edit, not in Settings
+  const misnamed =
+    place.kind === "machine" && why === homeMachineProblem(item.named, place);
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex min-w-0 flex-col gap-1">
@@ -760,13 +763,15 @@ function OneView({
             <p className="nx-desk:text-[length:var(--nx-fs)] text-[14px] [overflow-wrap:anywhere]">
               {why}
             </p>
-            <button
-              type="button"
-              onClick={onSettings}
-              className={cn(PILL, "pill-secondary")}
-            >
-              Open Settings
-            </button>
+            {!misnamed && (
+              <button
+                type="button"
+                onClick={onSettings}
+                className={cn(PILL, "pill-secondary")}
+              >
+                Open Settings
+              </button>
+            )}
           </div>
         )}
         <p
