@@ -12,6 +12,7 @@
  */
 import { firstUnmappable } from "./keymap";
 import type { VideoConfig, VideoFrame } from "./types";
+import type { SimChatsHere } from "./chat-types";
 import {
   SIM_MOD_COMMAND,
   SIM_MOD_CONTROL,
@@ -122,7 +123,9 @@ export type ViewerMsg =
   | { t: "text"; text: string }
   | { t: "button"; name: SimButton }
   | { t: "retry" }
-  | { t: "ping"; at: number };
+  | { t: "ping"; at: number }
+  /** Take over from a chat, or hand back to one (step 4) */
+  | { t: "drive"; action: "take" | "give" };
 
 /** Modifier bits on {t:"key"} (the helper's SIM_MOD_*) */
 export const KEY_MODS = {
@@ -272,6 +275,10 @@ export function parseViewerMsg(
       if (!onlyKeys(o, ["t", "at"]) || !isNum(o.at, 0, Number.MAX_SAFE_INTEGER))
         return null;
       return { t: "ping", at: o.at };
+    case "drive":
+      if (!onlyKeys(o, ["t", "action"])) return null;
+      if (!oneOf(o.action, ["take", "give"] as const)) return null;
+      return { t: "drive", action: o.action };
     default:
       return null;
   }
@@ -335,6 +342,12 @@ export interface DriverView {
   you: boolean;
   label: string;
   hint: string | null;
+  /**
+   * The bar's button: "take" (a chat drives: Take over), "give" (you drive
+   * and a chat waits: Hand back). Absent from an older Mac and in every
+   * state without a chat
+   */
+  act?: "take" | "give";
 }
 
 export type QualityMode = "h264" | "jpeg" | "stills";
@@ -450,7 +463,8 @@ function parseDriver(v: unknown): DriverView | null {
   if (label === null) return null;
   const hint = v.hint === null ? null : cutTo(v.hint, 120);
   if (hint === null && v.hint !== null) return null;
-  return { kind: v.kind, you: v.you, label, hint };
+  const act = oneOf(v.act, ["take", "give"] as const) ? v.act : undefined;
+  return { kind: v.kind, you: v.you, label, hint, ...(act ? { act } : {}) };
 }
 
 function parseQuality(v: unknown): QualityView | null | undefined {
@@ -721,6 +735,11 @@ export interface SimHere {
   settings: SimSettings;
   running: number;
   recent: SimUsageView[];
+  /**
+   * "Let chats use the simulator" on this Mac (step 4); absent from an
+   * older Mac
+   */
+  chats?: SimChatsHere;
 }
 
 export type SimDeviceState = "booted" | "booting" | "shutdown" | "other";
@@ -742,7 +761,14 @@ export interface SimDevicesView {
   booted: number;
 }
 
-export type SimOp = "here" | "check" | "devices" | "start" | "stop" | "usage";
+export type SimOp =
+  | "here"
+  | "check"
+  | "devices"
+  | "start"
+  | "stop"
+  | "usage"
+  | "chats";
 
 /** POST /api/sim/targets */
 export interface SimTarget {
@@ -771,4 +797,5 @@ export type SimRouteError =
   | "most"
   | "not_ours"
   | "busy"
-  | "bad_request";
+  | "bad_request"
+  | "chats_off";
