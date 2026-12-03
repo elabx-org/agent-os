@@ -20,6 +20,8 @@ import {
   filesWords,
   hasRisk,
   labelIsRisky,
+  branchesLine,
+  answeredDescription,
   methodName,
   methodOptions,
   methodRow,
@@ -299,6 +301,11 @@ describe("the confirm button names the risk", () => {
     ],
     [{ cross: true }, "Merge from a fork"],
     [{ cross: true, threadsOpen: 2 }, "Merge from a fork with 2 threads open"],
+    [{ rule: true }, "Merge with a rule on main"],
+    [
+      { rule: true, threadsOpen: 1 },
+      "Merge with 1 thread open and a rule on main",
+    ],
   ];
   for (const [over, label] of cases)
     test(label, () => {
@@ -306,6 +313,21 @@ describe("the confirm button names the risk", () => {
       assert.equal(riskLabel("Merge", s), label);
       assert.equal(labelIsRisky("Merge", s), label !== "Merge");
     });
+
+  test("the button's tone follows the box: risky whenever the box is a warning", () => {
+    for (const [over] of cases) {
+      const s = sheet(over);
+      assert.equal(labelIsRisky("Merge", s), hasRisk(s), JSON.stringify(over));
+    }
+    const conflicts = sheet({
+      action: "approve",
+      merge: null,
+      mergeable: "conflicts",
+    });
+    assert.equal(hasRisk(conflicts), true);
+    assert.equal(riskLabel("Approve", conflicts), "Approve with conflicts");
+    assert.equal(labelIsRisky("Approve", conflicts), true);
+  });
 
   test("Approve from a fork", () => {
     assert.equal(
@@ -349,28 +371,55 @@ describe("the method and the branch", () => {
     );
   });
 
-  test("what will happen", () => {
+  test("what will happen, in plain words for each way of merging", () => {
     const end = " This can't be undone from AgentOS.";
     assert.equal(
       whatHappens(sheet(), "squash", false),
-      "GitHub will merge this pull request with a squash commit." + end
+      "GitHub will put all its changes on main as one new commit." + end
     );
     assert.equal(
       whatHappens(sheet(), "merge", false),
-      "GitHub will merge this pull request with a merge commit." + end
+      "GitHub will add its 3 commits to main as they are, plus one commit that records the merge." +
+        end
     );
     assert.equal(
-      whatHappens(sheet(), "rebase", false),
-      "GitHub will rebase its commits onto main." + end
+      whatHappens(sheet({ commits: 1 }), "rebase", false),
+      "GitHub will copy its 1 commit onto main one by one, with no extra commit." +
+        end
     );
     assert.equal(
       whatHappens(sheet(), "squash", true),
-      "GitHub will merge this pull request with a squash commit. Then it deletes the branch duo/closed-layout." +
+      "GitHub will put all its changes on main as one new commit. Then it deletes the branch duo/closed-layout." +
         end
     );
     assert.equal(
       whatHappens(sheet({ action: "approve", merge: null }), null, false),
       "GitHub will add your approving review to commit 0401bee."
+    );
+    for (const m of ["squash", "merge", "rebase"] as const)
+      assert.doesNotMatch(
+        whatHappens(sheet(), m, false),
+        /squash|rebase|merge commit/i,
+        "says what it does, not GitHub's name for it"
+      );
+  });
+
+  test("a fork's branches say it is a fork", () => {
+    assert.equal(branchesLine(sheet()), "From duo/closed-layout into main");
+    assert.equal(
+      branchesLine(sheet({ cross: true, branch: "main" })),
+      "From main on a fork into main"
+    );
+  });
+
+  test("after GitHub answered, the header says what happened", () => {
+    assert.equal(
+      answeredDescription(true),
+      "AgentOS sent this to GitHub. Its answer is below."
+    );
+    assert.equal(
+      answeredDescription(false),
+      "Nothing was sent to GitHub. The reason is below."
     );
   });
 });
@@ -448,7 +497,7 @@ describe("the sheet's steps", () => {
   const done: PullWriteResult = {
     state: "done",
     action: "merge",
-    line: "#401 is merged into main with a squash commit.",
+    line: "#401 is merged into main as one new commit.",
     record: {
       action: "merge",
       at: NOW,
@@ -682,6 +731,18 @@ describe("nothing a chat writes opens or fills the sheet", () => {
         actions.split("function PullActions")[0]
       )
     );
+  });
+
+  test("the buttons stay focusable while the sheet is open, so focus comes back to them", () => {
+    // A button disabled while the sheet is open can't take focus back when
+    // it closes, and focus falls to the page; openSheet ignores presses
+    // while it is open instead
+    const disabled = [...actions.matchAll(/disabled=\{([^}]*)\}/g)].map(
+      (m) => m[1]
+    );
+    assert.ok(disabled.length >= 2);
+    for (const d of disabled) assert.ok(!/phase/.test(d), d);
+    assert.match(actions, /if \(state\.phase !== "closed"\) return;/);
   });
 
   test("the sheet opens only from a button's onClick", () => {

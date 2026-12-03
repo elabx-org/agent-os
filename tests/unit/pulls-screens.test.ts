@@ -507,7 +507,7 @@ describe("the screens draw GitHub's text as text", () => {
           !/>\s*(Approve|Merge)\b/.test(s),
           `${f} draws Approve or Merge`
         );
-        assert.ok(!/When you merge|WHEN_YOU_MERGE/.test(s), f);
+        assert.ok(!/When you merge|WHEN_YOU_MERGE/i.test(s), f);
       }
       assert.ok(!/Auto-fix/i.test(s), f);
     }

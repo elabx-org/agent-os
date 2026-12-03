@@ -401,7 +401,7 @@ export function stopLine(
     case "repo_unread":
       return "AgentOS couldn't read how this repository merges. Try again.";
     case "merge_queue":
-      return `${base} uses a merge queue. Merge it on GitHub.`;
+      return `The branch ${base} uses a merge queue. Merge it on GitHub.`;
     case "method_not_allowed":
       return "This repository allows no way of merging that AgentOS uses. Merge it on GitHub.";
     case "no_permission":
@@ -445,7 +445,7 @@ export function writeLine(
       case "method_not_allowed":
         return "This repository doesn't allow that way of merging now, so nothing was sent. Read it again.";
       case "merge_queue":
-        return `${base} uses a merge queue, so nothing was sent. Merge it on GitHub.`;
+        return `The branch ${base} uses a merge queue, so nothing was sent. Merge it on GitHub.`;
       case "no_permission":
         return `This server's GitHub sign-in can't ${verb} in this repository, so nothing was sent.`;
       case "repo_unread":
@@ -472,7 +472,7 @@ export function writeLine(
     case "head_moved":
       return "GitHub refused it because new commits arrived. Read it again to see them.";
     case "merge_queue":
-      return `GitHub says ${base} uses a merge queue. Merge it on GitHub.`;
+      return `GitHub says the branch ${base} uses a merge queue. Merge it on GitHub.`;
     case "draft":
       return "GitHub says it is a draft, so it can't be merged yet.";
     case "not_open":
@@ -499,9 +499,9 @@ export function writeLine(
 }
 
 const METHOD_WORDS: Record<MergeMethod, string> = {
-  squash: "with a squash commit",
-  merge: "with a merge commit",
-  rebase: "by rebasing its commits",
+  squash: "as one new commit",
+  merge: "with all its commits kept",
+  rebase: "with its commits copied on one by one",
 };
 
 /** What GitHub did, after it said yes */

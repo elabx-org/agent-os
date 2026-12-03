@@ -1,6 +1,7 @@
 "use client";
 
-import { TriangleAlert } from "lucide-react";
+import { useState } from "react";
+import { ExternalLink, TriangleAlert } from "lucide-react";
 import { useFoldStyle } from "@/components/Runs/PipelineConfirm";
 import {
   Dialog,
@@ -15,11 +16,18 @@ import {
   AUTO_DELETE_LINE,
   DELETE_LABEL,
   FORK_BRANCH_LINE,
+  OPEN_ON_GITHUB,
   READ_AGAIN,
   READING_SHEET,
+  SHOW_ALL,
+  SHOW_LESS,
   STOP_DESCRIPTION,
+  TITLE_FOLD,
+  TITLE_ROW,
   actsAsLine,
+  answeredDescription,
   branchChoice,
+  branchesLine,
   commitLine,
   confirmVerb,
   defaultMethod,
@@ -75,6 +83,38 @@ function Facts({
         </div>
       ))}
     </dl>
+  );
+}
+
+/**
+ * The pull request's own title: GitHub's words, not AgentOS's, so it is
+ * quoted, muted and folded to two lines, and can't push the status away
+ */
+function GithubTitle({ title }: { title: string }) {
+  const [all, setAll] = useState(false);
+  const long = title.length > TITLE_FOLD;
+  return (
+    <span className="flex min-w-0 flex-col items-start">
+      <q
+        data-pull-sheet-title
+        className={cn(
+          "text-muted-foreground min-w-0 [overflow-wrap:anywhere] italic",
+          long && !all && "line-clamp-2"
+        )}
+      >
+        {title}
+      </q>
+      {long && (
+        <button
+          type="button"
+          onClick={() => setAll(!all)}
+          aria-expanded={all}
+          className="text-nx-ac2 -my-1 min-h-[30px] font-medium hover:underline"
+        >
+          {all ? SHOW_LESS : SHOW_ALL}
+        </button>
+      )}
+    </span>
   );
 }
 
@@ -194,7 +234,6 @@ function ReadyBody({
   sheet,
   hubName,
   sending,
-  answered,
   touch,
   choice,
   setChoice,
@@ -202,16 +241,14 @@ function ReadyBody({
   sheet: PullSheet;
   hubName: string;
   sending: boolean;
-  /** GitHub answered: what will happen is no longer ahead */
-  answered: boolean;
   touch: boolean;
   choice: SheetChoice;
   setChoice: (c: SheetChoice) => void;
 }) {
   const rows: [string, React.ReactNode][] = [
     ["Repository", `${sheet.repo} #${sheet.number}`],
-    ["Title", sheet.title],
-    ["Branches", `From ${sheet.branch} into ${sheet.base}`],
+    [TITLE_ROW, <GithubTitle key="title" title={sheet.title} />],
+    ["Branches", branchesLine(sheet)],
     ["Commit", commitLine(sheet)],
     ["Opened by", sheet.author],
     ["Acts as", actsAsLine(sheet.viewer, hubName)],
@@ -275,15 +312,6 @@ function ReadyBody({
             </label>
           )}
         </div>
-      )}
-      {!sheet.stop && !answered && (
-        <p className="nx-desk:text-[length:var(--nx-fs)] text-[15px] font-medium [overflow-wrap:anywhere]">
-          {whatHappens(
-            sheet,
-            choice.method,
-            choice.deleteBranch && branch === "tick"
-          )}
-        </p>
       )}
     </>
   );
@@ -365,7 +393,6 @@ export function PullConfirm({
         hubName={hubName}
         // After GitHub answered, the choices stay as they were sent
         sending={sending || state.phase === "answered"}
-        answered={state.phase === "answered"}
         touch={touch}
         choice={choice}
         setChoice={setChoice}
@@ -380,7 +407,29 @@ export function PullConfirm({
   const risky = sheet ? labelIsRisky(verb, sheet) : false;
   const showConfirm =
     (state.phase === "ready" || state.phase === "sending") && !stop;
-  const stacked = touch && risky && showConfirm;
+  // On touch the buttons always stack, the confirm above a full-width
+  // Cancel: an irreversible press is never where a resting thumb lies
+  const stacked = touch;
+  // What will happen, the method and that it is final: in the fixed
+  // footer, so it is in view beside the button however long the sheet is
+  const happens =
+    showConfirm && sheet
+      ? whatHappens(
+          sheet,
+          choice.method,
+          choice.deleteBranch && branchChoice(sheet) === "tick"
+        )
+      : null;
+  // A line that points at GitHub gets a way there
+  const github =
+    !!sheet?.url &&
+    ((state.phase === "ready" && !!stop) || state.phase === "answered");
+  const description =
+    state.phase === "answered"
+      ? answeredDescription(!!state.sent)
+      : sheet?.stop
+        ? STOP_DESCRIPTION
+        : sheetDescription(target.action);
   const closeWord =
     state.phase === "answered" || stop || state.phase === "unread"
       ? "Close"
@@ -412,7 +461,7 @@ export function PullConfirm({
               {title}
             </DialogTitle>
             <DialogDescription className="nx-desk:text-[length:var(--nx-fs-sm)] text-[14px]">
-              {sheet?.stop ? STOP_DESCRIPTION : sheetDescription(target.action)}
+              {description}
             </DialogDescription>
           </DialogHeader>
           {body}
@@ -427,64 +476,101 @@ export function PullConfirm({
         </div>
         <div
           className={cn(
-            "border-border flex flex-none gap-2 border-t",
-            touch ? "pt-3" : "justify-end px-6 py-4",
-            // A long risk label gets the whole width; Cancel stays at the bottom
-            stacked && "flex-col-reverse"
+            "border-border flex flex-none flex-col gap-2.5 border-t",
+            touch ? "pt-3" : "px-6 py-4"
           )}
         >
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={sending}
+          {happens && (
+            <p
+              data-pull-sheet-happens
+              className="nx-desk:text-[length:var(--nx-fs)] text-[15px] font-medium [overflow-wrap:anywhere]"
+            >
+              {happens}
+            </p>
+          )}
+          <div
             className={cn(
-              BTN,
-              "pill-secondary",
-              // Stacked, the row's share would squash its height
-              touch && (stacked ? "w-full flex-none" : "flex-1")
+              "flex gap-2",
+              stacked ? "flex-col-reverse" : "justify-end"
             )}
           >
-            {closeWord}
-          </button>
-          {(state.phase === "unread" ||
-            (state.phase === "answered" && !state.unknown)) && (
             <button
               type="button"
-              onClick={onAgain}
-              className={cn(BTN, "pill-primary", touch && "flex-1")}
-            >
-              {state.phase === "unread" ? TRY_AGAIN_LABEL : READ_AGAIN}
-            </button>
-          )}
-          {state.phase === "reading" && (
-            <button
-              type="button"
-              disabled
-              aria-disabled
-              className={cn(BTN, "pill-primary", touch && "flex-1")}
-            >
-              {verb}
-            </button>
-          )}
-          {showConfirm && sheet && (
-            <button
-              type="button"
-              onClick={onConfirm}
+              onClick={onClose}
               disabled={sending}
-              data-pull-confirm={risky ? "risk" : "clear"}
               className={cn(
                 BTN,
-                "nx-desk:h-auto nx-desk:min-h-[var(--nx-btn-sm)] h-auto min-h-[44px] py-1.5 leading-tight [overflow-wrap:anywhere] whitespace-normal",
-                touch && !risky && "flex-[2]",
-                risky ? "bg-nx-warn text-white dark:text-black" : "pill-primary"
+                "pill-secondary",
+                stacked && "w-full flex-none"
               )}
             >
-              {risky && !sending && (
-                <TriangleAlert aria-hidden className="h-4 w-4 flex-none" />
-              )}
-              {sending ? runningLabel(target.action) : riskLabel(verb, sheet)}
+              {closeWord}
             </button>
-          )}
+            {github && sheet?.url && (
+              <a
+                href={sheet.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={cn(
+                  BTN,
+                  "pill-secondary gap-1.5",
+                  stacked && "w-full flex-none"
+                )}
+              >
+                {OPEN_ON_GITHUB}
+                <ExternalLink aria-hidden className="h-3.5 w-3.5 flex-none" />
+              </a>
+            )}
+            {(state.phase === "unread" ||
+              (state.phase === "answered" && !state.unknown)) && (
+              <button
+                type="button"
+                onClick={onAgain}
+                className={cn(
+                  BTN,
+                  "pill-primary",
+                  stacked && "w-full flex-none"
+                )}
+              >
+                {state.phase === "unread" ? TRY_AGAIN_LABEL : READ_AGAIN}
+              </button>
+            )}
+            {state.phase === "reading" && (
+              <button
+                type="button"
+                disabled
+                aria-disabled
+                className={cn(
+                  BTN,
+                  "pill-primary",
+                  stacked && "w-full flex-none"
+                )}
+              >
+                {verb}
+              </button>
+            )}
+            {showConfirm && sheet && (
+              <button
+                type="button"
+                onClick={onConfirm}
+                disabled={sending}
+                data-pull-confirm={risky ? "risk" : "clear"}
+                className={cn(
+                  BTN,
+                  "nx-desk:h-auto nx-desk:min-h-[var(--nx-btn-sm)] h-auto min-h-[44px] py-1.5 leading-tight [overflow-wrap:anywhere] whitespace-normal",
+                  stacked && "w-full flex-none",
+                  risky
+                    ? "bg-nx-warn text-white dark:text-black"
+                    : "pill-primary"
+                )}
+              >
+                {risky && !sending && (
+                  <TriangleAlert aria-hidden className="h-4 w-4 flex-none" />
+                )}
+                {sending ? runningLabel(target.action) : riskLabel(verb, sheet)}
+              </button>
+            )}
+          </div>
         </div>
       </DialogContent>
     </Dialog>

@@ -901,10 +901,7 @@ describe("approve, merge and the confirm sheet", () => {
     test("merge #401 with squash: one call with --match-head-commit and no --delete-branch", async () => {
       const r = await post("merge", mergeBody(401), await owner());
       assert.equal(r.body.state, "done");
-      assert.equal(
-        r.body.line,
-        "#401 is merged into main with a squash commit."
-      );
+      assert.equal(r.body.line, "#401 is merged into main as one new commit.");
       assert.deepEqual(lines(), [
         [
           "pr",

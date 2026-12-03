@@ -40,6 +40,8 @@ export type SheetState =
       line: string;
       /** GitHub didn't answer in time: no Read it again */
       unknown: boolean;
+      /** It reached GitHub (GitHub's refusal), not refused before sending */
+      sent?: boolean;
     };
 
 export type SheetEvent =
@@ -121,6 +123,7 @@ export function sheetReducer(s: SheetState, e: SheetEvent): SheetState {
         sheet: s.sheet,
         line: r.line,
         unknown: r.state === "failed" && r.reason === "timeout",
+        sent: r.state === "failed",
       };
     }
     case "sendFailed":
@@ -132,6 +135,7 @@ export function sheetReducer(s: SheetState, e: SheetEvent): SheetState {
         sheet: s.sheet,
         line: e.line,
         unknown: false,
+        sent: false,
       };
     case "close":
       // A write on its way can't be walked away from

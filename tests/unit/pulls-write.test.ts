@@ -1016,7 +1016,7 @@ describe("the write rules", () => {
     }
     assert.equal(
       words.doneLine("merge", 4, "main", "squash", false),
-      "#4 is merged into main with a squash commit."
+      "#4 is merged into main as one new commit."
     );
   });
 });

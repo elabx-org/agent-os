@@ -141,6 +141,12 @@ export function sheetTitle(
   return base ? `Merge #${n} into ${base}?` : `Merge #${n}?`;
 }
 
+/** After GitHub answered, or the server refused before sending */
+export const answeredDescription = (sent: boolean) =>
+  sent
+    ? "AgentOS sent this to GitHub. Its answer is below."
+    : "Nothing was sent to GitHub. The reason is below.";
+
 export const sheetDescription = (action: WriteAction) =>
   action === "approve"
     ? "Check what you are approving. Nothing is sent until you press Approve."
@@ -338,14 +344,19 @@ export function riskLabel(verb: string, s: PullSheet): string {
   if (s.threadsOpen && s.threadsOpen > 0)
     parts.push(`${plural(s.threadsOpen, "thread", "threads")} open`);
   if (s.review === "changes_requested") parts.push("changes requested");
+  if (s.mergeable === "conflicts") parts.push("conflicts");
+  if (s.action === "merge" && s.rule) parts.push(`a rule on ${s.base}`);
   const fork = s.cross ? " from a fork" : "";
   const risk = parts.length ? ` with ${parts.slice(0, 2).join(" and ")}` : "";
   return `${verb}${fork}${risk}`;
 }
 
-/** The button takes the warning tone when it names a risk */
+/**
+ * The button takes the warning tone whenever the box above it does, so
+ * the two never disagree
+ */
 export const labelIsRisky = (verb: string, s: PullSheet) =>
-  riskLabel(verb, s) !== verb;
+  hasRisk(s) || riskLabel(verb, s) !== verb;
 
 export const confirmVerb = (action: WriteAction) =>
   action === "approve" ? "Approve" : "Merge";
@@ -376,6 +387,30 @@ export function branchChoice(s: PullSheet): BranchChoice {
   return "tick";
 }
 
+/** "From duo/x into main", or "From main on a fork into main" */
+export const branchesLine = (
+  s: Pick<PullSheet, "branch" | "base" | "cross">
+) =>
+  s.cross
+    ? `From ${s.branch} on a fork into ${s.base}`
+    : `From ${s.branch} into ${s.base}`;
+
+/** Above the GitHub text in the sheet: it is the pull request's own words */
+export const TITLE_ROW = "Title on GitHub";
+/** A title longer than this is folded to two lines with Show all */
+export const TITLE_FOLD = 90;
+export const SHOW_ALL = "Show all";
+export const SHOW_LESS = "Show less";
+
+/** Under an enabled Merge when GitHub lists reasons it isn't ready */
+export const MERGE_MUTED_LINE =
+  "GitHub lists reasons it isn't ready. You can still merge after checking them.";
+
+/** The block's heading once it can't be merged: only what was done here */
+export const FROM_AGENTOS = "From AgentOS";
+
+export const OPEN_ON_GITHUB = "Open on GitHub";
+
 export const FORK_BRANCH_LINE = "A fork's branch stays as it is";
 export const AUTO_DELETE_LINE =
   "GitHub deletes the branch after merging, a setting of this repository";
@@ -383,7 +418,10 @@ export const DELETE_LABEL = "Delete the branch after merging";
 export const deleteHint = (branch: string) =>
   `Deletes ${branch} on GitHub. Copies on your machines stay.`;
 
-/** What will happen, said before the button */
+/**
+ * What will happen, said just above the button: what each way of merging
+ * does to the base branch in plain words, the branch, and that it is final
+ */
 export function whatHappens(
   s: PullSheet,
   method: MergeMethod | null,
@@ -391,12 +429,13 @@ export function whatHappens(
 ): string {
   if (s.action === "approve")
     return `GitHub will add your approving review to commit ${sha7(s.headSha)}.`;
+  const its = `its ${commitsWords(s.commits, s.commitsMore)}`;
   let line =
     method === "rebase"
-      ? `GitHub will rebase its commits onto ${s.base}.`
+      ? `GitHub will copy ${its} onto ${s.base} one by one, with no extra commit.`
       : method === "merge"
-        ? "GitHub will merge this pull request with a merge commit."
-        : "GitHub will merge this pull request with a squash commit.";
+        ? `GitHub will add ${its} to ${s.base} as they are, plus one commit that records the merge.`
+        : `GitHub will put all its changes on ${s.base} as one new commit.`;
   if (deleteBranch) line += ` Then it deletes the branch ${s.branch}.`;
   return `${line} This can't be undone from AgentOS.`;
 }

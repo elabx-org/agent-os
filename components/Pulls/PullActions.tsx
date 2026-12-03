@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useReducer, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useReducer,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Check, GitMerge } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -11,6 +17,8 @@ import {
 } from "@/data/pulls";
 import {
   BRANCH_KEPT,
+  FROM_AGENTOS,
+  MERGE_MUTED_LINE,
   WHEN_YOU_MERGE,
   actionsState,
   actsAsLine,
@@ -51,6 +59,30 @@ interface Outcome {
   prState: PullView["prState"];
 }
 
+// One line per pull request, shared by every copy of the block (the aside
+// and the narrow Overview both mount one; a fold or unfold swaps them), and
+// kept while this tab is open
+const outcomes = new Map<string, Outcome>();
+const listeners = new Set<() => void>();
+const outcomeKey = (repo: string, n: number) => `${repo.toLowerCase()}#${n}`;
+function setOutcomeFor(key: string, o: Outcome) {
+  outcomes.set(key, o);
+  for (const l of listeners) l();
+}
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+}
+function useOutcome(key: string): Outcome | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => outcomes.get(key) ?? null,
+    () => null
+  );
+}
+
 const BTN =
   "pill pill-secondary nx-desk:h-[var(--nx-btn-sm)] nx-desk:text-[length:var(--nx-fs-sm)] h-[44px] min-w-0 flex-1 gap-1.5 px-3 text-[15px] disabled:opacity-50";
 
@@ -77,9 +109,10 @@ export function PullActions({
     deleteBranch: false,
   });
   const [lastPick, setLastPick] = useState(() => storedMethod(pull.repo));
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const key = outcomeKey(pull.repo, pull.number);
+  const outcome = useOutcome(key);
+  const setOutcome = (o: Outcome) => setOutcomeFor(key, o);
   const write = usePullWrite();
-
   const read = async (target: SheetTarget, ask: number) => {
     try {
       const answer = await readPullSheet(
@@ -175,15 +208,18 @@ export function PullActions({
       ? outcome
       : null;
   const records = (pv.fromAgentOS ?? []).slice(0, 3);
+  const mutedId = useId();
   const clock = useRecordClock(records.length > 0, now);
 
+  // Merged or closed: only what was done from AgentOS, and that it is
+  const heading = st.gone ? FROM_AGENTOS : WHEN_YOU_MERGE;
   return (
     <section
-      aria-label={WHEN_YOU_MERGE}
+      aria-label={heading}
       data-pull-actions
       className="flex min-w-0 flex-col gap-2.5"
     >
-      <SectionHead>{WHEN_YOU_MERGE}</SectionHead>
+      {(!st.gone || records.length > 0) && <SectionHead>{heading}</SectionHead>}
       {shownOutcome && (
         <p
           role={shownOutcome.ok ? "status" : "alert"}
@@ -197,18 +233,20 @@ export function PullActions({
           {shownOutcome.line}
         </p>
       )}
-      <dl className="nx-desk:text-[length:var(--nx-fs-sm)] grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 px-1 text-[14px]">
-        <dt className="text-muted-foreground">Method</dt>
-        <dd className="min-w-0 [overflow-wrap:anywhere]">
-          {methodRow(lastPick, pull.base)}
-        </dd>
-        <dt className="text-muted-foreground">Branch</dt>
-        <dd className="min-w-0">{BRANCH_KEPT}</dd>
-        <dt className="text-muted-foreground">Acts as</dt>
-        <dd className="min-w-0 [overflow-wrap:anywhere]">
-          {actsAsLine(viewer, hubName)}
-        </dd>
-      </dl>
+      {!st.gone && (
+        <dl className="nx-desk:text-[length:var(--nx-fs-sm)] grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 px-1 text-[14px]">
+          <dt className="text-muted-foreground">Method</dt>
+          <dd className="min-w-0 [overflow-wrap:anywhere]">
+            {methodRow(lastPick, pull.base)}
+          </dd>
+          <dt className="text-muted-foreground">Branch</dt>
+          <dd className="min-w-0">{BRANCH_KEPT}</dd>
+          <dt className="text-muted-foreground">Acts as</dt>
+          <dd className="min-w-0 [overflow-wrap:anywhere]">
+            {actsAsLine(viewer, hubName)}
+          </dd>
+        </dl>
+      )}
       {records.length > 0 && (
         <ul className="flex flex-col gap-1 px-1" data-pull-records>
           {records.map((r) => (
@@ -238,7 +276,7 @@ export function PullActions({
           <div className="flex min-w-0 gap-2">
             <button
               type="button"
-              disabled={!st.approve || !!running || state.phase !== "closed"}
+              disabled={!st.approve || !!running}
               onClick={() => openSheet("approve")}
               className={BTN}
             >
@@ -249,15 +287,10 @@ export function PullActions({
             </button>
             <button
               type="button"
-              disabled={!st.merge || !!running || state.phase !== "closed"}
+              disabled={!st.merge || !!running}
               onClick={() => openSheet("merge")}
-              aria-description={
-                st.mergeMuted ? "GitHub has reasons it isn't ready" : undefined
-              }
-              className={cn(
-                BTN,
-                st.mergeMuted && st.merge && "text-muted-foreground"
-              )}
+              aria-describedby={st.mergeMuted && st.merge ? mutedId : undefined}
+              className={BTN}
             >
               <GitMerge aria-hidden className="h-4 w-4 flex-none" />
               <span className="truncate">
@@ -265,6 +298,14 @@ export function PullActions({
               </span>
             </button>
           </div>
+          {st.mergeMuted && st.merge && (
+            <p
+              id={mutedId}
+              className="text-nx-warn nx-desk:text-[length:var(--nx-fs-xs)] px-1 text-[13px]"
+            >
+              {MERGE_MUTED_LINE}
+            </p>
+          )}
           {st.lines.map((l) => (
             <p
               key={l}
