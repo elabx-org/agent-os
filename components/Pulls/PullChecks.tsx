@@ -34,8 +34,8 @@ import { durationText, runStateWord } from "@/lib/runs/format";
 import { cn } from "@/lib/utils";
 import { openPage } from "@/stores/workspacePage";
 import { checkDraftFor, checkTook, sha7, sortChecks } from "./filters";
-import { PlainLine } from "./PullList";
-import { DraftPreview, SendBar, type SendCtx } from "./SendBar";
+import { PlainLine, Retry } from "./PullList";
+import { choiceFor, DraftPreview, SendBar, type SendCtx } from "./SendBar";
 
 /** A section's small heading, as Runs' aside has them */
 export function SectionHead({
@@ -281,25 +281,28 @@ function CheckOpen({
   check: PullCheck;
   send: SendCtx;
 }) {
-  const { data, isPending, isError } = usePullCheck(
+  const { data, isPending, isError, refetch } = usePullCheck(
     view.pull.repo,
     view.pull.number,
     check.name
   );
+  const sendable = choiceFor(send, "failure").kind !== "blocked";
   const [log, setLog] = useState(false);
   if (isPending)
     return <PlainLine className="px-1">Reading this check…</PlainLine>;
   if (isError || !data)
     return (
-      <PlainLine className="px-1">
-        AgentOS couldn&apos;t read this check. Try again.
-      </PlainLine>
+      <Retry
+        line="AgentOS couldn't read this check."
+        retry={() => void refetch()}
+      />
     );
   if (data.state !== "ok")
     return (
-      <PlainLine className="px-1">
-        {partLine(data.state, "this check")}
-      </PlainLine>
+      <Retry
+        line={partLine(data.state, "this check")}
+        retry={() => void refetch()}
+      />
     );
   const noLog = logLine(data.log);
   const text = checkDraftFor(view.pull, check, data);
@@ -360,7 +363,7 @@ function CheckOpen({
         text={text}
         disabled={false}
       />
-      <DraftPreview text={text} />
+      {sendable && <DraftPreview text={text} />}
     </div>
   );
 }

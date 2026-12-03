@@ -11,6 +11,7 @@ import { HUB_TARGET } from "@/lib/machine-marker";
 import type { PullView } from "@/lib/pulls/types";
 import {
   PAGE_TITLE,
+  READING_PULL,
   SERVER_ERROR_LINE,
   partLine,
   stateWords,
@@ -92,22 +93,32 @@ function Tabs({
   onTab,
   openThreads,
   compact,
+  fill,
 }: {
   tab: PullTab;
   onTab: (t: PullTab) => void;
   openThreads: number | null;
   compact: boolean;
+  /** A phone or the closed Duo: four equal tabs across the width */
+  fill: boolean;
 }) {
   return (
-    <div className="min-w-0 flex-none overflow-x-auto [scrollbar-width:none]">
+    <div
+      className={cn(
+        "min-w-0 flex-none",
+        !fill && "overflow-x-auto [scrollbar-width:none]"
+      )}
+    >
       <div
         role="tablist"
         aria-label="Pull request"
         className={cn(
-          "flex w-max flex-none gap-0.5",
+          "flex-none gap-0.5",
+          fill ? "grid w-full grid-cols-4" : "flex w-max",
           compact
             ? "bg-nx-b2 rounded-[16px] p-[3px]"
-            : "seg bg-foreground/[0.06] [&>button]:h-[38px] [&>button]:whitespace-nowrap"
+            : "seg bg-foreground/[0.06] [&>button]:h-[38px] [&>button]:whitespace-nowrap",
+          fill && "[&>button]:min-w-0 [&>button]:px-1"
         )}
       >
         {TABS.map((t) => (
@@ -143,7 +154,8 @@ function Header({
 }) {
   const { pull } = pv;
   const word = statusWord(pull);
-  const states = stateWords(pull);
+  // A word the meta line already shows isn't said twice
+  const states = stateWords(pull).filter((s) => s !== word);
   return (
     <header className="flex min-w-0 flex-none flex-col gap-1.5">
       <div className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px]">
@@ -200,17 +212,23 @@ function Header({
 
 function Loading() {
   return (
-    <div
-      aria-busy
-      aria-label="Reading the pull request"
-      className="flex flex-col gap-3 pt-2"
-    >
+    <div aria-busy className="flex flex-col gap-3 pt-2">
+      <PlainLine>{READING_PULL}</PlainLine>
       <ShimmeringLoader className="h-3 w-1/3" />
       <ShimmeringLoader className="h-5 w-3/4" />
       <ShimmeringLoader className="h-3 w-1/2" />
       <ShimmeringLoader className="mt-3 h-24 w-full" />
     </div>
   );
+}
+
+/** The page's side padding, carried out to the edges by the sticky tabs */
+function stickyEdge(pad: string): string {
+  if (/\bpl-5\b/.test(pad) && /\bpr-2\b/.test(pad))
+    return "-ml-5 -mr-2 pl-5 pr-2";
+  if (/\bpx-5\b/.test(pad)) return "-mx-5 px-5";
+  if (/\bpx-6\b/.test(pad)) return "-mx-6 px-6";
+  return "";
 }
 
 /**
@@ -346,12 +364,21 @@ export function PullDetail({
     body = (
       <>
         <Header pv={pv} project={ctx.project} short={short} />
-        <Tabs
-          tab={tab}
-          onTab={setTab}
-          openThreads={pv.threads?.open ?? null}
-          compact={compact}
-        />
+        <div
+          className={cn(
+            short && "bg-background sticky top-0 z-10 -mt-2 py-2",
+            short && stickyEdge(pad)
+          )}
+          data-pull-tabs
+        >
+          <Tabs
+            tab={tab}
+            onTab={setTab}
+            openThreads={pv.threads?.open ?? null}
+            compact={compact}
+            fill={short}
+          />
+        </div>
         <div className="grid min-w-0 grid-cols-1 gap-6 @min-[680px]:grid-cols-[minmax(0,1fr)_260px] @min-[1000px]:grid-cols-[minmax(0,1fr)_300px]">
           <div className="min-w-0">{content}</div>
           <aside

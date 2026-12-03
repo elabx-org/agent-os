@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { cutText } from "./filters";
 
 /**
  * Someone else's text, drawn as text: past `limit` characters it shows the
@@ -26,7 +27,7 @@ export function LongText({
           className
         )}
       >
-        {long && !all ? `${text.slice(0, limit).trimEnd()}…` : text}
+        {long && !all ? cutText(text, limit) : text}
       </p>
       {long && (
         <button

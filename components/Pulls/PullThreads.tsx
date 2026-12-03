@@ -6,6 +6,7 @@ import { usePullThreads } from "@/data/pulls";
 import type { PullThread, PullView } from "@/lib/pulls/types";
 import {
   NO_THREADS,
+  PICK_COMMENTS_LINE,
   SENT_COMMENTS_TOAST,
   moreRepliesLine,
   partLine,
@@ -22,8 +23,8 @@ import {
 } from "./filters";
 import { LongText } from "./LongText";
 import { Chip } from "./PullRow";
-import { PlainLine } from "./PullList";
-import { DraftPreview, SendBar, type SendCtx } from "./SendBar";
+import { PlainLine, Retry } from "./PullList";
+import { choiceFor, DraftPreview, SendBar, type SendCtx } from "./SendBar";
 
 /** The last lines of the code a thread is on, in the diff's colours */
 function Hunk({ lines }: { lines: string[] }) {
@@ -57,7 +58,8 @@ function ThreadCard({
 }: {
   thread: PullThread;
   now: number;
-  picked: boolean;
+  /** Null when there's nowhere to send it: no tick box */
+  picked: boolean | null;
   onPick: (on: boolean) => void;
 }) {
   const place = threadPlace(thread);
@@ -70,7 +72,7 @@ function ThreadCard({
       )}
     >
       <div className="flex min-w-0 items-start gap-2.5">
-        {!thread.resolved && (
+        {!thread.resolved && picked !== null && (
           <label className="-m-2 grid h-[38px] w-[38px] flex-none cursor-pointer place-items-center">
             <input
               type="checkbox"
@@ -125,7 +127,7 @@ export function ThreadsTab({
   now: number;
   touch: boolean;
 }) {
-  const { data, isPending, isError } = usePullThreads(
+  const { data, isPending, isError, refetch } = usePullThreads(
     view.pull.repo,
     view.pull.number,
     true
@@ -137,27 +139,31 @@ export function ThreadsTab({
   // Every open thread is picked until the owner says otherwise
   const [unpicked, setUnpicked] = useState<Set<string>>(() => new Set());
   const picked = threads.filter((t) => !t.resolved && !unpicked.has(t.id));
+  // Nowhere to send them: only the line that says so, no tick boxes
+  const sendable = choiceFor(send, "comments").kind !== "blocked";
   const text = useMemo(
-    () => (picked.length ? threadsDraftFor(view.pull, picked) : ""),
-    [picked, view.pull]
+    () => (sendable && picked.length ? threadsDraftFor(view.pull, picked) : ""),
+    [sendable, picked, view.pull]
   );
 
   if (isPending)
     return <PlainLine className="px-1">Reading the review threads…</PlainLine>;
   if (isError || !data)
     return (
-      <PlainLine className="px-1">
-        AgentOS couldn&apos;t read the review threads. Try again.
-      </PlainLine>
+      <Retry
+        line="AgentOS couldn't read the review threads."
+        retry={() => void refetch()}
+      />
     );
   if (!ok)
     return (
-      <PlainLine className="px-1">
-        {partLine(
+      <Retry
+        line={partLine(
           data.state as Exclude<typeof data.state, "ok">,
           "the review threads"
         )}
-      </PlainLine>
+        retry={() => void refetch()}
+      />
     );
   if (threads.length === 0)
     return <PlainLine className="px-1">{NO_THREADS}</PlainLine>;
@@ -194,7 +200,7 @@ export function ThreadsTab({
               key={t.id}
               thread={t}
               now={now}
-              picked={!unpicked.has(t.id)}
+              picked={sendable ? !unpicked.has(t.id) : null}
               onPick={(on) =>
                 setUnpicked((prev) => {
                   const next = new Set(prev);
@@ -215,15 +221,21 @@ export function ThreadsTab({
               "sticky bottom-0 -mx-1 px-1 pb-[calc(0.5rem+env(safe-area-inset-bottom))] backdrop-blur"
           )}
         >
-          <SendBar
-            send={send}
-            what="comments"
-            label={sendCommentsLabel(picked.length)}
-            landed={SENT_COMMENTS_TOAST}
-            text={text}
-            disabled={picked.length === 0}
-          />
-          {picked.length > 0 && <DraftPreview text={text} />}
+          {sendable && picked.length === 0 ? (
+            <PlainLine className="px-1">
+              <span data-pull-pick-none>{PICK_COMMENTS_LINE}</span>
+            </PlainLine>
+          ) : (
+            <SendBar
+              send={send}
+              what="comments"
+              label={sendCommentsLabel(picked.length)}
+              landed={SENT_COMMENTS_TOAST}
+              text={text}
+              disabled={picked.length === 0}
+            />
+          )}
+          {sendable && picked.length > 0 && <DraftPreview text={text} />}
         </div>
       )}
     </div>

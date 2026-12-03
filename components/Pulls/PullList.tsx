@@ -6,8 +6,11 @@ import { PullsError } from "@/data/pulls";
 import type { PullCounts, PullsResponse } from "@/lib/pulls/types";
 import {
   LOADING_LINE,
+  NOTHING_READ_LINE,
   PAGE_TITLE,
+  REFRESH_LABEL,
   SERVER_ERROR_LINE,
+  TRY_AGAIN_LABEL,
   headerLine,
   noteLines,
   pageLine,
@@ -16,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { openSettings } from "@/stores/settingsPage";
 import {
   nothingLine,
+  nothingRead,
   showMachineMenu,
   updatedLine,
   type PullFilter,
@@ -88,6 +92,16 @@ export function NoteButton({
   );
 }
 
+/** A line saying why a part isn't shown, and Try again */
+export function Retry({ line, retry }: { line: string; retry: () => void }) {
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-2 px-1">
+      <PlainLine>{line}</PlainLine>
+      <NoteButton onClick={retry}>{TRY_AGAIN_LABEL}</NoteButton>
+    </div>
+  );
+}
+
 function Skeleton({ flat }: { flat: boolean }) {
   return (
     <div
@@ -141,6 +155,8 @@ export function PullListHeader({
 }) {
   const { data } = model;
   const ok = data?.state === "ok";
+  // Nothing was read: no "Nothing needs you", no "Updated"
+  const unread = !!data && ok && nothingRead(data);
   const segments = ok && (
     <PullSegments
       value={model.filter}
@@ -160,7 +176,7 @@ export function PullListHeader({
   );
   // Only for a list that was read: a refusal is not news from GitHub
   const updated =
-    data?.state === "ok" ? updatedLine(data.fetchedAt, now) : null;
+    data?.state === "ok" && !unread ? updatedLine(data.fetchedAt, now) : null;
   const refresh = (
     <RefreshButton
       busy={model.refreshing}
@@ -199,7 +215,7 @@ export function PullListHeader({
         <div className="flex min-w-0 flex-1 flex-col">
           <h1 className="t-large">{PAGE_TITLE}</h1>
           <p className="text-muted-foreground min-h-[20px] truncate text-[14px]">
-            {ok ? headerLine(model.counts ?? data.counts) : ""}
+            {ok && !unread ? headerLine(model.counts ?? data.counts) : ""}
           </p>
         </div>
         <div className="flex flex-none items-center gap-2 pb-0.5">
@@ -278,6 +294,9 @@ export function PullListBody({
           <GitPullRequest aria-hidden className="h-6 w-6" />
         </span>
         <PlainLine className="max-w-[440px] text-[15px]">{whole}</PlainLine>
+        <NoteButton onClick={model.refresh}>
+          {model.refreshing ? "Refreshing…" : REFRESH_LABEL}
+        </NoteButton>
       </Middle>
     );
   const notes = noteLines(data.notes, model.machineNames);
@@ -291,9 +310,14 @@ export function PullListBody({
           </span>
           <PlainLine className="text-[15px]">
             {model.filter === "all" && model.groups.some((g) => g.line)
-              ? "No pull requests could be read."
+              ? NOTHING_READ_LINE
               : nothingLine(model.filter)}
           </PlainLine>
+          {model.filter === "all" && model.groups.some((g) => g.retry) && (
+            <NoteButton onClick={model.refresh}>
+              {model.refreshing ? "Refreshing…" : REFRESH_LABEL}
+            </NoteButton>
+          )}
           {model.filter !== "all" && (
             <NoteButton onClick={() => model.setFilter("all")}>
               Show all
@@ -319,6 +343,13 @@ export function PullListBody({
           </h2>
           {g.line && (
             <PlainLine className="nx-desk:px-2.5 px-1 pb-1">{g.line}</PlainLine>
+          )}
+          {g.retry && anyRows && (
+            <div className="nx-desk:px-2.5 px-1 pb-1">
+              <NoteButton onClick={model.refresh}>
+                {model.refreshing ? "Refreshing…" : REFRESH_LABEL}
+              </NoteButton>
+            </div>
           )}
           {g.rows.length > 0 && (
             <ul className={cn("flex flex-col", flat ? "gap-px" : "gap-1.5")}>

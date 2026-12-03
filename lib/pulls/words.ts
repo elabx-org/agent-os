@@ -126,12 +126,15 @@ export function emptyLine(filter: PullFilter): string {
 
 export const ANY_MACHINE = "Any machine";
 
-/** "2 need your review · 1 failing", or "Nothing needs you" */
+/** "2 need your review · 1 failing", "1 needs your review", or "Nothing needs you" */
 export function headerLine(
   counts: Pick<PullCounts, "review" | "failing">
 ): string {
   const parts: string[] = [];
-  if (counts.review > 0) parts.push(`${counts.review} need your review`);
+  if (counts.review > 0)
+    parts.push(
+      `${counts.review} ${counts.review === 1 ? "needs" : "need"} your review`
+    );
   if (counts.failing > 0) parts.push(`${counts.failing} failing`);
   return parts.length ? parts.join(" · ") : "Nothing needs you";
 }
@@ -343,3 +346,19 @@ export const SENT_FAILURE_TOAST =
   "The failure is in the chat's message box. Read it, then press send.";
 export const NOT_LANDED_TOAST =
   "The chat's message box didn't open, so nothing was put in it. Open the chat in its chat view, then try again.";
+
+/** Under a list where no repository could be read */
+export const NOTHING_READ_LINE = "No pull requests could be read.";
+/** The worded button that asks GitHub again */
+export const REFRESH_LABEL = "Refresh";
+export const TRY_AGAIN_LABEL = "Try again";
+/** While one pull request is read */
+export const READING_PULL = "Reading the pull request…";
+/** Threads: an open thread is there but none is ticked */
+export const PICK_COMMENTS_LINE = "Pick the comments to send.";
+/** Above a file of a diff that has direction marks or other hidden characters */
+export const HIDDEN_CHARS_LINE =
+  "This file has hidden characters that change how the code reads. Each one is shown as its code, such as [U+202E].";
+/** Under a long file of a diff, of which only the first lines are drawn */
+export const longFileLabel = (n: number) =>
+  `Show all ${n.toLocaleString("en-GB")} lines`;

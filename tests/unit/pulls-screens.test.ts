@@ -22,7 +22,16 @@ import {
   toRows,
   updatedLine,
   hideResolvedAtFirst,
+  bodyText,
+  cutText,
+  diffPlan,
+  firstLines,
+  diffLineCount,
+  nothingRead,
+  LONG_FILE_LINES,
 } from "../../components/Pulls/filters";
+import { parseMultiDiff } from "../../lib/diff-parser";
+import { trimDiff } from "../../lib/pulls/parse";
 import { morePlaces, placesFor } from "../../lib/places";
 import type {
   PullCheck,
@@ -505,5 +514,87 @@ describe("the screens draw GitHub's text as text", () => {
         assert.equal(n, 1, f);
       else assert.equal(n, 0, f);
     }
+  });
+});
+
+describe("a long diff draws a bounded number of lines at first", () => {
+  const file = (name: string, n: number) =>
+    `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n@@ -0,0 +1,${n} @@\n${"+x\n".repeat(n)}`;
+  test("20,000 lines over 4 files open at most their first 400 each", () => {
+    const files = parseMultiDiff(
+      [0, 1, 2, 3].map((i) => file(`f${i}.ts`, 5000)).join("")
+    );
+    const plan = diffPlan(files);
+    let drawn = 0;
+    plan.forEach((p, i) => {
+      assert.equal(p.long, true);
+      if (p.open) drawn += diffLineCount(firstLines(files[i], LONG_FILE_LINES));
+    });
+    assert.ok(drawn <= 2000, `drawn ${drawn}`);
+    assert.ok(plan[0].open);
+    assert.ok(diffLineCount(firstLines(files[0], LONG_FILE_LINES)) <= 400);
+  });
+  test("small files open, up to 2,000 lines and 20 files", () => {
+    const many = parseMultiDiff(
+      Array.from({ length: 30 }, (_, i) => file(`s${i}.ts`, 10)).join("")
+    );
+    assert.equal(diffPlan(many).filter((p) => p.open).length, 20);
+    const big = parseMultiDiff(
+      Array.from({ length: 10 }, (_, i) => file(`b${i}.ts`, 350)).join("")
+    );
+    assert.equal(diffPlan(big).filter((p) => p.open).length, 5);
+  });
+  test("a file with a direction mark is flagged, an emoji isn't", () => {
+    const text = trimDiff(
+      "diff --git a/auth\u202etxt.js b/auth\u202etxt.js\n--- /dev/null\n+++ b/auth\u202etxt.js\n@@ -0,0 +1 @@\n+ok\n" +
+        file("emoji.ts", 1).replace("+x", "+❤\ufe0f 👨\u200d👩\u200d👧"),
+      false
+    ).text;
+    const plan = diffPlan(parseMultiDiff(text));
+    assert.deepEqual(
+      plan.map((p) => p.hidden),
+      [true, false]
+    );
+  });
+});
+
+describe("cut text and empty reads", () => {
+  test("one ellipsis, at a word, no full stop before it", () => {
+    const t = `${"word ".repeat(300)}end of a sentence. More`;
+    const c = cutText(t, 1500);
+    assert.ok(c.endsWith("…") && !c.endsWith("……") && !c.endsWith(".…"));
+    assert.ok(!/\s…$/.test(c));
+    assert.equal(cutText("short", 10), "short");
+    assert.equal(
+      cutText("on small screens. And then some more text", 18),
+      "on small screens…"
+    );
+    assert.equal(bodyText("Ends here.…", true), "Ends here.…");
+    assert.equal(bodyText("Ends here.", true), "Ends here…");
+    assert.equal(bodyText("a\n\n\n\nb", false), "a\n\nb");
+  });
+  test("nothing read when every repository is a problem", () => {
+    const r = (state: PullRepo["state"]): PullRepo => ({
+      slug: "a/b",
+      label: "b",
+      projects: [],
+      state,
+      count: 0,
+    });
+    assert.equal(nothingRead({ repos: [r("no_access"), r("timeout")] }), true);
+    assert.equal(nothingRead({ repos: [r("no_access"), r("ok")] }), false);
+    assert.equal(nothingRead({ repos: [] }), false);
+    const g = groupRows([], [r("timeout"), r("no_access")], "all", null);
+    assert.deepEqual(
+      g.map((x) => x.retry),
+      [true, false]
+    );
+  });
+  test("the sidebar count is never asked on a timer", () => {
+    const src = fs.readFileSync(
+      path.join(__dirname, "../../data/pulls.ts"),
+      "utf8"
+    );
+    assert.ok(!/refetchInterval/.test(src));
   });
 });

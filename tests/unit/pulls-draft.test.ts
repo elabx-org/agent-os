@@ -190,6 +190,10 @@ describe("words", () => {
   const counts = { all: 6, mine: 4, review: 2, failing: 1, needYou: 3 };
   test("header line", () => {
     assert.equal(headerLine(counts), "2 need your review · 1 failing");
+    assert.equal(
+      headerLine({ review: 1, failing: 1 }),
+      "1 needs your review · 1 failing"
+    );
     assert.equal(headerLine({ review: 0, failing: 1 }), "1 failing");
     assert.equal(headerLine({ review: 0, failing: 0 }), "Nothing needs you");
   });

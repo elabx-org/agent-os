@@ -20,6 +20,18 @@ export interface SendCtx {
   openChat: (session: Session) => void;
 }
 
+/** Where "Send to the chat" can go from here, or the line saying why not */
+export function choiceFor(send: SendCtx, what: "comments" | "failure") {
+  return sendChoice({
+    pull: send.pull,
+    machineChat: send.machineChat,
+    tabOnHub: send.tabOnHub,
+    hubName: send.hubName,
+    sessionIds: send.sessions.map((s) => s.id),
+    what,
+  });
+}
+
 /**
  * "Send … to the chat", or the one line that says why it can't. It puts
  * the note in the chat's message box and opens the chat; the owner presses
@@ -43,14 +55,7 @@ export function SendBar({
   disabled: boolean;
   className?: string;
 }) {
-  const choice = sendChoice({
-    pull: send.pull,
-    machineChat: send.machineChat,
-    tabOnHub: send.tabOnHub,
-    hubName: send.hubName,
-    sessionIds: send.sessions.map((s) => s.id),
-    what,
-  });
+  const choice = choiceFor(send, what);
   if (choice.kind === "blocked")
     return (
       <PlainLine className={cn("px-1", className)}>

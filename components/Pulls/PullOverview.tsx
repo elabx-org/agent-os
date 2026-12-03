@@ -9,7 +9,7 @@ import {
   filesLeftLine,
   filesLine,
 } from "@/lib/pulls/words";
-import { ageText, sha7 } from "./filters";
+import { ageText, bodyText, sha7 } from "./filters";
 import { LongText } from "./LongText";
 import { PlainLine } from "./PullList";
 import { SectionHead } from "./PullChecks";
@@ -88,7 +88,7 @@ export function OverviewTab({
         {view.body.trim() ? (
           <div data-pull-body className="px-1">
             <LongText
-              text={`${view.body.replace(/\n{3,}/g, "\n\n")}${view.bodyCut ? "…" : ""}`}
+              text={bodyText(view.body, view.bodyCut)}
               limit={1500}
               className="nx-desk:text-[length:var(--nx-fs)] text-[15px] leading-relaxed"
             />

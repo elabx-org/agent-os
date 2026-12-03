@@ -4,13 +4,16 @@
  * say. No React and no DOM, so tests import it as is.
  */
 
+import type { ParsedDiff } from "@/lib/diff-parser";
 import { checkDraft, threadsDraft } from "@/lib/pulls/draft";
+import { HIDDEN_TOKEN } from "@/lib/pulls/text";
 import type {
   PullCheck,
   PullCheckResponse,
   PullCounts,
   PullItem,
   PullRepo,
+  PullsResponse,
   PullThread,
   PullView,
 } from "@/lib/pulls/types";
@@ -162,6 +165,8 @@ export interface PullGroup {
   sub: string | null;
   /** Why it couldn't be read, or null */
   line: string | null;
+  /** Its line asks for Refresh (GitHub didn't answer) */
+  retry: boolean;
   rows: PullRow[];
 }
 
@@ -189,6 +194,7 @@ export function groupRows(
           ? null
           : repo.slug,
       line,
+      retry: repo.state === "timeout" || repo.state === "failed",
       rows: mine,
     });
   }
@@ -440,3 +446,75 @@ export function checkNamed(
   const all = view.checks.filter((c) => c.name === name);
   return all.find((c) => c.state === "failed") ?? all[0] ?? null;
 }
+
+/** A file longer than this shows its first lines, with Show all */
+export const LONG_FILE_LINES = 400;
+/** Files open at first while what they draw stays under this many lines */
+export const OPEN_LINES = 2000;
+/** And at most this many files open at first */
+export const OPEN_FILES = 20;
+
+/** How many lines a file's diff draws */
+export const diffLineCount = (d: ParsedDiff): number =>
+  d.hunks.reduce((n, h) => n + h.lines.length + 1, 0);
+
+/** Whether a file's name or lines carry a hidden character's code */
+export const diffHasHidden = (d: ParsedDiff): boolean =>
+  HIDDEN_TOKEN.test(d.oldFile) ||
+  HIDDEN_TOKEN.test(d.newFile) ||
+  d.hunks.some((h) => h.lines.some((l) => HIDDEN_TOKEN.test(l.content)));
+
+/**
+ * Which files start open: in order, up to 20 and while what they draw
+ * stays under 2,000 lines (a long file counts its first 400). The first
+ * file always opens
+ */
+export function diffPlan(
+  files: ParsedDiff[]
+): { open: boolean; lines: number; long: boolean; hidden: boolean }[] {
+  let drawn = 0;
+  return files.map((d, i) => {
+    const lines = diffLineCount(d);
+    const draws = Math.min(lines, LONG_FILE_LINES);
+    const open = i === 0 || (i < OPEN_FILES && drawn + draws <= OPEN_LINES);
+    if (open) drawn += draws;
+    return {
+      open,
+      lines,
+      long: lines > LONG_FILE_LINES,
+      hidden: diffHasHidden(d),
+    };
+  });
+}
+
+/** A file's diff cut to its first `max` lines, whole hunks first */
+export function firstLines(d: ParsedDiff, max: number): ParsedDiff {
+  const hunks: ParsedDiff["hunks"] = [];
+  let left = max;
+  for (const h of d.hunks) {
+    if (left <= 1) break;
+    const lines = h.lines.slice(0, left - 1);
+    hunks.push({ ...h, lines });
+    left -= lines.length + 1;
+  }
+  return { ...d, hunks };
+}
+
+/** No repository could be read: the list has nothing to say about GitHub */
+export const nothingRead = (data: Pick<PullsResponse, "repos">): boolean =>
+  data.repos.length > 0 && data.repos.every((r) => r.state !== "ok");
+
+/** Text cut near `limit` at a word, with one "…" and no stop before it */
+export function cutText(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  let cut = text.slice(0, limit);
+  const space = cut.search(/\s\S*$/);
+  if (space > limit - 40) cut = cut.slice(0, space);
+  return `${cut.replace(/[\s.,;:!?…]+$/u, "")}…`;
+}
+
+/** A description, with one "…" when the server cut it */
+export const bodyText = (body: string, cut: boolean): string => {
+  const t = body.replace(/\n{3,}/g, "\n\n");
+  return cut && !t.endsWith("…") ? `${t.replace(/[\s.,;:!?]+$/u, "")}…` : t;
+};

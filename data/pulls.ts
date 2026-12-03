@@ -152,8 +152,10 @@ function countOf(data: PullsResponse): PullCountResponse {
 
 /**
  * The sidebar's number: from the server's last list only (it never calls
- * GitHub for it), each minute while the page is in front, nothing while
- * the flag is off. Null when there's nothing to draw
+ * GitHub for it). Asked once when the sidebar shows and again when the
+ * window comes back to the front; never on a timer, so a closed page asks
+ * nothing. Reading the list updates it here directly. Nothing while the
+ * flag is off. Null when there's nothing to draw
  */
 export function usePullCount(): PullCountResponse | null {
   const on = usePullsOn();
@@ -161,10 +163,9 @@ export function usePullCount(): PullCountResponse | null {
     queryKey: pullKeys.count(),
     queryFn: () => readPulls<PullCountResponse>("/api/pulls/count"),
     enabled: on,
-    staleTime: 30_000,
+    staleTime: 60_000,
     retry: false,
-    refetchInterval: on ? 60_000 : false,
-    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
   });
   return on && data?.known ? data : null;
 }
