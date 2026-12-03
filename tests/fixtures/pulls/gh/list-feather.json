@@ -1,0 +1,31 @@
+[
+ {
+  "author": {
+   "login": "mira-dev"
+  },
+  "baseRefName": "main",
+  "createdAt": "2026-11-29T09:00:00Z",
+  "headRefName": "duo/closed-layout",
+  "headRefOid": "fea7fea7fea7fea7fea7fea7fea7fea7fea7fea7",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "number": 7,
+  "reviewDecision": "REVIEW_REQUIRED",
+  "reviewRequests": [],
+  "statusCheckRollup": [
+   {
+    "__typename": "CheckRun",
+    "name": "build",
+    "status": "COMPLETED",
+    "conclusion": "SUCCESS",
+    "startedAt": "2026-12-01T10:02:00Z",
+    "completedAt": "2026-12-01T10:14:00Z",
+    "workflowName": "CI",
+    "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000001/job/9000000001"
+   }
+  ],
+  "title": "Feather: keep the toolbar on the closed Duo",
+  "updatedAt": "2026-12-02T08:00:00Z",
+  "url": "https://github.com/acme-labs/feather/pull/7"
+ }
+]

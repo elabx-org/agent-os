@@ -58,9 +58,9 @@ export function SectionHead({
   );
 }
 
-type Tone = "bad" | "warn" | "ok" | "q";
+export type Tone = "bad" | "warn" | "ok" | "q";
 
-function Dot({ tone, word }: { tone: Tone; word: string }) {
+export function Dot({ tone, word }: { tone: Tone; word: string }) {
   const base =
     "relative grid h-[18px] w-[18px] flex-none place-items-center rounded-full nx-desk:h-4 nx-desk:w-4";
   const icon = "h-[11px] w-[11px] nx-desk:h-[10px] nx-desk:w-[10px]";

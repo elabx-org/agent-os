@@ -12,6 +12,7 @@ import {
   SERVER_ERROR_LINE,
   TRY_AGAIN_LABEL,
   headerLine,
+  machineNoteLines,
   noteLines,
   pageLine,
 } from "@/lib/pulls/words";
@@ -20,6 +21,7 @@ import { openSettings } from "@/stores/settingsPage";
 import {
   nothingLine,
   nothingRead,
+  onMachineWords,
   showMachineMenu,
   updatedLine,
   type PullFilter,
@@ -299,7 +301,10 @@ export function PullListBody({
         </NoteButton>
       </Middle>
     );
-  const notes = noteLines(data.notes, model.machineNames);
+  // With the machines' own word: why each one's projects aren't listed
+  const notes = data.machines
+    ? [...noteLines(data.notes, []), ...machineNoteLines(data.machines)]
+    : noteLines(data.notes, model.machineNames);
   const anyRows = model.groups.some((g) => g.rows.length > 0);
   return (
     <div data-pulls-list className="flex min-w-0 flex-col">
@@ -332,6 +337,14 @@ export function PullListBody({
             {g.sub && (
               <span className="min-w-0 flex-shrink truncate font-normal">
                 {g.sub}
+              </span>
+            )}
+            {g.machine && (
+              <span
+                data-pull-group-machine
+                className="bg-foreground/[0.07] nx-desk:text-[length:var(--nx-fs-xs)] max-w-[50%] flex-none self-center truncate rounded-full px-2 py-px text-[12px] font-medium"
+              >
+                {onMachineWords(g.machine)}
               </span>
             )}
             <span className="flex-1" />

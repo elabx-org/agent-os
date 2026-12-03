@@ -5,6 +5,7 @@
  */
 
 import type { ParsedDiff } from "@/lib/diff-parser";
+import { HUB_TARGET } from "@/lib/machine-marker";
 import { checkDraft, threadsDraft } from "@/lib/pulls/draft";
 import { HIDDEN_TOKEN } from "@/lib/pulls/text";
 import type {
@@ -12,6 +13,7 @@ import type {
   PullCheckResponse,
   PullCounts,
   PullItem,
+  PullMachineNote,
   PullRepo,
   PullsResponse,
   PullThread,
@@ -19,6 +21,7 @@ import type {
 } from "@/lib/pulls/types";
 import {
   emptyLine,
+  listWords,
   repoLine,
   sendBlockedLine,
   statusWord,
@@ -168,6 +171,8 @@ export interface PullGroup {
   /** Its line asks for Refresh (GitHub didn't answer) */
   retry: boolean;
   rows: PullRow[];
+  /** Known only from a linked machine's project: "on <machine>" */
+  machine?: string;
 }
 
 /** Rows by repository, in the server's order; a repository GitHub didn't answer for shows its line */
@@ -196,6 +201,7 @@ export function groupRows(
       line,
       retry: repo.state === "timeout" || repo.state === "failed",
       rows: mine,
+      ...(repo.machine ? { machine: machinesLabel(repo) } : {}),
     });
   }
   return out;
@@ -379,7 +385,10 @@ export function sendChoice({
   what: "comments" | "failure";
 }): SendChoice {
   const chat = pull.chat
-    ? { onHub: true, machineName: pull.chat.machine.name }
+    ? {
+        onHub: pull.chat.machine.id === HUB_TARGET,
+        machineName: pull.chat.machine.name,
+      }
     : machineChat
       ? { onHub: false, machineName: machineChat.machineName }
       : null;
@@ -540,3 +549,15 @@ export const bodyText = (body: string, cut: boolean): string => {
   const t = body.replace(/\n{3,}/g, "\n\n");
   return cut && !t.endsWith("…") ? `${t.replace(/[\s.,;:!?]+$/u, "")}…` : t;
 };
+
+/** Linked machines whose own projects aren't in the list: older, offline or silent */
+export function notListedMachines(machines: PullMachineNote[]): string[] {
+  return machines.filter((m) => m.state !== "ok").map((m) => m.name);
+}
+
+/** The machines a repository is known from: "Build box and Mac Studio" */
+export const machinesLabel = (repo: Pick<PullRepo, "machine" | "alsoOn">) =>
+  repo.machine ? listWords([repo.machine.name, ...(repo.alsoOn ?? [])]) : "";
+
+/** "on Mac Studio" beside a repository known only from that machine */
+export const onMachineWords = (name: string) => `on ${name}`;

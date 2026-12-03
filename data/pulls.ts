@@ -7,14 +7,21 @@ import { fetchOn } from "@/lib/client/machine";
 import { refusalText, reprove } from "@/lib/client/user-fetch";
 import { HUB_TARGET } from "@/lib/machine-marker";
 import type {
+  ApproveBody,
+  MergeBody,
+  MergeMethod,
   PullCheckResponse,
   PullCountResponse,
   PullDiffResponse,
+  PullSheetResponse,
   PullsResponse,
   PullThreadsResponse,
   PullViewResponse,
+  PullWriteResult,
+  WriteAction,
 } from "@/lib/pulls/types";
-import { SERVER_ERROR_LINE } from "@/lib/pulls/words";
+import { MERGE_METHODS } from "@/lib/pulls/types";
+import { SERVER_ERROR_LINE, SIGN_IN_NEEDED_LINE } from "@/lib/pulls/words";
 import { placesStore } from "@/stores/places";
 
 /**
@@ -233,4 +240,118 @@ export function usePullCheck(repo: string, n: number, name: string | null) {
     retry: noRetry,
     refetchOnWindowFocus: false,
   });
+}
+
+// Approve and merge (second slice): the confirm sheet and the two writes
+
+/** A fresh read for the confirm sheet: never cached, asked on a press only */
+export async function readPullSheet(
+  repo: string,
+  n: number,
+  action: WriteAction
+): Promise<PullSheetResponse> {
+  return readPulls<PullSheetResponse>(
+    `/api/pulls/sheet?${query({ repo, number: n, action })}`
+  );
+}
+
+/** A write's answer, or the line for a request the server didn't take */
+export type PullWriteAnswer =
+  | PullWriteResult
+  | { state: "error"; action: WriteAction; line: string };
+
+async function postPulls(
+  path: string,
+  body: ApproveBody | MergeBody
+): Promise<Response> {
+  const init: RequestInit = {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    credentials: "same-origin",
+    cache: "no-store",
+  };
+  const res = await fetchOn(HUB_TARGET, path, init);
+  if (res.status !== 403) return res;
+  const why = (await res
+    .clone()
+    .json()
+    .catch(() => null)) as { reason?: string } | null;
+  if (why?.reason !== "no_proof") return res;
+  await reprove();
+  return fetchOn(HUB_TARGET, path, init);
+}
+
+/**
+ * Approve or merge, from the confirm sheet only. One at a time on the
+ * server too. After a write that may have changed something (done, or
+ * GitHub didn't answer in time) the list, the pull request, its threads
+ * and the count are read again
+ */
+export function usePullWrite() {
+  const client = useQueryClient();
+  return useCallback(
+    async (
+      action: WriteAction,
+      body: ApproveBody | MergeBody
+    ): Promise<PullWriteAnswer> => {
+      let res: Response;
+      try {
+        res = await postPulls(
+          action === "approve" ? "/api/pulls/approve" : "/api/pulls/merge",
+          body
+        );
+      } catch {
+        return { state: "error", action, line: SERVER_ERROR_LINE };
+      }
+      const json = (await res.json().catch(() => null)) as Record<
+        string,
+        unknown
+      > | null;
+      const result =
+        json && typeof json.state === "string" && typeof json.line === "string"
+          ? (json as unknown as PullWriteResult)
+          : null;
+      if (
+        result &&
+        (result.state === "done" ||
+          (result.state === "failed" && result.reason === "timeout"))
+      )
+        await client.invalidateQueries({ queryKey: pullKeys.all });
+      if (result) return result;
+      const err = (json ?? {}) as { error?: string; reason?: string };
+      return {
+        state: "error",
+        action,
+        line:
+          res.status === 403
+            ? err.reason === "sign_in_needed"
+              ? SIGN_IN_NEEDED_LINE
+              : refusalText(err)
+            : res.status >= 500 || !err.error
+              ? SERVER_ERROR_LINE
+              : err.error,
+      };
+    },
+    [client]
+  );
+}
+
+const methodKey = (repo: string) =>
+  `agentos.pulls.method.${repo.toLowerCase()}`;
+
+/** The merge method last picked for this repository, in this browser only */
+export function storedMethod(repo: string): MergeMethod | null {
+  try {
+    const raw = localStorage.getItem(methodKey(repo));
+    return MERGE_METHODS.find((m) => m === raw) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function storeMethod(repo: string, method: MergeMethod): void {
+  try {
+    localStorage.setItem(methodKey(repo), method);
+  } catch {}
 }

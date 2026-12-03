@@ -515,3 +515,37 @@ else if (mode === "tail") { for (let i = 0; i < 5000; i++) process.stdout.write(
     }
   });
 });
+
+describe("the read allowlist never lets gh api carry fields", () => {
+  const S = "acme-labs/harbor";
+  const J = `repos/${S}/actions/jobs/1234567890123456789`;
+  test("an api call with a field is refused, whatever the path", () => {
+    for (const args of [
+      ["api", `${J}/rerun`, "-f", "enable_debug_logging=false"],
+      ["api", `${J}/logs`, "-f", "a=b"],
+      ["api", `${J}/logs`, "-F", "a=b"],
+      ["api", `${J}/logs`, "--field", "a=b"],
+      ["api", `${J}/logs`, "--raw-field=a=b"],
+      ["api", `${J}/logs`, "-fa=b"],
+      ["api", "user", "-f", "a=b"],
+      ["pr", "view", "7", "-R", S, "-f", "a=b"],
+    ])
+      assert.throws(() => assertAllowed(args), /refused/, args.join(" "));
+  });
+  test("every api read is its path alone, or one of the two GraphQL reads", () => {
+    const sha = "a".repeat(40);
+    const lists = [
+      buildArgs.viewer(),
+      buildArgs.checkRuns(S, sha),
+      buildArgs.log(S, "1"),
+      buildArgs.log(S, "12345678901234567890"),
+      buildArgs.threads(S, 7),
+      buildArgs.repo(S, "main"),
+    ];
+    for (const a of lists) {
+      assert.equal(a[0], "api");
+      if (a[1] === "graphql") continue;
+      assert.equal(a.length, 2, a.join(" "));
+    }
+  });
+});

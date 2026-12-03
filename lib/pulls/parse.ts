@@ -14,6 +14,8 @@ import {
   SHA,
   slugKey,
   type CheckState,
+  type MergeFacts,
+  type MergeMethod,
   type PullCheck,
   type PullChecks,
   type PullItem,
@@ -514,4 +516,39 @@ export function logTail(text: string): string[] {
     if (c.trim()) out.unshift(c);
   }
   return out;
+}
+
+export type RepoSettings = Omit<MergeFacts, "canDelete">;
+
+/**
+ * The repository read before a merge: the allowed methods (in squash,
+ * merge, rebase order, only those GitHub says true), whether it deletes
+ * branches itself, a merge queue on the base, and what the signed-in user
+ * may do. Null when the shape is wrong.
+ */
+export function parseRepoSettings(json: unknown): RepoSettings | null {
+  const repo =
+    isObject(json) && isObject(json.data) && isObject(json.data.repository)
+      ? json.data.repository
+      : null;
+  if (!repo) return null;
+  const flags: [MergeMethod, unknown][] = [
+    ["squash", repo.squashMergeAllowed],
+    ["merge", repo.mergeCommitAllowed],
+    ["rebase", repo.rebaseMergeAllowed],
+  ];
+  if (flags.some(([, v]) => typeof v !== "boolean")) return null;
+  if (typeof repo.deleteBranchOnMerge !== "boolean") return null;
+  if (repo.mergeQueue !== null && !isObject(repo.mergeQueue)) return null;
+  const perm = upper(repo.viewerPermission);
+  return {
+    methods: flags.filter(([, v]) => v === true).map(([m]) => m),
+    deleteOnMerge: repo.deleteBranchOnMerge,
+    queue: repo.mergeQueue !== null,
+    permission: ["ADMIN", "MAINTAIN", "WRITE"].includes(perm)
+      ? "write"
+      : ["READ", "TRIAGE"].includes(perm)
+        ? "read"
+        : "unknown",
+  };
 }

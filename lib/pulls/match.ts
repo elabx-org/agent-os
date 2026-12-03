@@ -26,6 +26,8 @@ export interface ChatCandidate {
   /** Not settled and not moved away */
   live: boolean;
   updatedAt: number;
+  /** A linked machine's chat (lib/pulls/machines.ts); absent: the hub's */
+  machine?: { id: string; name: string };
 }
 
 const sameLogin = (a: string | null, b: string | null) =>
@@ -45,8 +47,30 @@ export function chatMatches(
   );
 }
 
-/** The chat behind a pull request: live over settled, then the newest */
+/**
+ * The chat behind a pull request: live over settled, then the newest. A
+ * hub chat always wins; a linked machine's only when no hub chat matches
+ */
 export function matchChat(
+  pull: Pick<ParsedPull, "repo" | "branch" | "url" | "cross">,
+  candidates: readonly ChatCandidate[],
+  hub: { id: string; name: string }
+): PullChat | null {
+  return (
+    bestChat(
+      pull,
+      candidates.filter((c) => !c.machine),
+      hub
+    ) ??
+    bestChat(
+      pull,
+      candidates.filter((c) => !!c.machine),
+      hub
+    )
+  );
+}
+
+function bestChat(
   pull: Pick<ParsedPull, "repo" | "branch" | "url" | "cross">,
   candidates: readonly ChatCandidate[],
   hub: { id: string; name: string }
@@ -66,7 +90,7 @@ export function matchChat(
         sessionId: best.sessionId,
         name: best.name,
         agent: best.agent,
-        machine: hub,
+        machine: best.machine ?? hub,
       }
     : null;
 }

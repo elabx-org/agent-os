@@ -84,6 +84,10 @@ export interface PullRepo {
   projects: { id: string; name: string }[];
   state: "ok" | GhProblem;
   count: number;
+  /** Set only when the repository is known only from a linked machine */
+  machine?: { id: string; name: string };
+  /** Other linked machines whose projects name it too */
+  alsoOn?: string[];
 }
 
 export interface PullCounts {
@@ -103,6 +107,8 @@ export interface PullsResponse {
   counts: PullCounts;
   fetchedAt: number;
   notes: { noGithub: number; reposLeftOut: number; pullsLeftOut: number };
+  /** Approved linked machines and what they said; [] with "machines" off */
+  machines?: PullMachineNote[];
 }
 
 /** From the last list only: asking for it never reaches GitHub */
@@ -161,6 +167,10 @@ export interface PullView {
   /** Null when GitHub didn't say */
   threads: { open: number; total: number } | null;
   local: PullLocal;
+  /** GitHub's state of it, when it said */
+  prState?: "open" | "closed" | "merged";
+  /** What the owner did to it from AgentOS (memory only), newest first */
+  fromAgentOS?: WriteRecord[];
 }
 
 export type PullViewResponse = PullView | { state: GhProblem };
@@ -266,3 +276,159 @@ export const COUNTS = {
   diffLines: 20_000,
   logLines: 60,
 } as const;
+
+// Approve and merge (second slice)
+
+export type WriteAction = "approve" | "merge";
+export type MergeMethod = "squash" | "merge" | "rebase";
+export const MERGE_METHODS: readonly MergeMethod[] = [
+  "squash",
+  "merge",
+  "rebase",
+];
+
+/** Refused before anything was sent */
+export type WriteRefusal =
+  | "not_open"
+  | "head_moved"
+  | "base_changed"
+  | "draft"
+  | "conflicts"
+  | "fork_unsaid"
+  | "new_failure"
+  | "own_pull"
+  | "method_not_allowed"
+  | "merge_queue"
+  | "no_permission"
+  | "repo_unread"
+  | "odd_base"
+  | "read_failed"
+  | "unknown_repo"
+  | "busy"
+  | "too_many"
+  /** No AgentOS sign-in on this server: a coding agent could pass for the owner */
+  | "sign_in_needed"
+  /** AgentOS already sent an approval of this exact commit */
+  | "already_approved";
+
+/** GitHub's answer to a write that was sent */
+export type WriteProblem =
+  | "own_pull"
+  | "head_moved"
+  | "merge_queue"
+  | "draft"
+  | "not_open"
+  | "rules"
+  | "not_mergeable"
+  | "no_permission"
+  | "rate_limited"
+  | "signed_out"
+  | "gh_missing"
+  | "timeout"
+  | "failed";
+
+export interface WriteRecord {
+  action: WriteAction;
+  at: number;
+  /** The commit it was pinned to, 40 lowercase hex */
+  sha: string;
+  method: MergeMethod | null;
+  deletedBranch: boolean;
+}
+
+/** What the repository allows, from one read before a merge */
+export interface MergeFacts {
+  methods: MergeMethod[];
+  deleteOnMerge: boolean;
+  /** A branch of this repository may be deleted here (not a fork's) */
+  canDelete: boolean;
+  /** The base branch has a merge queue */
+  queue: boolean;
+  permission: "write" | "read" | "unknown";
+}
+
+/** The confirm sheet: built only from a fresh read, never from the list */
+export interface PullSheet {
+  state: "ok";
+  action: WriteAction;
+  repo: string;
+  number: number;
+  /** Hidden characters drawn as codes ("[U+202E]") */
+  title: string;
+  url: string | null;
+  branch: string;
+  base: string;
+  headSha: string;
+  commits: number;
+  /** 100 or more commits */
+  commitsMore: boolean;
+  changedFiles: number;
+  additions: number;
+  deletions: number;
+  author: string;
+  viewer: string | null;
+  cross: boolean;
+  isDraft: boolean;
+  open: boolean;
+  checks: PullChecks;
+  /** Names of failed checks, at most 5 */
+  failing: string[];
+  threadsOpen: number | null;
+  mergeable: "yes" | "conflicts" | "unknown";
+  review: PullItem["review"];
+  /** GitHub says a rule blocks it (mergeStateStatus BLOCKED) */
+  rule: boolean;
+  behind: boolean;
+  /** Known only from a linked machine's project */
+  source: { machine: string; project: string; alsoOn?: string[] } | null;
+  /** Merge only; null for approve */
+  merge: MergeFacts | null;
+  stop: { reason: WriteRefusal; line: string } | null;
+  readAt: number;
+}
+
+export type PullSheetResponse = PullSheet | { state: GhProblem };
+
+/** What the approve route takes: exactly these keys */
+export interface ApproveBody {
+  repo: string;
+  number: number;
+  /** The head commit the sheet showed */
+  head: string;
+  /** The base the sheet showed */
+  base: string;
+}
+
+/** What the merge route takes: exactly these keys */
+export interface MergeBody extends ApproveBody {
+  method: MergeMethod;
+  deleteBranch: boolean;
+  /** The sheet said it is from a fork */
+  fork: boolean;
+  /** How many failing checks the sheet showed */
+  failing: number;
+}
+
+export type PullWriteResult =
+  | { state: "done"; action: WriteAction; line: string; record: WriteRecord }
+  | {
+      state: "refused";
+      action: WriteAction;
+      reason: WriteRefusal;
+      line: string;
+      sent: false;
+    }
+  | {
+      state: "failed";
+      action: WriteAction;
+      reason: WriteProblem;
+      line: string;
+      sent: true;
+    };
+
+export interface PullMachineNote {
+  id: string;
+  name: string;
+  /** asking: no answer yet, one is on its way */
+  state: "ok" | "old" | "offline" | "no_answer" | "asking";
+}

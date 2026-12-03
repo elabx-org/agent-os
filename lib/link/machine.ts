@@ -418,6 +418,9 @@ export function startMachineLink(localPort: number): LinkClient | null {
     },
     linkProof,
     onTaken,
+    // Which repositories its projects use and its chats' branches, as data
+    onPullsAsk: () =>
+      import("../pulls/on-machine").then((m) => m.pullsAnswer()),
     // The owner's snoozes of this machine's sessions, from its proven hub
     onHubSnoozes: (raw) => {
       const list = checkHubSnoozes(raw);

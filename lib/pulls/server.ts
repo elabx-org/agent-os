@@ -17,7 +17,7 @@ import { commandToRun } from "../runs/sources/commands";
 import { jobToRun } from "../runs/sources/jobs";
 import type { RunView } from "../runs/types";
 import { serverNameOr } from "../server-name";
-import { memory, TTL, type PullsMemory } from "./cache";
+import { memory, TTL, writeRecords, type PullsMemory } from "./cache";
 import { buildArgs, GH_LIMITS, runGh, type GhResult } from "./gh";
 import {
   blockers,
@@ -38,6 +38,15 @@ import {
   type ParsedPull,
   type ParsedView,
 } from "./parse";
+import {
+  machineCandidates,
+  machineNotes,
+  machineWords,
+  mergeRepos,
+  type ListedRepos,
+  type MachineWait,
+  type MachineWord,
+} from "./machines";
 import { hubSessions, knownRepos, sessionSlug } from "./remote";
 import {
   COUNTS,
@@ -50,8 +59,10 @@ import {
   type PullItem,
   type PullLocal,
   type PullRepo,
+  type PullSheet,
   type PullsResponse,
   type PullThreadsResponse,
+  type PullView,
   type PullViewResponse,
 } from "./types";
 
@@ -63,10 +74,10 @@ function hubName(): string {
 
 const hub = () => ({ id: HUB_TARGET, name: hubName() });
 
-type Viewer = { login: string | null; problem: GhProblem | null };
+export type Viewer = { login: string | null; problem: GhProblem | null };
 
 /** The signed-in GitHub user (also the "is gh ready" check) */
-async function viewer(mem: PullsMemory): Promise<Viewer> {
+export async function viewer(mem: PullsMemory): Promise<Viewer> {
   const known = mem.viewer.get("me") as Viewer | undefined;
   if (known) return known;
   return mem.inflight.run("viewer", async () => {
@@ -113,18 +124,21 @@ async function repoList(
  * repository read (git); one with their exact link needs nothing.
  */
 async function chatCandidates(
-  pulls: Pick<ParsedPull, "branch" | "url" | "cross">[]
+  pulls: Pick<ParsedPull, "branch" | "url" | "cross">[],
+  words: readonly MachineWord[] = []
 ): Promise<ChatCandidate[]> {
   const branches = new Set(pulls.filter((p) => !p.cross).map((p) => p.branch));
   const urls = new Set(pulls.map((p) => p.url).filter(Boolean));
+  // Linked machines' chats come after the hub's; matchChat prefers the hub's
+  const fromMachines = machineCandidates(words, branches, urls);
   const sessions = hubSessions().filter(
     (s) =>
       (s.branch_name && branches.has(s.branch_name)) ||
       (s.pr_url && urls.has(s.pr_url))
   );
-  if (!sessions.length) return [];
+  if (!sessions.length) return fromMachines;
   const projects = new Map(getAllProjects().map((p) => [p.id, p]));
-  return Promise.all(
+  const fromHub = await Promise.all(
     sessions.map(async (s) => ({
       sessionId: s.id,
       name: s.name,
@@ -145,6 +159,21 @@ async function chatCandidates(
       ),
     }))
   );
+  return [...fromHub, ...fromMachines];
+}
+
+/**
+ * The hub's repositories, then those only linked machines' projects name
+ * (lib/pulls/machines.ts), with what each machine said
+ */
+async function allRepos(
+  wait: MachineWait
+): Promise<{ known: ListedRepos; words: MachineWord[] }> {
+  const [hubRepos, words] = await Promise.all([
+    knownRepos(),
+    machineWords(wait),
+  ]);
+  return { known: mergeRepos(hubRepos, words), words };
 }
 
 const noCounts = { all: 0, mine: 0, review: 0, failing: 0, needYou: 0 };
@@ -176,16 +205,20 @@ export async function listPulls(opts: {
     me.problem === "rate_limited"
   )
     return empty(me.problem);
-  const known = await knownRepos();
+  const { known, words } = await allRepos(opts.fresh ? "refresh" : "list");
   if (!known.repos.length) {
     const r = empty("no_repos");
     r.notes.noGithub = known.noGithub;
+    r.machines = machineNotes(words);
     return r;
   }
   const lists = await Promise.all(
     known.repos.map((r) => repoList(mem, r.slug, opts.fresh))
   );
-  const candidates = await chatCandidates(lists.flatMap((l) => l.pulls));
+  const candidates = await chatCandidates(
+    lists.flatMap((l) => l.pulls),
+    words
+  );
   const h = hub();
   const repos: PullRepo[] = [];
   const pulls: PullItem[] = [];
@@ -204,6 +237,8 @@ export async function listPulls(opts: {
       projects: r.projects,
       state: list.state,
       count: items.length,
+      ...(r.machine ? { machine: r.machine } : {}),
+      ...(r.alsoOn?.length ? { alsoOn: r.alsoOn } : {}),
     });
   });
   const c = counts(pulls);
@@ -225,6 +260,7 @@ export async function listPulls(opts: {
       reposLeftOut: known.reposLeftOut,
       pullsLeftOut,
     },
+    machines: machineNotes(words),
   };
 }
 
@@ -326,13 +362,14 @@ export async function pullView(
   n: number
 ): Promise<PullViewResponse> {
   const mem = memory();
-  const [read, threads, me] = await Promise.all([
+  const [read, threads, me, words] = await Promise.all([
     readView(mem, slug, n),
     readThreads(mem, slug, n),
     viewer(mem),
+    machineWords("known"),
   ]);
   if (!read.ok) return { state: read.problem };
-  const candidates = await chatCandidates([read.view.pull]);
+  const candidates = await chatCandidates([read.view.pull], words);
   const v = read.view;
   const pull = toItem(v.pull, me.login, candidates, hub());
   const threadCounts =
@@ -357,7 +394,16 @@ export async function pullView(
     cleanMerge: b.cleanMerge,
     threads: threadCounts,
     local: localRuns(pull.headSha, pull.chat?.sessionId ?? null),
+    ...prStateOf(v.state),
+    fromAgentOS: writeRecords(slug, n),
   };
+}
+
+function prStateOf(state: string): Pick<PullView, "prState"> {
+  if (state === "OPEN") return { prState: "open" };
+  if (state === "CLOSED") return { prState: "closed" };
+  if (state === "MERGED") return { prState: "merged" };
+  return {};
 }
 
 /** GET /api/pulls/threads */
@@ -466,6 +512,21 @@ export async function pullCheck(
 
 /** The known repositories by key, for checking what a route was asked */
 export async function knownSlugs(): Promise<Map<string, string>> {
-  const known = await knownRepos();
+  const { known } = await allRepos("known");
   return new Map(known.repos.map((r) => [slugKey(r.slug), r.slug]));
+}
+
+/**
+ * Where a repository is known from when only a linked machine's project
+ * names it (shown in the confirm sheet); null for the hub's own
+ */
+export async function repoSource(slug: string): Promise<PullSheet["source"]> {
+  const { known } = await allRepos("known");
+  const r = known.repos.find((k) => slugKey(k.slug) === slugKey(slug));
+  if (!r?.machine) return null;
+  return {
+    machine: r.machine.name,
+    project: r.label,
+    ...(r.alsoOn?.length ? { alsoOn: r.alsoOn } : {}),
+  };
 }
