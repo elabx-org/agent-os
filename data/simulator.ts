@@ -13,6 +13,8 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchOn, hubFetch } from "@/lib/client/machine";
 import { reprove } from "@/lib/client/user-fetch";
 import { useFlag } from "@/hooks/useFlags";
+import { SIGN_POLL_MS, type SimChatsHere } from "@/lib/sim/chat-types";
+import { parseChatUses } from "@/lib/sim/client/chat-view";
 import type {
   SimDevicesView,
   SimHere,
@@ -28,6 +30,7 @@ export const simKeys = {
   here: (target: string) => [...simKeys.all, "here", target] as const,
   devices: (target: string) => [...simKeys.all, "devices", target] as const,
   usage: (target: string) => [...simKeys.all, "usage", target] as const,
+  chats: () => [...simKeys.all, "chats"] as const,
 };
 
 /** A refusal or a failure, with the route's own words when it had some */
@@ -204,4 +207,36 @@ export async function simScreenshot(
   const m = /filename="([^"]{1,120})"/.exec(cd);
   const ext = blob.type === "image/jpeg" ? "jpg" : "png";
   return { blob, name: m?.[1] ?? `Simulator screenshot.${ext}` };
+}
+
+/**
+ * "Let chats use the simulator" on a Mac: kept on the Mac, written only by
+ * the owner's page reaching it (an older Mac answers 400)
+ */
+export function simSetChats(place: SimPlace, on: boolean) {
+  return simJson<{ chats: SimChatsHere }>(place, "/api/sim", {
+    op: "chats",
+    on,
+  });
+}
+
+/**
+ * Which chats use a simulator now, from the hub's own record (the sign
+ * outside the panel). One shared query, every 10 s while the page is in
+ * view; nothing at all with Labs' iOS Simulator or Linked machines off
+ */
+export function useSimChatUses() {
+  const sim = useFlag("simulator");
+  const machines = useFlag("machines");
+  const on = sim && machines;
+  return useQuery({
+    queryKey: simKeys.chats(),
+    queryFn: async () =>
+      parseChatUses(await simJson<unknown>("hub", "/api/sim/chats", {})),
+    enabled: on,
+    staleTime: SIGN_POLL_MS / 2,
+    retry: noRetry,
+    refetchInterval: on ? SIGN_POLL_MS : false,
+    refetchIntervalInBackground: false,
+  });
 }
