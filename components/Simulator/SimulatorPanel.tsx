@@ -181,6 +181,8 @@ export function SimulatorPanel({
   const mac = useMacApp();
   const native = useIsNative();
   const { isTouch } = useViewport();
+  // Touch-sized controls on a touch screen and in the iOS app
+  const touchUi = isTouch || native;
   const layout = useRunsLayout();
   const client = clientKind({ mac, mode });
   const queryClient = useQueryClient();
@@ -435,7 +437,7 @@ export function SimulatorPanel({
       targetId={target?.id ?? null}
       onPick={(d) => void pick(d)}
       onTarget={(id) => setSimTarget(id)}
-      touch={isTouch}
+      touch={touchUi}
       wrap={variant === "dock"}
       className={cn(
         page
@@ -465,7 +467,7 @@ export function SimulatorPanel({
         <PanelClose
           label="Simulator"
           onClose={onClose}
-          className={isTouch ? "h-10 w-10" : undefined}
+          className={touchUi ? "h-10 w-10" : undefined}
         />
       )}
     </header>
@@ -621,7 +623,7 @@ export function SimulatorPanel({
           }
         />
         {!page && driver}
-        <SimButtons buttons={buttons} touch={isTouch} compact={compact} />
+        <SimButtons buttons={buttons} touch={touchUi} compact={compact} />
         {/* Nothing to measure once it has ended or is lost: the box says so */}
         {c.status !== "final" && c.status !== "lost" && (
           <QualityLine
