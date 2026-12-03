@@ -206,7 +206,7 @@ export function classifyWrite(f: WriteFailure): WriteProblem {
   if (/rate limit/i.test(text)) return "rate_limited";
   if (/approve your own pull request/i.test(text)) return "own_pull";
   if (
-    /head branch was modified|expected head|does not match the expected|match-head-commit/i.test(
+    /head branch was modified|expected head|does not match the expected|match-head-commit|not part of the pull request/i.test(
       text
     )
   )
