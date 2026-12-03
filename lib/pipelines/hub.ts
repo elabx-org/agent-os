@@ -298,7 +298,7 @@ export function fullFor(projectId: unknown, file: unknown): PipelineFull {
 
 // ---- saving ----
 
-interface SaveInput {
+export interface SaveInput {
   def: unknown;
   /** An edit: the file and the hash of the version the editor opened */
   file?: unknown;
@@ -307,7 +307,7 @@ interface SaveInput {
   newFile?: unknown;
 }
 
-function save(
+export function save(
   folder: string | null,
   input: SaveInput,
   edit: boolean

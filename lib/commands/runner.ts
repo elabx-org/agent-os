@@ -27,6 +27,13 @@ import {
 } from "./exec";
 import { keepAfterEnd, sweepKept } from "./kept-store";
 import {
+  isSpaceStep,
+  makeSpace,
+  sweepSpaces,
+  useSpace,
+} from "../pipelines/space";
+import { spaceStepOf } from "../pipelines/space-store";
+import {
   CMD_ID,
   HERE,
   RUNS_TOTAL,
@@ -207,6 +214,9 @@ async function setUp(row: JobRow, options: StartOptions): Promise<void> {
   if (!CMD_ID.test(row.id) || !row.command) {
     throw new Error("The run arrived incomplete");
   }
+  // A step of a pipeline run that shares one copy of the code
+  const bound = spaceStepOf(row.id);
+  if (bound) return setUpInSpace(row, bound, options);
   const kept = options.kept ? await options.kept() : parseJson<Kept>(row.code);
   if (!kept) throw new Error("The run arrived incomplete");
   // On this server: its code is ready, its copy is set up next
@@ -234,6 +244,59 @@ async function setUp(row: JobRow, options: StartOptions): Promise<void> {
     ["sending"]
   );
   // Stopped in the moment it started
+  if (!began) await cancelRun(row.id, "cancelled");
+}
+
+/**
+ * A pipeline step in its run's one copy of the code (lib/pipelines/space.ts):
+ * the first step makes the copy from its code; a later one (or the first of
+ * a run again from a step) works in the copy as the steps before it left
+ * it. Everything after is a command run's own: its wrapper, its log, its
+ * time limit
+ */
+async function setUpInSpace(
+  row: JobRow,
+  bound: NonNullable<ReturnType<typeof spaceStepOf>>,
+  options: StartOptions
+): Promise<void> {
+  let place: { cwd: string; cache: string };
+  if (bound.mode === "make") {
+    const kept = options.kept
+      ? await options.kept()
+      : parseJson<Kept>(row.code);
+    if (!kept) throw new Error("The run arrived incomplete");
+    if (row.role === "sent") {
+      updateJob(row.id, row.role, { setup_at: Date.now() }, ["sending"]);
+    }
+    if (rowOf(row)?.state !== "sending") return;
+    place = await makeSpace(rowOf(row) ?? row, kept, bound.space_id);
+    await options.cleanup?.().catch(() => {});
+  } else {
+    if (row.role === "sent") {
+      updateJob(row.id, row.role, { setup_at: Date.now() }, ["sending"]);
+    }
+    if (rowOf(row)?.state !== "sending") return;
+    updateJob(row.id, row.role, { step: "Using this run's copy of the code" }, [
+      "sending",
+    ]);
+    place = await useSpace(row, bound.space_id);
+  }
+  if (rowOf(row)?.state !== "sending") return;
+  updateJob(row.id, row.role, { step: "Starting" }, ["sending"]);
+  await startWrapper({
+    id: row.id,
+    command: row.command!,
+    cwd: place.cwd,
+    cache: place.cache,
+    limitMs: row.limit_ms ?? 30 * 60_000,
+    logPath: options.logPath,
+  });
+  const began = updateJob(
+    row.id,
+    row.role,
+    { state: "running", step: null, started_at: Date.now() },
+    ["sending"]
+  );
   if (!began) await cancelRun(row.id, "cancelled");
 }
 
@@ -435,6 +498,11 @@ export async function resumeRuns(): Promise<void> {
     const now = rowOf(row);
     if (now) await removeJobFiles(now).catch(() => {});
   }
+  // A pipeline step setting up in its run's copy: its copy's sweep tidies up
+  for (const row of ownRows(`state = 'sending' AND folder IS NULL`)) {
+    if (isSpaceStep(row.id))
+      fail(row, "AgentOS restarted while it was being set up. Run it again.");
+  }
   if (unfinished().length > 0) ensureSupervisor();
 }
 
@@ -476,6 +544,10 @@ export async function sweepRuns(now = Date.now()): Promise<void> {
   await sweepRunDirs(now);
   await sweepKept(now, (id) => state().keeping.has(id)).catch((error) =>
     console.error("[commands] kept files:", error)
+  );
+  // Pipeline runs' copies of the code (lib/pipelines/space.ts)
+  await sweepSpaces(now).catch((error) =>
+    console.error("[commands] pipeline copies:", error)
   );
 }
 
