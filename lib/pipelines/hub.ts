@@ -994,7 +994,12 @@ function viewOfRow(
   now = Date.now()
 ): RunView {
   const views = state().views;
-  const key = `${row.id}|${row.state}`;
+  // A kept copy's word and its time change what an ended run offers
+  const copy =
+    row.space === "shared"
+      ? `|${row.space_until ?? ""}|${row.space_taken ?? ""}|${(row.space_until ?? 0) > now}`
+      : "";
+  const key = `${row.id}|${row.state}${copy}`;
   const hit = row.state !== "running" ? views.get(key) : undefined;
   if (hit && ctx.projectNames.get(row.project_id) === hit.project?.name)
     return hit;
