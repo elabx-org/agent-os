@@ -1515,7 +1515,8 @@ export class SimSession {
         latencyMs: v.meter.latencyMs(),
         mode: "jpeg",
         pref: v.pref,
-        slow: c ? c.slow(v.meter) : v.meter.slowNow(),
+        slow: v.meter.slowNow(),
+        lowered: !v.forcedJpeg && !!c?.lowered(),
       };
     }
     const c = this.ctl;
@@ -1527,8 +1528,8 @@ export class SimSession {
       latencyMs: v.meter.latencyMs(),
       mode: "h264",
       pref: v.pref,
-      slow:
-        v.meter.slowNow() || (!!c && v.id === this.pacerId && c.slow(v.meter)),
+      slow: v.meter.slowNow(),
+      lowered: !!c && c.lowered(),
     };
   }
 

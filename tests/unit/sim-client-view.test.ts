@@ -305,11 +305,15 @@ test("qualityLine: the mock's words, the Home shortcut with a keyboard, slow sai
     "Sharp · 42 fps · 38 ms"
   );
   assert.equal(
-    qualityLine(q, { keyboard: true, mac: true, home: true }).text,
+    ((l) => l.text + l.hint)(
+      qualityLine(q, { keyboard: true, mac: true, home: true })
+    ),
     "Sharp · 42 fps · 38 ms · ⌘⇧H for Home"
   );
   assert.equal(
-    qualityLine(q, { keyboard: true, mac: false, home: true }).text,
+    ((l) => l.text + l.hint)(
+      qualityLine(q, { keyboard: true, mac: false, home: true })
+    ),
     "Sharp · 42 fps · 38 ms · Ctrl+Shift+H for Home"
   );
   assert.equal(
@@ -328,6 +332,43 @@ test("qualityLine: the mock's words, the Home shortcut with a keyboard, slow sai
     PAGE_TEXT.slow,
   ])
     assert.ok(!/stream|codec|socket|frame|—/i.test(s), s);
+});
+
+test("qualityLine: slow only while it is slow; lowered said apart; pinned never lowered", () => {
+  const q = {
+    step: 2,
+    label: "Low",
+    fps: 20,
+    latencyMs: 300,
+    mode: "h264" as const,
+    pref: "auto" as const,
+    slow: true,
+    lowered: true,
+  };
+  const o = { keyboard: true, mac: false, home: true };
+  const slowLowered = qualityLine(q, o);
+  assert.equal(slowLowered.text, "Low · 20 fps · 300 ms");
+  assert.equal(slowLowered.hint, " · Ctrl+Shift+H for Home");
+  assert.equal(slowLowered.slow, true);
+  assert.equal(slowLowered.note, "Slow connection, picture lowered");
+  // fast again, still climbing back: not slow, not amber
+  const back = qualityLine({ ...q, slow: false, latencyMs: 20 }, o);
+  assert.equal(back.slow, false);
+  assert.equal(back.note, "Picture lowered after a slow connection");
+  // Sharp pinned on a slow link: slow, nothing was lowered
+  const pinned = qualityLine(
+    { ...q, step: 5, label: "Sharp", pref: "sharp", lowered: false },
+    o
+  );
+  assert.equal(pinned.note, "Slow connection");
+  // all well
+  assert.equal(
+    qualityLine({ ...q, slow: false, lowered: false }, o).note,
+    null
+  );
+  // an older Mac says only slow
+  const { lowered: _, ...old } = q;
+  assert.equal(qualityLine(old, o).note, "Slow connection");
 });
 
 test("finalText: the machine's words first, then by close code", () => {

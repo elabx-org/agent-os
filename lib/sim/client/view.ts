@@ -79,6 +79,8 @@ export const PAGE_TEXT = {
   connecting: "Connecting",
   reconnecting: "Reconnecting",
   slow: "Slow connection, picture lowered",
+  slowOnly: "Slow connection",
+  lowered: "Picture lowered after a slow connection",
   jpegNote: "This browser shows a lighter picture.",
 } as const;
 
@@ -292,20 +294,30 @@ export function chipFor(
     : { label: "Connecting", tone: "q" };
 }
 
-/** "Sharp · 42 fps · 38 ms" plus the Home shortcut where there is a keyboard */
+/**
+ * "Sharp · 42 fps · 38 ms", the Home shortcut where there is a keyboard
+ * (apart, so it can wrap), and what happened in words: slow (amber) only
+ * while it is slow, "lowered" only when Auto stepped down for it
+ */
 export function qualityLine(
   q: QualityView | null,
   opts: { keyboard: boolean; mac: boolean; home: boolean }
-): { text: string; slow: boolean } {
-  if (!q) return { text: PAGE_TEXT.connecting, slow: false };
-  const base =
+): { text: string; hint: string; slow: boolean; note: string | null } {
+  const hint = opts.keyboard && opts.home ? homeHint(opts.mac) : "";
+  if (!q)
+    return { text: PAGE_TEXT.connecting, hint: "", slow: false, note: null };
+  const text =
     q.mode === "stills"
       ? "Stills · one every 2 seconds"
       : `${q.label} · ${q.fps} fps · ${q.latencyMs} ms`;
-  return {
-    text: base + (opts.keyboard && opts.home ? homeHint(opts.mac) : ""),
-    slow: q.slow,
-  };
+  const note = q.slow
+    ? q.lowered
+      ? PAGE_TEXT.slow
+      : PAGE_TEXT.slowOnly
+    : q.lowered
+      ? PAGE_TEXT.lowered
+      : null;
+  return { text, hint, slow: q.slow, note };
 }
 
 /** The words when the socket stopped for good (4403, 4404, 4409, 4410) */

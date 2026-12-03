@@ -347,8 +347,13 @@ export interface QualityView {
   latencyMs: number;
   mode: QualityMode;
   pref: SimPref;
-  /** Slow connection: the page says so in words */
+  /** Slow connection right now: the page says so in words */
   slow: boolean;
+  /**
+   * Auto stepped the picture down for a slow connection and it isn't back
+   * up yet (absent from an older Mac)
+   */
+  lowered?: boolean;
 }
 
 export interface InputView {
@@ -458,7 +463,10 @@ function parseQuality(v: unknown): QualityView | null | undefined {
     return undefined;
   const label = cutTo(v.label, 120);
   if (label === null) return undefined;
+  if (v.lowered !== undefined && typeof v.lowered !== "boolean")
+    return undefined;
   return {
+    ...(typeof v.lowered === "boolean" ? { lowered: v.lowered } : {}),
     step: v.step,
     label,
     fps: v.fps,

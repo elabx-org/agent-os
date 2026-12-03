@@ -225,20 +225,25 @@ export function QualityLine({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          data-sim-quality={q.slow ? "slow" : "ok"}
-          aria-label={`Picture: ${q.text}${q.slow ? `. ${PAGE_TEXT.slow}` : ""}. Change the picture`}
+          data-sim-quality={q.slow ? "slow" : q.note ? "lowered" : "ok"}
+          aria-label={`Picture: ${q.text}${q.note ? `. ${q.note}` : ""}. Change the picture`}
           className={cn(
             "hover:bg-secondary nx-desk:min-h-[30px] nx-desk:text-[length:var(--nx-fs-xs)] flex min-h-[38px] w-full min-w-0 flex-none flex-col items-start justify-center rounded-lg px-2 py-1 text-left text-[12.5px] tabular-nums",
             q.slow ? "text-nx-warn" : "text-muted-foreground"
           )}
         >
-          <span className="flex max-w-full min-w-0 items-center gap-1.5">
+          <span className="flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5">
             {q.slow && (
               <TriangleAlert aria-hidden className="h-3.5 w-3.5 flex-none" />
             )}
-            <span className="truncate">{q.text}</span>
+            <span>{q.text}</span>
+            {q.hint && (
+              <span className="whitespace-nowrap">
+                {q.hint.replace(/^ · /, "· ")}
+              </span>
+            )}
           </span>
-          {q.slow && <span className="font-medium">{PAGE_TEXT.slow}</span>}
+          {q.note && <span className="font-medium">{q.note}</span>}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

@@ -395,9 +395,17 @@ export class StepController {
       : h264Step(this.step).label;
   }
 
-  /** Slow connection: shown in words */
+  /** Slow connection right now: shown in words */
   slow(meter: RttMeter): boolean {
-    return meter.slowNow() || (!this.pinned && this.step < this.start);
+    return meter.slowNow();
+  }
+
+  /**
+   * Auto stepped down for a slow connection and not back up yet. Never for
+   * a pinned pref, and not when only the link cap holds it down.
+   */
+  lowered(): boolean {
+    return !this.pinned && this.step < Math.min(this.start, this.allowed());
   }
 }
 

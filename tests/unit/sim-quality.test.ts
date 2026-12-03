@@ -240,3 +240,32 @@ test("the link cap: under 8 Mbit/s for 1, 2 and 3 sessions; local viewers are fr
   const c = ctl();
   assert.equal(c.setCap(2, 100)?.step, 2);
 });
+
+test("after a slow spell: slow only while it is slow, lowered until it is back, the first step up within 8 s", () => {
+  const c = ctl(); // auto on wifi: Good (4)
+  const m = new RttMeter();
+  feed(c, m, 0, 1000, 20);
+  // 15 s with 600 ms round trips: down to Data saver
+  feed(c, m, 1000, 16_000, 600, 60, 0);
+  assert.equal(c.step, 1);
+  assert.equal(c.lowered(), true);
+  // the connection is fast again: not slow, still lowered while it climbs
+  const ch = feed(c, m, 16_000, 60_000, 20, 60);
+  assert.equal(m.slowNow(), false);
+  assert.ok(ch[0] && ch[0].at - 16_000 <= 8000, `first step up ${ch[0]?.at}`);
+  // one step every 6 s at most, back to where it started and on up
+  assert.ok(c.step >= 4, String(c.step));
+  assert.equal(c.lowered(), false);
+  // a pinned Sharp on a slow link is slow, never "lowered"
+  const p = ctl({ pref: "sharp" });
+  const pm = new RttMeter();
+  feed(p, pm, 0, 500, 20);
+  feed(p, pm, 500, 5000, 600, 60);
+  assert.equal(pm.slowNow() || p.step === 5, true);
+  assert.equal(p.lowered(), false);
+  // held down by the link cap is not "lowered" either
+  const k = ctl();
+  k.setCap(2, 0);
+  assert.equal(k.step, 2);
+  assert.equal(k.lowered(), false);
+});
