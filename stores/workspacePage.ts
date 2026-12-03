@@ -16,7 +16,9 @@ export type WorkspacePage =
   // Labs' New look: Now as a page beside the desktop's sidebar
   | { kind: "now" }
   // Labs' Runs: the list, or one run's detail
-  | { kind: "runs"; runId?: string };
+  | { kind: "runs"; runId?: string }
+  // Labs' Pull requests: the list, or one pull request (repo and number)
+  | { kind: "pulls"; repo?: string; number?: number };
 
 export type WorkspacePageKind = WorkspacePage["kind"];
 

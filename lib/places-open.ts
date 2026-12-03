@@ -22,9 +22,13 @@ export function openPlace(place: Place): void {
   if (!shell || !place.page) return runNav(place.nav);
   // Runs stays behind its flag, as its nav route does
   if (place.needs === "runs" && !placesStore.runs) return;
+  if (place.needs === "pullRequests" && !placesStore.pullRequests) return;
   closeSettings();
   // Already there (the list, not a run's detail): nothing to push
   const page = workspacePageStore.page;
+  // One pull request open: its list is the place
+  if (page?.kind === "pulls" && place.page === "pulls" && page.number)
+    return openPage({ kind: "pulls" });
   if (page?.kind === place.page && !("runId" in page && page.runId)) return;
   openPage({ kind: place.page } as Parameters<typeof openPage>[0]);
 }

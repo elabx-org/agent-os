@@ -251,6 +251,7 @@ export function nativeColumn(): {
         running: runningStore.enabled,
         runners: runningStore.runners,
         runs: placesStore.runs,
+        pullRequests: placesStore.pullRequests,
         preview: runningStore.previewPort !== null,
         wide: WIDE.includes(mode),
         session: {

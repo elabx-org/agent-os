@@ -263,7 +263,8 @@ export function DesktopView(props: ViewProps) {
           page?.kind === "mocks" ||
           page?.kind === "runners" ||
           page?.kind === "now" ||
-          page?.kind === "runs"
+          page?.kind === "runs" ||
+          page?.kind === "pulls"
         }
         page={
           pageOpen && (

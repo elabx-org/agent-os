@@ -101,6 +101,8 @@ export const NAV_ACTIONS = [
   "markUnread",
   "snooze",
   "pin",
+  // Labs' Pull requests
+  "pulls",
 ] as const;
 
 /** The owner's actions on the focused session (the new look only) */
@@ -392,6 +394,8 @@ function pageName(page: WorkspacePage): string {
       return "Now";
     case "runs":
       return "Runs";
+    case "pulls":
+      return page.number ? "pull request" : "Pull requests";
   }
 }
 
@@ -426,6 +430,8 @@ function surfaceName(surface: Surface): string {
     case "now":
     case "search":
       return "Now";
+    case "pulls":
+      return "Pull requests";
   }
 }
 
@@ -731,6 +737,11 @@ export const NAV_ROUTES: Record<NavAction, (leftPage: boolean) => void> = {
   runs: () => {
     if (!placesStore.runs) return;
     openPage({ kind: "runs" });
+  },
+  // Labs' Pull requests: nothing while the flag is off
+  pulls: () => {
+    if (!placesStore.pullRequests) return;
+    openPage({ kind: "pulls" });
   },
   // The page the focused session's web server serves: in place of its
   // views on the desktop, the Running page's own preview elsewhere

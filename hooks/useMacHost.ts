@@ -71,6 +71,7 @@ const PAGE_TITLE: Record<WorkspacePageKind, string> = {
   all: "All sessions",
   now: "Now",
   runs: "Runs",
+  pulls: "Pull requests",
 };
 
 const VIEW_MODE = {

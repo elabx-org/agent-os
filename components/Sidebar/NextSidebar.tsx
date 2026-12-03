@@ -45,6 +45,7 @@ import {
   useTabMachineId,
 } from "@/data/machines";
 import { useRunsPlaceCount } from "@/data/runs";
+import { usePullCount } from "@/data/pulls";
 import { useNeedsYou } from "@/hooks/useNeedsYou";
 import { displayTitle, useListTitles } from "@/hooks/useSessionTitles";
 import { isMacLike } from "@/hooks/useViewShortcuts";
@@ -54,6 +55,7 @@ import { runNav } from "@/lib/nav-actions";
 import { isLimitShown } from "@/lib/limits/types";
 import { withoutPaused } from "@/lib/paused";
 import { placesFor, type Place } from "@/lib/places";
+import { countLabel } from "@/lib/pulls/words";
 import { openPlace } from "@/lib/places-open";
 import { serverNameOr } from "@/lib/server-name";
 import { cn } from "@/lib/utils";
@@ -454,6 +456,9 @@ export function NextSidebar({
   const { runs } = useSnapshot(placesStore);
   // Asks only while Runs is on (data/runs.ts)
   const runsCount = useRunsPlaceCount();
+  // Labs' Pull requests: the server's last count, nothing while it's off
+  const { pullRequests } = useSnapshot(placesStore);
+  const pullCount = usePullCount();
   const mac = useMacApp();
   // The server renders the Mac's; others see their own once mounted
   const [findKey, setFindKey] = useState("⌘K");
@@ -576,12 +581,18 @@ export function NextSidebar({
     page?.kind === "project" || page?.kind === "projectSettings"
       ? page.projectId
       : undefined;
-  const places = placesFor({ runs, running, runners }, "sidebar");
+  const places = placesFor({ runs, running, runners, pullRequests }, "sidebar");
   const placeCount = (place: Place): ReactNode => {
     if (place.id === "now")
       return needsCount > 0 ? (
         <span className="nx-count hot" aria-label={`${needsCount} need you`}>
           {needsCount}
+        </span>
+      ) : null;
+    if (place.id === "pullRequests")
+      return pullCount && pullCount.needYou > 0 ? (
+        <span className="nx-count" aria-label={countLabel(pullCount.needYou)}>
+          {pullCount.needYou}
         </span>
       ) : null;
     const count =
