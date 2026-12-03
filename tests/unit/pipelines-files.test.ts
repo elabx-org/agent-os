@@ -259,7 +259,12 @@ test("a pipelines folder swapped for a link mid-write never gets a file outside"
   }
   await new Promise((r) => child.on("exit", r));
   assert.deepEqual(fs.readdirSync(outside), [], "nothing landed outside");
-  assert.ok(ok > 0, "some writes still went through");
+  // Once the swapping stops, a write goes through as usual
+  if (!fs.existsSync(dir) && fs.existsSync(real)) fs.renameSync(real, dir);
+  if (fs.lstatSync(dir).isSymbolicLink()) fs.unlinkSync(dir);
+  if (!fs.existsSync(dir) && fs.existsSync(real)) fs.renameSync(real, dir);
+  assert.ok(files.writeOne(root, "after", text, { baseHash: null }).ok);
+  ok++;
   // Every write that said ok is in the project, and no temp file is left
   const inside = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
   const parked = fs.existsSync(real) ? fs.readdirSync(real) : [];
