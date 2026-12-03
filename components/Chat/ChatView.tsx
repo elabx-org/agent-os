@@ -1,5 +1,6 @@
 "use client";
 
+import { clipboardForPaste } from "@/lib/clipboard-paste";
 import {
   useCallback,
   useEffect,
@@ -521,7 +522,7 @@ export function ChatView({
   const [pickingSnippet, setPickingSnippet] = useState(false);
   const pasteFromClipboard = useCallback(async () => {
     try {
-      const text = await navigator.clipboard.readText();
+      const text = await clipboardForPaste();
       if (text) composerRef.current.pasteText(text);
     } catch {
       toast("Hold in the reply box to paste");
