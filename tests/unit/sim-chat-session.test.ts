@@ -356,15 +356,20 @@ const PNG_420x912 = (() => {
 })();
 
 test("unwatched time used up: a screenshot is refused too and the hold ends; one total per chat", async () => {
-  const { s } = makeSession();
+  const { s, clock } = makeSession();
   (s as unknown as { deps: SessionDeps }).deps.shot = async () => PNG_420x912;
   const c = caller();
   const shot = await s.chatShot(c);
   assert.ok("ok" in shot, JSON.stringify(shot));
   assert.equal(s.chatHeldNow(), true);
-  // looking holds the device: that time counts
-  await sleep(120);
-  assert.ok(c.budget.usedMs >= 100, `counted ${c.budget.usedMs}`);
+  // looking holds the device: that time counts (the hold is 600 ms here)
+  const before = c.budget.usedMs;
+  clock.shift += 400;
+  assert.ok("ok" in (await s.chatShot(c)));
+  assert.ok(
+    c.budget.usedMs - before >= 400,
+    `counted ${c.budget.usedMs - before}`
+  );
   c.budget.usedMs = 10 * 60_000;
   const tap = await s.chatAct(c, { kind: "tap", x: 10, y: 10 });
   assert.equal("code" in tap && tap.code, "unwatched");
