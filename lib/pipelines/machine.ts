@@ -184,6 +184,7 @@ function itemOf(projectId: string, read: FileRead): PipelineListItem {
     file: read.slug,
     name: def?.name ?? null,
     machine: { name: here().name, id: null, why: null },
+    named: def?.machine ?? null,
     steps: def?.steps ?? null,
     version: read.hash.slice(0, 8),
     hash: read.hash,

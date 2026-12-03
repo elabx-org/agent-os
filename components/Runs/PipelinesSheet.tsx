@@ -36,6 +36,7 @@ import {
   fromPlaceValue,
   homeApproveFailed,
   homeLine,
+  homeMachineProblem,
   machineLine,
   machineName,
   ownerProblem,
@@ -427,7 +428,10 @@ function machineItem(
     machine: {
       name: place.name,
       id: place.id,
-      why: target ? target.blocked : R.no_machine(place.name),
+      // A file that names another machine is refused there: said first
+      why:
+        homeMachineProblem(item.named, place) ??
+        (target ? target.blocked : R.no_machine(place.name)),
     },
   };
 }
@@ -1021,6 +1025,7 @@ function EditView({
       home={
         place.kind === "machine"
           ? {
+              id: place.id,
               name: place.name,
               save: (def, edit) =>
                 saveOnMachine(

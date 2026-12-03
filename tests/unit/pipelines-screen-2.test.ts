@@ -19,11 +19,14 @@ import {
   placeValue,
   progressWords,
   untilWords,
+  homeMachineProblem,
+  homeMachineDropped,
 } from "../../lib/pipelines/screen";
 import {
   checkMachineItem,
   machineRefusal,
   checkMachineList,
+  checkMachineFull,
 } from "../../lib/runs/machine-pipelines";
 import { PIPELINE_REFUSALS as R } from "../../lib/pipelines/types";
 
@@ -365,4 +368,60 @@ test("a kept step's graph line says where it was kept from", async () => {
   } as unknown as Parameters<typeof stepMeta>[0];
   assert.equal(stepMeta(step, 0), "Passed · Kept from #4");
   assert.doesNotMatch(stepMeta({ ...step, line: "Finished in 2s" }, 0), /Kept/);
+});
+
+test("a machine project's pipeline that names another machine says so before anything runs", () => {
+  const place = { id: "m_aaaaaaaaaaaa", name: "Mac Studio" };
+  assert.equal(homeMachineProblem(null, place), null);
+  assert.equal(homeMachineProblem("Mac Studio", place), null);
+  assert.equal(homeMachineProblem("mac-studio", place), null);
+  assert.equal(homeMachineProblem("m_aaaaaaaaaaaa", place), null);
+  assert.equal(
+    homeMachineProblem("Build box", place),
+    R.home_machine("Build box", "Mac Studio")
+  );
+  assert.equal(
+    homeMachineDropped("Build box", "Mac Studio"),
+    "This pipeline says it runs on Build box. Saving it here removes that, so it runs on Mac Studio, where the project is."
+  );
+  // The machine's list says which machine the file names; the full view reads it from the text
+  const listed = checkMachineList(
+    {
+      v: 1,
+      list: {
+        project: { id: "p1", name: "iOS app" },
+        folder: "ok",
+        pipelines: [
+          {
+            file: "other",
+            name: "Other",
+            hash: "a".repeat(64),
+            steps: [{ name: "Build", run: "make" }],
+            named: "Build box\u202e",
+            error: null,
+          },
+        ],
+      },
+    },
+    place
+  )!.pipelines[0];
+  assert.equal(listed.named, "Build box");
+  const text = JSON.stringify({
+    version: 1,
+    name: "Other",
+    machine: "Build box",
+    steps: [{ name: "Build", run: "make" }],
+  });
+  const full = checkMachineFull(
+    {
+      v: 1,
+      full: {
+        item: { file: "other", hash: "a".repeat(64), named: "Mac Studio" },
+        text,
+        approvedText: null,
+      },
+    },
+    place
+  )!;
+  assert.equal(full.item.named, "Build box");
 });

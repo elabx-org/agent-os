@@ -354,6 +354,28 @@ export function progressWords(
   return { doing, after: after || null };
 }
 
+const squashName = (s: string) =>
+  s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/**
+ * A machine project's pipeline whose file names another machine: the
+ * server refuses to start it (home_machine), so the page says so first.
+ * Null when it names none, or names the machine the project is on
+ */
+export function homeMachineProblem(
+  named: string | null | undefined,
+  place: { id: string; name: string }
+): string | null {
+  if (!named) return null;
+  if (named === place.id || squashName(named) === squashName(place.name))
+    return null;
+  return R.home_machine(named, place.name);
+}
+
+/** The editor of a machine project: saving drops another machine's name */
+export const homeMachineDropped = (named: string, machine: string) =>
+  `This pipeline says it runs on ${named}. Saving it here removes that, so it runs on ${machine}, where the project is.`;
+
 /** A machine project's machine line: it runs where the project is */
 export const homeLine = (machine: string) =>
   `Runs on ${machine}, where the project is`;

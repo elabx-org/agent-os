@@ -148,6 +148,8 @@ export interface PipelineListItem {
   size: number;
   /** Its newest run */
   last: { runId: string; number: number; state: RunState; at: number } | null;
+  /** A linked machine's own project only: the machine its file names, if any */
+  named?: string | null;
   /** A chat's list only: whether that chat may start this version */
   mayStart?: MayStart;
   /** A chat's list only: why it can't, in words */

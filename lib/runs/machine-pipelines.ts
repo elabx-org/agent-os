@@ -15,6 +15,7 @@ import { lineDiff } from "../pipelines/diff";
 import { cleanPipelineInput, parsePipeline } from "../pipelines/format";
 import {
   FILE_MAX,
+  MACHINE_MAX,
   MACHINE_PROJECTS_MAX,
   PIPELINE_REFUSALS as R,
   PIPELINES_MAX,
@@ -152,6 +153,8 @@ function itemOf(v: unknown, machine: MachineOf): PipelineListItem | null {
         ? Math.min(v.size, FILE_MAX + 1)
         : 0,
     last: null,
+    // The machine its file names (display and a check on this page only)
+    named: line(v.named, MACHINE_MAX),
   };
   if (!hash) return base;
   // The steps as a pipeline file must have them, checked again here
@@ -242,6 +245,7 @@ export function checkMachineFull(
         ...item,
         name: parsed.def.name,
         steps: parsed.def.steps,
+        named: parsed.def.machine ?? null,
         error: item.error === R.unreadable ? null : item.error,
       }
     : {

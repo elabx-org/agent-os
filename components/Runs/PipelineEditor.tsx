@@ -11,6 +11,8 @@ import { serializePipeline, slugFromName } from "@/lib/pipelines/format";
 import {
   formProblems,
   fromForm,
+  homeMachineDropped,
+  homeMachineProblem,
   limitOptionText,
   limitOptions,
   limitShortText,
@@ -80,6 +82,7 @@ export function PipelineEditor({
    * saving goes to that machine (and approves the version there)
    */
   home?: {
+    id: string;
     name: string;
     save: (
       def: PipelineDef,
@@ -124,7 +127,8 @@ export function PipelineEditor({
     setRefused(null);
     setChanged(false);
     try {
-      const next = fromForm(form);
+      // A machine project runs where it is: no other machine is kept
+      const next = fromForm(home ? { ...form, machine: null } : form);
       const saved = home
         ? await home.save(
             next,
@@ -188,6 +192,14 @@ export function PipelineEditor({
           <p className="nx-desk:text-[length:var(--nx-fs)] text-[15px] [overflow-wrap:anywhere]">
             {`${home.name}, where the project is.`}
           </p>
+          {form.machine !== null &&
+            homeMachineProblem(form.machine, home) !== null && (
+              <span
+                className={cn(HINT, "text-nx-warn [overflow-wrap:anywhere]")}
+              >
+                {homeMachineDropped(form.machine, home.name)}
+              </span>
+            )}
         </div>
       ) : (
         <label className="flex min-w-0 flex-col gap-1.5">
