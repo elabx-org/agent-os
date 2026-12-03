@@ -16,7 +16,7 @@ export const OWN_PROOF_HEADER = "x-agentos-link-own";
  * the inbox; the query is the route's own
  */
 export const OWN_PATH =
-  /^\/api\/link\/inbox\/(backup|peer|job)(?:\/(?!\.\.?(?:[/?]|$))[^/?\s%\\]+)+(?:\?\S*)?$/;
+  /^\/api\/link\/inbox\/(backup|peer|job|sim)(?:\/(?!\.\.?(?:[/?]|$))[^/?\s%\\]+)+(?:\?\S*)?$/;
 
 const shared = globalThis as typeof globalThis & {
   __agentosOwnProof?: string;

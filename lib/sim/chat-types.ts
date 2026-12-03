@@ -92,6 +92,7 @@ export const CHAT_CODES = [
   "open_failed",
   "shot_failed",
   "bad_request",
+  "start_failed",
 ] as const;
 export type ChatCode = (typeof CHAT_CODES)[number];
 
@@ -226,3 +227,41 @@ export const isBundleId = (v: unknown): v is string =>
   typeof v === "string" && v.length <= BUNDLE_ID_MAX && BUNDLE_ID_RE.test(v);
 
 export const CHAT_SESSION_RE = /^[\w-]{1,100}$/;
+
+/** The HTTP status a refusal goes back with, on the Mac and on the hub */
+export function chatStatus(code: ChatCode): number {
+  switch (code) {
+    case "chats_off":
+    case "agents_off":
+    case "commands_off":
+      return 403;
+    case "no_sim":
+    case "sim_off":
+    case "no_device":
+    case "no_run":
+      return 404;
+    case "owner_hold":
+    case "owner_driving":
+    case "taken_over":
+    case "rate":
+    case "shots_rate":
+    case "installs_rate":
+    case "starts_rate":
+    case "unwatched":
+    case "busy":
+      return 429;
+    case "bad_request":
+    case "too_long":
+    case "unmappable":
+    case "off_screen":
+    case "bad_bundle":
+      return 400;
+    case "install_failed":
+    case "open_failed":
+    case "shot_failed":
+    case "start_failed":
+      return 502;
+    default:
+      return 409;
+  }
+}

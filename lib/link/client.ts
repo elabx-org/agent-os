@@ -28,6 +28,7 @@ import {
   type Seal,
 } from "./seal";
 import { CAP_SIM, parseSimWord, sameSimWord, type SimWord } from "./sim-word";
+import { CAP_SIM_CHATS } from "./sim-word";
 import {
   BIN_BODY,
   BIN_UP,
@@ -638,6 +639,7 @@ export class LinkClient {
           CAP_COMMANDS,
           CAP_MARKS,
           ...(this.options.simHere?.() === false ? [] : [CAP_SIM]),
+          ...(this.options.simHere?.() === false ? [] : [CAP_SIM_CHATS]),
         ],
         hubNonce,
         linkKey: linkKey.publicKey,
