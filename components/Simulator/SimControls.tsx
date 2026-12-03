@@ -80,8 +80,11 @@ export function DriverBar({
     <div
       data-sim-driver={driver?.kind ?? "none"}
       aria-live="polite"
+      title={hint ? `${label} · ${hint}` : label}
+      // One line at one height in every state: a change of driver never
+      // resizes the picture under a finger
       className={cn(
-        "bg-card border-border nx-desk:min-h-[34px] nx-desk:rounded-[9px] nx-desk:text-[length:var(--nx-fs-sm)] flex min-h-[40px] min-w-0 flex-none items-center gap-2 rounded-2xl border px-3 py-1.5 text-[14px]",
+        "bg-card border-border nx-desk:h-[34px] nx-desk:rounded-[9px] nx-desk:text-[length:var(--nx-fs-sm)] flex h-[40px] min-w-0 flex-none items-center gap-2 rounded-2xl border px-3 text-[14px]",
         className
       )}
     >
@@ -92,7 +95,7 @@ export function DriverBar({
           owner && driver?.you ? "text-nx-ac2" : "text-muted-foreground"
         )}
       />
-      <span className="min-w-0 [overflow-wrap:anywhere]">
+      <span className="min-w-0 truncate">
         <span className="font-semibold">{label}</span>
         {hint && <span className="text-muted-foreground"> · {hint}</span>}
       </span>

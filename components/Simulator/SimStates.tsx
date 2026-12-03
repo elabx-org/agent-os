@@ -213,6 +213,8 @@ export function DevicePicker({
   onPick,
   onTarget,
   className,
+  touch = false,
+  wrap = false,
 }: {
   text: string;
   devices: readonly SimDevice[];
@@ -221,11 +223,16 @@ export function DevicePicker({
   onPick: (d: SimDevice) => void;
   onTarget: (id: string) => void;
   className?: string;
+  /** Touch height (40px) */
+  touch?: boolean;
+  /** Two lines rather than cut short (the dock's narrow header) */
+  wrap?: boolean;
 }) {
   const macs = targets.length > 1;
+  const words = wrap ? "line-clamp-2 [overflow-wrap:anywhere]" : "truncate";
   if (!devices.length && !macs)
     return (
-      <span className={cn("min-w-0 truncate", className)} title={text}>
+      <span className={cn("min-w-0", words, className)} title={text}>
         {text}
       </span>
     );
@@ -237,11 +244,12 @@ export function DevicePicker({
           aria-label={`${text}. Choose simulator`}
           title="Choose simulator"
           className={cn(
-            "hover:bg-secondary -mx-1.5 flex min-h-[32px] min-w-0 items-center gap-1 rounded-md px-1.5 text-left",
+            "hover:bg-secondary -mx-1.5 flex min-w-0 items-center gap-1 rounded-md px-1.5 text-left",
+            touch ? "min-h-[40px]" : "min-h-[32px]",
             className
           )}
         >
-          <span className="min-w-0 truncate">{text}</span>
+          <span className={cn("min-w-0", words)}>{text}</span>
           <ChevronDown
             aria-hidden
             className="text-muted-foreground h-4 w-4 flex-none"

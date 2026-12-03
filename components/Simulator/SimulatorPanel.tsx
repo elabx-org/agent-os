@@ -152,6 +152,15 @@ function useLive(
 }
 
 /**
+ * Notices that come and go with a touch or a key: drawn over the top of the
+ * picture so they never move it under a finger
+ */
+const transient = (code: string) =>
+  code === "input_failed" ||
+  code === "typing_full" ||
+  code === "typing_unmappable";
+
+/**
  * The iOS Simulator of a linked Mac (or of this Mac), watched and touched
  * from here: which Mac and which simulator, what it can do, Start, the live
  * picture with who is driving, Home, Lock, Screenshot, Stop and the
@@ -426,6 +435,8 @@ export function SimulatorPanel({
       targetId={target?.id ?? null}
       onPick={(d) => void pick(d)}
       onTarget={(id) => setSimTarget(id)}
+      touch={isTouch}
+      wrap={variant === "dock"}
       className={cn(
         page
           ? "text-muted-foreground text-[14px]"
@@ -450,7 +461,13 @@ export function SimulatorPanel({
     <header className="flex min-h-[34px] min-w-0 flex-none items-center gap-2">
       {chip && <LiveChip {...chip} />}
       <div className="flex min-w-0 flex-1">{picker}</div>
-      {onClose && <PanelClose label="Simulator" onClose={onClose} />}
+      {onClose && (
+        <PanelClose
+          label="Simulator"
+          onClose={onClose}
+          className={isTouch ? "h-10 w-10" : undefined}
+        />
+      )}
     </header>
   );
 
@@ -578,13 +595,8 @@ export function SimulatorPanel({
     body = (
       <>
         {page && driver}
-        {notice && notice.code !== "typing_unmappable" && (
+        {notice && !transient(notice.code) && (
           <NoticeLine notice={notice} action={noticeAction} />
-        )}
-        {(typingNote || notice?.code === "typing_unmappable") && (
-          <NoticeLine
-            notice={{ code: "local", text: SIM_TEXT.typingUnmappable }}
-          />
         )}
         <SimViewer
           live={live}
@@ -598,6 +610,15 @@ export function SimulatorPanel({
           keyboardRef={keyboardRef}
           onUnmappable={onUnmappable}
           overlay={overlay}
+          banner={
+            typingNote || notice?.code === "typing_unmappable" ? (
+              <NoticeLine
+                notice={{ code: "local", text: SIM_TEXT.typingUnmappable }}
+              />
+            ) : notice && transient(notice.code) ? (
+              <NoticeLine notice={notice} />
+            ) : null
+          }
         />
         {!page && driver}
         <SimButtons buttons={buttons} touch={isTouch} compact={compact} />

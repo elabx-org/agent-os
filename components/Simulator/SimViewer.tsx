@@ -43,6 +43,7 @@ export function SimViewer({
   keyboardRef,
   onUnmappable,
   overlay,
+  banner,
 }: {
   live: LivePicture;
   snap: LiveSnapshot;
@@ -57,6 +58,8 @@ export function SimViewer({
   onUnmappable: () => void;
   /** Words over the picture (Lost, with its Try again) */
   overlay?: React.ReactNode;
+  /** A short note over the top of the picture, without moving it */
+  banner?: React.ReactNode;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -64,6 +67,10 @@ export function SimViewer({
   const tracker = useRef(new TouchTracker());
   const raf = useRef(0);
   const repeat = useRef(new RepeatGate());
+  // The focus ring only once the keyboard is in use: a touch or a click
+  // focuses the picture (so keys reach it) without ringing it
+  const [ring, setRing] = useState(false);
+  const pointerFocus = useRef(false);
 
   const surfaceW = snap.size?.surfaceWidth ?? FALLBACK.w;
   const surfaceH = snap.size?.surfaceHeight ?? FALLBACK.h;
@@ -131,7 +138,10 @@ export function SimViewer({
     const bytes = tracker.current.down(at(e), rectRef.current);
     if (!bytes) return;
     e.preventDefault();
+    pointerFocus.current = true;
+    setRing(false);
     boxRef.current?.focus({ preventScroll: true });
+    pointerFocus.current = false;
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {}
@@ -158,6 +168,7 @@ export function SimViewer({
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // The hidden field's keys type through beforeinput instead
     if (e.target !== e.currentTarget) return;
+    setRing(true);
     if (!keysOn || e.nativeEvent.isComposing) return;
     // Shift+Tab leaves the picture; Tab itself goes to the simulator
     if (e.code === "Tab" && e.shiftKey) return;
@@ -248,6 +259,12 @@ export function SimViewer({
       onPointerCancel={onPointerEnd}
       onLostPointerCapture={onPointerEnd}
       onKeyDown={onKeyDown}
+      onFocus={(e) => {
+        if (e.target === e.currentTarget) setRing(!pointerFocus.current);
+      }}
+      onBlur={(e) => {
+        if (e.target === e.currentTarget) setRing(false);
+      }}
       onPaste={onPaste}
       onContextMenu={(e) => e.preventDefault()}
       className="group relative min-h-0 flex-1 touch-none outline-none select-none [-webkit-touch-callout:none]"
@@ -260,7 +277,8 @@ export function SimViewer({
         aria-hidden
         className={cn(
           // The keyboard's ring hugs the picture, not the box around it
-          "group-focus-visible:ring-ring group-focus-visible:ring-offset-background absolute bg-black transition-[filter,opacity] duration-300 group-focus-visible:ring-2 group-focus-visible:ring-offset-2",
+          "absolute bg-black transition-[filter,opacity] duration-300",
+          ring && "ring-ring ring-offset-background ring-2 ring-offset-2",
           grey && "opacity-60 grayscale",
           touchOn && "cursor-pointer"
         )}
@@ -294,6 +312,11 @@ export function SimViewer({
       {overlay && (
         <div className="absolute inset-0 grid place-items-center p-4">
           {overlay}
+        </div>
+      )}
+      {banner && (
+        <div className="pointer-events-none absolute inset-x-2 top-2 flex justify-center shadow-sm">
+          {banner}
         </div>
       )}
       <input
