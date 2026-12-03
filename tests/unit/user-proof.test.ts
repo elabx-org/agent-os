@@ -21,6 +21,7 @@ import {
   isUserPageRequest,
   issueUserProof,
   requireUser,
+  requireUserSocket,
   userSecret,
   USER_PROOF_COOKIE,
 } from "../../lib/user-proof";
@@ -305,4 +306,45 @@ test("isUserPageRequest: the proof cookie on a same-origin read", () => {
       "x-agentos-origin": "agent",
     })
   );
+});
+
+test("requireUserSocket: a handshake with no Sec-Fetch-Site passes on https by its Origin", () => {
+  // Chromium and Safari send no Sec-Fetch-* on a WebSocket handshake
+  const noSite = () => {
+    const r = browser({ "x-forwarded-proto": "https" });
+    r.headers.delete("sec-fetch-site");
+    return r;
+  };
+  assert.deepEqual(requireUser(noSite()), { ok: false, reason: "cross_site" });
+  assert.deepEqual(requireUserSocket(noSite()), { ok: true });
+});
+
+test("requireUserSocket: another site, no Origin, no proof and an agent still fail", () => {
+  const https = { "x-forwarded-proto": "https" };
+  assert.equal(
+    requireUserSocket(browser({ ...https, "sec-fetch-site": "cross-site" })).ok,
+    false
+  );
+  const other = browser({ ...https, origin: "https://evil.example" });
+  other.headers.delete("sec-fetch-site");
+  assert.deepEqual(requireUserSocket(other), {
+    ok: false,
+    reason: "cross_site",
+  });
+  const noOrigin = browser(https);
+  noOrigin.headers.delete("sec-fetch-site");
+  noOrigin.headers.delete("origin");
+  assert.equal(requireUserSocket(noOrigin).ok, false);
+  const noProof = browser({ ...https, cookie: "other=1" });
+  noProof.headers.delete("sec-fetch-site");
+  assert.deepEqual(requireUserSocket(noProof), {
+    ok: false,
+    reason: "no_proof",
+  });
+  const agent = browser({ ...https, "x-agentos-origin": "agent" });
+  agent.headers.delete("sec-fetch-site");
+  assert.deepEqual(requireUserSocket(agent), {
+    ok: false,
+    reason: "agent_origin",
+  });
 });

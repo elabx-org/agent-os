@@ -1,0 +1,12 @@
+{
+ "data": {
+  "repository": {
+   "viewerPermission": "WRITE",
+   "mergeCommitAllowed": true,
+   "squashMergeAllowed": true,
+   "rebaseMergeAllowed": false,
+   "deleteBranchOnMerge": true,
+   "mergeQueue": null
+  }
+ }
+}

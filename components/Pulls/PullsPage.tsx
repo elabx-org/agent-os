@@ -22,6 +22,8 @@ import {
   groupRows,
   machineChatsByUrl,
   machineChoices,
+  machinesLabel,
+  notListedMachines,
   rowCounts,
   toRows,
   type PullFilter,
@@ -111,6 +113,8 @@ function usePullsModel(hub: { id: string; name: string }) {
   const machineNames = (machines?.machines ?? [])
     .filter((m) => m.status === "approved")
     .map((m) => m.name);
+  // What each linked machine said, when the server asked them
+  const unread = data?.machines ? notListedMachines(data.machines) : null;
   const model: PullListModel = {
     data,
     error: result.error,
@@ -124,7 +128,7 @@ function usePullsModel(hub: { id: string; name: string }) {
     choices,
     counts,
     groups,
-    machineNames,
+    machineNames: unread ?? machineNames,
   };
   return { model, rows };
 }
@@ -177,6 +181,13 @@ export function PullsPage({ page, view, onOpenSession }: PageProps<"pulls">) {
     model.data?.repos.find((r) => r.slug.toLowerCase() === repo.toLowerCase())
       ?.label ?? null;
 
+  const machineOf = (repo: string) => {
+    const r = model.data?.repos.find(
+      (k) => k.slug.toLowerCase() === repo.toLowerCase()
+    );
+    return r?.machine ? machinesLabel(r) : null;
+  };
+
   const detail = (
     back: "bar" | "button" | null,
     pad: string,
@@ -202,6 +213,8 @@ export function PullsPage({ page, view, onOpenSession }: PageProps<"pulls">) {
           machineChat:
             rowOf(selected.repo, selected.number)?.machineChat ?? null,
           project: projectOf(selected.repo),
+          viewer: model.data?.viewer ?? null,
+          machine: machineOf(selected.repo),
         }}
       />
     );

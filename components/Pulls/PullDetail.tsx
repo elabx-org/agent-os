@@ -22,6 +22,7 @@ import {
   TABS,
   agentName,
   chatStatusWords,
+  onMachineWords,
   tabLabel,
   type MachineChat,
   type PullTab,
@@ -29,6 +30,7 @@ import {
 import { ChangesTab } from "./PullChanges";
 import { Blockers, CheckSummary, ChecksTab, LocalRuns } from "./PullChecks";
 import { Middle, NoteButton, PlainLine } from "./PullList";
+import { PullActions } from "./PullActions";
 import { OverviewTab, type ChatCard } from "./PullOverview";
 import { Chip, statusTone } from "./PullRow";
 import { ThreadsTab } from "./PullThreads";
@@ -43,6 +45,10 @@ export interface DetailCtx {
   machineChat: MachineChat | null;
   /** The project's name, from the list */
   project: string | null;
+  /** The signed-in GitHub user, from the list (approve and merge act as them) */
+  viewer?: string | null;
+  /** The linked machine the repository is known from, when only from one */
+  machine?: string | null;
 }
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -50,6 +56,18 @@ const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** The chat behind it: this server's, else a linked machine's by its URL */
 function chatCard(pv: PullView, ctx: DetailCtx): ChatCard | null {
   const chat = pv.pull.chat;
+  // A linked machine's chat, matched by the server: its machine and Open chat
+  if (chat && chat.machine.id !== HUB_TARGET) {
+    return {
+      name: chat.name,
+      meta: `${chat.machine.name} · ${agentName(chat.agent)}`,
+      open: () =>
+        openOnMachine(
+          { target: chat.machine.id, name: chat.machine.name, kind: "mac" },
+          { session: chat.sessionId }
+        ),
+    };
+  }
   if (chat) {
     const session = ctx.tabOnHub
       ? ctx.view.sessions.find((s) => s.id === chat.sessionId)
@@ -146,10 +164,12 @@ function Tabs({
 function Header({
   pv,
   project,
+  machine,
   short,
 }: {
   pv: PullView;
   project: string | null;
+  machine: string | null;
   short: boolean;
 }) {
   const { pull } = pv;
@@ -160,6 +180,7 @@ function Header({
     <header className="flex min-w-0 flex-none flex-col gap-1.5">
       <div className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px]">
         <span className="min-w-0 truncate">{project ?? pull.repo}</span>
+        {machine && <Chip tone="plain">{onMachineWords(machine)}</Chip>}
         <span aria-hidden>·</span>
         <span className="flex-none tabular-nums">#{pull.number}</span>
         {word && (
@@ -343,6 +364,15 @@ export function PullDetail({
       openChat: ctx.onOpenSession,
     };
     const narrowOnly = "@min-[680px]:hidden";
+    // Approve and merge: the owner's, with the Labs flag on (this page is)
+    const actions = (
+      <PullActions
+        pv={pv}
+        hubName={ctx.hubName}
+        viewer={ctx.viewer ?? null}
+        now={now}
+      />
+    );
     const content =
       tab === "overview" ? (
         <OverviewTab
@@ -359,6 +389,7 @@ export function PullDetail({
               <div className={cn("flex min-w-0 flex-col gap-5", narrowOnly)}>
                 <CheckSummary view={pv} touch={touch} />
                 <LocalRuns view={pv} touch={touch} />
+                {actions}
               </div>
             ),
           }}
@@ -372,7 +403,12 @@ export function PullDetail({
       );
     body = (
       <>
-        <Header pv={pv} project={ctx.project} short={short} />
+        <Header
+          pv={pv}
+          project={ctx.project}
+          machine={ctx.machine ?? null}
+          short={short}
+        />
         <div
           className={cn(
             short && "bg-background sticky z-10 -mt-2 py-2",
@@ -397,6 +433,7 @@ export function PullDetail({
             <Blockers view={pv} />
             {tab !== "checks" && <CheckSummary view={pv} touch={touch} />}
             {tab !== "checks" && <LocalRuns view={pv} touch={touch} />}
+            {actions}
           </aside>
         </div>
       </>

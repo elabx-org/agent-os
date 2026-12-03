@@ -10,6 +10,9 @@ import {
   House,
   Keyboard,
   Lock,
+  Pause,
+  Play,
+  RotateCw,
   Square,
   TriangleAlert,
 } from "lucide-react";
@@ -182,20 +185,156 @@ function Named({
 }
 
 export interface SimButton {
-  id: "home" | "lock" | "screenshot" | "stop" | "keyboard";
+  id:
+    | "home"
+    | "lock"
+    | "rotate"
+    | "screenshot"
+    | "stop"
+    | "keyboard"
+    | "pause"
+    | "resume"
+    | "pose-closed"
+    | "pose-book"
+    | "pose-open";
   label: string;
   onClick: () => void;
   disabled?: boolean;
   busy?: boolean;
 }
 
+type IconProps = { className?: string; "aria-hidden"?: boolean };
+
+function PoseIcon({ children, ...props }: IconProps & { children: ReactNode }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+    >
+      {children}
+    </svg>
+  );
+}
+
+/** A foldable's poses, drawn the way Xcode's Device Hub draws them */
+export function PoseClosedIcon(props: IconProps) {
+  return (
+    <PoseIcon {...props}>
+      <rect x="8" y="4" width="8" height="16" rx="2" />
+    </PoseIcon>
+  );
+}
+
+/** Half open: the two halves at an angle, seen from above */
+export function PoseBookIcon(props: IconProps) {
+  return (
+    <PoseIcon {...props}>
+      <path d="M12 7 4 5v13l8 2 8-2V5l-8 2Z" />
+      <path d="M12 7v13" />
+    </PoseIcon>
+  );
+}
+
+export function PoseOpenIcon(props: IconProps) {
+  return (
+    <PoseIcon {...props}>
+      <rect x="3" y="5" width="18" height="14" rx="2.5" />
+    </PoseIcon>
+  );
+}
+
 const ICONS = {
   home: House,
   lock: Lock,
+  rotate: RotateCw,
   screenshot: Camera,
   stop: Square,
   keyboard: Keyboard,
+  pause: Pause,
+  resume: Play,
+  "pose-closed": PoseClosedIcon,
+  "pose-book": PoseBookIcon,
+  "pose-open": PoseOpenIcon,
 };
+
+/** One icon button of a mouse bar: its name is its tooltip */
+export interface SimTool {
+  id: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+  onClick: () => void;
+  disabled?: boolean;
+  busy?: boolean;
+  /** A switch that is on */
+  pressed?: boolean;
+  danger?: boolean;
+}
+
+/**
+ * A row of icon buttons in rounded groups, for a mouse: the simulator's
+ * view tools above the picture and the device's own buttons under it
+ */
+export function SimIconBar({
+  groups,
+  label,
+  narrow,
+}: {
+  groups: SimTool[][];
+  label: string;
+  /** The dock's narrow column */
+  narrow: boolean;
+}) {
+  const shown = groups.filter((g) => g.length > 0);
+  if (shown.length === 0) return null;
+  return (
+    <div
+      role="toolbar"
+      aria-label={label}
+      data-sim-bar={label}
+      className={cn(
+        "flex flex-none flex-wrap items-center justify-center",
+        narrow ? "gap-1.5" : "gap-2"
+      )}
+    >
+      {shown.map((g) => (
+        <div
+          key={g[0].id}
+          className="border-border bg-card flex items-center rounded-full border p-[3px]"
+        >
+          {g.map((b) => (
+            <button
+              key={b.id}
+              type="button"
+              data-sim-button={b.id}
+              aria-label={b.label}
+              aria-pressed={b.pressed === undefined ? undefined : b.pressed}
+              title={b.label}
+              disabled={b.disabled || b.busy}
+              onClick={b.onClick}
+              className={cn(
+                "grid h-[30px] place-items-center rounded-full disabled:opacity-40",
+                narrow ? "w-[31px]" : "w-[34px]",
+                b.pressed
+                  ? "bg-secondary text-foreground"
+                  : b.danger
+                    ? "text-nx-bad enabled:hover:bg-secondary"
+                    : "text-foreground/80 enabled:hover:bg-secondary enabled:hover:text-foreground",
+                b.busy && "animate-pulse motion-reduce:animate-none"
+              )}
+            >
+              <b.icon aria-hidden className="h-[17px] w-[17px]" />
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 /** Home, Lock, Screenshot, Stop and (on touch) Keyboard: an icon and its word */
 export function SimButtons({

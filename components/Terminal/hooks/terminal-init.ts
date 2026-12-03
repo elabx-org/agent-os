@@ -14,10 +14,16 @@ import { terminalFontFamily, terminalFontStore } from "@/lib/terminal-font";
 import { terminalFontReady } from "../font-ready";
 import { applyTypingAssist, getTypingAssist } from "../typing-assist";
 import { clipboardKey, isMacPlatform } from "@/lib/clipboard-keys";
+import { pastedPictures } from "@/lib/clipboard-paste";
 
 export interface TerminalCallbacks {
   /** Called when paste is requested (⌘V, Ctrl+V off a Mac, Ctrl+Shift+V) */
   onPaste?: () => void;
+  /**
+   * The browser's own paste, which is the only place a copied file shows
+   * up: pictures to upload, or the text to type when there are none
+   */
+  onPasteData?: (pictures: File[], text: string) => void;
   /** Called when copy is requested but no xterm selection exists (try tmux buffer) */
   onCopyFallback?: () => void;
 }
@@ -113,6 +119,7 @@ export function createTerminal(
   // A drag in tmux (mouse mode) leaves no selection in xterm: it went to
   // tmux's buffer. Until the next key or click, Ctrl+C copies that
   const mac = isMacPlatform();
+  let pasteDue: ReturnType<typeof setTimeout> | undefined;
   let dragged = false;
   let downAt: { x: number; y: number } | null = null;
   const handleDragStart = (event: MouseEvent) => {
@@ -163,6 +170,18 @@ export function createTerminal(
     // Ctrl or Shift alone comes first: the drag still counts for the C
     if (!["control", "shift", "meta", "alt"].includes(key)) dragged = false;
     if (!action) return;
+    if (action === "paste" && callbacks?.onPasteData) {
+      // Let the browser paste: its paste event carries a copied picture or
+      // file, which reading the clipboard afterwards does not. If no paste
+      // event comes (focus moved), read the clipboard as before
+      event.stopPropagation();
+      clearTimeout(pasteDue);
+      pasteDue = setTimeout(() => {
+        pasteDue = undefined;
+        callbacks?.onPaste?.();
+      }, 300);
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     if (action === "paste") {
@@ -178,6 +197,22 @@ export function createTerminal(
 
   // Use capture phase to intercept before browser default
   document.addEventListener("keydown", handleKeyDown, true);
+
+  // The paste that follows the paste key, or one from the browser's menu
+  // that carries a picture. A text paste from the menu stays xterm's
+  const handlePasteEvent = (event: ClipboardEvent) => {
+    const keyed = pasteDue !== undefined;
+    if (!keyed && !container.contains(event.target as Node | null)) return;
+    if (!callbacks?.onPasteData || !event.clipboardData) return;
+    const pictures = pastedPictures([...event.clipboardData.files]);
+    if (!keyed && !pictures.length) return;
+    clearTimeout(pasteDue);
+    pasteDue = undefined;
+    event.preventDefault();
+    event.stopPropagation();
+    callbacks.onPasteData(pictures, event.clipboardData.getData("text/plain"));
+  };
+  document.addEventListener("paste", handlePasteEvent, true);
 
   // Right-click = paste (like PuTTY/Windows Terminal)
   // Shift+right-click = show context menu (handled by Radix ContextMenu in index.tsx)
@@ -203,6 +238,8 @@ export function createTerminal(
   container.addEventListener("mousedown", handleMouseDown, true);
 
   const cleanup = () => {
+    clearTimeout(pasteDue);
+    document.removeEventListener("paste", handlePasteEvent, true);
     document.removeEventListener("keydown", handleKeyDown, true);
     container.removeEventListener("contextmenu", handleContextMenu, true);
     container.removeEventListener("mousedown", handleMouseDown, true);

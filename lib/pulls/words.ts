@@ -10,7 +10,12 @@ import type {
   PullCounts,
   PullItem,
   PullLogState,
+  PullMachineNote,
   PullsResponse,
+  MergeMethod,
+  WriteAction,
+  WriteProblem,
+  WriteRefusal,
 } from "./types";
 
 const plural = (n: number, one: string, many: string) =>
@@ -364,3 +369,187 @@ export const longFileLabel = (n: number) =>
   `Show all ${n.toLocaleString("en-GB")} lines`;
 /** A file folded only because a line is very long (a minified file) */
 export const LONG_LINES_LABEL = "Show the long lines in full";
+
+// Approve and merge (second slice): the lines the server sends
+
+/** This server has no AgentOS sign-in, so it doesn't approve or merge */
+export const SIGN_IN_NEEDED_LINE =
+  "Approving and merging from AgentOS needs sign-in set up on this server, so a coding agent can't do it in your name. Until then, do it on GitHub.";
+
+const verbOf = (action: WriteAction) =>
+  action === "approve" ? "approve" : "merge";
+
+/** Why the confirm sheet can't offer the write; the page shows it as is */
+export function stopLine(
+  action: WriteAction,
+  reason: WriteRefusal,
+  base: string
+): string {
+  switch (reason) {
+    case "not_open":
+      return `It isn't open any more, so there is nothing to ${verbOf(action)}.`;
+    case "draft":
+      return action === "approve"
+        ? "It is a draft, so AgentOS doesn't approve it yet."
+        : "It is a draft, so it can't be merged yet.";
+    case "own_pull":
+      return "You opened it, so GitHub doesn't let you approve it.";
+    case "conflicts":
+      return `It has conflicts with ${base}. Fix them first, then merge.`;
+    case "odd_base":
+      return "Its base branch has a name AgentOS doesn't pass on. Merge it on GitHub.";
+    case "repo_unread":
+      return "AgentOS couldn't read how this repository merges. Try again.";
+    case "merge_queue":
+      return `The branch ${base} uses a merge queue. Merge it on GitHub.`;
+    case "method_not_allowed":
+      return "This repository allows no way of merging that AgentOS uses. Merge it on GitHub.";
+    case "no_permission":
+      return "This server's GitHub sign-in can't merge in this repository.";
+    case "sign_in_needed":
+      return SIGN_IN_NEEDED_LINE;
+    case "already_approved":
+      return "You already approved this commit from AgentOS.";
+    default:
+      return writeLine(action, { state: "refused", reason }, base);
+  }
+}
+
+/** The one plain line for a write that was refused here or by GitHub */
+export function writeLine(
+  action: WriteAction,
+  r:
+    | { state: "refused"; reason: WriteRefusal }
+    | { state: "failed"; reason: WriteProblem },
+  base: string
+): string {
+  const verb = verbOf(action);
+  if (r.state === "refused") {
+    switch (r.reason) {
+      case "not_open":
+        return "It isn't open any more, so nothing was sent.";
+      case "head_moved":
+        return "New commits arrived after you checked it, so nothing was sent. Read it again to see them.";
+      case "base_changed":
+        return "Its base branch changed after you checked it, so nothing was sent. Read it again.";
+      case "draft":
+        return "It is a draft now, so nothing was sent.";
+      case "conflicts":
+        return `It has conflicts with ${base} now, so nothing was sent.`;
+      case "fork_unsaid":
+        return "It comes from a fork, which the check you saw didn't say, so nothing was sent. Read it again.";
+      case "new_failure":
+        return "Another check failed after you checked it, so nothing was sent. Read it again.";
+      case "own_pull":
+        return "You opened it, so GitHub doesn't let you approve it. Nothing was sent.";
+      case "method_not_allowed":
+        return "This repository doesn't allow that way of merging now, so nothing was sent. Read it again.";
+      case "merge_queue":
+        return `The branch ${base} uses a merge queue, so nothing was sent. Merge it on GitHub.`;
+      case "no_permission":
+        return `This server's GitHub sign-in can't ${verb} in this repository, so nothing was sent.`;
+      case "repo_unread":
+        return "AgentOS couldn't read how this repository merges, so nothing was sent. Try again.";
+      case "odd_base":
+        return "Its base branch has a name AgentOS doesn't pass on, so nothing was sent. Merge it on GitHub.";
+      case "read_failed":
+        return "AgentOS couldn't read it again from GitHub, so nothing was sent. Try again.";
+      case "unknown_repo":
+        return "It isn't in one of your projects' repositories, so nothing was sent.";
+      case "busy":
+        return "Another approve or merge is still running. Wait for it to finish.";
+      case "too_many":
+        return "AgentOS has sent 10 approvals and merges in the last 10 minutes. Wait a few minutes, then try again.";
+      case "sign_in_needed":
+        return SIGN_IN_NEEDED_LINE;
+      case "already_approved":
+        return "You already approved this commit from AgentOS, so nothing was sent.";
+    }
+  }
+  switch (r.reason) {
+    case "own_pull":
+      return "GitHub doesn't let you approve your own pull request.";
+    case "head_moved":
+      return "GitHub refused it because new commits arrived. Read it again to see them.";
+    case "merge_queue":
+      return `GitHub says the branch ${base} uses a merge queue. Merge it on GitHub.`;
+    case "draft":
+      return "GitHub says it is a draft, so it can't be merged yet.";
+    case "not_open":
+      return "GitHub says it isn't open any more.";
+    case "rules":
+      return action === "merge"
+        ? `A rule on ${base} stopped the merge. Open it on GitHub to see what it needs.`
+        : "A rule on this repository stopped it. Open it on GitHub to see why.";
+    case "not_mergeable":
+      return "GitHub says it can't be merged as it is. Open it on GitHub to see why.";
+    case "no_permission":
+      return `This server's GitHub sign-in isn't allowed to ${verb} here.`;
+    case "rate_limited":
+      return pageLine("rate_limited")!;
+    case "signed_out":
+      return "GitHub isn't signed in on this server. In a terminal on this server, run gh auth login, then try again.";
+    case "gh_missing":
+      return "The GitHub program isn't installed on this server.";
+    case "timeout":
+      return `GitHub didn't answer in time, so AgentOS can't tell whether it was ${verb === "approve" ? "approved" : "merged"}. It is being read again.`;
+    case "failed":
+      return "GitHub didn't take it and didn't say why. Open it on GitHub to see.";
+  }
+}
+
+const METHOD_WORDS: Record<MergeMethod, string> = {
+  squash: "as one new commit",
+  merge: "with all its commits kept",
+  rebase: "with its commits copied on one by one",
+};
+
+/** What GitHub did, after it said yes */
+export function doneLine(
+  action: WriteAction,
+  n: number,
+  base: string,
+  method: MergeMethod | null,
+  deletedBranch: boolean
+): string {
+  if (action === "approve") return `You approved #${n} on GitHub.`;
+  const how = method ? ` ${METHOD_WORDS[method]}` : "";
+  return `#${n} is merged into ${base}${how}.${deletedBranch ? " Its branch was deleted." : ""}`;
+}
+
+/**
+ * Under the list: why a linked machine's own projects aren't in it, one
+ * line per kind of reason (offline, older, silent, still being asked)
+ */
+export function machineNoteLines(
+  machines: readonly Pick<PullMachineNote, "name" | "state">[]
+): string[] {
+  const named = (state: PullMachineNote["state"]) =>
+    machines.filter((m) => m.state === state).map((m) => m.name);
+  const out: string[] = [];
+  const offline = named("offline");
+  if (offline.length)
+    out.push(
+      offline.length === 1
+        ? `${offline[0]} is offline, so its own projects aren't listed.`
+        : `${listWords(offline)} are offline, so their own projects aren't listed.`
+    );
+  const old = named("old");
+  if (old.length)
+    out.push(
+      old.length === 1
+        ? `${old[0]} runs an older AgentOS. Update it to list its own projects here.`
+        : `${listWords(old)} run an older AgentOS. Update them to list their own projects here.`
+    );
+  const silent = named("no_answer");
+  if (silent.length)
+    out.push(
+      `${listWords(silent)} didn't answer in time, so ${silent.length === 1 ? "its" : "their"} own projects aren't listed. Refresh to ask again.`
+    );
+  const asking = named("asking");
+  if (asking.length)
+    out.push(
+      `AgentOS is asking ${listWords(asking)} about ${asking.length === 1 ? "its" : "their"} own projects. Refresh in a moment to see them.`
+    );
+  return out;
+}

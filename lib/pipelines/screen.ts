@@ -8,6 +8,8 @@
 import { keepFromText } from "../commands/keep";
 import { LIMIT_CHOICES } from "../commands/screen-text";
 import { HERE, limitWords } from "../commands/types";
+import { durationText, fullWhenText } from "../runs/format";
+import type { RunState } from "../runs/types";
 import { nameProblem, stepProblem } from "./format";
 import { RESERVED_LINE } from "./rules";
 import {
@@ -20,10 +22,13 @@ import {
   type ApprovalState,
   type DiffLine,
   type PipelineDef,
+  type PipelineFacts,
   type PipelineListItem,
   type PipelineStepDef,
   type ReservedKind,
+  type SpaceMode,
   type StepKind,
+  type StepProgress,
 } from "./types";
 
 export const STEP_NAME_MISSING = "A step needs a name.";
@@ -224,6 +229,17 @@ export interface ConfirmInput {
   savedBy?: string | null;
   /** No list of what changed could be drawn ("changed") */
   noChangeList?: boolean;
+  /** shared (the default): one copy of the code for every step; fresh: an older machine */
+  copy?: SpaceMode;
+  /** A project that lives only on that machine: its code is the machine's own */
+  home?: boolean;
+  /** "Run again from": the step it starts at, in the copy run #number left */
+  againFrom?: {
+    step: string;
+    number: number;
+    /** No command step comes before it: nothing is kept from the earlier run */
+    first?: boolean;
+  } | null;
 }
 
 export interface ConfirmText {
@@ -236,9 +252,18 @@ export interface ConfirmText {
 
 /** What the confirmation says before anything runs */
 export function confirmText(c: ConfirmInput): ConfirmText {
+  const from = c.againFrom ?? null;
   return {
-    title: c.again ? `Run ${c.name} again?` : `Run ${c.name}?`,
-    body: `On ${c.machine}, with ${c.codeName}'s code as it is now. Each step runs in its own fresh copy of the code.`,
+    title: from
+      ? `Run ${c.name} again from ${from.step}?`
+      : c.again
+        ? `Run ${c.name} again?`
+        : `Run ${c.name}?`,
+    body: from
+      ? from.first
+        ? `On ${c.machine}, in the copy of the code that run #${from.number} left behind, with the files ${from.step} made before it stopped, not the code as it is now. Run again starts from the code as it is now.`
+        : `On ${c.machine}, in the copy of the code that run #${from.number} left behind, with the files its steps made. The steps before ${from.step} don't run again: they keep their results from #${from.number}.`
+      : copyBody(c),
     approval: c.approved
       ? null
       : c.state === "changed"
@@ -251,8 +276,181 @@ export function confirmText(c: ConfirmInput): ConfirmText {
     again: c.again
       ? `The same version as #${c.again.number} (Version ${c.again.version}).`
       : null,
-    button: c.approved ? "Run" : "Approve and run",
+    // The step's name is in the title: a long one never widens the button
+    button: from
+      ? "Run again from this step"
+      : c.approved
+        ? "Run"
+        : "Approve and run",
   };
+}
+
+const ONE_COPY =
+  "The code is copied once, and every step works in that one copy, so each step sees what the steps before it made.";
+
+/** Where and on whose code, and how its steps share the code */
+function copyBody(c: ConfirmInput): string {
+  if (c.home)
+    return `On ${c.machine}, with the code of ${c.codeName} there as it is now, unsaved changes included. ${ONE_COPY}`;
+  if (c.copy === "fresh")
+    return `On ${c.machine}, with ${c.codeName}'s code as it is now. ${c.machine} runs an older AgentOS, so each step gets its own fresh copy of the code. Update AgentOS there to share one copy between steps.`;
+  return `On ${c.machine}, with ${c.codeName}'s code as it is now, unsaved changes included. ${ONE_COPY}`;
+}
+
+// ---- the second slice's run page words ----
+
+/** "14:05", "tomorrow at 14:05", or "Sat 5 Dec, 14:05" (local time) */
+export function untilWords(at: number, now: number): string {
+  const d = new Date(at);
+  const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const day = (t: number) => {
+    const x = new Date(t);
+    return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  };
+  const days = Math.round((day(at) - day(now)) / 86_400_000);
+  if (days <= 0) return time;
+  if (days === 1) return `tomorrow at ${time}`;
+  return fullWhenText(at, now);
+}
+
+/**
+ * The one muted line under a failed or stopped pipeline run's actions:
+ * whether its copy of the code is still there to run again from a step.
+ * null while it runs, after a pass, and while the machine hasn't said
+ */
+export function copyLine(
+  facts: Pick<PipelineFacts, "space" | "againFrom" | "copyGone">,
+  state: RunState,
+  machine: string,
+  now: number
+): string | null {
+  if (state !== "failed" && state !== "cancelled") return null;
+  if (facts.space === "fresh")
+    return "Each step of this run had its own copy of the code, so it can run again only from the start.";
+  if (facts.againFrom)
+    return `Its copy of the code stays on ${machine} until ${untilWords(facts.againFrom.until, now)}, so it can run again from ${facts.againFrom.name}.`;
+  if (facts.copyGone)
+    return "Its copy of the code is gone, so it can run again only from the start.";
+  return null;
+}
+
+/** The going step in everyday words: what it is doing, then how long it usually takes and what comes next */
+export function progressWords(
+  progress: StepProgress,
+  now: number
+): { doing: string; after: string | null } {
+  const since = progress.since;
+  const doing =
+    progress.doing ??
+    (since !== null
+      ? `Running for ${durationText(Math.max(0, now - since))}`
+      : "Running");
+  const usual =
+    progress.usualMs !== null && progress.usualMs > 0
+      ? `This step usually takes ${durationText(Math.round(progress.usualMs / 1000) * 1000)} on ${progress.machine}.`
+      : null;
+  const next = progress.next ? `Next: ${progress.next}.` : null;
+  const after = [usual, next].filter(Boolean).join(" ");
+  return { doing, after: after || null };
+}
+
+const squashName = (s: string) =>
+  s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/**
+ * A machine project's pipeline whose file names another machine: the
+ * server refuses to start it (home_machine), so the page says so first.
+ * Null when it names none, or names the machine the project is on
+ */
+export function homeMachineProblem(
+  named: string | null | undefined,
+  place: { id: string; name: string }
+): string | null {
+  if (!named) return null;
+  if (named === place.id || squashName(named) === squashName(place.name))
+    return null;
+  return R.home_machine(named, place.name);
+}
+
+/** The editor of a machine project: saving drops another machine's name */
+export const homeMachineDropped = (named: string, machine: string) =>
+  `This pipeline says it runs on ${named}. Saving it here removes that, so it runs on ${machine}, where the project is.`;
+
+/** A machine project's machine line: it runs where the project is */
+export const homeLine = (machine: string) =>
+  `Runs on ${machine}, where the project is`;
+
+/** Approving on the machine failed: the run didn't start */
+export const homeApproveFailed = (machine: string) =>
+  `Couldn't approve it on ${machine}. Nothing ran.`;
+
+/** Where a project in the sheet lives: this server, or a linked machine */
+export type PipelinePlace =
+  | { kind: "hub" }
+  | { kind: "machine"; id: string; name: string };
+
+export const HUB_PLACE: PipelinePlace = { kind: "hub" };
+
+/** The picker's value for a project: "hub:<id>" or "<m_ id>:<id>" */
+export const placeValue = (place: PipelinePlace, project: string) =>
+  `${place.kind === "hub" ? "hub" : place.id}:${project}`;
+
+export interface PlaceGroup {
+  /** "On this server", "On Mac Studio" */
+  label: string;
+  place: PipelinePlace;
+  projects: { id: string; name: string }[];
+  /** One plain line when its projects can't be listed */
+  note: string | null;
+}
+
+/**
+ * The picker's groups: this server's projects first, then each linked
+ * machine's, by name. A machine with a note (offline, older, off) keeps
+ * its group so the owner sees why it has no projects
+ */
+export function placeGroups(
+  hub: readonly { id: string; name: string }[],
+  machines: readonly {
+    id: string;
+    name: string;
+    projects: { id: string; name: string }[];
+    note: string | null;
+  }[]
+): PlaceGroup[] {
+  const out: PlaceGroup[] = [
+    {
+      label: "On this server",
+      place: HUB_PLACE,
+      projects: [...hub],
+      note: null,
+    },
+  ];
+  for (const m of [...machines].sort((a, b) => a.name.localeCompare(b.name)))
+    out.push({
+      label: `On ${m.name}`,
+      place: { kind: "machine", id: m.id, name: m.name },
+      projects: m.projects,
+      note: m.note,
+    });
+  return out;
+}
+
+/** A picked value back to its place and project; null when it isn't one */
+export function fromPlaceValue(
+  value: string,
+  groups: readonly PlaceGroup[]
+): { place: PipelinePlace; project: string } | null {
+  const at = value.indexOf(":");
+  if (at < 0) return null;
+  const where = value.slice(0, at);
+  const project = value.slice(at + 1);
+  for (const g of groups) {
+    const key = g.place.kind === "hub" ? "hub" : g.place.id;
+    if (key === where && g.projects.some((p) => p.id === project))
+      return { place: g.place, project };
+  }
+  return null;
 }
 
 /** A run's version counts as the owner's once they confirmed or approved it */

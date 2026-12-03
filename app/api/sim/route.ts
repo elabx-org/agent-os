@@ -37,8 +37,8 @@ const OPS = ["here", "check", "devices", "start", "stop", "usage", "chats"];
 
 // POST /api/sim {op, udid?, client?} - this Mac's iOS Simulator for the
 // owner's own page: what it can do ("here"), its simulators ("devices"),
-// start and stop (only one AgentOS started), "check" (build the helper
-// again) and "usage". POST so the browser's Origin travels and requireUser
+// start and stop (one AgentOS started, or any when the owner's page says
+// `any` after asking them), "check" (build the helper again) and "usage". POST so the browser's Origin travels and requireUser
 // holds here and on the hub. Never a session's: refused to any agent and to
 // another machine's session (lib/sim/http.ts simRouteGuard)
 export async function POST(request: Request): Promise<NextResponse> {
@@ -132,8 +132,11 @@ export async function POST(request: Request): Promise<NextResponse> {
     return json({ state: "booting" }, 202);
   }
 
-  // stop
-  if (!(device.udid in ownStartedNow(dir, await listDevices(0))))
+  // stop: one AgentOS started, or any once the owner's page has asked them
+  if (
+    body.any !== true &&
+    !(device.udid in ownStartedNow(dir, await listDevices(0)))
+  )
     return refused("not_ours", 409, SIM_TEXT.notOurs(mac));
   await stopDevice(device, client);
   usage("stop");

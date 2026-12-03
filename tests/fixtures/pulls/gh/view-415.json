@@ -1,0 +1,65 @@
+{
+ "author": {
+  "login": "mira-dev"
+ },
+ "baseRefName": "main",
+ "createdAt": "2026-11-28T09:00:00Z",
+ "headRefName": "one/failing",
+ "headRefOid": "0415beef0415beef0415beef0415beef0415beef",
+ "isCrossRepository": false,
+ "isDraft": false,
+ "number": 415,
+ "reviewDecision": "",
+ "reviewRequests": [],
+ "statusCheckRollup": [
+  {
+   "__typename": "CheckRun",
+   "name": "build",
+   "status": "COMPLETED",
+   "conclusion": "FAILURE",
+   "startedAt": "2026-12-01T10:02:00Z",
+   "completedAt": "2026-12-01T10:14:00Z",
+   "workflowName": "CI",
+   "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000001/job/9000000001"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "lint",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-12-01T10:02:00Z",
+   "completedAt": "2026-12-01T10:14:00Z",
+   "workflowName": "CI",
+   "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000001/job/9000000001"
+  }
+ ],
+ "title": "One check failing",
+ "updatedAt": "2026-12-02T09:00:00Z",
+ "url": "https://github.com/acme-labs/harbor/pull/415",
+ "state": "OPEN",
+ "body": "A change.",
+ "mergeable": "MERGEABLE",
+ "mergeStateStatus": "CLEAN",
+ "files": [
+  {
+   "path": "a.ts",
+   "additions": 3,
+   "deletions": 1
+  }
+ ],
+ "commits": [
+  {
+   "oid": "0415beef0415beef0415beef0415beef0415beef",
+   "messageHeadline": "A change",
+   "authors": [
+    {
+     "login": "mira-dev"
+    }
+   ],
+   "committedDate": "2026-12-01T10:00:00Z"
+  }
+ ],
+ "additions": 3,
+ "deletions": 1,
+ "changedFiles": 1
+}

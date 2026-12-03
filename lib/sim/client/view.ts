@@ -19,6 +19,9 @@ import { homeHint } from "./keys";
 
 /** The page's own words (the machine's are in protocol.ts SIM_TEXT) */
 export const PAGE_TEXT = {
+  pausedByYou: (device: string) => `Paused. ${device} is still running.`,
+  askShutDown: (device: string, mac: string) =>
+    `Shut down ${device} on ${mac}? AgentOS didn't start it, and anything open in it closes.`,
   labsOff: {
     heading: "The iOS Simulator is off",
     line: "Turn on Linked machines and iOS Simulator in Settings, Labs.",

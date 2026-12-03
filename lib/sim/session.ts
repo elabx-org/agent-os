@@ -11,6 +11,12 @@
  */
 import type { HelperBuild } from "./build";
 import {
+  HELD_BUTTONS,
+  heldAfter,
+  pickDisplay,
+  type SimDisplay,
+} from "./displays";
+import {
   CHAT_IDLE_MS,
   chatLook,
   driverView,
@@ -67,6 +73,7 @@ import {
   type InputView,
   type QualityView,
   type ServerMsg,
+  SIM_BUTTONS,
   type SimButton,
   type SimClient,
   type SimMode,
@@ -122,6 +129,8 @@ export interface SessionTiming {
   chatHoldMs?: number;
   /** A chat's first action waits this long for the live picture */
   chatReadyMs?: number;
+  /** How often a watched simulator's lit screen is checked */
+  displaysMs: number;
 }
 
 export const TIMING: SessionTiming = {
@@ -132,7 +141,12 @@ export const TIMING: SessionTiming = {
   noticeMs: 4000,
   usageFlushMs: 60_000,
   minuteMs: 60_000,
+  displaysMs: 2000,
 };
+
+/** After this many failed screen checks in a row, check far less often */
+const DISPLAYS_FAILS_SLOW = 3;
+const DISPLAYS_SLOW_MS = 30_000;
 
 export interface SessionDeps {
   now(): number;
@@ -142,7 +156,13 @@ export interface SessionDeps {
     bin: string;
     udid: string;
     developerDir: string;
+    screen?: number;
   }): Promise<SimHelper>;
+  /**
+   * The simulator's screens (lib/sim/displays.ts); null when that can't be
+   * read. Left out, the helper picks the screen itself
+   */
+  displays?(udid: string, developerDir: string): Promise<SimDisplay[] | null>;
   /** This Mac's simulators (shared for 2 s) */
   listDevices(): Promise<ListedDevice[]>;
   /** simctl io screenshot as JPEG bytes; null when it failed */
@@ -260,6 +280,9 @@ const HELD_KEYS_MAX = 16;
 const TAP_MOVE_POINTS = 10;
 const TAP_MS = 500;
 
+const isSimButton = (b: string): b is SimButton =>
+  (SIM_BUTTONS as readonly string[]).includes(b);
+
 export class SimSession {
   readonly udid: string;
   device: { name: string; runtime: string | null };
@@ -328,6 +351,12 @@ export class SimSession {
   private chatGen = 0;
   /** One chat action at a time on this device */
   private chatBusy = false;
+  /** The screen the helper was started on, when devicectl said */
+  private screen: SimDisplay | null = null;
+  private developerDir: string | null = null;
+  private displaysAt = 0;
+  private displaysBusy = false;
+  private displaysFails = 0;
 
   constructor(
     udid: string,
@@ -560,7 +589,15 @@ export class SimSession {
       case "text":
         return this.typeText(v, msg.text);
       case "button":
-        return this.input(v, "button", () => this.helper?.button(msg.name));
+        return this.input(v, "button", () =>
+          this.helper?.button(
+            msg.name === "rotate-left"
+              ? heldAfter(this.screen, "left")
+              : msg.name === "rotate-right"
+                ? heldAfter(this.screen, "right")
+                : msg.name
+          )
+        );
       case "retry":
         if (this.lost || this.mode === "stills") {
           this.lost = false;
@@ -853,11 +890,15 @@ export class SimSession {
       this.starting = false;
       return this.toStills(build);
     }
+    this.developerDir = build.xcode.developerDir;
+    const picked = await this.readScreen();
+    this.screen = picked;
     try {
       const helper = await this.deps.startHelper({
         bin: build.bin,
         udid: this.udid,
         developerDir: build.xcode.developerDir,
+        ...(picked ? { screen: picked.id } : {}),
       });
       this.starting = false;
       if (this.ended || !this.wantsHelper()) {
@@ -1036,6 +1077,65 @@ export class SimSession {
     this.startStills();
     this.broadcastState();
     this.deps.onChange();
+  }
+
+  /** The lit screen now; null when it can't be told (never throws) */
+  private async readScreen(): Promise<SimDisplay | null> {
+    if (!this.deps.displays || !this.developerDir) return null;
+    this.displaysBusy = true;
+    try {
+      const list = await this.deps
+        .displays(this.udid, this.developerDir)
+        .catch(() => null);
+      this.displaysFails = list ? 0 : this.displaysFails + 1;
+      return pickDisplay(list);
+    } finally {
+      this.displaysBusy = false;
+      this.displaysAt = this.deps.now();
+    }
+  }
+
+  /**
+   * While watched and live, every few seconds: the lit screen moved (the
+   * iPhone Duo folded or unfolded) restarts the helper on it; a new turn of
+   * the same screen only goes to the viewers
+   */
+  private async checkScreen(now: number): Promise<void> {
+    if (!this.deps.displays || this.displaysBusy || this.starting) return;
+    if (!this.helper || this.mode !== "live" || this.visibleCount() === 0)
+      return;
+    const every =
+      this.displaysFails >= DISPLAYS_FAILS_SLOW
+        ? DISPLAYS_SLOW_MS
+        : this.t.displaysMs;
+    if (now - this.displaysAt < every) return;
+    const helper = this.helper;
+    const picked = await this.readScreen();
+    if (!picked || this.helper !== helper || this.ended) return;
+    if (picked.id !== this.screen?.id) return this.switchScreen();
+    if (picked.turn !== this.screen.turn) {
+      this.screen = picked;
+      this.broadcastState();
+    }
+  }
+
+  /**
+   * The helper stops and starts again, on the screen that is lit now. The
+   * sockets stay open: attach sends each viewer a new config and key picture
+   */
+  private async switchScreen(): Promise<void> {
+    if (this.starting || !this.helper) return;
+    // Held while the old helper lets go of the device's lock
+    this.starting = true;
+    this.mode = "starting";
+    this.broadcastState();
+    try {
+      await this.stopHelper();
+    } finally {
+      this.starting = false;
+    }
+    if (this.viewers.size === 0) return this.maybeIdle();
+    await this.ensureRunning();
   }
 
   private async stopHelper(): Promise<void> {
@@ -2045,6 +2145,7 @@ export class SimSession {
     const deadline = nextDeadline(this.drive);
     if (deadline !== null && now >= deadline)
       this.driveEvent({ t: "tick", at: now });
+    void this.checkScreen(now);
     for (const v of [...this.viewers.values()]) {
       if (stalled(v.pace.v, now) || stalled(v.pace.j, now)) {
         this.send(
@@ -2054,6 +2155,10 @@ export class SimSession {
             code: "stalled",
             text: SIM_TEXT.stalled,
           } satisfies ServerMsg)
+        );
+        // In the machine's log: this is otherwise invisible on both sides
+        console.warn(
+          `[sim] dropped a viewer that confirmed no picture for 10 s (unconfirmed: ${v.pace.v.unacked.size} video, ${v.pace.j.unacked.size} still)`
         );
         this.dropViewer(v, SIM_CLOSE.stalled, true);
         continue;
@@ -2099,8 +2204,10 @@ export class SimSession {
     const buttons: SimButton[] = [];
     if (on && h) {
       for (const b of h.input.buttons)
-        if ((b === "home" || b === "lock") && !buttons.includes(b))
-          buttons.push(b);
+        if (isSimButton(b) && !buttons.includes(b)) buttons.push(b);
+      // Rotate is worked out here from the lit screen, so it needs all three
+      if (HELD_BUTTONS.every((b) => h.input.buttons.includes(b)))
+        buttons.push("rotate-left", "rotate-right");
     }
     return {
       touch: on && !!h?.input.touch,
@@ -2175,6 +2282,7 @@ export class SimSession {
       quality: this.qualityOf(v, now),
       input: this.inputView(),
       notice: this.notice,
+      ...(this.screen ? { turn: this.screen.turn } : {}),
     };
   }
 

@@ -426,3 +426,19 @@ test("the hub's half of Let chats use the simulator: the owner's page only, thro
   assert.equal(hubWord.hubChatsOn(m.id), false);
   store.removeMachine(m.id);
 });
+
+test("any shuts down a simulator AgentOS didn't start, and only the exact word true", async () => {
+  flags.setFlags({ simulator: true, machines: true });
+  for (const any of [undefined, false, "true", 1]) {
+    const r = await sim(req("/api/sim", { op: "stop", udid: BOOTED, any }));
+    assert.equal(r.status, 409);
+    assert.equal((await r.json()).error, "not_ours");
+  }
+  const r = await sim(req("/api/sim", { op: "stop", udid: BOOTED, any: true }));
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).state, "shutdown");
+  assert.equal(
+    (await sim(req("/api/sim", { op: "rotate", udid: BOOTED }))).status,
+    400
+  );
+});

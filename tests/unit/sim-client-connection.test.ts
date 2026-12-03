@@ -538,3 +538,29 @@ test("typed text goes in 50 ms pieces; a key, button or touch sent meanwhile goe
   conn.close();
   assert.equal(conn.pendingTimers, 0);
 });
+
+test("a viewer's pause holds through hiding, showing and focus; release connects again", () => {
+  const { conn, sockets, clock } = rig();
+  conn.start();
+  sockets[0].autoPong = true;
+  sockets[0].accept();
+  conn.hold();
+  assert.equal(sockets[0].closedWith, 1000);
+  assert.equal(conn.getSnapshot().status, "paused");
+  conn.setVisible(false, false);
+  conn.setVisible(true, true);
+  clock.advance(5 * 60_000);
+  assert.equal(sockets.length, 1, "nothing reconnects while held");
+  assert.equal(conn.getSnapshot().status, "paused");
+  conn.release();
+  assert.equal(sockets.length, 2);
+  sockets[1].accept();
+  // not held any more: a hidden page pauses and a shown one comes back
+  conn.pause();
+  conn.setVisible(true, true);
+  assert.equal(sockets.length, 3);
+  conn.release();
+  assert.equal(sockets.length, 3, "release without a hold does nothing");
+  conn.close();
+  assert.equal(conn.pendingTimers, 0);
+});

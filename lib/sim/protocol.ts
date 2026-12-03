@@ -81,7 +81,21 @@ export type SimClient = "phone" | "duo" | "desktop" | "mac";
 export type SimPref = "auto" | "sharp" | "saver";
 export type SimNet = "wifi" | "cellular" | "slow" | "unknown";
 export type SimCodec = "h264" | "jpeg";
-export type SimButton = "home" | "lock";
+/**
+ * The buttons a page may press. The pose ones are a foldable's (closed,
+ * half open, open) and the rotate ones turn the device itself; a Mac lists
+ * them only for a simulator whose own services take them.
+ */
+export const SIM_BUTTONS = [
+  "home",
+  "lock",
+  "pose-closed",
+  "pose-book",
+  "pose-open",
+  "rotate-left",
+  "rotate-right",
+] as const;
+export type SimButton = (typeof SIM_BUTTONS)[number];
 
 export const SIM_CLIENTS: readonly SimClient[] = [
   "phone",
@@ -268,7 +282,7 @@ export function parseViewerMsg(
     }
     case "button":
       if (!onlyKeys(o, ["t", "name"])) return null;
-      if (!oneOf(o.name, ["home", "lock"] as const)) return null;
+      if (!oneOf(o.name, SIM_BUTTONS)) return null;
       if (ctx.buttons && !ctx.buttons.includes(o.name)) return null;
       return { t: "button", name: o.name };
     case "ping":
@@ -407,6 +421,11 @@ export interface SimStateMsg {
   quality: QualityView | null;
   input: InputView;
   notice: SimNotice | null;
+  /**
+   * Quarter turns clockwise that stand the live screen's picture upright,
+   * when the Mac can tell (the iPhone Duo's inner screen is drawn turned)
+   */
+  turn?: 0 | 1 | 2 | 3;
 }
 
 export type EndedReason = "stopped" | "shutdown" | "off" | "idle" | "error";
@@ -497,9 +516,8 @@ function parseInput(v: unknown): InputView | null {
     if (typeof v[k] !== "boolean") return null;
   }
   const buttons: SimButton[] = [];
-  for (const b of v.buttons.slice(0, 4)) {
-    if (oneOf(b, ["home", "lock"] as const) && !buttons.includes(b))
-      buttons.push(b);
+  for (const b of v.buttons.slice(0, 16)) {
+    if (oneOf(b, SIM_BUTTONS) && !buttons.includes(b)) buttons.push(b);
   }
   return {
     touch: v.touch as boolean,
@@ -553,6 +571,8 @@ export function parseServerMsg(text: string): ServerMsg | null {
         quality,
         input,
         notice,
+        // Anything but 0..3 is as if it weren't there
+        ...(isInt(o.turn, 0, 3) ? { turn: o.turn as 0 | 1 | 2 | 3 } : {}),
       };
     }
     case "pong":

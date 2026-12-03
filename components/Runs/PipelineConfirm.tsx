@@ -70,6 +70,8 @@ export function PipelineConfirmBody({
   onCancel,
   onDone,
   onShowNew,
+  onRefused,
+  stepsFrom = 0,
 }: {
   input: ConfirmInput;
   steps: readonly PipelineStepDef[];
@@ -80,6 +82,10 @@ export function PipelineConfirmBody({
   onDone: () => void;
   /** After a 409: show the pipeline as it is now */
   onShowNew: (() => void) | null;
+  /** It didn't start: the refusal, for the caller to act on too */
+  onRefused?: (error: unknown) => void;
+  /** The steps shown start at this one ("run again from") */
+  stepsFrom?: number;
 }) {
   const text = confirmText({ ...input, noChangeList: !changes });
   const [busy, setBusy] = useState(false);
@@ -100,6 +106,7 @@ export function PipelineConfirmBody({
         setRefused(
           e instanceof Error ? ownerProblem(e.message) : "It didn't start."
         );
+      onRefused?.(e);
     } finally {
       setBusy(false);
     }
@@ -126,7 +133,11 @@ export function PipelineConfirmBody({
           <ChangeList changes={changes.changes} />
         </section>
       )}
-      <PipelineSteps steps={steps} marks={changes?.marks ?? null} />
+      <PipelineSteps
+        steps={steps}
+        marks={changes?.marks ?? null}
+        start={stepsFrom}
+      />
       {text.approval && (
         <p className="bg-nx-warn-bg nx-desk:text-[length:var(--nx-fs-sm)] rounded-[10px] px-3 py-2 text-[14px]">
           {text.approval}
@@ -171,9 +182,9 @@ export function PipelineConfirmBody({
           type="button"
           onClick={() => void go()}
           disabled={busy || changed}
-          className={cn(PILL, "pill-primary px-5")}
+          className={cn(PILL, "pill-primary max-w-full min-w-0 px-5")}
         >
-          {busy ? "Starting…" : text.button}
+          <span className="truncate">{busy ? "Starting…" : text.button}</span>
         </button>
       </div>
     </div>
@@ -187,12 +198,16 @@ export function PipelineConfirmDialog({
   input,
   steps,
   run,
+  onRefused,
+  stepsFrom,
 }: {
   open: boolean;
   onClose: () => void;
   input: ConfirmInput;
   steps: readonly PipelineStepDef[];
   run: () => Promise<RunView>;
+  onRefused?: (error: unknown) => void;
+  stepsFrom?: number;
 }) {
   const { isTouch } = useViewport();
   const text = confirmText(input);
@@ -220,6 +235,8 @@ export function PipelineConfirmDialog({
             onCancel={onClose}
             onDone={onClose}
             onShowNew={null}
+            onRefused={onRefused}
+            stepsFrom={stepsFrom}
           />
         )}
       </DialogContent>

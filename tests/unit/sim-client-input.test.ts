@@ -127,3 +127,91 @@ test("TouchTracker: release lifts a finger the panel lost", () => {
   assert.equal(parseTouch(t.release()!)!.phase, "up");
   assert.equal(t.active, false);
 });
+
+// ---------- a turned picture ----------
+
+test("turnedRects: a quarter turn swaps the shape and centres the canvas on it", async () => {
+  const { turnedRects } = await import("../../lib/sim/client/input");
+  // A tall surface in a wide box: upright it is letterboxed left and right
+  const up = turnedRects(600, 400, 1000, 2000, 0);
+  assert.deepEqual(up.shown, { x: 200, y: 0, w: 200, h: 400 });
+  assert.equal(up.canvas, up.shown);
+  // On its side it fills the width
+  const side = turnedRects(600, 400, 1000, 2000, 1);
+  assert.deepEqual(side.shown, { x: 0, y: 50, w: 600, h: 300 });
+  assert.deepEqual(side.canvas, { x: 150, y: -100, w: 300, h: 600 });
+  // The canvas and the shown picture share a centre
+  assert.equal(
+    side.canvas.x + side.canvas.w / 2,
+    side.shown.x + side.shown.w / 2
+  );
+  assert.equal(
+    side.canvas.y + side.canvas.h / 2,
+    side.shown.y + side.shown.h / 2
+  );
+  assert.deepEqual(turnedRects(600, 400, 1000, 2000, 3), side);
+  assert.deepEqual(turnedRects(600, 400, 1000, 2000, 2).shown, up.shown);
+});
+
+test("unturn: each corner of the turned picture is the right corner of the screen", async () => {
+  const { turnedRects, unturn, toPoint } =
+    await import("../../lib/sim/client/input");
+  const at = (turn: 0 | 1 | 2 | 3, px: number, py: number) => {
+    const { canvas } = turnedRects(600, 400, 1000, 2000, turn);
+    const p = unturn(px, py, canvas, turn);
+    const f = toPoint(p.px, p.py, canvas);
+    return [Math.round(f.x / 65535), Math.round(f.y / 65535)];
+  };
+  // Turned once clockwise, the screen's top left is seen at the top right
+  assert.deepEqual(at(1, 600, 50), [0, 0]);
+  assert.deepEqual(at(1, 600, 350), [1, 0]);
+  assert.deepEqual(at(1, 0, 350), [1, 1]);
+  assert.deepEqual(at(1, 0, 50), [0, 1]);
+  // Upside down
+  assert.deepEqual(at(2, 400, 400), [0, 0]);
+  assert.deepEqual(at(2, 200, 0), [1, 1]);
+  // Three turns: the top left is seen at the bottom left
+  assert.deepEqual(at(3, 0, 350), [0, 0]);
+  assert.deepEqual(at(3, 600, 50), [1, 1]);
+  // No turn changes nothing
+  assert.deepEqual(at(0, 200, 0), [0, 0]);
+  // The middle stays the middle
+  const { canvas } = turnedRects(600, 400, 1000, 2000, 1);
+  assert.deepEqual(unturn(300, 200, canvas, 1), { px: 300, py: 200 });
+});
+
+test("the shown turn is the Mac's plus the owner's added quarter turns", async () => {
+  const { effectiveTurn } = await import("../../lib/sim/client/input");
+  assert.equal(effectiveTurn(undefined, undefined), 0);
+  assert.equal(effectiveTurn(undefined, 1), 1);
+  assert.equal(effectiveTurn(2, 1), 3);
+  assert.equal(effectiveTurn(0, 1), 1);
+  assert.equal(effectiveTurn(3, undefined), 3);
+  // Three added to one comes back upright
+  assert.equal(effectiveTurn(3, 1), 0);
+});
+
+test("parseTurns keeps only real simulators and real turns", async () => {
+  const { parseTurns } = await import("../../lib/sim/client/input");
+  const id = "D2D62502-921D-42C6-8432-28207642E783";
+  assert.deepEqual(parseTurns(JSON.stringify({ [id]: 1 })), { [id]: 1 });
+  assert.deepEqual(
+    parseTurns(JSON.stringify({ [id]: 7, x: 1, __proto__: 2 })),
+    {}
+  );
+  assert.deepEqual(parseTurns(JSON.stringify({ [id]: 0 })), { [id]: 0 });
+  assert.deepEqual(parseTurns("not json"), {});
+  assert.deepEqual(parseTurns("[1]"), {});
+  assert.deepEqual(parseTurns(null), {});
+});
+
+test("zoomRect: smaller about the middle, never larger than the fit", async () => {
+  const { zoomRect, SIM_ZOOMS } = await import("../../lib/sim/client/input");
+  const r = { x: 10, y: 20, w: 200, h: 400 };
+  assert.equal(zoomRect(r, 1), r);
+  assert.deepEqual(zoomRect(r, 0.5), { x: 60, y: 120, w: 100, h: 200 });
+  assert.deepEqual(zoomRect(r, 3), r);
+  assert.deepEqual(zoomRect(r, NaN), r);
+  assert.equal(zoomRect(r, 0).w, 50);
+  assert.equal(SIM_ZOOMS[0], 1);
+});

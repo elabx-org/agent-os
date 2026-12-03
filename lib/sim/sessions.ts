@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { ensureHelper, realDeps, type HelperBuild } from "./build";
+import { readDisplays } from "./displays";
 import { SimHelper } from "./helper";
 import type { SimWord } from "../link/sim-word";
 import { SIM_TEXT, type SimClient } from "./protocol";
@@ -140,8 +141,10 @@ function realSessionDeps(udid: string): SessionDeps {
         bin: o.bin,
         udid: o.udid,
         developerDir: o.developerDir,
+        ...(o.screen !== undefined ? { screen: o.screen } : {}),
         ...(fake ? { spawn: fakeSpawn(fake) } : {}),
       }),
+    displays: (u, dev) => readDisplays(u, dev),
     listDevices: () => listDevices(),
     screenshot: (u) => simctlStill(u, "jpeg"),
     shot: (u) => simctlStill(u, "png"),

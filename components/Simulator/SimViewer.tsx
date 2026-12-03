@@ -14,8 +14,11 @@ import { LoaderCircle } from "lucide-react";
 import type { LivePicture, LiveSnapshot } from "@/lib/sim/client/live";
 import {
   TouchTracker,
-  contentRect,
+  turnedRects,
+  zoomRect,
+  unturn,
   type PointerIn,
+  type Turn,
 } from "@/lib/sim/client/input";
 import { RepeatGate, mapKey, splitText } from "@/lib/sim/client/keys";
 import { PAGE_TEXT } from "@/lib/sim/client/view";
@@ -24,6 +27,9 @@ import { cn } from "@/lib/utils";
 
 /** The device's shape before its first picture: an iPhone in points */
 const FALLBACK = { w: 402, h: 874 };
+
+/** How far each half of a half-open foldable tilts */
+const FOLD_DEG = 16;
 
 /**
  * The simulator's screen: the picture letterboxed in whatever room it has,
@@ -42,9 +48,14 @@ export function SimViewer({
   mac,
   keyboardRef,
   onUnmappable,
+  zoom = 1,
   overlay,
+  fold = false,
   banner,
+  turn = 0,
 }: {
+  /** Quarter turns clockwise the picture is shown at */
+  turn?: Turn;
   live: LivePicture;
   snap: LiveSnapshot;
   deviceName: string;
@@ -56,8 +67,12 @@ export function SimViewer({
   mac: boolean;
   keyboardRef: RefObject<HTMLInputElement | null>;
   onUnmappable: () => void;
+  /** How much of the panel the picture fills (1: all it can) */
+  zoom?: number;
   /** Words over the picture (Lost, with its Try again) */
   overlay?: React.ReactNode;
+  /** A foldable held half open: its crease is drawn across the picture */
+  fold?: boolean;
   /** A short note over the top of the picture, without moving it */
   banner?: React.ReactNode;
 }) {
@@ -74,10 +89,52 @@ export function SimViewer({
 
   const surfaceW = snap.size?.surfaceWidth ?? FALLBACK.w;
   const surfaceH = snap.size?.surfaceHeight ?? FALLBACK.h;
-  const rect = contentRect(box.w, box.h, surfaceW, surfaceH);
+  // Turned, the canvas keeps its own shape and CSS rotates it; touches are
+  // turned back, so the tracker works on the unturned box
+  const rect = zoomRect(
+    turnedRects(box.w, box.h, surfaceW, surfaceH, turn).canvas,
+    zoom
+  );
+  // The two halves of a foldable held half open, copied from the picture
+  const foldA = useRef<HTMLCanvasElement>(null);
+  const foldB = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (!fold) return;
+    let id = 0;
+    const copy = () => {
+      id = requestAnimationFrame(copy);
+      const src = canvasRef.current;
+      if (!src || src.width < 2 || src.height < 2) return;
+      const h = Math.floor(src.height / 2);
+      [foldA.current, foldB.current].forEach((c, i) => {
+        if (!c) return;
+        if (c.width !== src.width || c.height !== h) {
+          c.width = src.width;
+          c.height = h;
+        }
+        c.getContext("2d", { alpha: false })?.drawImage(
+          src,
+          0,
+          i * h,
+          src.width,
+          h,
+          0,
+          0,
+          src.width,
+          h
+        );
+      });
+    };
+    id = requestAnimationFrame(copy);
+    return () => cancelAnimationFrame(id);
+  }, [fold]);
   const rectRef = useRef(rect);
   rectRef.current = rect;
-  const radius = Math.round(rect.w * (/iPad/i.test(deviceName) ? 0.04 : 0.13));
+  const turnRef = useRef(turn);
+  turnRef.current = turn;
+  const radius = Math.round(
+    Math.min(rect.w, rect.h) * (/iPad/i.test(deviceName) ? 0.04 : 0.13)
+  );
 
   // The box's size, as it changes
   useLayoutEffect(() => {
@@ -121,8 +178,12 @@ export function SimViewer({
       isPrimary: e.isPrimary,
       pointerType: e.pointerType,
       button: e.button,
-      px: e.clientX - r.left,
-      py: e.clientY - r.top,
+      ...unturn(
+        e.clientX - r.left,
+        e.clientY - r.top,
+        rectRef.current,
+        turnRef.current
+      ),
     };
   };
 
@@ -288,10 +349,62 @@ export function SimViewer({
           width: rect.w,
           height: rect.h,
           borderRadius: radius,
+          transform: turn ? `rotate(${turn * 90}deg)` : undefined,
           visibility: rect.w > 0 ? "visible" : "hidden",
+          opacity: fold ? 0 : undefined,
         }}
       />
-      {(waiting || (grey && c.status !== "lost" && c.status !== "final")) && (
+      {fold && rect.w > 0 && (
+        // A foldable half open: the picture is copied onto two halves that
+        // tilt about the hinge, which runs across the middle of the inner
+        // screen's long side. Touches still go to the flat picture under it.
+        <div
+          aria-hidden
+          data-sim-fold
+          className="pointer-events-none absolute"
+          style={{
+            left: rect.x,
+            top: rect.y,
+            width: rect.w,
+            height: rect.h,
+            perspective: Math.max(rect.w, rect.h) * 2.4,
+            transform: `${turn ? `rotate(${turn * 90}deg) ` : ""}scale(0.94)`,
+          }}
+        >
+          {(["a", "b"] as const).map((which) => (
+            <div
+              key={which}
+              className="absolute left-0 w-full overflow-hidden bg-black"
+              style={{
+                top: which === "a" ? 0 : "50%",
+                height: "50%",
+                borderRadius:
+                  which === "a"
+                    ? `${radius}px ${radius}px 0 0`
+                    : `0 0 ${radius}px ${radius}px`,
+                transformOrigin: which === "a" ? "50% 100%" : "50% 0%",
+                transform: `rotateX(${which === "a" ? -FOLD_DEG : FOLD_DEG}deg)`,
+              }}
+            >
+              <canvas
+                ref={which === "a" ? foldA : foldB}
+                className={cn("h-full w-full", grey && "opacity-60 grayscale")}
+              />
+              <div
+                className="absolute inset-0"
+                style={{
+                  background: `linear-gradient(${which === "a" ? "to top" : "to bottom"}, rgba(0,0,0,0.22) 0%, rgba(0,0,0,0.06) 10%, rgba(0,0,0,0) 40%)`,
+                }}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+      {(waiting ||
+        (grey &&
+          c.status !== "lost" &&
+          c.status !== "final" &&
+          !(c.status === "paused" && overlay))) && (
         <div
           className="pointer-events-none absolute inset-0 grid place-items-center"
           aria-hidden={waiting ? undefined : true}

@@ -1,5 +1,6 @@
 "use client";
 
+import { clipboardForPaste } from "@/lib/clipboard-paste";
 import {
   useRef,
   forwardRef,
@@ -427,7 +428,7 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
 
     const handleContextPaste = useCallback(async () => {
       try {
-        const text = await navigator.clipboard?.readText?.();
+        const text = await clipboardForPaste();
         if (text) {
           sendPaste(text);
         }

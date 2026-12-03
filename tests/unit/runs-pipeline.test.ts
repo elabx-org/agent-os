@@ -254,6 +254,11 @@ test("queued while its first step waits its turn; the owner's own run", () => {
   assert.equal(run.state, "queued");
   assert.equal(run.where, "Waiting its turn on Mac Studio");
   assert.equal(run.startedBy, null);
+  // The graph agrees with the panel: waiting, not running, and shown first
+  const g = steps.pipelineGraph(i, 1_000_500);
+  assert.equal(g.columns[0].steps[0].state, "waiting");
+  assert.equal(g.columns[0].steps[0].startedAt, null);
+  assert.equal(g.current, "s0");
   assert.deepEqual(run.actions.open, { kind: "project", projectId: "p1" });
 });
 

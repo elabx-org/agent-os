@@ -10,6 +10,7 @@ import {
   pipelineGraph,
   pipelineRunState,
   pipelineStepFacts,
+  spaceFacts,
   type PipelineRunInput,
 } from "../pipeline-steps";
 import type { RunView } from "../types";
@@ -70,10 +71,12 @@ export function pipelineToRun(
       row.machine_id === "hub"
         ? hub
         : { id: row.machine_id, name: input.machineName },
-    project: {
-      id: row.project_id,
-      name: projectNames.get(row.project_id) ?? "Project",
-    },
+    project: row.home
+      ? { id: row.project_id, name: row.project_name ?? "Project" }
+      : {
+          id: row.project_id,
+          name: projectNames.get(row.project_id) ?? "Project",
+        },
     startedBy:
       row.via === "chat" && row.origin_session
         ? { sessionId: row.origin_session, name: row.origin_name ?? "A chat" }
@@ -82,7 +85,9 @@ export function pipelineToRun(
       open:
         row.via === "chat" && row.origin_session
           ? { kind: "session", sessionId: row.origin_session, machineId: null }
-          : { kind: "project", projectId: row.project_id },
+          : row.home
+            ? null
+            : { kind: "project", projectId: row.project_id },
       // DELETE /api/pipeline-runs/[id]: the user's (a chat only its own)
       cancel: over
         ? null
@@ -115,6 +120,7 @@ export function pipelineToRun(
       code: newest?.code ?? null,
       codeFrom,
       againOf: row.again_of ?? null,
+      ...spaceFacts(input, now),
     },
   };
 }

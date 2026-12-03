@@ -40,6 +40,46 @@ test("runtime keys become plain labels, iOS only", () => {
   );
 });
 
+test("a device-specific iOS build (the iPhone Duo's) is still iOS", () => {
+  // what Xcode 27.2 lists for the iPhone Duo simulators
+  assert.equal(
+    runtimeLabel("com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4"),
+    "iOS 27.2"
+  );
+  assert.equal(
+    runtimeLabel("com.apple.CoreSimulator.SimRuntime.iOS-27-2-1-iPhone19-4"),
+    "iOS 27.2.1"
+  );
+  for (const bad of [
+    "com.apple.CoreSimulator.SimRuntime.iOS-27-2-",
+    "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4-",
+    "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4-x-y",
+    "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4\n",
+    "com.apple.CoreSimulator.SimRuntime.iOS-27-2-<b>",
+    "com.apple.CoreSimulator.SimRuntime.tvOS-27-2-iPhone19-4",
+  ])
+    assert.equal(runtimeLabel(bad), null, bad);
+  const list = parseDevices({
+    devices: {
+      "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4": [
+        { udid: U1, name: "Duo Open", state: "Booted", isAvailable: true },
+        { udid: U2, name: "Duo Closed", state: "Shutdown", isAvailable: true },
+      ],
+      "com.apple.CoreSimulator.SimRuntime.iOS-27-2": [
+        { udid: U3, name: "iPhone Air", state: "Shutdown", isAvailable: true },
+      ],
+    },
+  });
+  assert.deepEqual(
+    list.map((d) => [d.name, d.runtime, d.state]),
+    [
+      ["Duo Open", "iOS 27.2", "booted"],
+      ["Duo Closed", "iOS 27.2", "shutdown"],
+      ["iPhone Air", "iOS 27.2", "shutdown"],
+    ]
+  );
+});
+
 test("the device list is checked, iOS only, booted first then newest", () => {
   const list = parseDevices({
     devices: {

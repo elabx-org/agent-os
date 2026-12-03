@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import { CAP_SIM } from "../../lib/link/sim-word";
 import { CAP_SIM_CHATS } from "../../lib/link/sim-word";
+import { CAP_PULLS } from "../../lib/link/pulls-word";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -20,6 +21,7 @@ import { generateMachineKey, signProof } from "../../lib/link/keys";
 import {
   BIN_UP,
   CAP_COMMANDS,
+  CAP_PIPELINES,
   CAP_MARKS,
   CAP_JOBS,
   CAP_PEER,
@@ -386,9 +388,11 @@ test("up: the machine hears what it may ask, at welcome and when it changes", as
       CAP_PEER,
       CAP_JOBS,
       CAP_COMMANDS,
+      CAP_PIPELINES,
       CAP_MARKS,
       CAP_SIM,
       CAP_SIM_CHATS,
+      CAP_PULLS,
     ])
   );
   assert.equal(r.hub.hasCap(MACHINE_ID, CAP_UP), true);

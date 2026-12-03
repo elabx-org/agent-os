@@ -29,6 +29,7 @@ import {
 } from "./seal";
 import { CAP_SIM, parseSimWord, sameSimWord, type SimWord } from "./sim-word";
 import { CAP_SIM_CHATS } from "./sim-word";
+import { CAP_PULLS } from "./pulls-word";
 import {
   BIN_BODY,
   BIN_UP,
@@ -36,6 +37,7 @@ import {
   CAP_AGENT_LIST,
   CAP_HELD,
   CAP_COMMANDS,
+  CAP_PIPELINES,
   CAP_JOBS,
   CAP_MARKS,
   CAP_PEER,
@@ -63,6 +65,14 @@ import {
   type UpAllowed,
   type UpKind,
 } from "./protocol";
+
+/**
+ * Requests the hub sends this server go to it on a fresh connection each
+ * time: Node's shared agent keeps connections open, and one this server
+ * closes as idle (after 5 s) while a request is written on it answers
+ * "read ECONNRESET"
+ */
+const LOCAL_AGENT = new http.Agent({ keepAlive: false });
 
 /** One request this machine asks of the hub (lib/link/up.ts) */
 export interface UpInit {
@@ -186,6 +196,12 @@ export interface LinkClientOptions {
    * this machine). Kept when the link merely drops
    */
   onHubSnoozes?: (list: unknown) => void;
+  /**
+   * A proven hub on a sealed link that named CAP_PULLS asks which GitHub
+   * repositories this machine's projects use and which branches its chats
+   * are on (lib/pulls/on-machine.ts). Data only; absent: never answered
+   */
+  onPullsAsk?: () => Promise<unknown>;
 }
 
 const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000];
@@ -637,9 +653,11 @@ export class LinkClient {
           CAP_PEER,
           CAP_JOBS,
           CAP_COMMANDS,
+          CAP_PIPELINES,
           CAP_MARKS,
           ...(this.options.simHere?.() === false ? [] : [CAP_SIM]),
           ...(this.options.simHere?.() === false ? [] : [CAP_SIM_CHATS]),
+          CAP_PULLS,
         ],
         hubNonce,
         linkKey: linkKey.publicKey,
@@ -884,6 +902,20 @@ export class LinkClient {
           local?.close(closeCode(frame.code));
           return;
         }
+        case "pulls-ask":
+          // Only the hub that proved its identity on this sealed link, once
+          // it welcomed this machine and named the capability
+          if (
+            seal &&
+            this.hubProven &&
+            this.hubCaps.has(CAP_PULLS) &&
+            this.state.status === "linked" &&
+            Number.isInteger(frame.id) &&
+            frame.id >= 1 &&
+            frame.id <= 2 ** 31 - 1
+          )
+            this.pullsAsk(ws, frame.id);
+          return;
       }
     });
 
@@ -932,6 +964,53 @@ export class LinkClient {
     });
     ws.on("error", () => {
       // "close" follows; nothing else to do
+    });
+  }
+
+  /** The latest pull requests ask waiting for an answer, and whether one is being worked out */
+  private pullsWanted: number | null = null;
+  private pullsBusy = false;
+
+  /**
+   * Answers the hub's pull requests ask: one at a time, and only the latest
+   * ask; sent only on the same open socket it came on
+   */
+  private pullsAsk(ws: WebSocket, id: number): void {
+    this.pullsWanted = id;
+    const compute = this.options.onPullsAsk;
+    if (this.pullsBusy || !compute) return;
+    this.pullsBusy = true;
+    void (async () => {
+      while (this.pullsWanted !== null) {
+        const want = this.pullsWanted;
+        this.pullsWanted = null;
+        let answer: unknown = null;
+        try {
+          answer = await compute();
+        } catch (error) {
+          console.error("[link] the pull requests answer:", error);
+        }
+        // A newer ask came while this one ran: answer that one instead
+        if (this.pullsWanted !== null) continue;
+        if (
+          this.ws !== ws ||
+          ws.readyState !== WebSocket.OPEN ||
+          !answer ||
+          typeof answer !== "object"
+        )
+          continue;
+        const a = answer as { repos?: unknown; chats?: unknown };
+        const frame: MachineFrame = {
+          t: "pulls-repos",
+          id: want,
+          v: 1,
+          repos: Array.isArray(a.repos) ? a.repos : [],
+          chats: Array.isArray(a.chats) ? a.chats : [],
+        };
+        ws.send(JSON.stringify(frame));
+      }
+    })().finally(() => {
+      this.pullsBusy = false;
     });
   }
 
@@ -1094,6 +1173,8 @@ export class LinkClient {
       {
         host: "127.0.0.1",
         port: this.options.localPort,
+        // Never a reused connection: one this server just closed resets
+        agent: LOCAL_AGENT,
         method: frame.method,
         path: as.path,
         headers: this.localHeaders(

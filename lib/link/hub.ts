@@ -19,6 +19,7 @@ import {
   type Seal,
 } from "./seal";
 import { CAP_SIM, type SimWord } from "./sim-word";
+import { CAP_PULLS, pullsArrived } from "./pulls-word";
 import { RELAY_RATE, Rate, isSimSocketPath } from "../sim/rate";
 import { SIM_CLOSE } from "../sim/protocol";
 import {
@@ -507,6 +508,21 @@ export class LinkHub {
     return this.tunnels.get(id)?.held ?? null;
   }
 
+  /**
+   * Asks an approved machine on a sealed link that named CAP_PULLS which
+   * repositories its projects use and which branches its chats are on
+   * (lib/link/pulls-word.ts). False when it can't be asked
+   */
+  askPulls(machineId: string, id: number): boolean {
+    const tunnel = this.tunnels.get(machineId);
+    if (!tunnel || !tunnel.sealed || !tunnel.caps.has(CAP_PULLS)) return false;
+    if (this.deps.machineById(machineId)?.status !== "approved") return false;
+    if (tunnel.ws.readyState !== WebSocket.OPEN) return false;
+    const frame: HubFrame = { t: "pulls-ask", id };
+    tunnel.ws.send(JSON.stringify(frame));
+    return true;
+  }
+
   /** Whether a connected machine named a cap in its hello; null when offline */
   hasCap(id: string, cap: string): boolean | null {
     const tunnel = this.tunnels.get(id);
@@ -631,6 +647,7 @@ export class LinkHub {
           CAP_COMMANDS,
           CAP_MARKS,
           CAP_SIM,
+          CAP_PULLS,
         ],
         ...(t.caps.has(CAP_UP) ? { up: this.upAllowed(machine) } : {}),
         ...identity(),
@@ -1020,6 +1037,15 @@ export class LinkHub {
         } catch (error) {
           console.error("[link] onTakenAck failed:", error);
         }
+        return;
+      }
+      case "pulls-repos": {
+        // Data only, on a sealed link whose machine named the capability and
+        // is still approved; whose it is comes from this tunnel alone
+        if (!tunnel.sealed || !tunnel.caps.has(CAP_PULLS)) return;
+        if (this.deps.machineById(tunnel.machineId)?.status !== "approved")
+          return;
+        pullsArrived(tunnel.machineId, frame);
         return;
       }
     }

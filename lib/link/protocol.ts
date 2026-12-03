@@ -14,6 +14,8 @@
  * leave all of it out.
  */
 
+import type { PullsAskFrame, PullsReposFrame } from "./pulls-word";
+
 export const LINK_PATH = "/api/link/connect";
 export const LINK_VERSION = 1;
 
@@ -101,6 +103,12 @@ export const CAP_COMMANDS = "cmd1";
  * owner snoozed ("snoozes")
  */
 export const CAP_MARKS = "marks1";
+/**
+ * Saved pipelines (lib/pipelines/space*.ts): a machine that keeps one copy
+ * of the code for all the steps of a pipeline run, takes "run again from a
+ * step", and answers its own projects' pipelines to the owner
+ */
+export const CAP_PIPELINES = "pipe1";
 
 /** agent: a session's tool call; system: AgentOS itself (copies) */
 export type UpKind = "agent" | "system";
@@ -218,7 +226,8 @@ export type MachineFrame =
    * needs you went back to work, or its prompt went. The hub only clears
    * "asking" for that session under this machine's own id
    */
-  | { t: "answered"; sessionId: string };
+  | { t: "answered"; sessionId: string }
+  | PullsReposFrame;
 
 /** remembered: still answers a hub with no proof; enforced: never */
 export type PinStage = "remembered" | "enforced";
@@ -339,7 +348,8 @@ export type HubFrame =
    * the owner snoozed on the hub, whole each time (after welcome and on any
    * change). ms: time left; null: until the owner ends it
    */
-  | { t: "snoozes"; list: HubSnooze[] };
+  | { t: "snoozes"; list: HubSnooze[] }
+  | PullsAskFrame;
 
 export interface HubSnooze {
   sessionId: string;

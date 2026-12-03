@@ -9,7 +9,7 @@ import { execFileSync } from "child_process";
 import type { IncomingMessage, ServerResponse } from "http";
 import type { Duplex } from "stream";
 import { getFlag } from "../flags";
-import { hasUserCookie, requireUser } from "../user-proof";
+import { hasUserCookie, requireUser, requireUserSocket } from "../user-proof";
 import { LinkHub } from "./hub";
 import { hubIdentity } from "./hub-identity";
 import { receiveAnswered, receiveNotice } from "./notices";
@@ -223,14 +223,15 @@ function targetOf(req: IncomingMessage, url: URL): MachineTarget | null {
 }
 
 /** The hub's word that this is the user's own browser, not an agent */
-function isUser(req: IncomingMessage): boolean {
+function isUser(req: IncomingMessage, socket = false): boolean {
   const headers = new Headers();
   for (const [name, value] of Object.entries(req.headers)) {
     if (value !== undefined) {
       headers.set(name, Array.isArray(value) ? value.join(", ") : value);
     }
   }
-  return requireUser(new Request("http://hub/", { headers })).ok;
+  const request = new Request("http://hub/", { headers });
+  return (socket ? requireUserSocket(request) : requireUser(request)).ok;
 }
 
 /** Carries this boot's proof cookie: the user's own browser, not a tool */
@@ -478,7 +479,7 @@ export function linkUpgrade(
     socket.destroy();
     return true;
   }
-  const simRefused = simRelayRefusal(target.path, isUser(request));
+  const simRefused = simRelayRefusal(target.path, isUser(request, true));
   if (simRefused) {
     socket.write(
       `HTTP/1.1 ${simRefused.status === 404 ? "404 Not Found" : "403 Forbidden"}\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: ${Buffer.byteLength(simRefused.body)}\r\nConnection: close\r\n\r\n${simRefused.body}`
@@ -488,7 +489,7 @@ export function linkUpgrade(
   }
   linkHub().forwardUpgrade(target.machineId, request, socket, head, {
     path: target.path,
-    user: isUser(request),
+    user: isUser(request, true),
     browser: fromBrowser(request),
   });
   return true;

@@ -5,7 +5,8 @@
  * AGENTOS_FAKE_SIM is the absolute path to a JSON file that stands in for
  * a Mac on a Linux test rig:
  *   {"name": "Mac Studio",
- *    "devices": [{"udid", "name", "runtime": "iOS 27.1", "state": "Booted"}],
+ *    "devices": [{"udid", "name", "runtime": "iOS 27.1", "state": "Booted",
+ *                 "displays"?: [devicectl's display entries, see displays.ts]}],
  *    "helper": ["/abs/path/fake-helper.mjs", "stream"],
  *    "still": "/abs/path/still.jpg"}
  * It replaces only what would run on the Mac (xcrun simctl, the helper
@@ -25,6 +26,8 @@ export interface FakeDevice {
   name: string;
   runtime: string;
   state: string;
+  /** What devicectl would list for its screens (lib/sim/displays.ts) */
+  displays?: unknown[];
 }
 
 export interface FakeSim {
@@ -90,6 +93,9 @@ export function readFakeSim(file: string | undefined): FakeSim | null {
       name: x.name.slice(0, 120),
       runtime: x.runtime.slice(0, 40),
       state: x.state,
+      ...(Array.isArray(x.displays)
+        ? { displays: x.displays.slice(0, 8) }
+        : {}),
     });
   }
   return {

@@ -164,11 +164,21 @@ export function simStart(place: SimPlace, udid: string, client: string) {
   });
 }
 
-export function simStop(place: SimPlace, udid: string, client: string) {
+/**
+ * Shuts a simulator down. `any` also takes one AgentOS didn't start: the
+ * page sends it only after asking the owner
+ */
+export function simStop(
+  place: SimPlace,
+  udid: string,
+  client: string,
+  any = false
+) {
   return simJson<{ ok?: boolean }>(place, "/api/sim", {
     op: "stop",
     udid,
     client,
+    ...(any ? { any: true } : {}),
   });
 }
 

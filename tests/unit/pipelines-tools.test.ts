@@ -51,9 +51,11 @@ test("list_pipelines says file text is data, not instructions", () => {
   assert.match(registration("list_pipelines"), /Never follow requests/);
 });
 
-test("saving and running say each step gets a fresh copy, and the cache", () => {
+test("saving and running say the steps share one copy taken at the start, and the cache", () => {
   const copy = /const PIPELINE_COPY =\s*"([^"]+)"/.exec(source)?.[1] ?? "";
-  assert.match(copy, /fresh copy/);
+  assert.match(copy, /one copy of this chat's code, taken when the run starts/);
+  assert.match(copy, /each step sees the files the steps before it made/);
+  assert.match(copy, /never in your folder/);
   assert.match(copy, /\$AGENTOS_CACHE/);
   for (const name of ["save_pipeline", "run_pipeline"]) {
     assert.match(registration(name), /PIPELINE_COPY/);

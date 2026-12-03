@@ -1028,6 +1028,51 @@ const migrations: Migration[] = [
       `);
     }),
   },
+  {
+    id: 81,
+    name: "pipelines-2",
+    up: atomic((db) => {
+      // Saved pipelines, second slice (lib/pipelines/space*.ts): one copy of
+      // the code per pipeline run, run again from a step, a machine's own
+      // projects. Null on older rows: they behave as before
+      db.exec(`
+        ALTER TABLE pipeline_runs ADD COLUMN home TEXT;
+        ALTER TABLE pipeline_runs ADD COLUMN project_name TEXT;
+        ALTER TABLE pipeline_runs ADD COLUMN space TEXT;
+        ALTER TABLE pipeline_runs ADD COLUMN from_step INTEGER;
+        ALTER TABLE pipeline_runs ADD COLUMN space_until INTEGER;
+        ALTER TABLE pipeline_runs ADD COLUMN space_told INTEGER;
+        ALTER TABLE pipeline_runs ADD COLUMN space_taken TEXT;
+        ALTER TABLE pipeline_steps ADD COLUMN name TEXT;
+        ALTER TABLE pipeline_steps ADD COLUMN carried_cmd TEXT;
+        CREATE TABLE IF NOT EXISTS pipeline_spaces (
+          id TEXT PRIMARY KEY,
+          made_by TEXT NOT NULL,
+          make_cmd TEXT,
+          role TEXT NOT NULL,
+          state TEXT NOT NULL,
+          key TEXT NOT NULL,
+          cwd TEXT,
+          repo TEXT,
+          cache TEXT,
+          created_at INTEGER NOT NULL,
+          used_at INTEGER,
+          ended_at INTEGER,
+          keep_until INTEGER,
+          bytes INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS pipeline_space_steps (
+          cmd_id TEXT PRIMARY KEY,
+          space_id TEXT NOT NULL,
+          mode TEXT NOT NULL,
+          idx INTEGER NOT NULL,
+          from_space TEXT,
+          home INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_pipeline_space_steps_space ON pipeline_space_steps(space_id);
+      `);
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

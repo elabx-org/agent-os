@@ -59,6 +59,16 @@ import { appendAt, logSize, logsRoot, readTail, sweepLogs } from "./log-store";
 import { tailLines } from "./log-text";
 import { logMetaOf, resumeRuns, stopRun, sweepRuns } from "./runner";
 import { commandsHere } from "./switch";
+import { CAP_PIPELINES } from "../link/protocol";
+import { prepareSpace, SpaceRefused } from "../pipelines/space";
+import { bindStep, spaceStepOf } from "../pipelines/space-store";
+import { holderWords } from "../pipelines/space-wire";
+import { liveRunFor, runRow as pipelineRunRow } from "../pipelines/store";
+import {
+  PIPELINE_REFUSALS,
+  type SpaceAsk,
+  type SpaceWire,
+} from "../pipelines/types";
 import {
   CHUNK_MAX,
   CMD_ID,
@@ -320,10 +330,23 @@ export interface NewCommand {
   /** Files or folders to keep when it ends (lib/commands/keep.ts) */
   keep?: unknown;
   via: CommandVia;
+  /**
+   * A pipeline step in its run's one copy of the code: set only by the
+   * pipelines runner (lib/pipelines/hub.ts startStep), never from a request
+   */
+  space?: SpaceAsk;
 }
 
 /** Whose code a run gets */
 function codeFrom(input: NewCommand, chat: Session | null): CodeFrom {
+  // A machine project's step: its code is that machine's own folder
+  if (input.space?.home) {
+    return {
+      kind: "project",
+      id: input.space.key.project,
+      name: input.space.home.projectName,
+    };
+  }
   if (chat) return { kind: "session", id: chat.id, name: chat.name };
   const session = input.code?.session;
   const project = input.code?.project;
@@ -378,11 +401,110 @@ export function createCommand(input: NewCommand): CommandRun {
       throw new CommandRefused(COMMAND_REFUSALS.too_many, 429);
     }
   }
-  const project =
-    from.kind === "project"
+  if (input.space) spaceAskOk(input.space, target);
+  const project = input.space?.home
+    ? null
+    : from.kind === "project"
       ? from.id
       : (getSession(from.id)?.project_id ?? null);
   const id = newCommandId();
+  getDb().transaction(() => {
+    if (input.space) bindSpace(id, input.space, target);
+    newCommandRow(
+      id,
+      input,
+      chat,
+      target,
+      from,
+      project,
+      text.text,
+      keep.paths
+    );
+  })();
+  ensureTicker();
+  void tick();
+  return commandView(id)!;
+}
+
+/**
+ * A pipeline step's copy, checked again here: its run is live on this
+ * target, shares one copy, is the same pipeline and version, and has this
+ * step claimed and not yet given a command run
+ */
+function spaceAskOk(ask: SpaceAsk, target: CommandTarget): void {
+  const run = liveRunFor(ask.run, ask.idx, target.id);
+  if (
+    !run ||
+    run.space !== "shared" ||
+    run.project_id !== ask.key.project ||
+    run.file !== ask.key.file ||
+    run.hash !== ask.key.hash ||
+    !!run.home !== !!ask.home ||
+    (ask.home && (!target.machine || run.home !== target.id)) ||
+    (ask.mode === "adopt" && (!ask.from || run.again_of !== ask.from))
+  )
+    throw new CommandRefused(PIPELINE_REFUSALS.couldnt_start, 409);
+  if (target.machine && linkHub().hasCap(target.id, CAP_PIPELINES) !== true)
+    throw new CommandRefused(PIPELINE_REFUSALS.space_old(target.name), 409);
+}
+
+/** The step's copy: this server holds it (checked here), or the machine will */
+function bindSpace(id: string, ask: SpaceAsk, target: CommandTarget): void {
+  const wire = {
+    id: ask.run,
+    mode: ask.mode,
+    ...(ask.mode === "adopt" && ask.from ? { from: ask.from } : {}),
+    key: ask.key,
+    idx: ask.idx,
+    ...(ask.home ? { home: true as const } : {}),
+  };
+  if (target.id === HERE) {
+    try {
+      prepareSpace(id, wire, "sent");
+    } catch (error) {
+      if (error instanceof SpaceRefused)
+        throw new CommandRefused(error.message, error.status);
+      throw error;
+    }
+    return;
+  }
+  bindStep({
+    cmd_id: id,
+    space_id: ask.run,
+    mode: ask.mode,
+    idx: ask.idx,
+    from_space: wire.from ?? null,
+    home: ask.home ? 1 : 0,
+  });
+}
+
+/** The space part of a step's prepare body, from its binding and its run */
+function spaceWireOf(id: string): SpaceWire | null {
+  const bound = spaceStepOf(id);
+  if (!bound) return null;
+  const run = pipelineRunRow(bound.space_id);
+  if (!run) return null;
+  return {
+    v: 1,
+    id: bound.space_id,
+    mode: bound.mode,
+    ...(bound.from_space ? { from: bound.from_space } : {}),
+    key: { project: run.project_id, file: run.file, hash: run.hash },
+    idx: bound.idx,
+    ...(bound.home ? { home: true as const } : {}),
+  };
+}
+
+function newCommandRow(
+  id: string,
+  input: NewCommand,
+  chat: Session | null,
+  target: CommandTarget,
+  from: CodeFrom,
+  project: string | null,
+  command: string,
+  keepPaths: string[]
+): void {
   insertJob({
     id,
     role: "sent",
@@ -391,18 +513,15 @@ export function createCommand(input: NewCommand): CommandRun {
     origin_session: chat?.id ?? null,
     origin_name: chat?.name ?? null,
     project_id: project,
-    title: cleanTitle(input.title) || defaultTitle(text.text),
+    title: cleanTitle(input.title) || defaultTitle(command),
     task: "",
-    command: text.text,
+    command,
     code_from: JSON.stringify(from),
     limit_ms: clampLimitMinutes(input.limitMinutes),
-    keep: keep.paths.length ? JSON.stringify(keep.paths) : null,
+    keep: keepPaths.length ? JSON.stringify(keepPaths) : null,
     state: "queued",
     via: input.via as JobRow["via"],
   });
-  ensureTicker();
-  void tick();
-  return commandView(id)!;
 }
 
 /** The same command once more, on the same machine with the code as it is now */
@@ -709,6 +828,7 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
   const call = caller(machine.id);
   const id = row.id;
   let top: string | null = null;
+  let spaceStep = false;
   const wanted = () => {
     if (jobRow(id, "sent")?.state !== "sending") throw new Error("Stopped");
   };
@@ -724,11 +844,22 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
       ["queued"]
     );
     if (!began) return;
-    const cwd = codeFolder(parseJson<CodeFrom>(row.code_from));
-    if (!cwd || !fs.existsSync(cwd)) {
+    // A pipeline step in its run's one copy: only the step that makes it
+    // from the hub's code sends code; the others (and a machine project's)
+    // bring none. Never to a machine that stopped naming pipe1
+    const space = spaceWireOf(id);
+    spaceStep = !!space;
+    if (space && linkHub().hasCap(machine.id, CAP_PIPELINES) !== true) {
+      throw new Error(PIPELINE_REFUSALS.space_old(machine.name));
+    }
+    const noCode = !!space && (space.mode !== "make" || space.home === true);
+    const cwd = noCode ? null : codeFolder(parseJson<CodeFrom>(row.code_from));
+    if (!noCode && (!cwd || !fs.existsSync(cwd))) {
       throw new Error("That chat or project's folder is gone.");
     }
-    const packed = await packCode(cwd, id);
+    const packed = noCode
+      ? { top: null, code: null, wire: { repo: null }, refs: [] as string[] }
+      : await packCode(cwd, id);
     top = packed.top;
     updateJob(id, "sent", {
       code: packed.code ? JSON.stringify(packed.code) : null,
@@ -752,6 +883,7 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
           limitMs: row.limit_ms,
           ...(row.keep ? { keep: parseKeep(row.keep) } : {}),
         },
+        ...(space ? { space } : {}),
       }
     );
     wanted();
@@ -767,9 +899,13 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
   } catch (error) {
     const now = jobRow(id, "sent");
     if (now?.state === "sending") {
+      const message =
+        error instanceof Error ? error.message : "It couldn't be sent";
       failRow(
         now,
-        error instanceof Error ? error.message : "It couldn't be sent",
+        // A pipeline step: a machine's own refusal names it, a dropped
+        // connection is said in plain words
+        spaceStep ? holderWords(message, machine.name) : message,
         "error"
       );
     }

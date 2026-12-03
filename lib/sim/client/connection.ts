@@ -106,6 +106,8 @@ export class SimConnection {
   private pictures: ((bytes: Uint8Array) => void) | null = null;
   private attempts = 0;
   private droppedAt: number | null = null;
+  /** Paused by the viewer (hold), not by a hidden page */
+  private held = false;
   private timers = new Map<string, unknown>();
   private visible = true;
   private focused = true;
@@ -318,6 +320,7 @@ export class SimConnection {
     if (visible) {
       this.clear("hidden");
       if (this.snap.status === "paused") {
+        if (this.held) return;
         this.set({ status: "reconnecting", showReconnecting: false });
         this.connect();
         return;
@@ -326,6 +329,17 @@ export class SimConnection {
       this.later("hidden", HIDDEN_CLOSE_MS, () => this.pause());
     }
     if (changed) this.send({ t: "visible", visible, focused });
+  }
+
+  /** The viewer paused it: closed until release(), whatever the page does */
+  hold() {
+    this.held = true;
+    this.pause();
+  }
+
+  /** The viewer's pause ends */
+  release() {
+    if (this.held) this.retry();
   }
 
   /** Closed on purpose (hidden a minute, or the page going away) */
@@ -352,6 +366,7 @@ export class SimConnection {
     this.attempts = 0;
     this.droppedAt = null;
     this.stopped = false;
+    this.held = false;
     this.set({
       status: "connecting",
       showReconnecting: false,

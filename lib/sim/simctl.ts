@@ -89,10 +89,14 @@ function checkedApp(p: string): string {
 export const DEVICES_MAX = 200;
 const LIST_BYTES_MAX = 4 * 1024 * 1024;
 
-/** "com.apple.CoreSimulator.SimRuntime.iOS-27-1" → "iOS 27.1"; null when not iOS */
+/**
+ * "com.apple.CoreSimulator.SimRuntime.iOS-27-1" → "iOS 27.1"; null when not
+ * iOS. A build made for one device carries that device after the version
+ * ("iOS-27-2-iPhone19-4", the iPhone Duo's in Xcode 27.2): still that iOS.
+ */
 export function runtimeLabel(key: string): string | null {
   const m =
-    /^com\.apple\.CoreSimulator\.SimRuntime\.iOS-(\d{1,3})-(\d{1,3})(?:-(\d{1,3}))?$/.exec(
+    /^com\.apple\.CoreSimulator\.SimRuntime\.iOS-(\d{1,3})-(\d{1,3})(?:-(\d{1,3}))?(?:-[A-Za-z][A-Za-z0-9]{0,23}(?:-\d{1,3})?)?$/.exec(
       key
     );
   if (!m) return null;
