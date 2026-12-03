@@ -476,3 +476,30 @@ test("a simulator shut down outside AgentOS is no longer counted as one it start
     await helpers[0].stop();
   }
 });
+
+test("a key held down comes up when its viewer leaves or another device drives", async () => {
+  for (const how of ["leaves", "takes over"] as const) {
+    const { s, helpers } = makeSession();
+    const a = new FakeWs();
+    const b = new FakeWs();
+    const A = "a".padEnd(16, "x");
+    const B = "b".padEnd(16, "x");
+    s.addViewer(a, hello("a"), "local");
+    s.addViewer(b, hello("b", { client: "phone" }), "link");
+    await until(() => helpers.length === 1 && a.videos().length > 0, "live");
+    const calls: string[] = [];
+    const h = helpers[0];
+    const key = h.key.bind(h);
+    h.key = (usage, action, mods) => {
+      calls.push(`${usage} ${action}`);
+      return key(usage, action, mods);
+    };
+    s.onMessage(A, { t: "key", usage: 225, action: "down", mods: 0 });
+    s.onMessage(A, { t: "key", usage: 4, action: "down", mods: 0 });
+    s.onMessage(A, { t: "key", usage: 4, action: "up", mods: 0 });
+    if (how === "leaves") s.removeViewer(A);
+    else s.onTouch(B, { phase: "down", x: 5, y: 5 });
+    assert.deepEqual(calls, ["225 down", "4 down", "4 up", "225 up"], how);
+    s.dispose();
+  }
+});

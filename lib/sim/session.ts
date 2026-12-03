@@ -166,6 +166,8 @@ interface Viewer {
   lastQualityAt: number;
   gestureStart: { at: number; x: number; y: number } | null;
   lastPoint: { x: number; y: number } | null;
+  /** Keys this viewer holds down: they come up when it stops driving */
+  heldKeys: Set<number>;
   encodeMs: number;
   closed: boolean;
 }
@@ -173,6 +175,7 @@ interface Viewer {
 type Timer = ReturnType<typeof setTimeout>;
 
 const TEXT_QUEUE_MAX = 8;
+const HELD_KEYS_MAX = 16;
 const TAP_MOVE_POINTS = 10;
 const TAP_MS = 500;
 
@@ -354,6 +357,7 @@ export class SimSession {
       lastQualityAt: 0,
       gestureStart: null,
       lastPoint: null,
+      heldKeys: new Set(),
       encodeMs: 0,
       closed: false,
     };
@@ -454,9 +458,14 @@ export class SimSession {
         return;
       }
       case "key":
-        return this.input(v, "key", () =>
-          this.helper?.key(msg.usage, msg.action, msg.mods)
-        );
+        if (msg.action === "down" && !v.heldKeys.has(msg.usage)) {
+          if (v.heldKeys.size >= HELD_KEYS_MAX) return;
+        }
+        return this.input(v, "key", () => {
+          if (msg.action === "down") v.heldKeys.add(msg.usage);
+          if (msg.action === "up") v.heldKeys.delete(msg.usage);
+          return this.helper?.key(msg.usage, msg.action, msg.mods);
+        });
       case "text":
         return this.typeText(v, msg.text);
       case "button":
@@ -615,6 +624,7 @@ export class SimSession {
       this.helper.touch("up", v.lastPoint.x, v.lastPoint.y, 0);
       this.drive = { ...this.drive, gesture: null };
     }
+    this.releaseKeys(v);
     v.counter.flush(now);
     const seconds = Math.round((now - v.joinedAt) / 1000);
     this.deps.usage({
@@ -1342,9 +1352,26 @@ export class SimSession {
   }
 
   private applyDrive(d: ReturnType<typeof driveStep>, _now: number): void {
+    const was = this.drive.driver;
     this.drive = d.state;
+    // Driving moved away from a viewer: the keys it held come up
+    if (
+      was.kind === "owner" &&
+      (d.state.driver.kind !== "owner" ||
+        d.state.driver.viewerId !== was.viewerId)
+    ) {
+      const v = this.viewers.get(was.viewerId);
+      if (v) this.releaseKeys(v);
+    }
     if (d.cancelInput) this.helper?.cancelInput().catch(() => {});
     if (d.changed) this.broadcastState();
+  }
+
+  private releaseKeys(v: Viewer): void {
+    if (v.heldKeys.size === 0) return;
+    const keys = [...v.heldKeys];
+    v.heldKeys.clear();
+    for (const k of keys) this.helper?.key(k, "up", 0).catch(() => {});
   }
 
   // ---------- ticks ----------
