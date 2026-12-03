@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Workflow } from "lucide-react";
 import { toast } from "sonner";
@@ -134,6 +134,12 @@ function Sheet({
     at?.file ? { kind: "one", file: at.file } : { kind: "list" }
   );
   const list = usePipelines(project, true);
+  // Each view starts at its top, with its Back in sight
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = top.current?.closest("[role=dialog]");
+    if (box) box.scrollTop = 0;
+  }, [view]);
   // The pipeline in view, for the title (the same read its view makes)
   const viewFile =
     view.kind === "one" || view.kind === "edit" ? view.file : null;
@@ -272,6 +278,7 @@ function Sheet({
 
   return (
     <>
+      <div ref={top} aria-hidden className="hidden" />
       <DialogHeader className="min-w-0 gap-1.5 text-left">
         {back && (
           <button
