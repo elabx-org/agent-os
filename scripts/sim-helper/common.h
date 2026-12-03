@@ -78,8 +78,9 @@ bool dev_selfcheck(NSString *developerDir, NSMutableArray<NSString *> *missing, 
                    NSArray<NSString *> **buttons);
 // 0 found and booted; else SIM_EXIT_DEVICE with *reason "no_device" or "not_booted".
 int dev_find(NSString *udid, const char **reason, NSString **state);
-// 0 a screen was found; SIM_EXIT_DEVICE (no_screen) or SIM_EXIT_UNSUPPORTED (pixel format).
-int dev_find_screen(const char **reason, NSString **missing);
+// 0 a screen was found (screen want when it has one and want >= 0, else the
+// main one); SIM_EXIT_DEVICE (no_screen) or SIM_EXIT_UNSUPPORTED (pixel format).
+int dev_find_screen(long want, const char **reason, NSString **missing);
 id dev_device(void);
 id dev_screen(void);
 // The screen's current surface (+1 reference) or NULL while there is none.

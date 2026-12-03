@@ -394,6 +394,11 @@ export interface SimStateMsg {
   quality: QualityView | null;
   input: InputView;
   notice: SimNotice | null;
+  /**
+   * Quarter turns clockwise that stand the live screen's picture upright,
+   * when the Mac can tell (the iPhone Duo's inner screen is drawn turned)
+   */
+  turn?: 0 | 1 | 2 | 3;
 }
 
 export type EndedReason = "stopped" | "shutdown" | "off" | "idle" | "error";
@@ -539,6 +544,8 @@ export function parseServerMsg(text: string): ServerMsg | null {
         quality,
         input,
         notice,
+        // Anything but 0..3 is as if it weren't there
+        ...(isInt(o.turn, 0, 3) ? { turn: o.turn as 0 | 1 | 2 | 3 } : {}),
       };
     }
     case "pong":

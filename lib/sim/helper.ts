@@ -123,6 +123,8 @@ export interface SimHelperOptions {
   bin: string;
   udid: string;
   developerDir: string;
+  /** The screen to stream (devicectl's displayId); the helper's own pick without it */
+  screen?: number;
   startTimeoutMs?: number;
   requestTimeoutMs?: number;
   /** Ack every frame as soon as it is read (stills-only and test use). */
@@ -208,7 +210,13 @@ export class SimHelper extends EventEmitter {
     if (
       !UDID_RE.test(opts.udid) ||
       !validDeveloperDir(opts.developerDir) ||
-      !path.isAbsolute(opts.bin)
+      !path.isAbsolute(opts.bin) ||
+      (opts.screen !== undefined &&
+        !(
+          Number.isInteger(opts.screen) &&
+          opts.screen >= 0 &&
+          opts.screen <= 0x7fffffff
+        ))
     ) {
       return Promise.reject(
         new SimHelperStartError({
@@ -229,6 +237,9 @@ export class SimHelper extends EventEmitter {
           opts.udid,
           "--developer-dir",
           opts.developerDir,
+          ...(opts.screen !== undefined
+            ? ["--screen", String(opts.screen)]
+            : []),
         ],
         {
           stdio: ["pipe", "pipe", "pipe"],

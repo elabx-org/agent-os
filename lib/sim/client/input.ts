@@ -94,7 +94,10 @@ export function unturn(
 
 export const SIM_TURN_KEY = "agentos:sim-turn";
 
-/** The turns kept per simulator on this device; anything odd is dropped */
+/**
+ * The turns the owner chose per simulator on this device (with Rotate);
+ * a kept 0 is a choice too. Anything odd is dropped
+ */
 export function parseTurns(
   raw: string | null | undefined
 ): Record<string, Turn> {
@@ -104,9 +107,20 @@ export function parseTurns(
     const v = JSON.parse(raw) as unknown;
     if (!v || typeof v !== "object" || Array.isArray(v)) return out;
     for (const [k, t] of Object.entries(v).slice(0, 200))
-      if (/^[0-9A-Fa-f-]{36}$/.test(k) && isTurn(t) && t !== 0) out[k] = t;
+      if (/^[0-9A-Fa-f-]{36}$/.test(k) && isTurn(t)) out[k] = t;
   } catch {}
   return out;
+}
+
+/**
+ * The turn a simulator's picture is shown at: the owner's own, once they
+ * have pressed Rotate for it, else what the Mac says, else none
+ */
+export function effectiveTurn(
+  saved: Turn | undefined,
+  auto: Turn | undefined
+): Turn {
+  return saved ?? auto ?? 0;
 }
 
 export interface Point {

@@ -21,6 +21,7 @@ import {
   type ViewerHello,
 } from "../../lib/sim/protocol";
 import type { HelperBuild } from "../../lib/sim/build";
+import type { SimDisplay } from "../../lib/sim/displays";
 import type { UsageLine } from "../../lib/sim/usage";
 
 const FAKE = path.join(__dirname, "fixtures", "sim-helper", "fake-helper.mjs");
@@ -89,9 +90,12 @@ function makeSession(
     keepMinutes?: 0 | 2 | 10 | 30;
     still?: Uint8Array | null;
     udid?: string;
+    displays?: () => Promise<SimDisplay[] | null>;
   } = {}
 ) {
   const helpers: SimHelper[] = [];
+  /** The screen each helper was started on */
+  const screens: (number | undefined)[] = [];
   const usage: UsageLine[] = [];
   const events: string[] = [];
   let started = o.started ?? false;
@@ -101,6 +105,7 @@ function makeSession(
     macName: () => "Mac Studio",
     ensureHelper: async () => o.build ?? FAKE_BUILD,
     startHelper: async (s) => {
+      screens.push(s.screen);
       const h = await SimHelper.start({
         ...s,
         spawn: ((_b: string, args: string[], opts: object) =>
@@ -117,6 +122,7 @@ function makeSession(
       helpers.push(h);
       return h;
     },
+    ...(o.displays ? { displays: o.displays } : {}),
     listDevices: async () => [],
     screenshot: async () => o.still ?? null,
     shutdown: async (u) => {
@@ -140,6 +146,7 @@ function makeSession(
       noticeMs: 200,
       usageFlushMs: 100_000,
       minuteMs: 100,
+      displaysMs: 100,
     },
   };
   const s = new SimSession(
@@ -147,7 +154,7 @@ function makeSession(
     { name: "iPhone 17 Pro", runtime: "iOS 27.1" },
     deps
   );
-  return { s, helpers, usage, events, clock };
+  return { s, helpers, usage, events, clock, screens };
 }
 
 const ackAll = (s: SimSession, ws: FakeWs, id: string, from = 0) => {
@@ -596,5 +603,73 @@ test("a key waiting behind typed text is never pressed once its viewer has left"
   s.removeViewer(A);
   await sleep(1500);
   assert.deepEqual(calls, ["text 100"]);
+  s.dispose();
+});
+
+test("an iPhone Duo: the helper follows the lit screen, and its turn reaches the page", async () => {
+  const screen = (id: number, active: boolean, turn: 0 | 1 = 0) => ({
+    id,
+    active,
+    primary: id === 1,
+    turn,
+    width: 100,
+    height: 200,
+  });
+  let open = false;
+  let calls = 0;
+  const { s, helpers, screens } = makeSession({
+    displays: async () => {
+      calls++;
+      return [screen(1, !open), screen(3, open, 1)];
+    },
+  });
+  const a = new FakeWs();
+  s.addViewer(a, hello("a"), "local");
+  await until(() => a.videos().length > 0, "a picture");
+  assert.deepEqual(screens, [1], "closed: the outer screen");
+  assert.equal(a.state?.turn, 0);
+  // Unfolded: a new helper on the inner screen, on the same socket
+  open = true;
+  await until(() => helpers.length === 2, "a helper on the inner screen");
+  await until(
+    () => a.state?.mode === "live" && a.state?.turn === 1,
+    "live again, turned"
+  );
+  // A fresh config, then a key picture from the new helper
+  const configAt = () =>
+    a.pictures.flatMap((f, i) => (f.type === W.SIM_T_VIDEO_CONFIG ? [i] : []));
+  await until(
+    () =>
+      configAt().length >= 2 &&
+      a.pictures.slice(configAt()[1]).some((f) => f.type === W.SIM_T_H264),
+    "pictures again"
+  );
+  const next = a.pictures
+    .slice(configAt()[1])
+    .find((f) => f.type === W.SIM_T_H264)!;
+  assert.equal(W.decodeVideo(next)!.key, true);
+  assert.deepEqual(screens, [1, 3]);
+  assert.equal(a.closed, null, "the socket stays open");
+  assert.equal(helpers[0].exited?.kind, "normal");
+  // The same screen: no restart
+  await sleep(400);
+  assert.equal(helpers.length, 2);
+  // Nobody watching: no more checks
+  s.removeViewer(hello("a").viewer);
+  const n = calls;
+  await sleep(400);
+  assert.equal(calls, n);
+  s.dispose();
+});
+
+test("devicectl failing changes nothing: the helper picks as before", async () => {
+  const { s, helpers, screens } = makeSession({ displays: async () => null });
+  const a = new FakeWs();
+  s.addViewer(a, hello("a"), "local");
+  await until(() => a.videos().length > 0, "a picture");
+  await sleep(400);
+  assert.deepEqual(screens, [undefined]);
+  assert.equal(helpers.length, 1);
+  assert.ok(a.state && !("turn" in a.state));
   s.dispose();
 });
