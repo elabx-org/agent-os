@@ -191,6 +191,7 @@ export function StepSummary({
   onOpenAgent,
   onOpenJobChat,
   progress = null,
+  pipelineStep = false,
 }: {
   data: RunPageData;
   step: RunStep | null;
@@ -202,6 +203,8 @@ export function StepSummary({
   onOpenJobChat: (() => void) | null;
   /** A pipeline's going step: what it is doing, in everyday words */
   progress?: StepProgress | null;
+  /** A step of a pipeline run (its command is that step's own) */
+  pipelineStep?: boolean;
 }) {
   const { run } = data;
   const btn = touch
@@ -226,7 +229,8 @@ export function StepSummary({
     const live = isLive(run.state);
     // A step whose command is made and waits its turn on a busy machine
     // says so, not that it waits for the steps before it
-    const turn = step.state === "waiting" && facts.state === "queued";
+    const turn =
+      pipelineStep && step.state === "waiting" && facts.state === "queued";
     // A pipeline's going step says what it is doing, how long it usually
     // takes and what is next, in place of the command's own sentence
     const words =

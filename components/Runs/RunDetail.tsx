@@ -652,6 +652,7 @@ export function RunDetail({
       onRefetch={() => void refetch()}
       progress={stepFacts?.progress ?? null}
       note={carriedNote}
+      pipelineStep={isPipeline}
     />
   );
   const aside = (

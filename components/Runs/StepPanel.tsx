@@ -34,6 +34,7 @@ export function StepPanel({
   onRefetch,
   progress = null,
   note = null,
+  pipelineStep = false,
 }: {
   data: RunPageData;
   step: RunStep | null;
@@ -49,6 +50,8 @@ export function StepPanel({
   progress?: StepProgress | null;
   /** Said above the tabs' content (a pipeline step kept from an earlier run) */
   note?: React.ReactNode;
+  /** A step of a pipeline run */
+  pipelineStep?: boolean;
 }) {
   const tabs = panelTabs(data);
   const [chosen, setChosen] = useState<Tab>("summary");
@@ -95,6 +98,7 @@ export function StepPanel({
         onOpenAgent={onOpenAgent}
         onOpenJobChat={onOpenJobChat}
         progress={progress}
+        pipelineStep={pipelineStep}
       />
     );
   } else if (tab === "log") {
