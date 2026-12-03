@@ -1,0 +1,236 @@
+"use client";
+
+import { useCallback, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSnapshot } from "valtio";
+import { fetchOn } from "@/lib/client/machine";
+import { refusalText, reprove } from "@/lib/client/user-fetch";
+import { HUB_TARGET } from "@/lib/machine-marker";
+import type {
+  PullCheckResponse,
+  PullCountResponse,
+  PullDiffResponse,
+  PullsResponse,
+  PullThreadsResponse,
+  PullViewResponse,
+} from "@/lib/pulls/types";
+import { SERVER_ERROR_LINE } from "@/lib/pulls/words";
+import { placesStore } from "@/stores/places";
+
+/**
+ * Labs' Pull requests: the hub's read-only GitHub reader (app/api/pulls),
+ * always on this server whichever machine the tab is on. Nothing is asked
+ * while the flag is off, nothing is asked in the background, and only the
+ * count is read again on a timer (it comes from the server's cache and
+ * never reaches GitHub by itself)
+ */
+
+export const pullKeys = {
+  all: ["pulls"] as const,
+  list: () => [...pullKeys.all, "list"] as const,
+  count: () => [...pullKeys.all, "count"] as const,
+  view: (repo: string, n: number) =>
+    [...pullKeys.all, "view", repo.toLowerCase(), n] as const,
+  threads: (repo: string, n: number) =>
+    [...pullKeys.all, "threads", repo.toLowerCase(), n] as const,
+  diff: (repo: string, n: number) =>
+    [...pullKeys.all, "diff", repo.toLowerCase(), n] as const,
+  check: (repo: string, n: number, name: string) =>
+    [...pullKeys.all, "check", repo.toLowerCase(), n, name] as const,
+};
+
+/** Why the server answered with no data: the page says the line as it is */
+export class PullsError extends Error {
+  constructor(
+    readonly status: number,
+    /** Plain words for the page */
+    readonly line: string
+  ) {
+    super(`pulls ${status}`);
+  }
+}
+
+/** A hub call as the owner's page: a fresh proof once on a refusal */
+async function readPulls<T>(path: string): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetchOn(HUB_TARGET, path);
+    if (res.status === 403) {
+      await reprove();
+      res = await fetchOn(HUB_TARGET, path);
+    }
+  } catch {
+    throw new PullsError(0, SERVER_ERROR_LINE);
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      reason?: string;
+    };
+    throw new PullsError(
+      res.status,
+      res.status === 403
+        ? refusalText(body)
+        : res.status === 404 && body.error === "not_found"
+          ? "Pull requests are off. Turn them on in Settings, Labs."
+          : res.status >= 500 || !body.error
+            ? SERVER_ERROR_LINE
+            : body.error
+    );
+  }
+  return (await res.json()) as T;
+}
+
+const query = (params: Record<string, string | number>) =>
+  new URLSearchParams(
+    Object.entries(params).map(([k, v]) => [k, String(v)])
+  ).toString();
+
+const noRetry = (count: number, error: unknown) =>
+  !(error instanceof PullsError && error.status > 0 && error.status < 500) &&
+  count < 1;
+
+/** The flag as the page reads it: nothing is asked with it off */
+function usePullsOn(): boolean {
+  return useSnapshot(placesStore).pullRequests;
+}
+
+/**
+ * Every open pull request of this server's projects: read when the page
+ * opens (the server keeps it a minute) and on Refresh, never on a timer
+ */
+export function usePulls() {
+  const on = usePullsOn();
+  const client = useQueryClient();
+  const [refreshing, setRefreshing] = useState(false);
+  const result = useQuery({
+    queryKey: pullKeys.list(),
+    queryFn: async () => {
+      const data = await readPulls<PullsResponse>("/api/pulls");
+      client.setQueryData<PullCountResponse>(pullKeys.count(), countOf(data));
+      return data;
+    },
+    enabled: on,
+    staleTime: 60_000,
+    gcTime: 5 * 60_000,
+    retry: noRetry,
+    refetchOnWindowFocus: false,
+  });
+  /** Refresh: the server reads GitHub again when its copy is 15s old */
+  const refresh = useCallback(async () => {
+    if (!on) return;
+    setRefreshing(true);
+    try {
+      const data = await readPulls<PullsResponse>("/api/pulls?fresh=1");
+      client.setQueryData(pullKeys.list(), data);
+      client.setQueryData<PullCountResponse>(pullKeys.count(), countOf(data));
+      // What was read of one pull request goes with it
+      await client.invalidateQueries({
+        predicate: (q) =>
+          q.queryKey[0] === "pulls" &&
+          q.queryKey[1] !== "list" &&
+          q.queryKey[1] !== "count",
+      });
+    } catch {
+      await result.refetch();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [on, client, result]);
+  return { ...result, refreshing, refresh };
+}
+
+function countOf(data: PullsResponse): PullCountResponse {
+  return {
+    known: data.state === "ok",
+    needYou: data.counts.needYou,
+    review: data.counts.review,
+    failing: data.counts.failing,
+    at: data.fetchedAt,
+  };
+}
+
+/**
+ * The sidebar's number: from the server's last list only (it never calls
+ * GitHub for it). Asked once when the sidebar shows and again when the
+ * window comes back to the front; never on a timer, so a closed page asks
+ * nothing. Reading the list updates it here directly. Nothing while the
+ * flag is off. Null when there's nothing to draw
+ */
+export function usePullCount(): PullCountResponse | null {
+  const on = usePullsOn();
+  const { data } = useQuery({
+    queryKey: pullKeys.count(),
+    queryFn: () => readPulls<PullCountResponse>("/api/pulls/count"),
+    enabled: on,
+    staleTime: 60_000,
+    retry: false,
+    refetchOnWindowFocus: true,
+  });
+  return on && data?.known ? data : null;
+}
+
+/** One pull request: its description, files, commits, checks and chat */
+export function usePullView(repo: string, n: number) {
+  const on = usePullsOn();
+  return useQuery({
+    queryKey: pullKeys.view(repo, n),
+    queryFn: () =>
+      readPulls<PullViewResponse>(
+        `/api/pulls/view?${query({ repo, number: n })}`
+      ),
+    enabled: on,
+    staleTime: 60_000,
+    retry: noRetry,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Its review threads: asked when the Threads tab first opens */
+export function usePullThreads(repo: string, n: number, wanted: boolean) {
+  const on = usePullsOn();
+  return useQuery({
+    queryKey: pullKeys.threads(repo, n),
+    queryFn: () =>
+      readPulls<PullThreadsResponse>(
+        `/api/pulls/threads?${query({ repo, number: n })}`
+      ),
+    enabled: on && wanted,
+    staleTime: 60_000,
+    retry: noRetry,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Its changes: asked when the Changes tab first opens */
+export function usePullDiff(repo: string, n: number, wanted: boolean) {
+  const on = usePullsOn();
+  return useQuery({
+    queryKey: pullKeys.diff(repo, n),
+    queryFn: () =>
+      readPulls<PullDiffResponse>(
+        `/api/pulls/diff?${query({ repo, number: n })}`
+      ),
+    enabled: on && wanted,
+    staleTime: 5 * 60_000,
+    gcTime: 2 * 60_000,
+    retry: noRetry,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** One check's summary and the end of its log: asked when it is opened */
+export function usePullCheck(repo: string, n: number, name: string | null) {
+  const on = usePullsOn();
+  return useQuery({
+    queryKey: pullKeys.check(repo, n, name ?? ""),
+    queryFn: () =>
+      readPulls<PullCheckResponse>(
+        `/api/pulls/check?${query({ repo, number: n, name: name ?? "" })}`
+      ),
+    enabled: on && !!name,
+    staleTime: 5 * 60_000,
+    retry: noRetry,
+    refetchOnWindowFocus: false,
+  });
+}

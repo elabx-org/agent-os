@@ -1,0 +1,12 @@
+{
+ "calls": [
+  {
+   "args": [
+    "api",
+    "user"
+   ],
+   "code": 4,
+   "stderr": "You are not logged in to any GitHub hosts. To log in, run: gh auth login"
+  }
+ ]
+}

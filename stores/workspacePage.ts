@@ -19,7 +19,9 @@ export type WorkspacePage =
   | { kind: "runs"; runId?: string }
   // Labs' iOS Simulator: a Mac's simulator, live (the phone, the closed
   // Duo, the desktop without the dock)
-  | { kind: "simulator"; target?: string; udid?: string };
+  | { kind: "simulator"; target?: string; udid?: string }
+  // Labs' Pull requests: the list, or one pull request (repo and number)
+  | { kind: "pulls"; repo?: string; number?: number };
 
 export type WorkspacePageKind = WorkspacePage["kind"];
 

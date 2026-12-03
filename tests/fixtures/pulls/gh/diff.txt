@@ -1,0 +1,29 @@
+diff --git a/app/toolbar/Toolbar.tsx b/app/toolbar/Toolbar.tsx
+index 1111111..2222222 100644
+--- a/app/toolbar/Toolbar.tsx
++++ b/app/toolbar/Toolbar.tsx
+@@ -10,7 +10,8 @@ export function Toolbar() {
+   const height = useHeight();
+-  const top = height - 48;
++  // Keep it above the fold on the closed Duo
++  const top = Math.min(height - 48, foldTop());
+   return <div style={{ top }} />;
+ }
+diff --git a/app/toolbar/layout.ts b/app/toolbar/layout.ts
+index 3333333..4444444 100644
+--- a/app/toolbar/layout.ts
++++ b/app/toolbar/layout.ts
+@@ -1,3 +1,6 @@
++export function foldTop(): number {
++  return 640;
++}
+ export const BAR = 48;
+diff --git a/tests/toolbar.test.ts b/tests/toolbar.test.ts
+new file mode 100644
+index 0000000..5555555
+--- /dev/null
++++ b/tests/toolbar.test.ts
+@@ -0,0 +1,3 @@
++import { foldTop } from "../app/toolbar/layout";
++// <img src=x onerror=alert(1)> stays text
++test("fold", () => expect(foldTop()).toBe(640));

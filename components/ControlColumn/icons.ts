@@ -48,6 +48,7 @@ import {
   Pin,
   PinOff,
   TextSearch,
+  GitPullRequest,
   type LucideIcon,
 } from "lucide-react";
 
@@ -102,6 +103,7 @@ const ICONS: Record<string, LucideIcon> = {
   Pin,
   PinOff,
   TextSearch,
+  GitPullRequest,
 };
 
 export function columnIcon(name: string): LucideIcon {

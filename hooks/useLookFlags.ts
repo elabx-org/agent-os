@@ -24,6 +24,7 @@ export function useLookFlags() {
     null
   );
   const { newLook, runs } = parseFlags(data);
+  const pullRequests = parseFlags(data).pullRequests;
 
   // Until the flags arrive (or if they never do), the shell follows what the
   // boot script decided, so the grey look and the new sidebar always come
@@ -40,6 +41,11 @@ export function useLookFlags() {
   useEffect(() => {
     placesStore.runs = runs;
   }, [runs]);
+
+  // Labs' Pull requests: the place, its count and its page
+  useEffect(() => {
+    placesStore.pullRequests = pullRequests;
+  }, [pullRequests]);
 
   useEffect(() => {
     // Until the flags load, what the boot script set stays (no flash)

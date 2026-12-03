@@ -10,8 +10,11 @@ export const placesStore = proxy<{
   newLook: boolean;
   runs: boolean;
   flagsKnown: boolean;
+  /** Labs' Pull requests */
+  pullRequests: boolean;
 }>({
   newLook: false,
   runs: false,
   flagsKnown: false,
+  pullRequests: false,
 });

@@ -1,0 +1,561 @@
+import { after, before, beforeEach, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+// lib/db reads DB_PATH when it loads, so the env is set before the imports
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agentos-pulls-routes-"));
+process.env.DB_PATH = path.join(tmp, "test.db");
+process.env.AGENT_OS_HOME = tmp;
+delete process.env.AGENTOS_DISABLE_TICKERS;
+for (const key of [
+  "OIDC_ISSUER",
+  "OIDC_CLIENT_ID",
+  "OIDC_CLIENT_SECRET",
+  "AGENT_OS_PUBLIC_URL",
+  "AUTH_SECRET",
+  "AGENTOS_MACHINE_MODE",
+]) {
+  delete process.env[key];
+}
+const FIXTURES = path.join(__dirname, "../fixtures/pulls");
+process.env.AGENTOS_FAKE_GH_DIR = path.join(FIXTURES, "gh");
+
+const HOST = "agent.example.com";
+const SLUG = "acme-labs/harbor";
+const HEAD_212 = ("a11ce0d4" as string).repeat(6).slice(0, 40);
+
+async function owner(): Promise<Record<string, string>> {
+  const { userSecret, USER_PROOF_COOKIE } =
+    await import("../../lib/user-proof");
+  return {
+    host: HOST,
+    origin: `https://${HOST}`,
+    "sec-fetch-site": "same-origin",
+    cookie: `${USER_PROOF_COOKIE}=${userSecret()}`,
+  };
+}
+const agent = async () => ({ ...(await owner()), "x-agentos-origin": "agent" });
+const machine = async () => ({
+  ...(await owner()),
+  "x-agentos-from-machine": "m_0123456789ab",
+});
+const crossSite = async () => ({
+  ...(await owner()),
+  "sec-fetch-site": "cross-site",
+});
+const script = async () => ({ host: "127.0.0.1:3011" });
+
+const get = (url: string, headers: Record<string, string>) =>
+  new Request(`https://${HOST}${url}`, { method: "GET", headers });
+
+let flags: typeof import("../../lib/flags");
+let gh: typeof import("../../lib/pulls/gh");
+let cache: typeof import("../../lib/pulls/cache");
+let dbm: typeof import("../../lib/db");
+let store: typeof import("../../lib/jobs/store");
+const routes: Record<string, { GET: (r: Request) => Promise<Response> }> = {};
+
+const ROUTES = [
+  "/api/pulls",
+  "/api/pulls/count",
+  `/api/pulls/view?repo=${SLUG}&number=212`,
+  `/api/pulls/threads?repo=${SLUG}&number=212`,
+  `/api/pulls/diff?repo=${SLUG}&number=212`,
+  `/api/pulls/check?repo=${SLUG}&number=212&name=build`,
+];
+
+function routeFor(url: string) {
+  const p = new URL(url, "https://x").pathname;
+  return routes[p];
+}
+
+async function call(url: string, headers: Record<string, string>) {
+  const res = await routeFor(url).GET(get(url, headers));
+  return { status: res.status, body: await res.json(), res };
+}
+
+function useFixtures(dir: string) {
+  process.env.AGENTOS_FAKE_GH_DIR = path.join(FIXTURES, dir);
+  cache.resetPulls();
+}
+
+const project = path.join(tmp, "harbor");
+const other = path.join(tmp, "plain");
+
+before(async () => {
+  // A project whose origin is the made-up repository, and one with no GitHub
+  for (const dir of [project, other]) {
+    fs.mkdirSync(dir);
+    execFileSync("git", ["init", "-q", dir]);
+  }
+  execFileSync("git", [
+    "-C",
+    project,
+    "remote",
+    "add",
+    "origin",
+    "https://x-access-token:ghp_SECRET@github.com/acme-labs/harbor.git",
+  ]);
+  const log = console.log;
+  console.log = () => {};
+  try {
+    dbm = await import("../../lib/db");
+    dbm.getDb();
+    flags = await import("../../lib/flags");
+    gh = await import("../../lib/pulls/gh");
+    cache = await import("../../lib/pulls/cache");
+    store = await import("../../lib/jobs/store");
+    routes["/api/pulls"] = await import("../../app/api/pulls/route");
+    routes["/api/pulls/count"] =
+      await import("../../app/api/pulls/count/route");
+    routes["/api/pulls/view"] = await import("../../app/api/pulls/view/route");
+    routes["/api/pulls/threads"] =
+      await import("../../app/api/pulls/threads/route");
+    routes["/api/pulls/diff"] = await import("../../app/api/pulls/diff/route");
+    routes["/api/pulls/check"] =
+      await import("../../app/api/pulls/check/route");
+  } finally {
+    console.log = log;
+  }
+  const db = dbm.getDb();
+  db.prepare(
+    `INSERT INTO projects (id, name, working_directory) VALUES ('p1', 'Harbor', ?), ('p2', 'Plain', ?)`
+  ).run(project, other);
+  db.prepare(
+    `INSERT INTO sessions (id, name, tmux_name, working_directory, project_id, branch_name, agent_type)
+     VALUES ('s1', 'Toolbar fix', 'nonexistent-s1', ?, 'p1', 'duo/closed-layout', 'claude'),
+            ('s2', 'Old settled', 'nonexistent-s2', ?, 'p1', 'notes/fix-markup', 'claude')`
+  ).run(project, project);
+  db.prepare(`UPDATE sessions SET settled_at = 1 WHERE id = 's2'`).run();
+  db.prepare(
+    `INSERT INTO sessions (id, name, tmux_name, working_directory, project_id, branch_name, agent_type)
+     VALUES ('s3', 'Settings', 'nonexistent-s3', ?, 'p1', 'settings/new-layout', 'claude')`
+  ).run(project);
+  store.insertJob({
+    id: "job_0123456789ab",
+    role: "sent",
+    kind: "agent",
+    machine_id: "m_0123456789ab",
+    origin_session: "s3",
+    origin_name: "Settings",
+    project_id: "p1",
+    title: "Check the layout",
+    task: "Check the layout",
+    state: "done",
+    code: JSON.stringify({ head: "f".repeat(40), unsaved: 0, skipped: 0 }),
+  });
+  store.insertJob({
+    id: "cmd_0123456789ab",
+    role: "sent",
+    kind: "command",
+    machine_id: "hub",
+    origin_session: "s1",
+    origin_name: "Toolbar fix",
+    project_id: "p1",
+    title: "npm test",
+    task: "",
+    command: "npm test",
+    state: "failed",
+    code: JSON.stringify({ head: HEAD_212, unsaved: 2, skipped: 0 }),
+  });
+  console.log = () => {};
+  console.error = () => {};
+});
+
+after(() => {
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+beforeEach(() => {
+  useFixtures("gh");
+  flags.setFlags({ pullRequests: true, runs: true });
+});
+
+describe("refused before any work", () => {
+  test("flag off: 404 on every route, no gh call", async () => {
+    flags.setFlags({ pullRequests: false });
+    const before = gh.ghCallCount();
+    for (const url of ROUTES) {
+      const r = await call(url, await owner());
+      assert.equal(r.status, 404, url);
+      assert.equal(r.body.error, "not_found");
+    }
+    assert.equal(gh.ghCallCount(), before);
+  });
+  test("flag off clears what was cached", async () => {
+    await call("/api/pulls", await owner());
+    assert.equal(
+      (await call("/api/pulls/count", await owner())).body.known,
+      true
+    );
+    flags.setFlags({ pullRequests: false });
+    await call("/api/pulls/count", await owner());
+    flags.setFlags({ pullRequests: true });
+    assert.equal(
+      (await call("/api/pulls/count", await owner())).body.known,
+      false
+    );
+  });
+  for (const [who, headers, reason] of [
+    ["a coding agent", agent, undefined],
+    ["a linked machine", machine, undefined],
+    ["another site", crossSite, "no_proof"],
+    ["a script with no proof", script, "no_proof"],
+  ] as const) {
+    test(`${who}: 403 on every route, no gh call`, async () => {
+      const before = gh.ghCallCount();
+      for (const url of [...ROUTES, "/api/pulls?fresh=1"]) {
+        const r = await call(url, await headers());
+        assert.equal(r.status, 403, url);
+        assert.equal(r.body.error, "user_only");
+        assert.equal(r.body.reason, reason);
+        assert.equal(r.res.headers.get("cache-control"), "no-store");
+      }
+      assert.equal(gh.ghCallCount(), before);
+    });
+  }
+});
+
+describe("the owner's page", () => {
+  test("count before any list: not known, and GitHub isn't asked", async () => {
+    const before = gh.ghCallCount();
+    const r = await call("/api/pulls/count", await owner());
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, {
+      known: false,
+      needYou: 0,
+      review: 0,
+      failing: 0,
+      at: null,
+    });
+    assert.equal(gh.ghCallCount(), before);
+  });
+
+  test("the list, matched to the chat and counted", async () => {
+    const r = await call("/api/pulls", await owner());
+    assert.equal(r.status, 200);
+    assert.equal(r.res.headers.get("cache-control"), "no-store");
+    const b = r.body as import("../../lib/pulls/types").PullsResponse;
+    assert.equal(b.state, "ok");
+    assert.equal(b.viewer, "harbor-owner");
+    assert.deepEqual(b.repos, [
+      {
+        slug: SLUG,
+        label: "Harbor",
+        projects: [{ id: "p1", name: "Harbor" }],
+        state: "ok",
+        count: 6,
+      },
+    ]);
+    assert.equal(b.notes.noGithub, 1);
+    assert.ok(
+      !JSON.stringify(b).includes("SECRET"),
+      "no token from the remote"
+    );
+    const byN = new Map(b.pulls.map((p) => [p.number, p]));
+    assert.equal(byN.get(212)?.chat?.sessionId, "s1");
+    assert.equal(byN.get(212)?.chat?.machine.id, "hub");
+    assert.equal(byN.get(212)?.mineWhy, "author");
+    assert.equal(byN.get(201)?.chat, null, "a fork on the same branch");
+    assert.equal(byN.get(199)?.chat?.sessionId, "s2", "settled still matches");
+    assert.equal(byN.get(199)?.mineWhy, "chat");
+    assert.equal(byN.get(210)?.reviewRequested, true);
+    assert.equal(byN.get(205)?.reviewRequested, false, "teams don't count");
+    // updatedAt newest first
+    assert.deepEqual(
+      b.pulls.map((p) => p.number),
+      [212, 210, 209, 205, 201, 199]
+    );
+    assert.deepEqual(b.counts, {
+      all: 6,
+      mine: 3,
+      review: 2,
+      failing: 2,
+      needYou: 4,
+    });
+    const c = await call("/api/pulls/count", await owner());
+    assert.equal(c.body.known, true);
+    assert.equal(c.body.needYou, 4);
+  });
+
+  test("a second list in a minute is the cache; fresh only past 15s", async () => {
+    await call("/api/pulls", await owner());
+    const before = gh.ghCallCount();
+    await call("/api/pulls", await owner());
+    await call("/api/pulls?fresh=1", await owner());
+    assert.equal(gh.ghCallCount(), before);
+    assert.equal(
+      (await call("/api/pulls?fresh=yes", await owner())).status,
+      400
+    );
+  });
+
+  test("one pull request in full", async () => {
+    const r = await call(
+      `/api/pulls/view?repo=${SLUG}&number=212`,
+      await owner()
+    );
+    assert.equal(r.status, 200);
+    const v = r.body as import("../../lib/pulls/types").PullView;
+    assert.equal(v.state, "ok");
+    assert.equal(v.pull.chat?.sessionId, "s1");
+    assert.deepEqual(v.threads, { open: 2, total: 3 });
+    assert.deepEqual(
+      v.blockers.map((b) => b.kind),
+      ["checks_failing", "threads_open"]
+    );
+    assert.equal(v.cleanMerge, true);
+    assert.ok(!v.body.includes("approve and merge"));
+    assert.equal(v.local.state, "ok");
+    if (v.local.state === "ok") {
+      assert.equal(v.local.match, "commit");
+      assert.equal(v.local.runs[0].id, "command:cmd_0123456789ab");
+      assert.equal(v.local.runs[0].unsaved, 2);
+      assert.equal(v.local.runs[0].state, "failed");
+    }
+  });
+
+  test("local runs: the chat's latest when no run used the commit, off with Runs", async () => {
+    const r = await call(
+      `/api/pulls/view?repo=${SLUG}&number=210`,
+      await owner()
+    );
+    assert.deepEqual(r.body.local, { state: "ok", match: null, runs: [] });
+    const branch = await call(
+      `/api/pulls/view?repo=${SLUG}&number=209`,
+      await owner()
+    );
+    assert.equal(branch.body.pull.chat.sessionId, "s3");
+    assert.equal(branch.body.local.match, "branch");
+    assert.equal(branch.body.local.runs[0].id, "job:job_0123456789ab");
+    flags.setFlags({ runs: false });
+    cache.resetPulls();
+    const off = await call(
+      `/api/pulls/view?repo=${SLUG}&number=212`,
+      await owner()
+    );
+    assert.deepEqual(off.body.local, { state: "off" });
+  });
+
+  test("threads, diff and a failed check with its log", async () => {
+    const t = await call(
+      `/api/pulls/threads?repo=${SLUG}&number=212`,
+      await owner()
+    );
+    assert.equal(t.body.state, "ok");
+    assert.equal(t.body.threads.length, 3);
+    const d = await call(
+      `/api/pulls/diff?repo=${SLUG}&number=212`,
+      await owner()
+    );
+    assert.equal(d.body.state, "ok");
+    assert.equal(d.body.shownFiles, 3);
+    assert.equal(d.body.cut, false);
+    const c = await call(
+      `/api/pulls/check?repo=${SLUG}&number=212&name=build`,
+      await owner()
+    );
+    assert.equal(c.body.state, "ok");
+    assert.equal(c.body.checkState, "failed");
+    assert.equal(c.body.log, "ok");
+    assert.equal(c.body.tail.length, 60);
+    assert.equal(c.body.title, "Build failed");
+  });
+
+  test("a check with no log, a commit status, and a name that isn't there", async () => {
+    const e2e = await call(
+      `/api/pulls/check?repo=${SLUG}&number=199&name=e2e`,
+      await owner()
+    );
+    assert.equal(e2e.body.log, "none");
+    assert.equal(e2e.body.checkState, "failed");
+    const status = await call(
+      `/api/pulls/check?repo=${SLUG}&number=212&name=ci%2Fmac`,
+      await owner()
+    );
+    assert.equal(status.body.log, "not_actions");
+    const none = await call(
+      `/api/pulls/check?repo=${SLUG}&number=212&name=nope`,
+      await owner()
+    );
+    assert.deepEqual(none.body, { state: "failed" });
+  });
+
+  test("bad asks", async () => {
+    const o = await owner();
+    for (const [url, status] of [
+      ["/api/pulls/view?repo=acme-labs&number=1", 400],
+      ["/api/pulls/view?repo=acme-labs/..&number=1", 400],
+      [`/api/pulls/view?repo=${"a".repeat(300)}/b&number=1`, 400],
+      [`/api/pulls/view?repo=${SLUG}&number=0`, 400],
+      [`/api/pulls/view?repo=${SLUG}&number=1.5`, 400],
+      [`/api/pulls/view?repo=${SLUG}&number=-1`, 400],
+      [`/api/pulls/view?repo=${SLUG}&number=1e3`, 400],
+      [`/api/pulls/view?repo=${SLUG}`, 400],
+      ["/api/pulls/view?repo=someone/else&number=1", 404],
+      [`/api/pulls/check?repo=${SLUG}&number=212`, 400],
+      [`/api/pulls/check?repo=${SLUG}&number=212&name=${"x".repeat(201)}`, 400],
+    ] as const) {
+      const before = gh.ghCallCount();
+      const r = await call(url, o);
+      assert.equal(r.status, status, url);
+      assert.equal(gh.ghCallCount(), before, `no gh call for ${url}`);
+    }
+    const upper = await call(
+      `/api/pulls/view?repo=ACME-LABS/Harbor&number=212`,
+      o
+    );
+    assert.equal(upper.status, 200, "the slug matches without case");
+  });
+});
+
+describe("what gh says when it can't", () => {
+  for (const [dir, state] of [
+    ["signed-out", "signed_out"],
+    ["rate-limited", "rate_limited"],
+    ["missing", "gh_missing"],
+  ] as const) {
+    test(`${dir}: ${state}`, async () => {
+      useFixtures(dir);
+      const r = await call("/api/pulls", await owner());
+      assert.equal(r.status, 200);
+      assert.equal(r.body.state, state);
+      assert.deepEqual(r.body.pulls, []);
+    });
+  }
+  test("no open pull requests", async () => {
+    useFixtures("empty");
+    const r = await call("/api/pulls", await owner());
+    assert.equal(r.body.state, "ok");
+    assert.equal(r.body.repos[0].count, 0);
+    assert.equal(r.body.counts.all, 0);
+  });
+  test("slow and unreadable repositories are per-repository states", async () => {
+    useFixtures("slow");
+    assert.equal(
+      (await call("/api/pulls", await owner())).body.repos[0].state,
+      "timeout"
+    );
+    useFixtures("no-access");
+    assert.equal(
+      (await call("/api/pulls", await owner())).body.repos[0].state,
+      "no_access"
+    );
+  });
+  test("no projects with a GitHub repository", async () => {
+    execFileSync("git", [
+      "-C",
+      project,
+      "remote",
+      "set-url",
+      "origin",
+      "https://gitlab.com/a/b.git",
+    ]);
+    try {
+      cache.resetPulls();
+      const r = await call("/api/pulls", await owner());
+      assert.equal(r.body.state, "no_repos");
+      assert.equal(r.body.notes.noGithub, 2);
+    } finally {
+      execFileSync("git", [
+        "-C",
+        project,
+        "remote",
+        "set-url",
+        "origin",
+        "https://github.com/acme-labs/harbor.git",
+      ]);
+    }
+  });
+  test("a throw inside is a plain 500", async () => {
+    process.env.AGENTOS_FAKE_GH_DIR = path.join(FIXTURES, "gh");
+    cache.resetPulls();
+    const m = cache.memory();
+    m.counts = null;
+    // A broken memory makes the list throw
+    (m as unknown as { viewer: unknown }).viewer = null;
+    const r = await call("/api/pulls", await owner());
+    assert.equal(r.status, 500);
+    assert.deepEqual(r.body, { error: "Could not read pull requests" });
+    cache.resetPulls();
+  });
+});
+
+describe("git asked about chats", () => {
+  test("only chats on an open pull request's branch, at most 4 git at a time", async () => {
+    const bin = path.join(tmp, "gitbin");
+    const log = path.join(tmp, "git.log");
+    fs.mkdirSync(bin, { recursive: true });
+    // A git that logs when it starts and ends, and is slow enough to overlap
+    fs.writeFileSync(
+      path.join(bin, "git"),
+      `#!/bin/sh\necho "start $PWD" >> ${log}\nsleep 0.05\n/usr/bin/git "$@"\nr=$?\necho "end $PWD" >> ${log}\nexit $r\n`,
+      { mode: 0o755 }
+    );
+    const db = dbm.getDb();
+    const add = db.prepare(
+      `INSERT INTO sessions (id, name, tmux_name, working_directory, project_id, branch_name, agent_type)
+       VALUES (?, ?, ?, ?, 'p1', ?, 'claude')`
+    );
+    const ids: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      // 30 chats on branches no open pull request has, 10 on #212's branch
+      const onPr = i < 10;
+      const dir = path.join(tmp, `chat-${i}`);
+      fs.mkdirSync(dir);
+      execFileSync("/usr/bin/git", ["init", "-q", dir]);
+      execFileSync("/usr/bin/git", [
+        "-C",
+        dir,
+        "remote",
+        "add",
+        "origin",
+        "https://github.com/acme-labs/harbor.git",
+      ]);
+      const id = `sx${i}`;
+      ids.push(id);
+      add.run(
+        id,
+        `Chat ${i}`,
+        `nonexistent-${id}`,
+        dir,
+        onPr ? "duo/closed-layout" : `elsewhere/${i}`
+      );
+    }
+    const savedPath = process.env.PATH;
+    process.env.PATH = `${bin}:${savedPath}`;
+    try {
+      cache.resetPulls();
+      const r = await call("/api/pulls", await owner());
+      assert.equal(r.body.state, "ok");
+    } finally {
+      process.env.PATH = savedPath;
+      db.prepare(
+        `DELETE FROM sessions WHERE id IN (${ids.map(() => "?").join(",")})`
+      ).run(...ids);
+      cache.resetPulls();
+    }
+    const lines = fs.readFileSync(log, "utf8").trim().split("\n");
+    const started = lines.filter((l) => l.startsWith("start "));
+    for (let i = 10; i < 40; i++) {
+      assert.ok(
+        !started.some((l) => l.endsWith(`/chat-${i}`)),
+        `chat-${i} is on no open pull request's branch`
+      );
+    }
+    assert.ok(
+      started.some((l) => l.endsWith("/chat-0")),
+      "a chat on #212's branch is looked at"
+    );
+    let now = 0;
+    let peak = 0;
+    for (const l of lines) {
+      now += l.startsWith("start ") ? 1 : -1;
+      peak = Math.max(peak, now);
+    }
+    assert.ok(peak <= 4, `peak ${peak} git at once`);
+  });
+});

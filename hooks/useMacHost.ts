@@ -72,6 +72,7 @@ const PAGE_TITLE: Record<WorkspacePageKind, string> = {
   now: "Now",
   runs: "Runs",
   simulator: "Simulator",
+  pulls: "Pull requests",
 };
 
 const VIEW_MODE = {

@@ -13,7 +13,14 @@ import type { NavAction } from "@/lib/nav-actions";
 import type { Surface } from "@/stores/surface";
 import type { WorkspacePageKind } from "@/stores/workspacePage";
 
-export type PlaceId = "now" | "runs" | "all" | "running" | "mocks" | "runners";
+export type PlaceId =
+  | "now"
+  | "runs"
+  | "all"
+  | "running"
+  | "mocks"
+  | "runners"
+  | "pullRequests";
 
 /** What decides whether a place shows */
 export interface PlaceFlags {
@@ -23,6 +30,8 @@ export interface PlaceFlags {
   running: boolean;
   /** A machine is linked and the tab is on the server */
   runners: boolean;
+  /** Labs' Pull requests */
+  pullRequests?: boolean;
 }
 
 export interface Place {
@@ -125,6 +134,19 @@ export const PLACES: readonly Place[] = [
     palette: true,
     keywords: ["machines", "jobs"],
   },
+  {
+    id: "pullRequests",
+    label: "Pull requests",
+    icon: "GitPullRequest",
+    symbol: "arrow.triangle.pull",
+    nav: "pulls",
+    page: "pulls",
+    needs: "pullRequests",
+    sidebar: true,
+    more: true,
+    palette: true,
+    keywords: ["pr", "pull requests", "reviews", "checks", "github"],
+  },
 ];
 
 export function placeById(id: PlaceId): Place {
@@ -174,6 +196,7 @@ export function morePlaces(src: {
   running: boolean;
   runners?: boolean;
   runs?: boolean;
+  pullRequests?: boolean;
 }): PlaceItem[] {
   const from = MOCKS_FROM.includes(src.surface);
   const out: PlaceItem[] = [];
@@ -184,6 +207,9 @@ export function morePlaces(src: {
   if (from) out.push(placeItem(placeById("all")));
   if (from) out.push(placeItem(placeById("mocks")));
   if (src.runners && from) out.push(placeItem(placeById("runners")));
+  // Labs' Pull requests, wherever its page isn't the one showing
+  if (src.pullRequests && src.surface !== "pulls")
+    out.push(placeItem(placeById("pullRequests")));
   return out;
 }
 

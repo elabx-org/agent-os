@@ -12,6 +12,7 @@ import { useSnapshot } from "valtio";
 import { Folder, Plus, Search } from "lucide-react";
 import { columnIcon } from "@/components/ControlColumn/icons";
 import { placesFor } from "@/lib/places";
+import { PullsCount } from "@/components/Pulls/PullsEntry";
 import { placesStore } from "@/stores/places";
 import { AppLogo } from "@/components/SessionList/SessionListHeader";
 import type { Session } from "@/lib/db";
@@ -250,6 +251,7 @@ export function DesktopSidebar({
   const { homeTab } = useSnapshot(mobileNavStore);
   const { enabled: running, runners } = useSnapshot(runningStore);
   const { runs } = useSnapshot(placesStore);
+  const { pullRequests } = useSnapshot(placesStore);
   const mac = useMacApp();
   // The server renders the Mac's; others see their own once mounted
   const [findKey, setFindKey] = useState("⌘K");
@@ -523,7 +525,7 @@ export function DesktopSidebar({
             session as tiles, Labs' Running, Mocks, the linked machines and
             their jobs; Labs' Runs first */}
         {!newOpen &&
-          placesFor({ runs, running, runners }, "sidebar")
+          placesFor({ runs, running, runners, pullRequests }, "sidebar")
             .filter((place) => place.id !== "now" && place.page)
             .map((place, i) => {
               const Icon = columnIcon(place.icon);
@@ -545,6 +547,7 @@ export function DesktopSidebar({
                 >
                   <Icon className="text-muted-foreground h-4 w-4 flex-none" />
                   <span className="min-w-0 flex-1 truncate">{place.label}</span>
+                  {place.id === "pullRequests" && <PullsCount />}
                 </button>
               );
             })}

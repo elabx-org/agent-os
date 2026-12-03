@@ -24,7 +24,8 @@ export type Surface =
   | "mocks"
   | "runners"
   | "all"
-  | "runs";
+  | "runs"
+  | "pulls";
 
 /** What the surface is derived from */
 export interface SurfaceInputs {
@@ -58,6 +59,7 @@ export function surfaceFor(inputs: SurfaceInputs): Surface {
   if (page === "runners") return "runners";
   if (page === "all") return "all";
   if (page === "runs") return "runs";
+  if (page === "pulls") return "pulls";
   if (page === "projects") return "projects";
   if (page === "inbox" || inputs.inboxOpen) return "needs";
   // The desktop's Now page (Labs' New look) is Now too

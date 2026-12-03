@@ -1,0 +1,289 @@
+{
+ "calls": [
+  {
+   "args": [
+    "api",
+    "user"
+   ],
+   "out": "user.json"
+  },
+  {
+   "args": [
+    "pr",
+    "list",
+    "-R",
+    "acme-labs/harbor",
+    "--state",
+    "open",
+    "--limit",
+    "50",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt"
+   ],
+   "out": "list.json"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "212",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-212.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=212"
+   ],
+   "out": "threads-212.json"
+  },
+  {
+   "args": [
+    "pr",
+    "diff",
+    "212",
+    "-R",
+    "acme-labs/harbor",
+    "--color",
+    "never"
+   ],
+   "out": "diff.txt"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "210",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-210.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=210"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "diff",
+    "210",
+    "-R",
+    "acme-labs/harbor",
+    "--color",
+    "never"
+   ],
+   "out": "diff.txt"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "209",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-209.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=209"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "diff",
+    "209",
+    "-R",
+    "acme-labs/harbor",
+    "--color",
+    "never"
+   ],
+   "out": "diff.txt"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "205",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-205.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=205"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "diff",
+    "205",
+    "-R",
+    "acme-labs/harbor",
+    "--color",
+    "never"
+   ],
+   "out": "diff.txt"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "201",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-201.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=201"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "diff",
+    "201",
+    "-R",
+    "acme-labs/harbor",
+    "--color",
+    "never"
+   ],
+   "out": "diff.txt"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "199",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-199.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=199"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "diff",
+    "199",
+    "-R",
+    "acme-labs/harbor",
+    "--color",
+    "never"
+   ],
+   "out": "diff.txt"
+  },
+  {
+   "args": [
+    "api",
+    "repos/acme-labs/harbor/commits/a11ce0d4a11ce0d4a11ce0d4a11ce0d4a11ce0d4/check-runs?per_page=100&filter=latest"
+   ],
+   "out": "checkruns-212.json"
+  },
+  {
+   "args": [
+    "api",
+    "repos/acme-labs/harbor/actions/jobs/9000000001/logs"
+   ],
+   "out": "log-9000000001.txt"
+  },
+  {
+   "args": [
+    "api",
+    "repos/acme-labs/harbor/commits/a11ce0c7a11ce0c7a11ce0c7a11ce0c7a11ce0c7/check-runs?per_page=100&filter=latest"
+   ],
+   "out": "checkruns-199.json"
+  },
+  {
+   "args": [
+    "api",
+    "repos/acme-labs/harbor/actions/jobs/9000000007/logs"
+   ],
+   "code": 1,
+   "stderr": "HTTP 404: Not Found (https://api.github.com/repos/acme-labs/harbor/actions/jobs/9000000007/logs)"
+  }
+ ]
+}

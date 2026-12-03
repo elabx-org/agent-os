@@ -253,6 +253,7 @@ export function nativeColumn(): {
         runners: runningStore.runners,
         runs: placesStore.runs,
         simulator: simStore.available,
+        pullRequests: placesStore.pullRequests,
         preview: runningStore.previewPort !== null,
         wide: WIDE.includes(mode),
         session: {

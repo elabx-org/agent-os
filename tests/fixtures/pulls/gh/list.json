@@ -1,0 +1,222 @@
+[
+ {
+  "author": {
+   "id": "U_fake_harbor-owner",
+   "is_bot": false,
+   "login": "harbor-owner",
+   "name": ""
+  },
+  "baseRefName": "main",
+  "createdAt": "2026-11-28T09:00:00Z",
+  "headRefName": "duo/closed-layout",
+  "headRefOid": "a11ce0d4a11ce0d4a11ce0d4a11ce0d4a11ce0d4",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "number": 212,
+  "reviewDecision": "",
+  "reviewRequests": [],
+  "statusCheckRollup": [
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-12-01T10:14:00Z",
+    "conclusion": "FAILURE",
+    "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000001/job/9000000001",
+    "name": "build",
+    "startedAt": "2026-12-01T10:02:00Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-12-01T10:14:00Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000002/job/9000000002",
+    "name": "lint",
+    "startedAt": "2026-12-01T10:02:00Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "StatusContext",
+    "context": "ci/mac",
+    "startedAt": "2026-12-01T10:03:00Z",
+    "state": "SUCCESS",
+    "targetUrl": "https://ci.example.invalid/harbor/1"
+   }
+  ],
+  "title": "Keep toolbar above the fold on closed Duo",
+  "updatedAt": "2026-12-03T09:46:00Z",
+  "url": "https://github.com/acme-labs/harbor/pull/212"
+ },
+ {
+  "author": {
+   "id": "U_fake_river-dev",
+   "is_bot": false,
+   "login": "river-dev",
+   "name": ""
+  },
+  "baseRefName": "main",
+  "createdAt": "2026-11-28T09:00:00Z",
+  "headRefName": "net/retry-upload",
+  "headRefOid": "a11ce0d2a11ce0d2a11ce0d2a11ce0d2a11ce0d2",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "number": 210,
+  "reviewDecision": "REVIEW_REQUIRED",
+  "reviewRequests": [
+   {
+    "__typename": "User",
+    "login": "harbor-owner"
+   }
+  ],
+  "statusCheckRollup": [
+   {
+    "__typename": "CheckRun",
+    "completedAt": "0001-01-01T00:00:00Z",
+    "conclusion": "",
+    "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000003/job/9000000003",
+    "name": "build",
+    "startedAt": "2026-12-01T10:02:00Z",
+    "status": "IN_PROGRESS",
+    "workflowName": "CI"
+   }
+  ],
+  "title": "Retry uploads after a dropped connection",
+  "updatedAt": "2026-12-03T07:10:00Z",
+  "url": "https://github.com/acme-labs/harbor/pull/210"
+ },
+ {
+  "author": {
+   "id": "U_fake_harbor-owner",
+   "is_bot": false,
+   "login": "harbor-owner",
+   "name": ""
+  },
+  "baseRefName": "main",
+  "createdAt": "2026-11-28T09:00:00Z",
+  "headRefName": "settings/new-layout",
+  "headRefOid": "a11ce0d1a11ce0d1a11ce0d1a11ce0d1a11ce0d1",
+  "isCrossRepository": false,
+  "isDraft": true,
+  "number": 209,
+  "reviewDecision": "",
+  "reviewRequests": [],
+  "statusCheckRollup": [],
+  "title": "New settings layout",
+  "updatedAt": "2026-12-02T18:00:00Z",
+  "url": "https://github.com/acme-labs/harbor/pull/209"
+ },
+ {
+  "author": {
+   "id": "U_fake_helper-bot",
+   "is_bot": true,
+   "login": "helper-bot[bot]",
+   "name": ""
+  },
+  "baseRefName": "main",
+  "createdAt": "2026-11-28T09:00:00Z",
+  "headRefName": "deps/image-4.2",
+  "headRefOid": "a11ce0cda11ce0cda11ce0cda11ce0cda11ce0cd",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "number": 205,
+  "reviewDecision": "APPROVED",
+  "reviewRequests": [
+   {
+    "__typename": "Team",
+    "name": "Reviewers",
+    "slug": "reviewers"
+   }
+  ],
+  "statusCheckRollup": [
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-12-01T10:14:00Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000005/job/9000000005",
+    "name": "build",
+    "startedAt": "2026-12-01T10:02:00Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-12-01T10:14:00Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000006/job/9000000006",
+    "name": "lint",
+    "startedAt": "2026-12-01T10:02:00Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   }
+  ],
+  "title": "Bump the image library to 4.2",
+  "updatedAt": "2026-12-02T12:00:00Z",
+  "url": "https://github.com/acme-labs/harbor/pull/205"
+ },
+ {
+  "author": {
+   "id": "U_fake_outside-fan",
+   "is_bot": false,
+   "login": "outside-fan",
+   "name": ""
+  },
+  "baseRefName": "main",
+  "createdAt": "2026-11-28T09:00:00Z",
+  "headRefName": "duo/closed-layout",
+  "headRefOid": "a11ce0c9a11ce0c9a11ce0c9a11ce0c9a11ce0c9",
+  "isCrossRepository": true,
+  "isDraft": false,
+  "number": 201,
+  "reviewDecision": "REVIEW_REQUIRED",
+  "reviewRequests": [
+   {
+    "__typename": "User",
+    "login": "harbor-owner"
+   }
+  ],
+  "statusCheckRollup": [],
+  "title": "Duo closed layout from a fork",
+  "updatedAt": "2026-12-01T15:00:00Z",
+  "url": "https://github.com/acme-labs/harbor/pull/201"
+ },
+ {
+  "author": {
+   "id": "U_fake_river-dev",
+   "is_bot": false,
+   "login": "river-dev",
+   "name": ""
+  },
+  "baseRefName": "main",
+  "createdAt": "2026-11-28T09:00:00Z",
+  "headRefName": "notes/fix-markup",
+  "headRefOid": "a11ce0c7a11ce0c7a11ce0c7a11ce0c7a11ce0c7",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "number": 199,
+  "reviewDecision": "CHANGES_REQUESTED",
+  "reviewRequests": [],
+  "statusCheckRollup": [
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-12-01T10:14:00Z",
+    "conclusion": "TIMED_OUT",
+    "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000007/job/9000000007",
+    "name": "e2e",
+    "startedAt": "2026-12-01T10:02:00Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "StatusContext",
+    "context": "ci/mac",
+    "startedAt": "2026-12-01T10:03:00Z",
+    "state": "ERROR",
+    "targetUrl": "https://ci.example.invalid/harbor/1"
+   }
+  ],
+  "title": "Fix <img src=x onerror=alert(1)> in notes ‮txt.exe‬ and `rm -rf /`",
+  "updatedAt": "2026-11-30T15:00:00Z",
+  "url": "https://github.com/acme-labs/harbor/pull/199"
+ }
+]

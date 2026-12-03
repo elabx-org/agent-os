@@ -1,0 +1,27 @@
+{
+ "calls": [
+  {
+   "args": [
+    "api",
+    "user"
+   ],
+   "out": "user.json"
+  },
+  {
+   "args": [
+    "pr",
+    "list",
+    "-R",
+    "acme-labs/harbor",
+    "--state",
+    "open",
+    "--limit",
+    "50",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt"
+   ],
+   "code": 1,
+   "stderr": "GraphQL: Could not resolve to a Repository with the name 'acme-labs/harbor'. (repository)"
+  }
+ ]
+}

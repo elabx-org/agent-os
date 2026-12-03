@@ -23,6 +23,7 @@ export const FLAG_NAMES = [
   "runs",
   "pipelines",
   "simulator",
+  "pullRequests",
 ] as const;
 
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -76,6 +77,8 @@ export const FLAG_DEFAULTS: Flags = {
   // The iOS Simulator of a linked Mac, live beside the chat (lib/sim). It
   // needs "machines" on too (lib/sim/hub-word.ts hubSimOn)
   simulator: false,
+  // AgentOS Next phase 4: open pull requests of every project, read-only
+  pullRequests: false,
 };
 
 export const FLAGS_PREFERENCE_KEY = "flags";
@@ -187,6 +190,10 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   simulator: {
     label: "iOS Simulator",
     hint: "Watch and touch the iOS Simulator of a linked Mac from here. Needs Linked machines",
+  },
+  pullRequests: {
+    label: "Pull requests",
+    hint: "One page for your projects' open pull requests, with their changes, review threads and checks. Reads GitHub with this server's GitHub sign-in",
   },
 };
 

@@ -27,7 +27,9 @@ export function useRunDraft({
   textareaRef: RefObject<HTMLTextAreaElement | null>;
 }): void {
   const places = useSnapshot(placesStore);
-  const { pending } = useSnapshot(places.runs ? runDraftStore : idle);
+  const { pending } = useSnapshot(
+    places.runs || places.pullRequests ? runDraftStore : idle
+  );
   const latest = useRef({ value, onChange });
   latest.current = { value, onChange };
   useEffect(() => {

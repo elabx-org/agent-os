@@ -23,6 +23,7 @@ import { moveSheetStore, openMoveSheet } from "@/stores/moveSheet";
 import { continueSheetStore, openContinueSheet } from "@/stores/continueSheet";
 import { runningStore } from "@/stores/running";
 import { placesStore } from "@/stores/places";
+import { usePullCount } from "@/data/pulls";
 import { sessionActionsStore } from "@/stores/sessionActions";
 import { useSurface } from "@/stores/surface";
 import {
@@ -155,6 +156,9 @@ function MoreMenu({ shown, ...props }: MoreProps) {
   const { enabled: running, runners, previewPort } = useSnapshot(runningStore);
   const { runs } = useSnapshot(placesStore);
   const { available: simulator } = useSnapshot(simStore);
+  const { pullRequests } = useSnapshot(placesStore);
+  // Labs' Pull requests: how many need you, from the server's last count
+  const pullCount = usePullCount()?.needYou ?? 0;
   const actions = useSnapshot(sessionActionsStore);
   const inSession = surface === "session" || surface === "beside";
   const wide = mode === "duo-open" || mode === "book" || mode === "desktop";
@@ -185,6 +189,7 @@ function MoreMenu({ shown, ...props }: MoreProps) {
     runners,
     runs,
     simulator,
+    pullRequests,
     preview: previewPort !== null,
     wide,
     session: {
@@ -264,6 +269,7 @@ function MoreMenu({ shown, ...props }: MoreProps) {
             }}
           >
             {it.label}
+            {it.id === "pulls" && pullCount > 0 ? ` (${pullCount})` : ""}
           </DropdownMenuItem>
         ))}
         {/* Over a session, or beside Now on a wide screen */}
