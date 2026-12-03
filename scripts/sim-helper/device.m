@@ -249,6 +249,7 @@ int dev_find(NSString *udid, const char **reason, NSString **state) {
 
 id dev_device(void) { return gDevice; }
 id dev_screen(void) { return gScreen; }
+NSString *dev_developer_dir(void) { return gDevDir; }
 
 NSString *dev_state(void) {
   @try {
@@ -267,13 +268,60 @@ static bool is_surface(id o) { return o && CFGetTypeID((__bridge CFTypeRef)o) ==
 #define IO_PORTS "ioPorts"
 #endif
 
-// 0 when a screen was found. A screen list that doesn't answer the way the
-// self-check expects is "unsupported" (this Xcode changed it), never "no
-// screen" or "shut down".
-int dev_find_screen(const char **reason, NSString **missing) {
+// A screen's id (what devicectl calls displayId), or -1 when it doesn't say.
+// The getter's name and type aren't public: each likely name is asked for
+// and its return type read from the method signature.
+static long screen_id_try(id o) {
+  for (NSString *k in @[ @"displayID", @"displayId", @"screenID", @"screenId" ]) {
+    SEL s = NSSelectorFromString(k);
+    if (![o respondsToSelector:s]) continue;
+    NSMethodSignature *sig = [o methodSignatureForSelector:s];
+    if (!sig || sig.numberOfArguments != 2) continue;
+    long v = -1;
+    switch (sig.methodReturnType[0]) {
+      case 'C': v = ((unsigned char (*)(id, SEL))objc_msgSend)(o, s); break;
+      case 'S': v = ((unsigned short (*)(id, SEL))objc_msgSend)(o, s); break;
+      case 's': v = ((short (*)(id, SEL))objc_msgSend)(o, s); break;
+      case 'I': v = (long)((unsigned int (*)(id, SEL))objc_msgSend)(o, s); break;
+      case 'i': v = ((int (*)(id, SEL))objc_msgSend)(o, s); break;
+      case 'L':
+      case 'Q': {
+        unsigned long long u = ((unsigned long long (*)(id, SEL))objc_msgSend)(o, s);
+        v = u > 0x7fffffffULL ? -1 : (long)u;
+        break;
+      }
+      case 'l':
+      case 'q': v = (long)((long long (*)(id, SEL))objc_msgSend)(o, s); break;
+      case '@': {
+        id n = ((id(*)(id, SEL))objc_msgSend)(o, s);
+        if ([n isKindOfClass:NSNumber.class]) v = [n longValue];
+        break;
+      }
+      default: break;
+    }
+    if (v >= 0 && v <= 0x7fffffffL) return v;
+  }
+  return -1;
+}
+
+// Never raises: a screen that can't say its id is just unnumbered.
+static long screen_id_of(id o) {
+  if (!o) return -1;
+  @try {
+    return screen_id_try(o);
+  } @catch (NSException *e) {
+    return -1;
+  }
+}
+
+// 0 when a screen was found: the one numbered want when there is one (want
+// >= 0), else the main one, largest first. A screen list that doesn't
+// answer the way the self-check expects is "unsupported" (this Xcode
+// changed it), never "no screen" or "shut down".
+int dev_find_screen(long want, const char **reason, NSString **missing) {
   @try {
     Protocol *pr = NSProtocolFromString(@"SimDisplayIOSurfaceRenderable");
-    id best = nil;
+    id best = nil, wanted = nil;
     size_t bestArea = 0;
     bool bestMain = false;
     id io = msg0(gDevice, "io");
@@ -303,6 +351,12 @@ int dev_find_screen(const char **reason, NSString **missing) {
       id st = [desc respondsToSelector:SEL_("state")] ? msg0(desc, "state") : nil;
       if (st && [st respondsToSelector:SEL_("displayClass")])
         isMain = ((unsigned short (*)(id, SEL))objc_msgSend)(st, SEL_("displayClass")) == 0;
+      // The number devicectl calls displayId is screenProperties.screenID.
+      long sid = [desc respondsToSelector:SEL_("screenProperties")] ? screen_id_of(msg0(desc, "screenProperties")) : -1;
+      if (sid < 0) sid = screen_id_of(st);
+      if (sid < 0) sid = screen_id_of(desc);
+      LOGI("screen %ld: %zux%zu%s", sid, IOSurfaceGetWidth(s), IOSurfaceGetHeight(s), isMain ? " main" : "");
+      if (want >= 0 && sid == want && !wanted) wanted = desc;
       if (!best || (isMain && !bestMain) || (isMain == bestMain && area > bestArea)) {
         best = desc;
         bestArea = area;
@@ -313,7 +367,8 @@ int dev_find_screen(const char **reason, NSString **missing) {
       *reason = "no_screen";
       return SIM_EXIT_DEVICE;
     }
-    gScreen = best;
+    if (want >= 0 && !wanted) LOGW("no screen %ld; the usual one is used", want);
+    gScreen = wanted ?: best;
     IOSurfaceRef s = dev_copy_surface();
     if (s) {
       OSType f = IOSurfaceGetPixelFormat(s);

@@ -180,6 +180,17 @@ test("unturn: each corner of the turned picture is the right corner of the scree
   assert.deepEqual(unturn(300, 200, canvas, 1), { px: 300, py: 200 });
 });
 
+test("the shown turn is the Mac's plus the owner's added quarter turns", async () => {
+  const { effectiveTurn } = await import("../../lib/sim/client/input");
+  assert.equal(effectiveTurn(undefined, undefined), 0);
+  assert.equal(effectiveTurn(undefined, 1), 1);
+  assert.equal(effectiveTurn(2, 1), 3);
+  assert.equal(effectiveTurn(0, 1), 1);
+  assert.equal(effectiveTurn(3, undefined), 3);
+  // Three added to one comes back upright
+  assert.equal(effectiveTurn(3, 1), 0);
+});
+
 test("parseTurns keeps only real simulators and real turns", async () => {
   const { parseTurns } = await import("../../lib/sim/client/input");
   const id = "D2D62502-921D-42C6-8432-28207642E783";
@@ -188,7 +199,7 @@ test("parseTurns keeps only real simulators and real turns", async () => {
     parseTurns(JSON.stringify({ [id]: 7, x: 1, __proto__: 2 })),
     {}
   );
-  assert.deepEqual(parseTurns(JSON.stringify({ [id]: 0 })), {});
+  assert.deepEqual(parseTurns(JSON.stringify({ [id]: 0 })), { [id]: 0 });
   assert.deepEqual(parseTurns("not json"), {});
   assert.deepEqual(parseTurns("[1]"), {});
   assert.deepEqual(parseTurns(null), {});

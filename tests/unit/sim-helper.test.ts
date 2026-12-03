@@ -143,6 +143,9 @@ test("arguments are checked before anything is started", async () => {
     },
     { developerDir: "relative/Contents/Developer" },
     { bin: "agentos-simhelper" },
+    { screen: -1 },
+    { screen: 1.5 },
+    { screen: 2 ** 31 },
   ]) {
     await assert.rejects(start("replay", o, seen), (e: unknown) => {
       assert.ok(e instanceof SimHelperStartError);
@@ -154,6 +157,16 @@ test("arguments are checked before anything is started", async () => {
   assert.equal(validDeveloperDir(DEV), true);
   assert.equal(validDeveloperDir("/Library/Developer/CommandLineTools"), false);
   assert.equal(validDeveloperDir("/a//b/Contents/Developer"), false);
+});
+
+test("a screen to stream is passed on; without one, nothing is", async () => {
+  const seen: string[][] = [];
+  const h = await start("replay", { screen: 3 }, seen);
+  await h.stop();
+  const plain = await start("replay", {}, seen);
+  await plain.stop();
+  assert.deepEqual(seen[0].slice(-2), ["--screen", "3"]);
+  assert.ok(!seen[1].includes("--screen"));
 });
 
 test("START_FAILED is reported with the helper's reason and words", async () => {

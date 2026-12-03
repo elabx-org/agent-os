@@ -349,8 +349,9 @@ test("readCheckReply reads the one framed reply", () => {
   );
 });
 
+// Builds of the helper itself (the inside program is a second xcrun call)
 const xcrunCalls = (f: Fake) =>
-  f.calls.filter((c) => c.file === "xcrun").length;
+  f.calls.filter((c) => c.file === "xcrun" && c.args.includes("macosx")).length;
 
 test("a self-check that crashes means this Xcode is unsupported, and it is remembered", async () => {
   const f = setup({ check: "crash" });
@@ -427,4 +428,30 @@ test("an unsupported start on a device is remembered for this source and build",
   assert.equal(u.state, "unsupported");
   assert.deepEqual(u.state === "unsupported" && u.missing, ["the screen list"]);
   assert.equal(xcrunCalls(f), 1);
+});
+
+test("injectArgs builds the inside program for the simulator and this processor", async () => {
+  const { injectArgs } = await import("../../lib/sim/build");
+  const arm = injectArgs({
+    src: "/s/inject.c",
+    out: "/o-inject",
+    arch: "arm64",
+  });
+  assert.deepEqual(arm.slice(0, 3), ["--sdk", "iphonesimulator", "clang"]);
+  assert.ok(arm.includes("arm64-apple-ios15.0-simulator"));
+  assert.deepEqual(arm.slice(-3), ["-o", "/o-inject", "/s/inject.c"]);
+  const intel = injectArgs({ src: "/s/inject.c", out: "/o", arch: "x64" });
+  assert.ok(intel.includes("x86_64-apple-ios15.0-simulator"));
+});
+
+test("a build also makes the inside program beside the helper", async () => {
+  const f = setup({});
+  const r = await ensureHelper(f.deps);
+  assert.equal(r.state, "ready");
+  if (r.state !== "ready") return;
+  assert.ok(fs.existsSync(`${r.bin}-inject`));
+  assert.equal(
+    f.calls.filter((c) => c.args.includes("iphonesimulator")).length,
+    1
+  );
 });

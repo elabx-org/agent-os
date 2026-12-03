@@ -267,6 +267,20 @@ test("the page takes the machine's messages, cut to size", () => {
   assert.deepEqual(b?.t === "state" && b.input.buttons, ["home"]);
 });
 
+test("the screen's turn comes along when the Mac knows it, 0 to 3 only", () => {
+  for (const turn of [0, 1, 2, 3])
+    assert.deepEqual(P.parseServerMsg(j({ ...state, turn })), {
+      ...state,
+      turn,
+    });
+  // Absent, or anything else: as if it weren't there, the rest still read
+  for (const turn of [undefined, 4, -1, 1.5, "1", null, true]) {
+    const m = P.parseServerMsg(j({ ...state, turn }));
+    assert.deepEqual(m, state, String(turn));
+    assert.ok(m && !("turn" in m), String(turn));
+  }
+});
+
 test("the quality line and the place words", () => {
   assert.equal(
     P.qualityText({ label: "Sharp", fps: 42, latencyMs: 38 }),

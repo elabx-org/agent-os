@@ -1,7 +1,7 @@
 // agentos-simhelper: streams one booted iOS simulator's screen to its parent
 // (the AgentOS machine service) and sends it touches, buttons and keys.
 //
-//   agentos-simhelper --proto 1 --udid <UUID> --developer-dir <dir>
+//   agentos-simhelper --proto 1 --udid <UUID> --developer-dir <dir> [--screen <id>]
 //   agentos-simhelper --check --developer-dir <dir> [--udid <UUID>]
 //   agentos-simhelper --version
 //
@@ -79,6 +79,20 @@ static bool valid_udid(const char *s) {
 static bool ends_with(const char *s, const char *tail) {
   size_t a = strlen(s), b = strlen(tail);
   return a >= b && strcmp(s + a - b, tail) == 0;
+}
+
+// A screen id: 1 to 10 digits, at most 2^31 - 1.
+static bool valid_screen(const char *s, long *out) {
+  size_t n = strlen(s);
+  if (n < 1 || n > 10) return false;
+  long long v = 0;
+  for (size_t i = 0; i < n; i++) {
+    if (s[i] < '0' || s[i] > '9') return false;
+    v = v * 10 + (s[i] - '0');
+  }
+  if (v > 0x7fffffffLL) return false;
+  *out = (long)v;
+  return true;
 }
 
 static bool valid_devdir(const char *s) {
@@ -404,7 +418,7 @@ int main(int argc, char **argv) {
   signal(SIGPIPE, SIG_IGN);
   clock_init();
   @autoreleasepool {
-    const char *udid = NULL, *dev = NULL, *proto = NULL;
+    const char *udid = NULL, *dev = NULL, *proto = NULL, *screen = NULL;
     bool check = false, bad = false;
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
       printf("agentos-simhelper %s %s\n", SIMHELPER_VERSION, SIMHELPER_SOURCE);
@@ -421,12 +435,15 @@ int main(int argc, char **argv) {
       if (strcmp(a, "--udid") == 0) slot = &udid;
       else if (strcmp(a, "--developer-dir") == 0) slot = &dev;
       else if (strcmp(a, "--proto") == 0) slot = &proto;
+      else if (strcmp(a, "--screen") == 0) slot = &screen;
       if (!slot || *slot || i + 1 >= argc) {
         bad = true;
         break;
       }
       *slot = argv[++i];
     }
+    long want = -1;
+    if (screen && !valid_screen(screen, &want)) bad = true;
     if (bad || !dev || (!check && !udid) || (udid && !valid_udid(udid)) || !valid_devdir(dev))
       start_failed("bad_args", nil, NULL, @"The helper was started with arguments it doesn't accept.", SIM_EXIT_BAD_ARGS);
     if (check ? (proto && strcmp(proto, "1") != 0) : (!proto || strcmp(proto, "1") != 0))
@@ -467,7 +484,7 @@ int main(int argc, char **argv) {
                          : @"There is no simulator with that ID on this Mac.",
                      r);
       NSString *what = nil;
-      r = dev_find_screen(&reason, &what);
+      r = dev_find_screen(want, &reason, &what);
       if (r)
         start_failed(reason, what ? @[ what ] : nil, &xcode,
                      what ? [NSString stringWithFormat:@"This Xcode has changed what the live picture needs: %@.", what]

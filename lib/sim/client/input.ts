@@ -92,9 +92,12 @@ export function unturn(
   return { px: ox - dy, py: oy + dx };
 }
 
-export const SIM_TURN_KEY = "agentos:sim-turn";
+export const SIM_TURN_KEY = "agentos:sim-turn-extra";
 
-/** The turns kept per simulator on this device; anything odd is dropped */
+/**
+ * The quarter turns the owner added per simulator on this device (with
+ * Rotate), on top of the turn the Mac reports. Anything odd is dropped
+ */
 export function parseTurns(
   raw: string | null | undefined
 ): Record<string, Turn> {
@@ -104,9 +107,20 @@ export function parseTurns(
     const v = JSON.parse(raw) as unknown;
     if (!v || typeof v !== "object" || Array.isArray(v)) return out;
     for (const [k, t] of Object.entries(v).slice(0, 200))
-      if (/^[0-9A-Fa-f-]{36}$/.test(k) && isTurn(t) && t !== 0) out[k] = t;
+      if (/^[0-9A-Fa-f-]{36}$/.test(k) && isTurn(t)) out[k] = t;
   } catch {}
   return out;
+}
+
+/**
+ * The turn the picture is shown with: the screen's own turn as the Mac
+ * reports it, plus the quarter turns the owner added with Rotate
+ */
+export function effectiveTurn(
+  extra: Turn | undefined,
+  auto: Turn | undefined
+): Turn {
+  return (((extra ?? 0) + (auto ?? 0)) % 4) as Turn;
 }
 
 export interface Point {

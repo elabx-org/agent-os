@@ -1,6 +1,10 @@
 // Input in: touch, swipe, buttons, keys and text, through SimulatorKit's HID
 // client (no Accessibility, no CGEvent).
 //
+// Newer simulator systems (the iPhone Duo's) switch that route off. For
+// those, a small program run inside the simulator (inject.c) hands the same
+// touches, buttons and keys to the simulator's own input services.
+//
 // Messages are checked on gCtlQ and run in order on gHidQ, where each HID
 // message waits for its completion (2 s). Indigo refuses drags closer than
 // about 16 ms, so moves are coalesced to one every 17 ms.
@@ -10,8 +14,15 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 #include <dlfcn.h>
+#include <mach-o/dyld.h>
 #include <os/lock.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
 #include <unistd.h>
+
+extern char **environ;
 
 typedef void *(*ButtonFn)(int source, int direction, int target);
 typedef void *(*MouseFn)(CGPoint *pt, CGPoint *pt2, int target, long type, unsigned long button, double w, double h);
@@ -68,6 +79,136 @@ static _Atomic uint64_t s_events, s_coalesced, s_retries, s_failed;
 
 static int hid_send(void *msg, double waitSec);
 
+// ---------- the route inside the simulator (gHidQ) ----------
+
+static int gInjFd = -1;  // the program's input; -1 while the classic route is used
+static pid_t gInjPid;
+// Consumer-page usages: Menu (Home) and Power (Lock, and the side button).
+static const char *const INJ_BUTTON[5] = {NULL, "c 40", "c 30", "c 30", NULL};
+
+static void inj_stop(void) {
+  if (gInjFd >= 0) close(gInjFd);  // it lifts a finger left down and exits
+  gInjFd = -1;
+  if (gInjPid > 0) {
+    int st;
+    if (waitpid(gInjPid, &st, WNOHANG) == 0) {
+      kill(gInjPid, SIGTERM);
+      waitpid(gInjPid, &st, 0);
+    }
+  }
+  gInjPid = 0;
+}
+
+static NSString *inj_screen_uuid(void) {
+  @try {
+    id d = dev_screen();
+    SEL sp = sel_registerName("screenProperties"), un = sel_registerName("uniqueId");
+    id props = [d respondsToSelector:sp] ? ((id(*)(id, SEL))objc_msgSend)(d, sp) : nil;
+    id u = [props respondsToSelector:un] ? ((id(*)(id, SEL))objc_msgSend)(props, un) : nil;
+    if ([u isKindOfClass:[NSUUID class]]) return [(NSUUID *)u UUIDString];
+    if ([u isKindOfClass:[NSString class]]) return u;
+  } @catch (NSException *e) {
+  }
+  return nil;
+}
+
+// Starts the program for the streamed screen. False when this simulator has
+// no need of it (it answers "none"), or it isn't built, or it won't start.
+static bool inj_start(void) {
+  inj_stop();
+  char self[PATH_MAX];
+  uint32_t n = sizeof self;
+  if (_NSGetExecutablePath(self, &n) != 0) return false;
+  NSString *tool = [[NSString stringWithUTF8String:self] stringByAppendingString:@"-inject"];
+  NSString *uuid = inj_screen_uuid(), *dir = dev_developer_dir(), *udid = nil;
+  @try {
+    id u = ((id(*)(id, SEL))objc_msgSend)(dev_device(), sel_registerName("UDID"));
+    if ([u isKindOfClass:[NSUUID class]]) udid = [(NSUUID *)u UUIDString];
+  } @catch (NSException *e) {
+  }
+  if (uuid.length != 36 || !udid || !dir || access(tool.fileSystemRepresentation, X_OK) != 0) return false;
+  NSString *simctl = [dir stringByAppendingPathComponent:@"usr/bin/simctl"];
+  int in[2], out[2];
+  if (pipe(in) != 0) return false;
+  if (pipe(out) != 0) {
+    close(in[0]);
+    close(in[1]);
+    return false;
+  }
+  fcntl(in[1], F_SETFD, FD_CLOEXEC);
+  fcntl(out[0], F_SETFD, FD_CLOEXEC);
+  posix_spawn_file_actions_t fa;
+  posix_spawn_file_actions_init(&fa);
+  posix_spawn_file_actions_adddup2(&fa, in[0], 0);
+  posix_spawn_file_actions_adddup2(&fa, out[1], 1);
+  posix_spawn_file_actions_addclose(&fa, in[0]);
+  posix_spawn_file_actions_addclose(&fa, out[1]);
+  char *const argv[] = {(char *)"simctl",
+                        (char *)"spawn",
+                        (char *)udid.UTF8String,
+                        (char *)tool.fileSystemRepresentation,
+                        (char *)"--display",
+                        (char *)uuid.UTF8String,
+                        NULL};
+  pid_t pid = 0;
+  int rc = posix_spawn(&pid, simctl.fileSystemRepresentation, &fa, NULL, argv, environ);
+  posix_spawn_file_actions_destroy(&fa);
+  close(in[0]);
+  close(out[1]);
+  if (rc != 0) {
+    close(in[1]);
+    close(out[0]);
+    return false;
+  }
+  // Its first line: "ready", or "none" where the classic route is the one.
+  char line[16] = {0};
+  size_t got = 0;
+  double end = mono_ms() + 5000;
+  while (got < sizeof line - 1 && !memchr(line, '\n', got)) {
+    struct pollfd pf = {out[0], POLLIN, 0};
+    double left = end - mono_ms();
+    if (left <= 0 || poll(&pf, 1, (int)left) <= 0) break;
+    ssize_t r = read(out[0], line + got, sizeof line - 1 - got);
+    if (r <= 0) break;
+    got += (size_t)r;
+  }
+  close(out[0]);
+  gInjPid = pid;
+  if (strncmp(line, "ready\n", 6) != 0) {
+    close(in[1]);
+    inj_stop();
+    return false;
+  }
+  gInjFd = in[1];
+  LOGI("input goes through the simulator's own services (screen %s)", uuid.UTF8String);
+  return true;
+}
+
+static bool inj_write(const char *line) {
+  size_t len = strlen(line), done = 0;
+  while (done < len) {
+    ssize_t w = write(gInjFd, line + done, len - done);
+    if (w < 0 && errno == EINTR) continue;
+    if (w <= 0) return false;
+    done += (size_t)w;
+  }
+  atomic_fetch_add(&s_events, 1);
+  return true;
+}
+
+static bool inj_touch(double rx, double ry, int ev) {
+  char line[64];
+  snprintf(line, sizeof line, "t %c %.5f %.5f\n", ev == EV_DOWN ? 'd' : ev == EV_UP ? 'u' : 'm', rx, ry);
+  return inj_write(line);
+}
+
+static bool inj_key(const char *pageAndUsage, int usage, bool down) {
+  char line[48];
+  if (pageAndUsage) snprintf(line, sizeof line, "k %s %d\n", pageAndUsage, down ? 1 : 0);
+  else snprintf(line, sizeof line, "k 7 %x %d\n", usage, down ? 1 : 0);
+  return inj_write(line);
+}
+
 static inline id msg_init_hid(Class c, id device, NSError **err) {
   return ((id(*)(id, SEL, id, NSError **))objc_msgSend)([c alloc], sel_registerName("initWithDevice:error:"), device, err);
 }
@@ -77,6 +218,7 @@ static bool hid_create(NSString **error) {
     NSError *err = nil;
     gHid = msg_init_hid(NSClassFromString(@"_TtC12SimulatorKit24SimDeviceLegacyHIDClient"), dev_device(), &err);
     if (!gHid && error) *error = err.localizedDescription ?: @"no HID client";
+    if (gHid) inj_start();
     return gHid != nil;
   } @catch (NSException *e) {
     if (error) *error = e.reason;
@@ -95,7 +237,7 @@ bool input_init(NSArray<NSString *> *buttons, NSString **error) {
   // A helper that died with a finger down left it down on the device: the
   // next touch would continue that old gesture. Lift it where it was.
   double x, y;
-  if (lock_read_finger(&x, &y)) {
+  if (gInjFd < 0 && lock_read_finger(&x, &y)) {
     LOGW("a finger was left down by an earlier helper; lifting it");
     CGPoint p = {x, y};
     void *m = fMouse(&p, NULL, TOUCH_TARGET, EV_UP, 0, 1.0, 1.0);
@@ -171,6 +313,20 @@ static void pace(double *last, double gapMs) {
 }
 
 static bool send_touch(double rx, double ry, int ev) {
+  if (gInjFd >= 0) {
+    pace(&h_lastDragMs, SIM_DRAG_SPACING_MS);
+    h_lastDragMs = mono_ms();
+    if (!inj_touch(rx, ry, ev)) {
+      note_failure();
+      return false;
+    }
+    h_x = rx;
+    h_y = ry;
+    if (ev == EV_DOWN) h_down = true;
+    if (ev == EV_UP) h_down = false;
+    lock_write_finger(h_down, h_x, h_y);
+    return true;
+  }
   int tries = ev == EV_DRAG ? 4 : 2;
   for (int i = 0; i < tries; i++) {
     pace(&h_lastDragMs, SIM_DRAG_SPACING_MS);
@@ -201,14 +357,21 @@ static bool send_key(int usage, bool down) {
   double t0 = mono_ms();
   pace(&h_lastKeyMs, 1000.0 / SIM_INPUT_PER_SECOND);
   h_lastKeyMs = mono_ms();
-  void *m = fKey(usage, down ? 1 : 2);
-  if (!m) {
-    atomic_fetch_add(&s_failed, 1);
-    return false;
-  }
-  if (hid_send(m, 2.0)) {
-    note_failure();
-    return false;
+  if (gInjFd >= 0) {
+    if (!inj_key(NULL, usage, down)) {
+      note_failure();
+      return false;
+    }
+  } else {
+    void *m = fKey(usage, down ? 1 : 2);
+    if (!m) {
+      atomic_fetch_add(&s_failed, 1);
+      return false;
+    }
+    if (hid_send(m, 2.0)) {
+      note_failure();
+      return false;
+    }
   }
   // How long a key event really takes (each waits for its delivery), so
   // queued typing is charged its real time.
@@ -219,6 +382,18 @@ static bool send_key(int usage, bool down) {
 }
 
 static bool send_button(int b, bool down) {
+  if (gInjFd >= 0) {
+    if (!INJ_BUTTON[b]) {
+      atomic_fetch_add(&s_failed, 1);
+      return false;
+    }
+    if (!inj_key(INJ_BUTTON[b], 0, down)) {
+      note_failure();
+      return false;
+    }
+    h_buttons[b] = down;
+    return true;
+  }
   void *m = fButton(BUTTON_SOURCE[b], down ? 1 : 2, BUTTON_TARGET);
   if (!m) {
     atomic_fetch_add(&s_failed, 1);
@@ -237,6 +412,20 @@ static bool send_button(int b, bool down) {
 static void release_all(double budgetSec) {
   double end = mono_ms() + budgetSec * 1000.0;
 #define LEFT() ({ double l_ = (end - mono_ms()) / 1000.0; l_ > 0 ? l_ : 0; })
+  if (gInjFd >= 0) {
+    if (h_down) inj_touch(h_x, h_y, EV_UP);
+    h_down = false;
+    lock_write_finger(false, h_x, h_y);
+    for (int u = 0; u < 256; u++) {
+      if (h_keys[u]) inj_key(NULL, u, false);
+      h_keys[u] = false;
+    }
+    for (int b = 1; b <= 4; b++) {
+      if (h_buttons[b] && INJ_BUTTON[b]) inj_key(INJ_BUTTON[b], 0, false);
+      h_buttons[b] = false;
+    }
+    return;
+  }
   if (h_down) {
     CGPoint p = {h_x, h_y};
     void *m = fMouse(&p, NULL, TOUCH_TARGET, EV_UP, 0, 1.0, 1.0);
