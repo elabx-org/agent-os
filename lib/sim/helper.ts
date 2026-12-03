@@ -13,6 +13,7 @@ import { EventEmitter } from "node:events";
 import path from "node:path";
 import { KEYMAP } from "./keymap";
 import { classifyExit } from "./restart";
+import { keyShowAtOnce } from "./sps";
 import type {
   ButtonName,
   Ended,
@@ -421,6 +422,8 @@ export class SimHelper extends EventEmitter {
       case SIM_T_JPEG: {
         const v: VideoFrame | null = decodeVideo(f);
         if (!v) return;
+        // The stream header says "show each picture at once" (see sps.ts)
+        if (v.stream === "h264" && v.key) v.data = keyShowAtOnce(v.data);
         if (this.opts.autoAck) this.ack(v.stream, v.seq);
         this.emit(v.stream === "h264" ? "video" : "jpeg", v);
         return;

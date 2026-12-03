@@ -1436,6 +1436,10 @@ export class SimSession {
             text: SIM_TEXT.stalled,
           } satisfies ServerMsg)
         );
+        // In the machine's log: this is otherwise invisible on both sides
+        console.warn(
+          `[sim] dropped a viewer that confirmed no picture for 10 s (unconfirmed: ${v.pace.v.unacked.size} video, ${v.pace.j.unacked.size} still)`
+        );
         this.dropViewer(v, SIM_CLOSE.stalled, true);
         continue;
       }
