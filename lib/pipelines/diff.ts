@@ -59,7 +59,43 @@ function middle(a: string[], b: string[]): DiffLine[] {
   return out;
 }
 
-/** From `before` to `after`; at most DIFF_LINES_MAX lines, then one saying how many more */
+/** Unchanged lines kept on each side of a change */
+const CONTEXT = 3;
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const note = (text: string): DiffLine => ({ kind: "~", text });
+const isChange = (l: DiffLine) => l.kind === "+" || l.kind === "-";
+
+/** Changes with a few lines around each; the long same runs between become one note */
+function hunks(all: DiffLine[], context: number): DiffLine[] {
+  if (!all.some(isChange)) return all;
+  const keep = new Uint8Array(all.length);
+  all.forEach((line, i) => {
+    if (!isChange(line)) return;
+    const end = Math.min(all.length - 1, i + context);
+    for (let k = Math.max(0, i - context); k <= end; k++) keep[k] = 1;
+  });
+  const out: DiffLine[] = [];
+  let gap = 0;
+  const flush = () => {
+    if (gap) out.push(note(`… ${plural(gap, "unchanged line")}`));
+    gap = 0;
+  };
+  all.forEach((line, i) => {
+    if (!keep[i]) return void gap++;
+    flush();
+    out.push(line);
+  });
+  flush();
+  return out;
+}
+
+/**
+ * From `before` to `after`: the changed lines with three lines around each
+ * (the rest said in one note per run), so the changes come first however
+ * long the file is; at most DIFF_LINES_MAX lines, then one saying how many
+ * more lines and changes are left out
+ */
 export function lineDiff(
   before: string,
   after: string,
@@ -75,22 +111,28 @@ export function lineDiff(
     endA--;
     endB--;
   }
-  const all: DiffLine[] = [
-    ...a.slice(0, start).map((text): DiffLine => ({ kind: " ", text })),
-    ...middle(a.slice(start, endA), b.slice(start, endB)),
-    ...a.slice(endA).map((text): DiffLine => ({ kind: " ", text })),
-  ];
-  if (all.length <= max) return all;
-  const more = all.length - max;
+  const shown = hunks(
+    [
+      ...a.slice(0, start).map((text): DiffLine => ({ kind: " ", text })),
+      ...middle(a.slice(start, endA), b.slice(start, endB)),
+      ...a.slice(endA).map((text): DiffLine => ({ kind: " ", text })),
+    ],
+    CONTEXT
+  );
+  if (shown.length <= max) return shown;
+  const rest = shown.slice(max).filter((l) => l.kind !== "~");
+  const changed = rest.filter(isChange).length;
   return [
-    ...all.slice(0, max),
-    {
-      kind: " ",
-      text: `… ${more} more ${more === 1 ? "line" : "lines"}`,
-    },
+    ...shown.slice(0, max),
+    note(
+      changed === 0
+        ? `… ${plural(rest.length, "more line")}`
+        : changed === rest.length
+          ? `… ${plural(changed, "more changed line")}`
+          : `… ${plural(rest.length, "more line")}, ${changed} of them changed`
+    ),
   ];
 }
 
 /** Whether anything differs */
-export const hasChanges = (diff: readonly DiffLine[]) =>
-  diff.some((l) => l.kind !== " ");
+export const hasChanges = (diff: readonly DiffLine[]) => diff.some(isChange);

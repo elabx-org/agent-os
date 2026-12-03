@@ -354,7 +354,7 @@ test("Run again runs the stored version, even after the file changed", async () 
   assert.equal(full.item.approval, "changed");
   assert.deepEqual(
     full.diff
-      ?.filter((l) => l.kind !== " ")
+      ?.filter((l) => l.kind === "+" || l.kind === "-")
       .map((l) => `${l.kind}${l.text.trim()}`),
     ['-"run": "echo first"', '+"run": "echo second"']
   );

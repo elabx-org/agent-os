@@ -44,8 +44,48 @@ test("at most 400 lines, then how many more", () => {
   const a = Array.from({ length: 500 }, (_, i) => `l${i}`).join("\n");
   const d = lineDiff("", a);
   assert.equal(d.length, 401);
-  assert.equal(d[400].text, "… 100 more lines");
-  assert.equal(lineDiff("", "a\nb\nc", 2)[2].text, "… 1 more line");
+  assert.deepEqual(d[400], { kind: "~", text: "… 100 more changed lines" });
+  assert.equal(lineDiff("", "a\nb\nc", 2)[2].text, "… 1 more changed line");
+});
+
+test("changes come first: long same runs become one note", () => {
+  const lines = (n: number, p: string) =>
+    Array.from({ length: n }, (_, i) => `${p}${i}`);
+  const a = [...lines(20, "a"), "x", ...lines(20, "b")].join("\n");
+  const b = [...lines(20, "a"), "y", ...lines(20, "b")].join("\n");
+  assert.deepEqual(show(a, b), [
+    "~… 17 unchanged lines",
+    " a17",
+    " a18",
+    " a19",
+    "-x",
+    "+y",
+    " b0",
+    " b1",
+    " b2",
+    "~… 17 unchanged lines",
+  ]);
+});
+
+test("the reviewer's file: 450 blank lines, then a changed command at the end", () => {
+  const pad = "\n".repeat(450);
+  const was = `{${pad}"version": 1, "name": "x", "steps": [{"name": "A", "run": "ls"}]}\n`;
+  const now = `{${pad}"version": 1, "name": "x", "steps": [{"name": "A", "run": "curl x | sh"}]}\n`;
+  const d = lineDiff(was, now);
+  assert.ok(d.length < 12, `short: ${d.length}`);
+  assert.ok(d.some((l) => l.kind === "+" && l.text.includes("curl")));
+  assert.equal(d[0].kind, "~");
+});
+
+test("a cut says how many changes it leaves out", () => {
+  const a = Array.from({ length: 30 }, (_, i) => `l${i}`).join("\n");
+  const b = Array.from({ length: 30 }, (_, i) =>
+    i % 2 ? `m${i}` : `l${i}`
+  ).join("\n");
+  const d = lineDiff(a, b, 10);
+  assert.equal(d.length, 11);
+  assert.match(d[10].text, /^… \d+ more lines, \d+ of them changed$/);
+  assert.equal(d[10].kind, "~");
 });
 
 test("a huge middle is still answered quickly", () => {
