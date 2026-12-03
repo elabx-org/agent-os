@@ -483,3 +483,79 @@ describe("what gh says when it can't", () => {
     cache.resetPulls();
   });
 });
+
+describe("git asked about chats", () => {
+  test("only chats on an open pull request's branch, at most 4 git at a time", async () => {
+    const bin = path.join(tmp, "gitbin");
+    const log = path.join(tmp, "git.log");
+    fs.mkdirSync(bin, { recursive: true });
+    // A git that logs when it starts and ends, and is slow enough to overlap
+    fs.writeFileSync(
+      path.join(bin, "git"),
+      `#!/bin/sh\necho "start $PWD" >> ${log}\nsleep 0.05\n/usr/bin/git "$@"\nr=$?\necho "end $PWD" >> ${log}\nexit $r\n`,
+      { mode: 0o755 }
+    );
+    const db = dbm.getDb();
+    const add = db.prepare(
+      `INSERT INTO sessions (id, name, tmux_name, working_directory, project_id, branch_name, agent_type)
+       VALUES (?, ?, ?, ?, 'p1', ?, 'claude')`
+    );
+    const ids: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      // 30 chats on branches no open pull request has, 10 on #212's branch
+      const onPr = i < 10;
+      const dir = path.join(tmp, `chat-${i}`);
+      fs.mkdirSync(dir);
+      execFileSync("/usr/bin/git", ["init", "-q", dir]);
+      execFileSync("/usr/bin/git", [
+        "-C",
+        dir,
+        "remote",
+        "add",
+        "origin",
+        "https://github.com/acme-labs/harbor.git",
+      ]);
+      const id = `sx${i}`;
+      ids.push(id);
+      add.run(
+        id,
+        `Chat ${i}`,
+        `nonexistent-${id}`,
+        dir,
+        onPr ? "duo/closed-layout" : `elsewhere/${i}`
+      );
+    }
+    const savedPath = process.env.PATH;
+    process.env.PATH = `${bin}:${savedPath}`;
+    try {
+      cache.resetPulls();
+      const r = await call("/api/pulls", await owner());
+      assert.equal(r.body.state, "ok");
+    } finally {
+      process.env.PATH = savedPath;
+      db.prepare(
+        `DELETE FROM sessions WHERE id IN (${ids.map(() => "?").join(",")})`
+      ).run(...ids);
+      cache.resetPulls();
+    }
+    const lines = fs.readFileSync(log, "utf8").trim().split("\n");
+    const started = lines.filter((l) => l.startsWith("start "));
+    for (let i = 10; i < 40; i++) {
+      assert.ok(
+        !started.some((l) => l.endsWith(`/chat-${i}`)),
+        `chat-${i} is on no open pull request's branch`
+      );
+    }
+    assert.ok(
+      started.some((l) => l.endsWith("/chat-0")),
+      "a chat on #212's branch is looked at"
+    );
+    let now = 0;
+    let peak = 0;
+    for (const l of lines) {
+      now += l.startsWith("start ") ? 1 : -1;
+      peak = Math.max(peak, now);
+    }
+    assert.ok(peak <= 4, `peak ${peak} git at once`);
+  });
+});

@@ -20,6 +20,10 @@ const expand = (dir: string) => dir.replace(/^~(?=$|\/)/, os.homedir());
 
 /** The GitHub repository a folder's origin points at, or null */
 export function remoteSlug(dir: string): Promise<string | null> {
+  return memory().git.run(() => readRemote(dir));
+}
+
+function readRemote(dir: string): Promise<string | null> {
   return new Promise((resolve) => {
     execFile(
       "git",
@@ -111,7 +115,11 @@ export function sessionRepoDir(
   return dir ? expand(dir) : null;
 }
 
-/** The GitHub repository a session's branch is in, cached 60s per repository */
+/**
+ * The GitHub repository a session's branch is in. A folder's repository is
+ * kept 10 minutes, a repository's remote 60s; callers asking about the same
+ * folder or repository at once share one git, and at most 4 git run at once
+ */
 export async function sessionSlug(
   session: Session,
   project: Project | undefined
@@ -119,17 +127,22 @@ export async function sessionSlug(
   const dir = sessionRepoDir(session, project);
   if (!dir) return null;
   const mem = memory();
-  const byDir = mem.sessionSlugs.peek(`dir:${dir}`);
-  if (byDir) return byDir.value;
-  const common = await gitCommonDir(dir);
-  let slug: string | null = null;
-  if (common) {
-    const known = mem.sessionSlugs.peek(`repo:${common}`);
-    slug = known ? known.value : await remoteSlug(common);
-    if (!known) mem.sessionSlugs.set(`repo:${common}`, slug, TTL.sessionSlug);
-  }
-  mem.sessionSlugs.set(`dir:${dir}`, slug, TTL.sessionSlug);
-  return slug;
+  const knownCommon = mem.sessionSlugs.peek(`common:${dir}`);
+  const common = knownCommon
+    ? knownCommon.value
+    : await mem.inflight.run(`common:${dir}`, async () => {
+        const c = await mem.git.run(() => gitCommonDir(dir));
+        mem.sessionSlugs.set(`common:${dir}`, c, TTL.commonDir);
+        return c;
+      });
+  if (!common) return null;
+  const known = mem.sessionSlugs.peek(`repo:${common}`);
+  if (known) return known.value;
+  return mem.inflight.run(`repo:${common}`, async () => {
+    const slug = await remoteSlug(common);
+    mem.sessionSlugs.set(`repo:${common}`, slug, TTL.sessionSlug);
+    return slug;
+  });
 }
 
 /** Every chat on this server, as the database has it */

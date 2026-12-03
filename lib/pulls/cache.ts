@@ -113,6 +113,8 @@ export const TTL = {
   freshGap: 15_000,
   repos: 60_000,
   sessionSlug: 60_000,
+  /** A folder's repository doesn't change */
+  commonDir: 10 * 60_000,
   view: 60_000,
   threads: 60_000,
   diff: 5 * 60_000,
@@ -121,6 +123,9 @@ export const TTL = {
 
 /** At most this many gh programs at a time */
 export const GH_PARALLEL = 3;
+
+/** At most this many git programs at a time (remotes and common dirs) */
+export const GIT_PARALLEL = 4;
 
 export interface LastCounts {
   needYou: number;
@@ -140,6 +145,7 @@ export interface PullsMemory {
   checks: TtlCache<unknown>;
   inflight: Inflight;
   gh: Semaphore;
+  git: Semaphore;
   counts: LastCounts | null;
 }
 
@@ -155,6 +161,7 @@ export function newMemory(clock: Clock = Date.now): PullsMemory {
     checks: new TtlCache(50, clock),
     inflight: new Inflight(),
     gh: new Semaphore(GH_PARALLEL),
+    git: new Semaphore(GIT_PARALLEL),
     counts: null,
   };
 }

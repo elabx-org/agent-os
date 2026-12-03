@@ -107,20 +107,34 @@ async function repoList(
   });
 }
 
-/** Hub chats that have a branch, with the repository each is in */
-async function chatCandidates(): Promise<ChatCandidate[]> {
+/**
+ * Hub chats that could be behind one of these pull requests, with the
+ * repository each is in. Only a chat on one of their branches needs its
+ * repository read (git); one with their exact link needs nothing.
+ */
+async function chatCandidates(
+  pulls: Pick<ParsedPull, "branch" | "url" | "cross">[]
+): Promise<ChatCandidate[]> {
+  const branches = new Set(pulls.filter((p) => !p.cross).map((p) => p.branch));
+  const urls = new Set(pulls.map((p) => p.url).filter(Boolean));
+  const sessions = hubSessions().filter(
+    (s) =>
+      (s.branch_name && branches.has(s.branch_name)) ||
+      (s.pr_url && urls.has(s.pr_url))
+  );
+  if (!sessions.length) return [];
   const projects = new Map(getAllProjects().map((p) => [p.id, p]));
-  const sessions = hubSessions().filter((s) => s.branch_name || s.pr_url);
   return Promise.all(
     sessions.map(async (s) => ({
       sessionId: s.id,
       name: s.name,
       agent: s.agent_type,
-      slug: s.branch_name
-        ? await sessionSlug(s, projects.get(s.project_id ?? "")).catch(
-            () => null
-          )
-        : null,
+      slug:
+        s.branch_name && branches.has(s.branch_name)
+          ? await sessionSlug(s, projects.get(s.project_id ?? "")).catch(
+              () => null
+            )
+          : null,
       branch: s.branch_name,
       prUrl: s.pr_url,
       live: !s.settled_at && !s.moved_to,
@@ -168,10 +182,10 @@ export async function listPulls(opts: {
     r.notes.noGithub = known.noGithub;
     return r;
   }
-  const [lists, candidates] = await Promise.all([
-    Promise.all(known.repos.map((r) => repoList(mem, r.slug, opts.fresh))),
-    chatCandidates(),
-  ]);
+  const lists = await Promise.all(
+    known.repos.map((r) => repoList(mem, r.slug, opts.fresh))
+  );
+  const candidates = await chatCandidates(lists.flatMap((l) => l.pulls));
   const h = hub();
   const repos: PullRepo[] = [];
   const pulls: PullItem[] = [];
@@ -312,13 +326,13 @@ export async function pullView(
   n: number
 ): Promise<PullViewResponse> {
   const mem = memory();
-  const [read, threads, me, candidates] = await Promise.all([
+  const [read, threads, me] = await Promise.all([
     readView(mem, slug, n),
     readThreads(mem, slug, n),
     viewer(mem),
-    chatCandidates(),
   ]);
   if (!read.ok) return { state: read.problem };
+  const candidates = await chatCandidates([read.view.pull]);
   const v = read.view;
   const pull = toItem(v.pull, me.login, candidates, hub());
   const threadCounts =
