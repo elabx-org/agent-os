@@ -227,7 +227,7 @@ export function StepSummary({
     // A pipeline's going step says what it is doing, how long it usually
     // takes and what is next, in place of the command's own sentence
     const words =
-      live && progress && step.state === "going"
+      live && progress && step.state === "going" && facts.state === "running"
         ? progressWords(progress, now)
         : null;
     return (
