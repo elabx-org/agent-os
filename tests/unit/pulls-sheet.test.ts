@@ -745,6 +745,14 @@ describe("nothing a chat writes opens or fills the sheet", () => {
     assert.match(actions, /if \(state\.phase !== "closed"\) return;/);
   });
 
+  test("the answer, the reason and what will happen sit in the fixed footer, never below the scroll", () => {
+    const foot = confirm.indexOf("data-pull-sheet-foot");
+    assert.ok(foot > 0);
+    assert.ok(confirm.indexOf('role="alert"') > foot);
+    assert.ok(confirm.indexOf("data-pull-sheet-happens") > foot);
+    assert.equal(confirm.match(/role="alert"/g)?.length, 1);
+  });
+
   test("the sheet opens only from a button's onClick", () => {
     const calls = [...actions.matchAll(/openSheet\(/g)].length;
     // The two buttons, and nothing else

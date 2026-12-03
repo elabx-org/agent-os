@@ -465,6 +465,16 @@ export function PullConfirm({
             </DialogDescription>
           </DialogHeader>
           {body}
+        </div>
+        <div
+          data-pull-sheet-foot
+          className={cn(
+            "border-border flex flex-none flex-col gap-2.5 border-t",
+            touch ? "pt-3" : "px-6 py-4"
+          )}
+        >
+          {/* GitHub's answer or the reason it can't be sent: in the fixed
+              footer too, so it is never below the scroll */}
           {alert && (
             <p
               role="alert"
@@ -473,13 +483,6 @@ export function PullConfirm({
               {alert}
             </p>
           )}
-        </div>
-        <div
-          className={cn(
-            "border-border flex flex-none flex-col gap-2.5 border-t",
-            touch ? "pt-3" : "px-6 py-4"
-          )}
-        >
           {happens && (
             <p
               data-pull-sheet-happens
