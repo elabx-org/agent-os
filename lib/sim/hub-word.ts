@@ -77,28 +77,39 @@ const shared = globalThis as typeof globalThis & {
   __agentosLinkHub?: { tellAgentsAll?: () => void };
 };
 
+/** Labs' iOS Simulator on this computer itself; off when unreadable */
+function simFlagHere(): boolean {
+  try {
+    return getFlag("simulator");
+  } catch {
+    return false;
+  }
+}
+
 /**
- * server.ts, once: when Labs' iOS Simulator or Linked machines is saved,
- * every connected Mac hears the new word at once (on a hub), and pages
- * on this computer that watch its own simulator close when it went off
+ * server.ts, once: when Labs' iOS Simulator or Linked machines really
+ * changes, every connected Mac hears the new word at once (on a hub), and
+ * pages on this computer that watch its own simulator close when it went
+ * off. Labs sends every flag on each switch, so a save that leaves both as
+ * they were sends nothing.
  */
 export function watchSimFlag(): void {
   if (shared.__agentosSimFlagWatch) return;
   shared.__agentosSimFlagWatch = true;
+  let last = { hub: hubSimOn(), here: simFlagHere() };
   onFlagsSaved((patch) => {
     if (!("simulator" in patch) && !("machines" in patch)) return;
-    try {
-      shared.__agentosLinkHub?.tellAgentsAll?.();
-    } catch (error) {
-      console.error("[sim] telling machines:", error);
+    const now = { hub: hubSimOn(), here: simFlagHere() };
+    const was = last;
+    last = now;
+    if (now.hub !== was.hub) {
+      try {
+        shared.__agentosLinkHub?.tellAgentsAll?.();
+      } catch (error) {
+        console.error("[sim] telling machines:", error);
+      }
     }
-    let on = false;
-    try {
-      on = getFlag("simulator");
-    } catch {
-      on = false;
-    }
-    if (!on)
+    if (was.here && !now.here)
       void import("./sessions").then((m) => m.simFlagOffHere()).catch(() => {});
   });
 }
