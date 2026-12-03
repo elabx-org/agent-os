@@ -1,13 +1,17 @@
 /**
  * The simulators AgentOS started on this Mac (${AGENT_OS_HOME}/sim/started.json,
- * 0600), so it shuts down only those: {"<UDID>": {"at": <ms>}}. Anything
+ * 0600), so it shuts down only those: {"<UDID>": {"at": <ms>, "chat"?:
+ * "<session>"}}. `chat` is the chat session that started it; none means the
+ * owner did (a chat may stop only one it started itself). Anything
  * unreadable counts as empty: AgentOS then stops nothing.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { UDID_RE } from "./protocol";
 
-export type Started = Record<string, { at: number }>;
+export type Started = Record<string, { at: number; chat?: string }>;
+
+const CHAT_RE = /^[\w-]{1,100}$/;
 
 const file = (dir: string) => path.join(dir, "started.json");
 
@@ -18,8 +22,12 @@ export function readStarted(dir: string): Started {
     if (!v || typeof v !== "object" || Array.isArray(v)) return out;
     for (const [udid, e] of Object.entries(v as Record<string, unknown>)) {
       if (!UDID_RE.test(udid)) continue;
-      const at = (e as { at?: unknown })?.at;
-      if (typeof at === "number" && Number.isFinite(at)) out[udid] = { at };
+      const { at, chat } = (e ?? {}) as { at?: unknown; chat?: unknown };
+      if (typeof at === "number" && Number.isFinite(at))
+        out[udid] =
+          typeof chat === "string" && CHAT_RE.test(chat)
+            ? { at, chat }
+            : { at };
       if (Object.keys(out).length >= 50) break;
     }
     return out;
@@ -36,9 +44,16 @@ function write(dir: string, s: Started): void {
   fs.renameSync(tmp, f);
 }
 
-export function markStarted(dir: string, udid: string, at: number): void {
+/** `chat`: the chat session that started it; left out when the owner did */
+export function markStarted(
+  dir: string,
+  udid: string,
+  at: number,
+  chat?: string
+): void {
   if (!UDID_RE.test(udid)) return;
-  write(dir, { ...readStarted(dir), [udid]: { at } });
+  const entry = chat && CHAT_RE.test(chat) ? { at, chat } : { at };
+  write(dir, { ...readStarted(dir), [udid]: entry });
 }
 
 export function forgetStarted(dir: string, udid: string): void {

@@ -1821,7 +1821,7 @@ server.registerTool(
   "stop_simulator",
   {
     description:
-      "Stop a simulator AgentOS started, when you are done with it. Not one the owner started or is watching.",
+      "Stop a simulator this chat started with start_simulator, when you are done with it. Not one the owner or another chat started, nor one the owner is watching.",
     inputSchema: { machine: simMachine, device: simDevice },
   },
   simTool(({ machine, device }) => simCall("stop", { machine, device }))

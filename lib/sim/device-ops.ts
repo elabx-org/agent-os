@@ -20,12 +20,17 @@ export type StartResult =
   | { failed: true }
   | { started: true };
 
-/** Boots a device within "most at once"; onStarted writes the usage line */
+/**
+ * Boots a device within "most at once"; onStarted writes the usage line.
+ * `chat`: the chat session starting it (the start mark says so, and only
+ * that chat may stop it); left out for the owner
+ */
 export async function startDevice(
   device: ListedDevice,
   settings: SimSettings,
   dir: string,
-  onStarted: () => void
+  onStarted: () => void,
+  chat?: string
 ): Promise<StartResult> {
   if (device.state === "booted" || device.state === "booting")
     return { already: device.state };
@@ -38,7 +43,7 @@ export async function startDevice(
   const r = await simctl().boot(device.udid);
   forgetDeviceList();
   if (r.code !== 0) return { failed: true };
-  markStarted(dir, device.udid, Date.now());
+  markStarted(dir, device.udid, Date.now(), chat);
   onStarted();
   void simctl()
     .bootstatus(device.udid)

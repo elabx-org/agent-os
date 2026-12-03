@@ -11,6 +11,7 @@ import { freeBytes } from "../backup/store";
 import { jobRow } from "../jobs/store";
 import { keptDir, keptRoot, readManifest } from "../commands/kept-store";
 import { CHAT_IDLE_MS } from "./drive";
+import { chatsOn } from "./chat-switch";
 import { ChatLimiter, UnwatchedBudget, cleanName } from "./chat-rules";
 import {
   installKept,
@@ -30,7 +31,7 @@ import {
   type ShotUnit,
 } from "./chat-types";
 import { startDevice } from "./device-ops";
-import { simSettingsHere } from "./gate";
+import { hubSimWord, simSettingsHere } from "./gate";
 import { simHome } from "./platform";
 import { UDID_RE } from "./protocol";
 import {
@@ -190,6 +191,20 @@ function installDeps(): InstallDeps {
   };
 }
 
+/**
+ * The switches a chat's call needs, read again after a wait (the route read
+ * them on arrival): the hub's word, its sessions, and this Mac's "Let chats
+ * use the simulator". The code to answer with, or null while all are on
+ */
+function switchedOff(
+  dir: string
+): "sim_off" | "agents_off" | "chats_off" | null {
+  if (hubSimWord()?.on !== true) return "sim_off";
+  if (hubAgents() !== true) return "agents_off";
+  if (!chatsOn(dir)) return "chats_off";
+  return null;
+}
+
 /** Starts on this Mac, one after another */
 function oneStartAtATime<T>(f: () => Promise<T>): Promise<T> {
   const r = registry();
@@ -235,6 +250,10 @@ async function chatOpNow(
     limiterFor(chat.session).take("list", now);
   }
   const list = await listDevices(CHAT_LIST_MAX_AGE_MS);
+  // The switches again after the wait: chats turned off meanwhile do nothing
+  // (from here on the session's own count of switch-offs ends a call)
+  const off = switchedOff(dir);
+  if (off) return refuse(off);
 
   if (op === "list") {
     const started = ownStartedNow(dir, list);
@@ -328,10 +347,17 @@ async function chatOpNow(
         const fresh = (await listDevices(0)).find(
           (d) => d.udid === device.udid
         );
-        return startDevice(fresh ?? device, settings, dir, () =>
-          usage("start")
+        // Turned off while it waited for the start before it
+        if (switchedOff(dir)) return { off: true as const };
+        return startDevice(
+          fresh ?? device,
+          settings,
+          dir,
+          () => usage("start"),
+          chat.session
         );
       });
+      if ("off" in r) return refuse(switchedOff(dir) ?? "chats_off");
       if ("most" in r) return refuse("most", { most: r.most });
       if ("failed" in r) return refuse("start_failed", { device: device.name });
       limiter.take("start", now);
@@ -343,7 +369,8 @@ async function chatOpNow(
       });
     }
     case "stop": {
-      if (!(device.udid in ownStartedNow(dir, list)))
+      // Only one this same chat started: never the owner's, nor another chat's
+      if (ownStartedNow(dir, list)[device.udid]?.chat !== chat.session)
         return refuse("not_ours", { device: device.name });
       if ((existingSession(device.udid)?.viewerCount ?? 0) > 0)
         return refuse("owner_watching", { device: device.name });
@@ -356,12 +383,14 @@ async function chatOpNow(
             Math.ceil((user.last + CHAT_IDLE_MS - now) / 1000)
           ),
         });
-      await stopDevice(
+      const stopped = await stopDevice(
         device,
         "desktop",
         `${device.name} was stopped by a chat.`
       );
       forgetDeviceList();
+      // Still running: the start mark stays, so it is still this chat's
+      if (!stopped) return refuse("stop_failed", { device: device.name });
       usage("stop");
       registry().lastDevice.delete(chat.session);
       return done({ device: ref, state: "shutdown" });
@@ -426,7 +455,13 @@ async function chatOpNow(
         limiter.take("install", Date.now());
         return installKept(chat, args.install!, ref, {
           ...installDeps(),
-          beforeInstall: recheck,
+          // Just before simctl install (after installKept asks about
+          // commands again): chats may have been turned off while the app
+          // was unpacked, or the owner taken the screen
+          beforeInstall: () => {
+            const off = switchedOff(dir);
+            return off ? { code: off } : recheck();
+          },
         });
       });
       if (!("ok" in r)) return refuse(r.code, r.params);
@@ -443,6 +478,8 @@ async function chatOpNow(
         limiter.take("action", Date.now());
         if (!(await simctl().appInstalled(device.udid, id)))
           return { code: "not_installed" as const };
+        const off = switchedOff(dir);
+        if (off) return { code: off };
         const held = recheck();
         if (held) return held;
         return { launched: await simctl().launch(device.udid, id) };

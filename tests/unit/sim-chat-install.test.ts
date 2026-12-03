@@ -292,3 +292,18 @@ test("no usable bundle id, not enough room, the device says no", async () => {
   );
   assert.deepEqual(leftovers(t.sim), []);
 });
+
+test("commands turned off while the app is unpacked: nothing is installed", async () => {
+  const t = setup();
+  // Allowed when the install starts, off by the time it is unpacked
+  let asked = 0;
+  t.deps.commandsAllowed = () => ++asked === 1;
+  assert.deepEqual(await installKept(CHAT, t.item, device, t.deps), {
+    code: "commands_off",
+  });
+  assert.ok(asked >= 2, "asked again before installing");
+  assert.equal(await t.s.appInstalled(UDID, "com.example.Feather"), false);
+  assert.deepEqual(t.usage, []);
+  assert.deepEqual(leftovers(t.sim), []);
+  fs.rmSync(t.root, { recursive: true, force: true });
+});

@@ -223,22 +223,35 @@ export function recomputeCap(): void {
   }
 }
 
-/** The owner pressed Stop: viewers are told, the helper stops, the device shuts down */
+/**
+ * The owner pressed Stop: viewers are told, the helper stops, the device
+ * shuts down. False when simctl couldn't shut it down: the start mark is
+ * kept then, so AgentOS still knows it started it
+ */
 export async function stopDevice(
   device: ListedDevice,
   by: SimClient,
   /** What the viewers read instead (a chat stopped it) */
   text?: string
-): Promise<void> {
+): Promise<boolean> {
   const s = existingSession(device.udid);
   if (s) {
     s.end("stopped", () => text ?? SimSession.stoppedText(device.name, by));
     await s.shutdownHelper();
     forget(device.udid);
   }
-  await simctl().shutdown(device.udid);
-  forgetStarted(simHome(), device.udid);
+  const r = await simctl()
+    .shutdown(device.udid)
+    .catch(() => ({ code: 1 }));
   forgetDeviceList();
+  // Already shut down counts as stopped; anything else is still running
+  const down =
+    r.code === 0 ||
+    (await listDevices(0)).find((d) => d.udid === device.udid)?.state ===
+      "shutdown";
+  if (!down) return false;
+  forgetStarted(simHome(), device.udid);
+  return true;
 }
 
 /**

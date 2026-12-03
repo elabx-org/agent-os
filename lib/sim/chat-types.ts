@@ -93,6 +93,7 @@ export const CHAT_CODES = [
   "shot_failed",
   "bad_request",
   "start_failed",
+  "stop_failed",
   "no_button",
 ] as const;
 export type ChatCode = (typeof CHAT_CODES)[number];
@@ -201,7 +202,8 @@ export const CHAT_ACTIONS_PER_S = 4;
 export const CHAT_ACTIONS_PER_MIN = 90;
 export const CHAT_SHOTS_PER_MIN = 12;
 export const CHAT_SHOT_MAX = 2 * 1024 * 1024;
-export const CHAT_SHOT_FULL_MAX = 4 * 1024 * 1024;
+/** Under 5 MB once base64 (the most a model takes in one picture) */
+export const CHAT_SHOT_FULL_MAX = Math.floor(3.5 * 1024 * 1024);
 export const CHAT_INSTALLS_PER_HOUR = 6;
 export const CHAT_STARTS_PER_HOUR = 10;
 /** Holding the screen with nobody watching, at most */
@@ -266,6 +268,7 @@ export function chatStatus(code: ChatCode): number {
     case "open_failed":
     case "shot_failed":
     case "start_failed":
+    case "stop_failed":
       return 502;
     default:
       return 409;

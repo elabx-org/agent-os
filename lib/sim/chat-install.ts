@@ -236,6 +236,8 @@ export async function installKept(
       cleanName(info?.CFBundleName) ||
       cleanName(path.basename(item.path).replace(/\.app$/, "")) ||
       bundleId;
+    // Asked again after the unpacking: commands may have been turned off
+    if (!deps.commandsAllowed()) return { code: "commands_off" };
     const held = deps.beforeInstall?.() ?? null;
     if (held) return held;
     const r = await deps.simctl().install(device.udid, app);

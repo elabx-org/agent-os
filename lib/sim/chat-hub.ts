@@ -250,7 +250,7 @@ export function chatWords(
     case "most":
       return `${c.mac} is already running ${n(p.most, 2)} simulators, the most the owner allows. Stop one you started, or ask the owner.`;
     case "not_ours":
-      return `AgentOS only stops simulators it started. Leave ${device} running.`;
+      return `A chat can stop only a simulator it started itself. Leave ${device} running.`;
     case "owner_watching":
       return `The owner is watching ${device}. Leave it running.`;
     case "one_device":
@@ -303,6 +303,8 @@ export function chatWords(
       return `${device} didn't give a screenshot. Try again.`;
     case "start_failed":
       return `${device} didn't start on ${c.mac}. Try again.`;
+    case "stop_failed":
+      return `${device} didn't stop on ${c.mac}. It is still running. Try again, or tell the owner.`;
     case "no_button":
       return `${device} can't press that button here. Home, tap, swipe and type still work.`;
     case "bad_request":
