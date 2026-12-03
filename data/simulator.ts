@@ -19,8 +19,6 @@ import {
   type SimChatsHere,
 } from "@/lib/sim/chat-types";
 
-/** The sign asks this often while a Mac allows chats but none uses one */
-const SIGN_POLL_IDLE_MS = 30_000;
 /**
  * With no Mac allowing chats: asked again this often, so a page left open
  * still learns when the switch is turned on from another device
@@ -261,8 +259,9 @@ export interface SimChatSignData {
 /**
  * Which chats use a simulator now, from the hub's own record (the sign
  * outside the panel). One shared query while the page is in view: every
- * 10 s while a chat uses one, every 30 s while some Mac allows chats, and
- * every 5 minutes while none does (at once when the switch changes here). Nothing at all with
+ * 10 s while some Mac allows chats, so a chat's first use shows at once,
+ * and every 5 minutes while none does (at once when the switch changes
+ * here). Nothing at all with
  * Labs' iOS Simulator or Linked machines off
  */
 export function useSimChatUses() {
@@ -283,7 +282,7 @@ export function useSimChatUses() {
       const d = q.state.data;
       if (!on || !d) return false;
       if (d.allowedMacs === 0) return SIGN_QUIET_MS;
-      return d.uses.length > 0 ? SIGN_POLL_MS : SIGN_POLL_IDLE_MS;
+      return SIGN_POLL_MS;
     },
     refetchIntervalInBackground: false,
   });
