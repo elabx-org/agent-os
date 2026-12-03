@@ -11,7 +11,6 @@ import { serializePipeline, slugFromName } from "@/lib/pipelines/format";
 import {
   formProblems,
   fromForm,
-  homeLine,
   limitOptionText,
   limitOptions,
   limitShortText,
@@ -187,7 +186,7 @@ export function PipelineEditor({
         <div className="flex min-w-0 flex-col gap-1.5">
           <span className={LABEL}>Runs on</span>
           <p className="nx-desk:text-[length:var(--nx-fs)] text-[15px] [overflow-wrap:anywhere]">
-            {`${homeLine(home.name)}.`}
+            {`${home.name}, where the project is.`}
           </p>
         </div>
       ) : (

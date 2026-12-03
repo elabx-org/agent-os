@@ -528,7 +528,11 @@ export function RunDetail({
     buttons.push({
       id: "open",
       label: OPEN_LABEL[openTo.kind],
-      tone: failure?.kind === "send" ? "secondary" : "primary",
+      // "Run again from <step>" is the page's main action when it is offered
+      tone:
+        failure?.kind === "send" || run.pipeline?.againFrom
+          ? "secondary"
+          : "primary",
       onClick: () => open(openTo),
     });
 
@@ -744,6 +748,7 @@ export function RunDetail({
             },
           }}
           steps={data.pipeline.definition.steps.slice(pipelineFrom.index)}
+          stepsFrom={pipelineFrom.index}
           run={() =>
             runPipelineAgainFrom(
               run.sourceId,

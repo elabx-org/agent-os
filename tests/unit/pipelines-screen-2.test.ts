@@ -303,3 +303,16 @@ test("a saved or approved item from a machine is rebuilt like a listed one", () 
     null
   );
 });
+
+test("a kept step's graph line says where it was kept from", async () => {
+  const { stepMeta } = await import("../../lib/runs/screen");
+  const step = {
+    id: "s0",
+    name: "Build",
+    state: "passed",
+    line: "Kept from #4. It doesn't run again.",
+    pick: { kind: "command", runId: "cmd_000000000000" },
+  } as unknown as Parameters<typeof stepMeta>[0];
+  assert.equal(stepMeta(step, 0), "Passed · Kept from #4");
+  assert.doesNotMatch(stepMeta({ ...step, line: "Finished in 2s" }, 0), /Kept/);
+});

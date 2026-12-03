@@ -71,6 +71,7 @@ export function PipelineConfirmBody({
   onDone,
   onShowNew,
   onRefused,
+  stepsFrom = 0,
 }: {
   input: ConfirmInput;
   steps: readonly PipelineStepDef[];
@@ -83,6 +84,8 @@ export function PipelineConfirmBody({
   onShowNew: (() => void) | null;
   /** It didn't start: the refusal, for the caller to act on too */
   onRefused?: (error: unknown) => void;
+  /** The steps shown start at this one ("run again from") */
+  stepsFrom?: number;
 }) {
   const text = confirmText({ ...input, noChangeList: !changes });
   const [busy, setBusy] = useState(false);
@@ -130,7 +133,11 @@ export function PipelineConfirmBody({
           <ChangeList changes={changes.changes} />
         </section>
       )}
-      <PipelineSteps steps={steps} marks={changes?.marks ?? null} />
+      <PipelineSteps
+        steps={steps}
+        marks={changes?.marks ?? null}
+        start={stepsFrom}
+      />
       {text.approval && (
         <p className="bg-nx-warn-bg nx-desk:text-[length:var(--nx-fs-sm)] rounded-[10px] px-3 py-2 text-[14px]">
           {text.approval}
@@ -192,6 +199,7 @@ export function PipelineConfirmDialog({
   steps,
   run,
   onRefused,
+  stepsFrom,
 }: {
   open: boolean;
   onClose: () => void;
@@ -199,6 +207,7 @@ export function PipelineConfirmDialog({
   steps: readonly PipelineStepDef[];
   run: () => Promise<RunView>;
   onRefused?: (error: unknown) => void;
+  stepsFrom?: number;
 }) {
   const { isTouch } = useViewport();
   const text = confirmText(input);
@@ -227,6 +236,7 @@ export function PipelineConfirmDialog({
             onDone={onClose}
             onShowNew={null}
             onRefused={onRefused}
+            stepsFrom={stepsFrom}
           />
         )}
       </DialogContent>
