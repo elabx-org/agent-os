@@ -28,7 +28,7 @@ export const LIST_FIELDS =
 
 export const VIEW_FIELDS = `${LIST_FIELDS},state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles`;
 
-/** The one GraphQL call: a read query for review threads, never a mutation */
+/** The one GraphQL call: a read query for review threads that changes nothing */
 export const THREADS_QUERY =
   "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}";
 
@@ -197,7 +197,14 @@ export function assertAllowed(args: readonly unknown[]): void {
 
 export type GhResult =
   | { ok: true; out: string; cut: boolean }
-  | { ok: false; problem: GhProblem };
+  /** http: the status gh reported ("HTTP 404"), when it said one */
+  | { ok: false; problem: GhProblem; http?: number };
+
+/** The HTTP status in gh's error text, if any */
+export function httpStatus(stderr: string): { http?: number } {
+  const m = /\bHTTP (\d{3})\b/.exec(stderr);
+  return m ? { http: Number(m[1]) } : {};
+}
 
 export interface GhOptions {
   timeoutMs: number;
@@ -355,7 +362,7 @@ function spawnGh(args: string[], opts: GhOptions): Promise<GhResult> {
       if (code !== 0) {
         const problem = classify({ code, stderr });
         console.error(`[pulls] gh ${args[0]} ${args[1]}: ${logSafe(stderr)}`);
-        return finish({ ok: false, problem });
+        return finish({ ok: false, problem, ...httpStatus(stderr) });
       }
       finish(capOutput(buf, opts));
     });
@@ -414,14 +421,14 @@ function fakeGh(dir: string, args: string[], opts: GhOptions): GhResult {
   if (!entry) return fail;
   if (entry.missing) return { ok: false, problem: "gh_missing" };
   if (entry.timeout) return { ok: false, problem: "timeout" };
-  if (typeof entry.code === "number" && entry.code !== 0)
+  if (typeof entry.code === "number" && entry.code !== 0) {
+    const stderr = String(entry.stderr ?? "").slice(0, STDERR_KEEP);
     return {
       ok: false,
-      problem: classify({
-        code: entry.code,
-        stderr: String(entry.stderr ?? "").slice(0, STDERR_KEEP),
-      }),
+      problem: classify({ code: entry.code, stderr }),
+      ...httpStatus(stderr),
     };
+  }
   if (entry.out === undefined) return { ok: true, out: "", cut: false };
   if (typeof entry.out !== "string" || !OUT_NAME.test(entry.out)) return fail;
   try {
