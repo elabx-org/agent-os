@@ -12,8 +12,8 @@ import {
 
 const ids = (tabs: { id: string }[]) => tabs.map((t) => t.id).join(" ");
 
-test("DOCK_TABS: Activity, Changes, then Notes, sentence case, unique", () => {
-  assert.equal(ids([...DOCK_TABS]), "activity changes notes");
+test("DOCK_TABS: Activity, Changes, Notes, then Simulator, sentence case, unique", () => {
+  assert.equal(ids([...DOCK_TABS]), "activity changes notes simulator");
   assert.equal(new Set(DOCK_TABS.map((t) => t.id)).size, DOCK_TABS.length);
   for (const t of DOCK_TABS) {
     assert.equal(t.label[0], t.label[0].toUpperCase());
@@ -47,6 +47,34 @@ test("dockTabs: Notes only while the owner's marks are available", () => {
   );
 });
 
+test("dockTabs: Simulator only while Labs' iOS Simulator is on", () => {
+  assert.equal(
+    ids(dockTabs({ folder: true, attention: true, simulator: true })),
+    "activity changes notes simulator"
+  );
+  assert.equal(
+    ids(dockTabs({ folder: false, simulator: true })),
+    "activity simulator"
+  );
+  assert.equal(
+    ids(dockTabs({ folder: true, simulator: false })),
+    "activity changes"
+  );
+  // A saved Simulator tab falls back when the flag goes off, and is kept
+  assert.equal(
+    pickDockTab("simulator", dockTabs({ folder: true })),
+    "activity"
+  );
+  assert.equal(
+    pickDockTab("simulator", dockTabs({ folder: true, simulator: true })),
+    "simulator"
+  );
+  assert.deepEqual(parseDock('{"open":true,"tab":"simulator"}'), {
+    open: true,
+    tab: "simulator",
+  });
+});
+
 test("pickDockTab: the saved tab when offered, else the first", () => {
   const all = dockTabs({ folder: true });
   const noFolder = dockTabs({ folder: false });
@@ -63,7 +91,7 @@ test("parseDock: tolerant", () => {
     open: false,
     tab: "changes",
   });
-  assert.deepEqual(parseDock('{"open":1,"tab":"simulator"}'), {
+  assert.deepEqual(parseDock('{"open":1,"tab":"browser"}'), {
     open: true,
     tab: null,
   });

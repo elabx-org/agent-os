@@ -8,6 +8,7 @@ import { confirmAction } from "@/components/ui/confirm";
 import type { PageProps } from "@/components/WorkspacePage/pages";
 import { useTabMachineId } from "@/data/machines";
 import { runCommandAgain } from "@/data/commands";
+import { runPipelineAgain, stopPipeline } from "@/data/pipelines";
 import { RunPageError, runKeys, useRunAction, useRunPage } from "@/data/runs";
 import { lastSeenWhere } from "@/lib/runs/machine-workflows";
 import { useViewport } from "@/hooks/useViewport";
@@ -25,6 +26,8 @@ import { inTerminal } from "@/lib/runs/sources/scripts";
 import { findStep, flatSteps } from "@/lib/runs/steps";
 import { usualText } from "@/lib/runs/history";
 import { footActions } from "@/lib/runs/screen";
+import { pipelineStepData } from "@/lib/runs/pipeline-steps";
+import { ownerApproved } from "@/lib/pipelines/screen";
 import { summarizeStep } from "@/lib/runs/summary";
 import type { RunAction, RunOpen, RunView } from "@/lib/runs/types";
 import { cn } from "@/lib/utils";
@@ -32,6 +35,8 @@ import { openSubagent } from "@/stores/agentOpen";
 import { backPage, openPage } from "@/stores/workspacePage";
 import { CommandFactsList } from "./CommandFacts";
 import { EarlierRuns } from "./EarlierRuns";
+import { PipelineCancelDialog, PipelineConfirmDialog } from "./PipelineConfirm";
+import { PipelinesSheet, type PipelinesAt } from "./PipelinesSheet";
 import { NoteButton, useRunClock } from "./RunList";
 import {
   BackButton,
@@ -116,11 +121,14 @@ function AboutRun({
   now,
   bar,
   onOpenChat,
+  onOpenPipeline = null,
 }: {
   run: RunView;
   now: number;
   bar: boolean;
   onOpenChat: (() => void) | null;
+  /** A pipeline run: its pipeline in the Pipelines sheet */
+  onOpenPipeline?: (() => void) | null;
 }) {
   const facts = run.command;
   const Machine = machineIcon(run.machine.id);
@@ -188,6 +196,12 @@ function AboutRun({
               </span>
             </span>
           </Field>
+          {run.pipeline && (
+            <Field label="Version">{run.pipeline.version}</Field>
+          )}
+          {run.pipeline && (
+            <Field label="Code">{`${run.pipeline.codeFrom.name}'s code`}</Field>
+          )}
           <Field label="When">{fullWhenText(run.startedAt, now)}</Field>
           <Field label="How long">
             {took === null
@@ -211,6 +225,21 @@ function AboutRun({
           Kept files stay on the machine that made them. This server keeps the
           log.
         </p>
+      )}
+      {run.pipeline && onOpenPipeline && (
+        <button
+          type="button"
+          onClick={onOpenPipeline}
+          className={cn(
+            "text-nx-ac2 inline-flex items-center gap-0.5 self-start px-1 font-medium hover:underline",
+            bar
+              ? "min-h-[26px] text-[length:var(--nx-fs-sm)]"
+              : "min-h-[38px] text-[14px]"
+          )}
+        >
+          Open the pipeline
+          <ChevronRight aria-hidden className="h-3.5 w-3.5 flex-none" />
+        </button>
       )}
     </section>
   );
@@ -258,6 +287,10 @@ export function RunDetail({
   const { isTouch } = useViewport();
   const [picked, setPicked] = useStickyPick(data?.graph ?? null, null);
   const root = useRef<HTMLDivElement>(null);
+  // A pipeline run: "Run again" asks first; "Open the pipeline" opens its sheet
+  const [pipelineAgain, setPipelineAgain] = useState(false);
+  const [pipelineCancel, setPipelineCancel] = useState(false);
+  const [pipelineAt, setPipelineAt] = useState<PipelinesAt | null>(null);
 
   const touch = !bar && (isTouch || mode !== "desktop");
   const rowGraph = mode === "desktop" || mode === "duo-open" || mode === "book";
@@ -303,7 +336,26 @@ export function RunDetail({
     }
   };
 
+  /** A pipeline, once asked: the step in flight stops, the rest don't run */
+  const pipelineStop = async (current: RunView) => {
+    setBusy("cancel");
+    try {
+      await stopPipeline(current.sourceId);
+      await client.refetchQueries({ queryKey: runKeys.all });
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "It wasn't cancelled."
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const doAction = async (kind: "cancel" | "again", action: RunAction) => {
+    if (run?.source === "pipeline") {
+      if (kind === "again") return setPipelineAgain(true);
+      return setPipelineCancel(true);
+    }
     if (kind === "again" && run?.command) return commandAgain(run);
     if (kind === "cancel") {
       const ok = await confirmAction({
@@ -392,6 +444,9 @@ export function RunDetail({
 
   const graph = data.graph;
   const step = findStep(graph, picked);
+  // A pipeline's started step is drawn from its own command run's page
+  const isPipeline = run.source === "pipeline";
+  const stepData = isPipeline ? pipelineStepData(data, step?.id ?? null) : null;
   const live = isLive(run.state);
   const { cancel, again } = run.actions;
   const openTo = run.actions.open;
@@ -434,7 +489,7 @@ export function RunDetail({
       tone: "danger",
       onClick: () => void doAction("cancel", cancel),
     });
-  if (again)
+  if (again && (!isPipeline || data.pipeline))
     buttons.push({
       id: "again",
       label: "Run again",
@@ -487,12 +542,13 @@ export function RunDetail({
   ) : null;
   const panel = (
     <StepPanel
-      data={data}
+      key={isPipeline ? (step?.id ?? "none") : undefined}
+      data={stepData ?? data}
       step={step}
       now={now}
       touch={touch}
       short={mode === "duo-closed"}
-      onOpenChat={openChat}
+      onOpenChat={isPipeline ? null : openChat}
       onOpenAgent={openAgent}
       onOpenJobChat={jobChat}
       onRefetch={() => void refetch()}
@@ -505,11 +561,79 @@ export function RunDetail({
         usual={live ? data.usual : null}
         now={now}
         touch={touch}
+        title={isPipeline ? "Earlier runs of this pipeline" : undefined}
       />
-      <AboutRun run={run} now={now} bar={bar} onOpenChat={openChat} />
+      <AboutRun
+        run={run}
+        now={now}
+        bar={bar}
+        onOpenChat={openChat}
+        onOpenPipeline={
+          run.pipeline && run.project
+            ? () =>
+                setPipelineAt({
+                  project: run.project!.id,
+                  file: run.pipeline!.file,
+                })
+            : null
+        }
+      />
     </>
   );
-  const extra = agentsLine(data);
+  const extra =
+    agentsLine(data) ??
+    (run.pipeline ? `Version ${run.pipeline.version}` : null);
+  // A command that is a pipeline's step links to that pipeline run
+  const partOf = data.partOf ? (
+    <button
+      type="button"
+      onClick={() => openPage({ kind: "runs", runId: data.partOf!.runId })}
+      className={cn(
+        "text-nx-ac2 inline-flex max-w-full min-w-0 items-center gap-0.5 self-start font-medium hover:underline",
+        bar
+          ? "min-h-[26px] text-[length:var(--nx-fs-sm)]"
+          : "min-h-[38px] text-[14px]"
+      )}
+    >
+      <span className="truncate">{`Part of ${data.partOf.title}`}</span>
+      <ChevronRight aria-hidden className="h-3.5 w-3.5 flex-none" />
+    </button>
+  ) : null;
+  // The pipeline's dialogs: "Run again" asks first; its sheet
+  const pipelineDialogs = isPipeline && (
+    <>
+      {data.pipeline && (
+        <PipelineConfirmDialog
+          open={pipelineAgain}
+          onClose={() => setPipelineAgain(false)}
+          input={{
+            name: data.pipeline.definition.name,
+            machine:
+              run.machine.id === "hub" ? "this server" : run.machine.name,
+            codeName: data.pipeline.facts.codeFrom.name,
+            approved: ownerApproved(data.pipeline.facts.allowedBy),
+            again: {
+              number: data.pipeline.facts.number,
+              version: data.pipeline.facts.version,
+            },
+          }}
+          steps={data.pipeline.definition.steps}
+          run={() => runPipelineAgain(run.sourceId, data.pipeline!.facts.hash)}
+        />
+      )}
+      <PipelineCancelDialog
+        open={pipelineCancel}
+        onClose={() => setPipelineCancel(false)}
+        onCancelRun={() => void pipelineStop(run)}
+      />
+      <PipelinesSheet
+        open={pipelineAt !== null}
+        onClose={() => setPipelineAt(null)}
+        at={pipelineAt}
+        defaultSession={null}
+      />
+    </>
+  );
 
   if (bar || mode === "desktop")
     return (
@@ -564,6 +688,7 @@ export function RunDetail({
               onOpenChat={openChat}
               touch={false}
             />
+            {partOf}
           </div>
           <div
             className={cn(
@@ -590,6 +715,7 @@ export function RunDetail({
             </aside>
           </div>
         </div>
+        {pipelineDialogs}
       </div>
     );
 
@@ -645,13 +771,16 @@ export function RunDetail({
       <div className="flex min-w-0">
         <WhereChip run={run} wrap />
       </div>
+      {partOf}
       {staleNote}
       {extra && <p className="text-[14px]">{extra}</p>}
       {data.usual && live && run.state !== "queued" && (
         <p className="text-muted-foreground text-[14px]">
           {usualText(
             data.usual,
-            run.source === "command" || run.source === "job"
+            run.source === "command" ||
+              run.source === "job" ||
+              run.source === "pipeline"
               ? run.machine.name
               : null
           )}
@@ -686,7 +815,12 @@ export function RunDetail({
         </>
       }
       aside={aside}
-      foot={foot}
+      foot={
+        <>
+          {foot}
+          {pipelineDialogs}
+        </>
+      }
     />
   );
 }

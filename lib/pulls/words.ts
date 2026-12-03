@@ -362,3 +362,5 @@ export const HIDDEN_CHARS_LINE =
 /** Under a long file of a diff, of which only the first lines are drawn */
 export const longFileLabel = (n: number) =>
   `Show all ${n.toLocaleString("en-GB")} lines`;
+/** A file folded only because a line is very long (a minified file) */
+export const LONG_LINES_LABEL = "Show the long lines in full";

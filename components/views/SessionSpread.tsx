@@ -66,6 +66,17 @@ import { splitWanted } from "@/lib/split";
 import { isEnded } from "@/lib/settle-types";
 import { dockStore, setDockOpen, setDockTab } from "@/stores/dock";
 import { dockShown } from "@/lib/dock";
+import { useFlag } from "@/hooks/useFlags";
+import { closeSimBeside, simStore } from "@/stores/simulator";
+
+// Labs' iOS Simulator on the open Duo's right page: loaded when first shown
+const SimulatorBeside = dynamic(
+  () =>
+    import("@/components/Simulator/SimulatorBeside").then(
+      (m) => m.SimulatorBeside
+    ),
+  { ssr: false }
+);
 
 const GitPanel = dynamic(
   () => import("@/components/GitPanel").then((mod) => mod.GitPanel),
@@ -288,6 +299,8 @@ export function SessionSpread({
   const { newLook } = useSnapshot(placesStore);
   const { on: splitOn, still: splitStill } = useSnapshot(splitStore);
   const { open: dockOpen } = useSnapshot(dockStore);
+  const simFlag = useFlag("simulator");
+  const { besideOpen: simWanted } = useSnapshot(simStore);
 
   // Two pages either side of the fold: the left one's width, then the gap
   const pages = duo && (book || hingeX !== null);
@@ -326,6 +339,7 @@ export function SessionSpread({
     paneWide,
     pageGap,
     splitWide,
+    simBeside,
   } = spreadLayout({
     duo,
     desktop,
@@ -356,6 +370,7 @@ export function SessionSpread({
         paused: !!session && isEnded(session),
         viewMode,
       }),
+    simOpen: simFlag && simWanted,
   });
   // The Mac window's inspector button puts the rail away by itself. In a
   // browser the review of changes takes the rail's room: the header's Live
@@ -753,6 +768,9 @@ export function SessionSpread({
           }
         />
       )}
+
+      {/* Labs' iOS Simulator: the right page beside the session */}
+      {simBeside && session && <SimulatorBeside onClose={closeSimBeside} />}
 
       {/* New look on the desktop: the dock, in the rail's place */}
       {dockSlot && dockOn && session && <SessionDock session={session} />}

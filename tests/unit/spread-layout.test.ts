@@ -321,3 +321,59 @@ test("side by side never splits the book pose, two panes, other views or a page"
     false
   );
 });
+
+test("the simulator beside: pane left, the simulator on the right page", () => {
+  for (const base of [OPEN, BOOK])
+    for (const viewMode of ["chat", "terminal"] as const)
+      assert.deepEqual(
+        on(spreadLayout({ ...base, viewMode, simOpen: true })).filter(
+          (k) => k !== "changesRoom"
+        ),
+        ["paneLeft", "simBeside"]
+      );
+});
+
+test("the simulator beside wins over Live, Changes, the review, the reply and the home", () => {
+  const all = spreadLayout({
+    ...OPEN,
+    simOpen: true,
+    liveOpen: true,
+    changesOpen: true,
+    reviewOpen: true,
+    replying: true,
+    homeWanted: true,
+    split: true,
+  });
+  assert.equal(all.simBeside, true);
+  assert.equal(all.paneLeft, true);
+  for (const k of [
+    "showRail",
+    "changesBeside",
+    "reviewBeside",
+    "replyLeft",
+    "homeOpen",
+    "splitWide",
+    "paneWide",
+  ] as const)
+    assert.equal(all[k], false, k);
+});
+
+test("the simulator beside only on the pages, with a session and no page or second pane", () => {
+  assert.equal(
+    spreadLayout({ ...OPEN, pages: false, simOpen: true }).simBeside,
+    false
+  );
+  assert.equal(
+    spreadLayout({ ...OPEN, hasSession: false, simOpen: true }).simBeside,
+    false
+  );
+  assert.equal(
+    spreadLayout({ ...OPEN, pageOpen: true, simOpen: true }).simBeside,
+    false
+  );
+  assert.equal(
+    spreadLayout({ ...OPEN, paneCount: 2, simOpen: true }).simBeside,
+    false
+  );
+  assert.equal(spreadLayout(OPEN).simBeside, false);
+});

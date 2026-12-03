@@ -8,6 +8,7 @@ import { parseMultiDiff, type ParsedDiff } from "@/lib/diff-parser";
 import type { PullView } from "@/lib/pulls/types";
 import {
   HIDDEN_CHARS_LINE,
+  LONG_LINES_LABEL,
   READING_CHANGES,
   diffCutLine,
   longFileLabel,
@@ -23,6 +24,7 @@ function FileCard({
   open,
   lines,
   long,
+  wide,
   hidden,
   wrap,
 }: {
@@ -31,6 +33,8 @@ function FileCard({
   open: boolean;
   lines: number;
   long: boolean;
+  /** Folded for a very long line, whatever its line count */
+  wide: boolean;
   hidden: boolean;
   wrap: boolean;
 }) {
@@ -61,7 +65,9 @@ function FileCard({
       {expanded && long && !all && (
         <div className="px-1">
           <NoteButton onClick={() => setAll(true)}>
-            {longFileLabel(lines)}
+            {wide && lines <= LONG_FILE_LINES
+              ? LONG_LINES_LABEL
+              : longFileLabel(lines)}
           </NoteButton>
         </div>
       )}

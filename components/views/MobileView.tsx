@@ -1,5 +1,6 @@
 "use client";
 
+import { SimulatorAvailability } from "@/components/Simulator/SimulatorAvailability";
 import { useEffect, useMemo, type CSSProperties } from "react";
 import { useSnapshot } from "valtio";
 import { SessionList } from "@/components/SessionList";
@@ -186,6 +187,8 @@ export function MobileView(props: ViewProps) {
       className="bg-background flex h-dvh flex-col overflow-hidden"
       style={railWidth ? { paddingRight: railWidth } : undefined}
     >
+      {/* Labs' iOS Simulator in the column's More (nothing while off) */}
+      <SimulatorAvailability />
       {railWidth > 0 && !bar && (
         <ControlColumn variant="column" sideRailWidth={railWidth} />
       )}

@@ -430,8 +430,9 @@ export function trimDiff(
     shown++;
     end = e;
   }
-  if (shown === 0 && blocks.length) {
-    // One file too big on its own: its first lines, cut at a line
+  if (shown === 0) {
+    // One file too big on its own, or the only one and cut off by the
+    // byte cap: its first lines, cut at a line
     let k = starts[0];
     for (let n = 0; n < COUNTS.diffLines; n++) {
       const next = clean.indexOf("\n", k);

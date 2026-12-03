@@ -34,6 +34,7 @@ import { activityLine, activitySummary } from "./machine-activity";
 import { fetchAsUser, refusalText, reprove } from "@/lib/client/user-fetch";
 import { JobModeRow } from "@/components/Jobs/JobModeRow";
 import { AbilitiesRow } from "./AbilitiesRow";
+import { SimulatorSettingsRow } from "@/components/Simulator/SimulatorSettingsRow";
 import {
   HereCommandsRow,
   MachineCommandsRow,
@@ -744,6 +745,7 @@ function LinkedRow({
       {online && machine.aheadOfServer && <AheadRow name={machine.name} />}
       {online && <ReposFolderRow target={machine.id} name={machine.name} />}
       {online && <AbilitiesRow target={machine.id} name={machine.name} />}
+      <SimulatorSettingsRow machine={machine} />
       {online && machine.sameVersion !== false && (
         <ClaudeSetupRow id={machine.id} name={machine.name} />
       )}

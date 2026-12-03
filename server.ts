@@ -15,6 +15,8 @@ import { proxyRequest, proxyUpgrade } from "./lib/port-proxy";
 import { applyOriginGate, originGateRefusesUpgrade } from "./lib/origin-gate";
 import { linkDialIn, linkRequest, linkUpgrade } from "./lib/link/server";
 import { isMachineMode, startMachineLink } from "./lib/link/machine";
+import { simUpgrade } from "./lib/sim/socket";
+import { watchSimFlag } from "./lib/sim/hub-word";
 import {
   isPlainShell,
   isTmuxClient,
@@ -510,6 +512,12 @@ app.prepare().then(() => {
     // A socket headed to a linked machine
     if (linkUpgrade(request, socket, head)) return;
 
+    // The iOS Simulator's live picture, for the owner's page only (lib/sim/socket.ts)
+    if (pathname === "/ws/sim") {
+      simUpgrade(request, socket, head);
+      return;
+    }
+
     if (pathname === "/ws/terminal") {
       terminalWss.handleUpgrade(request, socket, head, (ws) => {
         // Pass query params through emit
@@ -546,6 +554,9 @@ app.prepare().then(() => {
   server.listen(port, bind, () => {
     console.log(`> AgentOS ready on http://${bind ?? hostname}:${port}`);
     startMachineLink(port);
+    // Labs' iOS Simulator saved: a hub tells its linked Macs, and this
+    // computer's own pages close when it went off (a callback, no ticker)
+    watchSimFlag();
     scheduleStoreSync();
     startPushWatcher();
     startTickers();

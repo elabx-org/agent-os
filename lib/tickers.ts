@@ -30,6 +30,7 @@ import { startHubSend } from "./backup/hub-send";
 import { gcRepos } from "./backup/store";
 import { recoverTakes } from "./backup/takeover";
 import { abilities } from "./abilities";
+import { startPipelines } from "./pipelines/hub";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Settled sessions keep their turn snapshots this long (M8) */
@@ -129,6 +130,11 @@ export function startTickers(): void {
     // and those still going followed; no ticker unless one is
     startCommands().catch((error) =>
       console.error("[tickers] commands:", error)
+    );
+    // Saved pipelines (lib/pipelines): live runs are followed again; nothing
+    // at all with Labs' Pipelines off
+    startPipelines().catch((error) =>
+      console.error("[tickers] pipelines:", error)
     );
     // The throwaway folders of ended runs on this server itself, at their
     // time (nothing when no command ever ran here)

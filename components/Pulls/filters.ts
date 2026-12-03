@@ -454,6 +454,13 @@ export const OPEN_LINES = 2000;
 /** And at most this many files open at first */
 export const OPEN_FILES = 20;
 
+/** A line longer than this (a minified file) draws its start at first */
+export const LONG_LINE_CHARS = 2000;
+
+/** Whether any line of a file's diff is too long to draw whole at first */
+export const diffHasLongLine = (d: ParsedDiff): boolean =>
+  d.hunks.some((h) => h.lines.some((l) => l.content.length > LONG_LINE_CHARS));
+
 /** How many lines a file's diff draws */
 export const diffLineCount = (d: ParsedDiff): number =>
   d.hunks.reduce((n, h) => n + h.lines.length + 1, 0);
@@ -469,31 +476,46 @@ export const diffHasHidden = (d: ParsedDiff): boolean =>
  * stays under 2,000 lines (a long file counts its first 400). The first
  * file always opens
  */
-export function diffPlan(
-  files: ParsedDiff[]
-): { open: boolean; lines: number; long: boolean; hidden: boolean }[] {
+export function diffPlan(files: ParsedDiff[]): {
+  open: boolean;
+  lines: number;
+  long: boolean;
+  wide: boolean;
+  hidden: boolean;
+}[] {
   let drawn = 0;
   return files.map((d, i) => {
     const lines = diffLineCount(d);
     const draws = Math.min(lines, LONG_FILE_LINES);
     const open = i === 0 || (i < OPEN_FILES && drawn + draws <= OPEN_LINES);
     if (open) drawn += draws;
+    const wide = diffHasLongLine(d);
     return {
       open,
       lines,
-      long: lines > LONG_FILE_LINES,
+      long: lines > LONG_FILE_LINES || wide,
+      wide,
       hidden: diffHasHidden(d),
     };
   });
 }
 
-/** A file's diff cut to its first `max` lines, whole hunks first */
+/**
+ * A file's diff cut to its first `max` lines, whole hunks first, and each
+ * line to its first 2,000 characters
+ */
 export function firstLines(d: ParsedDiff, max: number): ParsedDiff {
   const hunks: ParsedDiff["hunks"] = [];
   let left = max;
   for (const h of d.hunks) {
     if (left <= 1) break;
-    const lines = h.lines.slice(0, left - 1);
+    const lines = h.lines
+      .slice(0, left - 1)
+      .map((l) =>
+        l.content.length > LONG_LINE_CHARS
+          ? { ...l, content: `${l.content.slice(0, LONG_LINE_CHARS)}…` }
+          : l
+      );
     hunks.push({ ...h, lines });
     left -= lines.length + 1;
   }

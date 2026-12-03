@@ -287,6 +287,19 @@ describe("hostile input", () => {
       hidden: 0,
     });
   });
+  test("one file cut off by the byte cap shows its first whole lines", () => {
+    const head =
+      "diff --git a/lock b/lock\n--- a/lock\n+++ b/lock\n@@ -1 +1,9 @@\n";
+    const d = trimDiff(`${head}+one\n+two\n+thr`, true);
+    assert.equal(d.shownFiles, 1);
+    assert.equal(d.files, 1);
+    assert.equal(d.cut, true);
+    assert.equal(d.text, `${head}+one\n+two\n`);
+    // two files, the second cut: the first is still whole and alone
+    const two = trimDiff(`${head}+one\n${head}+tw`, true);
+    assert.equal(two.shownFiles, 1);
+    assert.equal(two.text, `${head}+one\n`);
+  });
   test("a diff over 200 files shows 200", () => {
     const block = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n";
     const d = trimDiff(block.repeat(250), false);

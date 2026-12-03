@@ -544,6 +544,24 @@ describe("a long diff draws a bounded number of lines at first", () => {
     );
     assert.equal(diffPlan(big).filter((p) => p.open).length, 5);
   });
+  test("a minified file (one very long line) draws that line's start at first", () => {
+    const min = `diff --git a/app.min.js b/app.min.js\n--- /dev/null\n+++ b/app.min.js\n@@ -0,0 +1 @@\n+${"a=1;".repeat(200_000)}\n`;
+    const files = parseMultiDiff(min + file("small.ts", 3));
+    const plan = diffPlan(files);
+    assert.deepEqual(
+      plan.map((p) => [p.long, p.wide]),
+      [
+        [true, true],
+        [false, false],
+      ]
+    );
+    const first = firstLines(files[0], LONG_FILE_LINES);
+    const drawn = first.hunks[0].lines[0].content;
+    assert.equal(drawn.length, 2001);
+    assert.ok(drawn.endsWith("…"));
+    // asked for in full: nothing lost
+    assert.equal(files[0].hunks[0].lines[0].content.length, 800_000);
+  });
   test("a file with a direction mark is flagged, an emoji isn't", () => {
     const text = trimDiff(
       "diff --git a/auth\u202etxt.js b/auth\u202etxt.js\n--- /dev/null\n+++ b/auth\u202etxt.js\n@@ -0,0 +1 @@\n+ok\n" +

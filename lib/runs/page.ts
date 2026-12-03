@@ -62,6 +62,10 @@ import {
   type StepSummary,
 } from "./summary";
 import type { RunView } from "./types";
+import { pipelinesOn } from "../pipelines/on";
+import { runOfCommand } from "../pipelines/hub";
+import { PL_ID, type PipelinePage } from "../pipelines/types";
+import { pipelinePage } from "./pipeline-page";
 import { readWorkflowDetail, WORKFLOW_RUN_ID } from "./workflow-detail";
 
 /** A step's own facts: sentences, text it reported, a workflow agent's ask */
@@ -95,6 +99,10 @@ export interface RunPageData {
   logKind: "command" | "notes" | "script" | null;
   /** A job's own session on its machine, for "Open its chat" */
   jobChat?: { machineId: string; sessionId: string } | null;
+  /** A pipeline run's definition, steps and each started step's own page */
+  pipeline?: PipelinePage | null;
+  /** A command run that is a pipeline's step: that pipeline run */
+  partOf?: { runId: string; title: string } | null;
 }
 
 export const RUN_ID_MAX = 300;
@@ -107,7 +115,8 @@ const MEMO_MAX = 200;
 
 export type RunRef =
   | { source: "command" | "job" | "script" | "agent"; id: string }
-  | { source: "workflow"; sessionId: string; runId: string };
+  | { source: "workflow"; sessionId: string; runId: string }
+  | { source: "pipeline"; id: string };
 
 /** A RunView id, checked against each kind's own pattern; null: not a run */
 export function parseRunId(raw: string): RunRef | null {
@@ -134,6 +143,8 @@ export function parseRunId(raw: string): RunRef | null {
         ? { source: "workflow", sessionId, runId }
         : null;
     }
+    case "pipeline":
+      return PL_ID.test(rest) ? { source: "pipeline", id: rest } : null;
     default:
       return null;
   }
@@ -199,6 +210,8 @@ export async function runPage(
       return agentPage(ref.id);
     case "workflow":
       return workflowPage(ref.sessionId, ref.runId, now);
+    case "pipeline":
+      return pipelinesOn() ? pipelinePage(ref.id, now, commandPage) : null;
   }
 }
 
@@ -310,6 +323,16 @@ async function commandPage(
   const history = rows.map((r) => commandHistoryRow(r, command.machineName));
   page.earlier = earlierRuns(history, run.id);
   page.usual = usualIfLive(run, history);
+  // A step of a saved pipeline: its page links to the pipeline run
+  if (pipelinesOn()) {
+    const of = runOfCommand(id);
+    page.partOf = of
+      ? {
+          runId: `pipeline:${of.run.id}`,
+          title: `${of.run.name} #${of.run.number}`,
+        }
+      : null;
+  }
   return page;
 }
 

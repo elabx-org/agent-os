@@ -18,6 +18,9 @@ import {
   sealSocket,
   type Seal,
 } from "./seal";
+import { CAP_SIM, type SimWord } from "./sim-word";
+import { RELAY_RATE, Rate, isSimSocketPath } from "../sim/rate";
+import { SIM_CLOSE } from "../sim/protocol";
 import {
   isPublicKey,
   matchCode,
@@ -153,6 +156,8 @@ export interface HubDeps {
    * a settle window and a soak from now
    */
   hubKey?(): (MachineKey & { startedAt?: number; settledAt?: number }) | null;
+  /** The simulator's word for this machine (lib/sim/hub-word.ts) */
+  simFor?(machine: MachineRow): SimWord | null;
 }
 
 interface PendingResponse {
@@ -373,8 +378,16 @@ export class LinkHub {
       allowed: machine.agents === 1,
       raw: machine.agents === 1 && machine.agents_raw === 1,
       commands: machine.agents === 1 && machine.commands === 1,
+      ...(tunnel.sealed && tunnel.caps.has(CAP_SIM) && this.deps.simFor
+        ? { sim: this.deps.simFor(machine) }
+        : {}),
     };
     tunnel.ws.send(JSON.stringify(frame));
+  }
+
+  /** The same for every connected machine (Labs' iOS Simulator changed) */
+  tellAgentsAll(): void {
+    for (const id of this.tunnels.keys()) this.tellAgents(id);
   }
 
   /** What a machine may ask of this hub: its two switches and the names */
@@ -617,9 +630,13 @@ export class LinkHub {
           CAP_HELD,
           CAP_COMMANDS,
           CAP_MARKS,
+          CAP_SIM,
         ],
         ...(t.caps.has(CAP_UP) ? { up: this.upAllowed(machine) } : {}),
         ...identity(),
+        ...(t.sealed && t.caps.has(CAP_SIM) && this.deps.simFor
+          ? { sim: this.deps.simFor(machine) }
+          : {}),
       });
       // Before anything else on this connection: a take-over still under
       // way stops if it can, then the machine learns what to pause
@@ -1524,7 +1541,14 @@ export class LinkHub {
           ...(options.browser ? { browser: true } : {}),
         } satisfies HubFrame)
       );
+      // The simulator's socket: a flood is stopped here, before the link
+      const simRate = isSimSocketPath(options.path)
+        ? new Rate(Date.now(), RELAY_RATE)
+        : null;
       browser.on("message", (data, isBinary) => {
+        const r = simRate?.take(Date.now());
+        if (r === "flood") return browser.close(SIM_CLOSE.rate);
+        if (r === "drop") return;
         if (relay.open) {
           this.toMachineSocket(tunnel, id, data, isBinary);
         } else if (relay.queue.length < QUEUE_MAX) {

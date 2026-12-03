@@ -19,6 +19,7 @@ import { workspacePageStore } from "@/stores/workspacePage";
 import { focusStore } from "@/stores/focus";
 import { runningStore } from "@/stores/running";
 import { placesStore } from "@/stores/places";
+import { simStore } from "@/stores/simulator";
 import { backStore } from "@/stores/back";
 import { newSurfaceStore } from "@/stores/newSurface";
 import { surfaceStore } from "@/stores/surface";
@@ -124,6 +125,8 @@ export function useNativeBridge({ waitingCount }: NativeBridgeOptions) {
       subscribeKey(runningStore, "enabled", report),
       // Labs' Runs adds to More and the column's choices
       subscribeKey(placesStore, "runs", report),
+      // Labs' iOS Simulator adds to More (false, unchanged, while it's off)
+      subscribeKey(simStore, "available", report),
       ...(column
         ? [
             subscribeKey(mobileNavStore, "homeOpen", report),

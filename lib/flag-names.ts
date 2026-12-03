@@ -21,6 +21,8 @@ export const FLAG_NAMES = [
   "machines",
   "newLook",
   "runs",
+  "pipelines",
+  "simulator",
   "pullRequests",
 ] as const;
 
@@ -70,6 +72,11 @@ export const FLAG_DEFAULTS: Flags = {
   // AgentOS Next: every run (jobs, scripts, workflows, background agents)
   // on one page
   runs: false,
+  // AgentOS Next: named steps saved in a project, run from Runs. Needs Runs
+  pipelines: false,
+  // The iOS Simulator of a linked Mac, live beside the chat (lib/sim). It
+  // needs "machines" on too (lib/sim/hub-word.ts hubSimOn)
+  simulator: false,
   // AgentOS Next phase 4: open pull requests of every project, read-only
   pullRequests: false,
 };
@@ -175,6 +182,14 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   runs: {
     label: "Runs",
     hint: "One page for the work AgentOS runs for you: jobs sent to machines, project scripts, workflows and background agents",
+  },
+  pipelines: {
+    label: "Pipelines",
+    hint: "Named steps saved in a project, run one after another from Runs. Needs Runs",
+  },
+  simulator: {
+    label: "iOS Simulator",
+    hint: "Watch and touch the iOS Simulator of a linked Mac from here. Needs Linked machines",
   },
   pullRequests: {
     label: "Pull requests",

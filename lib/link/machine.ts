@@ -6,6 +6,8 @@
  * for the command line.
  */
 
+import type { SimWord } from "./sim-word";
+import { simPlatform } from "../sim/platform";
 import { spawn } from "child_process";
 import fs from "fs";
 import path from "path";
@@ -256,6 +258,10 @@ export const hubAgents = (): boolean | null =>
 export const hubCommands = (): boolean =>
   shared.__agentosLinkClient?.commands === true;
 
+/** The proven hub's word on the simulator here (lib/sim); null when none */
+export const hubSim = (): SimWord | null =>
+  shared.__agentosLinkClient?.sim ?? null;
+
 /** Asks the hub to change it; false when there's no link to ask over */
 export const setHubAgents = (allowed: boolean): boolean =>
   shared.__agentosLinkClient?.setAgents(allowed) ?? false;
@@ -398,6 +404,18 @@ export function startMachineLink(localPort: number): LinkClient | null {
       ? () => signInHeaders(config.hubUrl, config.signIn!)
       : undefined,
     userCookie: () => `${USER_PROOF_COOKIE}=${userSecret()}`,
+    // The hub's word on the simulator: off ends what the hub's pages watch
+    simHere: () => simPlatform(),
+    onSimWord: (word) => {
+      void import("../sim/sessions")
+        .then((m) =>
+          m.simWordChanged(
+            word,
+            shared.__agentosLinkClient?.upAllowed?.hubName ?? null
+          )
+        )
+        .catch((error) => console.error("[link] the simulator word:", error));
+    },
     linkProof,
     onTaken,
     // The owner's snoozes of this machine's sessions, from its proven hub

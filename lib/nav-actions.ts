@@ -24,6 +24,7 @@ import {
 } from "@/stores/workspacePage";
 import { runningStore } from "@/stores/running";
 import { placesStore } from "@/stores/places";
+import { openSimulator } from "@/stores/simulator";
 import { setMacPreview } from "@/stores/macHost";
 import { previewPlace } from "@/lib/session-preview";
 import { closeNew, newSurfaceStore } from "@/stores/newSurface";
@@ -101,6 +102,8 @@ export const NAV_ACTIONS = [
   "markUnread",
   "snooze",
   "pin",
+  // Labs' iOS Simulator, from the column's More (stores/simulator.ts)
+  "simulator",
   // Labs' Pull requests
   "pulls",
 ] as const;
@@ -394,6 +397,8 @@ function pageName(page: WorkspacePage): string {
       return "Now";
     case "runs":
       return "Runs";
+    case "simulator":
+      return "Simulator";
     case "pulls":
       return page.number ? "pull request" : "Pull requests";
   }
@@ -733,6 +738,8 @@ export const NAV_ROUTES: Record<NavAction, (leftPage: boolean) => void> = {
   markUnread: () => attentionRoute("markUnread"),
   snooze: () => attentionRoute("snooze"),
   pin: () => attentionRoute("pin"),
+  // Labs' iOS Simulator; nothing while the flag is off
+  simulator: () => openSimulator(),
   // Labs' Runs: every run on one page; nothing while the flag is off
   runs: () => {
     if (!placesStore.runs) return;

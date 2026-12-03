@@ -10,6 +10,7 @@ import type { FailureDraftInput } from "./draft";
 import { durationText } from "./format";
 import { parseMachineRunId } from "./machine-workflows";
 import type { RunPageData } from "./page";
+import { failedStepData } from "./pipeline-steps";
 import {
   flatSteps,
   stepDuration,
@@ -84,7 +85,8 @@ export function agentEndText(step: RunStep, now: number): string {
 
 /** The failure note's facts, from what the page holds */
 export function draftInput(
-  data: Pick<RunPageData, "run" | "summary" | "tail" | "steps" | "graph">
+  data: Pick<RunPageData, "run" | "summary" | "tail" | "steps" | "graph"> &
+    Partial<Pick<RunPageData, "pipeline">>
 ): FailureDraftInput | null {
   const { run } = data;
   const base = {
@@ -117,6 +119,17 @@ export function draftInput(
       });
     return { ...base, kind: "workflow", agents };
   }
+  // A pipeline: the failed step's own command, named as that step
+  if (run.source === "pipeline") {
+    const step = failedStepData(data);
+    const at = data.pipeline?.facts.failedStep;
+    const name =
+      at !== null && at !== undefined
+        ? data.pipeline?.facts.steps[at]?.name
+        : undefined;
+    const input = step ? draftInput(step) : null;
+    return input && name ? { ...input, title: `${run.title}, ${name}` } : input;
+  }
   return null;
 }
 
@@ -141,7 +154,8 @@ export function failureChoice({
   if (
     run.source !== "command" &&
     run.source !== "job" &&
-    run.source !== "workflow"
+    run.source !== "workflow" &&
+    run.source !== "pipeline"
   )
     return null;
   if (!onHub) return null;
@@ -182,7 +196,7 @@ export function footActions<T extends { id: string; tone?: string }>(
 
 /** A RunView id as a notification's link carries it, each kind its own pattern */
 const RUN_LINK =
-  /^(?:command:cmd_[0-9a-f]{12}|job:job_[0-9a-f]{12}|script:sr_[a-z0-9]{1,64}|agent:[\w-]{1,100}|workflow:[\w-]{1,100}:wf_[\w-]{1,64})$/;
+  /^(?:command:cmd_[0-9a-f]{12}|job:job_[0-9a-f]{12}|script:sr_[a-z0-9]{1,64}|agent:[\w-]{1,100}|workflow:[\w-]{1,100}:wf_[\w-]{1,64}|pipeline:pl_[0-9a-f]{12})$/;
 
 export const isRunLink = (id: string | null | undefined): id is string =>
   typeof id === "string" && id.length <= 300 && RUN_LINK.test(id);

@@ -216,9 +216,11 @@ export function ThreadsTab({
       {ok.open > 0 && (
         <div
           className={cn(
-            "bg-background/95 border-border flex min-w-0 flex-col gap-1 border-t pt-3",
+            "bg-background border-border flex min-w-0 flex-col gap-1 border-t pt-3",
+            // Flush with the bottom of the page's scroller (past its own
+            // bottom padding), so no scrolled thread shows under the bar
             touch &&
-              "sticky bottom-0 -mx-1 px-1 pb-[calc(0.5rem+env(safe-area-inset-bottom))] backdrop-blur"
+              "sticky bottom-[calc(-1.5rem-env(safe-area-inset-bottom))] -mx-1 px-1 pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
           )}
         >
           {sendable && picked.length === 0 ? (

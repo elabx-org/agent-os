@@ -37,6 +37,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SYNC_OPTIONS } from "@/components/GitPanel/GitMenu";
+import { simStore } from "@/stores/simulator";
 import { ColumnItem } from "./ColumnItem";
 import { columnIcon } from "./icons";
 
@@ -154,6 +155,7 @@ function MoreMenu({ shown, ...props }: MoreProps) {
   const { offer: portable } = useSnapshot(continueSheetStore);
   const { enabled: running, runners, previewPort } = useSnapshot(runningStore);
   const { runs } = useSnapshot(placesStore);
+  const { available: simulator } = useSnapshot(simStore);
   const { pullRequests } = useSnapshot(placesStore);
   // Labs' Pull requests: how many need you, from the server's last count
   const pullCount = usePullCount()?.needYou ?? 0;
@@ -186,6 +188,7 @@ function MoreMenu({ shown, ...props }: MoreProps) {
     running,
     runners,
     runs,
+    simulator,
     pullRequests,
     preview: previewPort !== null,
     wide,

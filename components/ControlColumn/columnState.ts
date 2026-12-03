@@ -24,6 +24,7 @@ import { settingsPageStore } from "@/stores/settingsPage";
 import { workspacePageStore } from "@/stores/workspacePage";
 import { runningStore } from "@/stores/running";
 import { placesStore } from "@/stores/places";
+import { simStore } from "@/stores/simulator";
 import { placeSlots } from "@/lib/places";
 import { sessionActionsStore } from "@/stores/sessionActions";
 import { backStore } from "@/stores/back";
@@ -251,6 +252,7 @@ export function nativeColumn(): {
         running: runningStore.enabled,
         runners: runningStore.runners,
         runs: placesStore.runs,
+        simulator: simStore.available,
         pullRequests: placesStore.pullRequests,
         preview: runningStore.previewPort !== null,
         wide: WIDE.includes(mode),

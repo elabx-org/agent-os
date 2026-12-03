@@ -23,6 +23,8 @@ export interface HistoryRow {
   endedAt: number | null;
   /** Where it stands, from the step model */
   where: string;
+  /** Its own name among the others, when it has one ("#127") */
+  label?: string;
 }
 
 export interface EarlierRun {
@@ -31,6 +33,8 @@ export interface EarlierRun {
   startedAt: number;
   durationMs: number | null;
   where: string;
+  /** "#127", for runs that are numbered (a pipeline's) */
+  label?: string;
 }
 
 export interface UsualTime {
@@ -60,6 +64,7 @@ export function earlierRuns(
       startedAt: r.at,
       durationMs: ranFor(r),
       where: r.where,
+      ...(r.label ? { label: r.label } : {}),
     }));
 }
 

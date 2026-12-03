@@ -39,6 +39,8 @@ import { getDb } from "../db";
 import { depthOfActor } from "../session-started-by";
 import { onTakenAck, takenFor } from "../backup/taken";
 import { onMachineBack } from "../backup/takes";
+import { simWordFor } from "../sim/hub-word";
+import { simRelayRefusal } from "../sim/relay-guard";
 
 // server.ts and the Next route bundles are separate module graphs in one
 // process: the hub (with its live connections) lives on globalThis
@@ -100,6 +102,7 @@ export function linkHub(): LinkHub {
     onTakenAck: (machine, results) => onTakenAck(machine, results),
     onMachineBack,
     hubKey: hubIdentity,
+    simFor: simWordFor,
   });
   return shared.__agentosLinkHub;
 }
@@ -366,6 +369,16 @@ export function linkRequest(
     res.end(entry.kind === "agents_off" ? AGENTS_OFF : LIMITED);
     return true;
   }
+  // The simulator: only while it is on here, only for the owner's page
+  const simRefused = simRelayRefusal(target.path, isUser(req));
+  if (simRefused) {
+    res.writeHead(simRefused.status, {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    });
+    res.end(simRefused.body);
+    return true;
+  }
   const browser = fromBrowser(req);
   if (!browser) agentHeaders(req);
   let path = target.path;
@@ -461,6 +474,14 @@ export function linkUpgrade(
       entry.kind === "unknown"
         ? "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n"
         : refusedUpgrade(entry.kind === "raw_off" ? LIMITED : AGENTS_OFF)
+    );
+    socket.destroy();
+    return true;
+  }
+  const simRefused = simRelayRefusal(target.path, isUser(request));
+  if (simRefused) {
+    socket.write(
+      `HTTP/1.1 ${simRefused.status === 404 ? "404 Not Found" : "403 Forbidden"}\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: ${Buffer.byteLength(simRefused.body)}\r\nConnection: close\r\n\r\n${simRefused.body}`
     );
     socket.destroy();
     return true;
