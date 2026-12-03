@@ -13,8 +13,9 @@ export type ButtonName =
   | "pose-closed"
   | "pose-book"
   | "pose-open"
-  | "rotate-left"
-  | "rotate-right";
+  | "turn-portrait"
+  | "turn-right"
+  | "turn-left";
 export type KeyAction = "press" | "down" | "up";
 export type EncoderChoice = "auto" | "hardware" | "lowlatency" | "software";
 export type StreamName = "h264" | "jpeg";

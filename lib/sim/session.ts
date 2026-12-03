@@ -10,7 +10,12 @@
  * tests and the Linux rig drive it with the fake helper.
  */
 import type { HelperBuild } from "./build";
-import { pickDisplay, type SimDisplay } from "./displays";
+import {
+  HELD_BUTTONS,
+  heldAfter,
+  pickDisplay,
+  type SimDisplay,
+} from "./displays";
 import {
   driverView,
   initialDrive,
@@ -501,7 +506,15 @@ export class SimSession {
       case "text":
         return this.typeText(v, msg.text);
       case "button":
-        return this.input(v, "button", () => this.helper?.button(msg.name));
+        return this.input(v, "button", () =>
+          this.helper?.button(
+            msg.name === "rotate-left"
+              ? heldAfter(this.screen, "left")
+              : msg.name === "rotate-right"
+                ? heldAfter(this.screen, "right")
+                : msg.name
+          )
+        );
       case "retry":
         if (this.lost || this.mode === "stills") {
           this.lost = false;
@@ -1573,6 +1586,9 @@ export class SimSession {
     if (on && h) {
       for (const b of h.input.buttons)
         if (isSimButton(b) && !buttons.includes(b)) buttons.push(b);
+      // Rotate is worked out here from the lit screen, so it needs all three
+      if (HELD_BUTTONS.every((b) => h.input.buttons.includes(b)))
+        buttons.push("rotate-left", "rotate-right");
     }
     return {
       touch: on && !!h?.input.touch,

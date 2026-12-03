@@ -39,7 +39,8 @@ static bool gButtonOk[SIM_BUTTON_MAX + 1];  // by SIM_BUTTON_*
 // the self-check lists them for this Xcode build.
 static const int BUTTON_SOURCE[5] = {0, 0x0, 0x1, 0xbb8, 0x400002};
 static const char *const BUTTON_NAME[SIM_BUTTON_MAX + 1] = {"",           "home",      "lock",      "side",        "siri",
-                                                           "pose-closed", "pose-book", "pose-open", "rotate-left", "rotate-right"};
+                                                           "pose-closed", "pose-book", "pose-open", "turn-portrait", "turn-right",
+                                                           "turn-left"};
 #define BUTTON_TARGET 0x33
 #define TOUCH_TARGET 0x32
 #define EV_DOWN 1
@@ -85,11 +86,11 @@ static int hid_send(void *msg, double waitSec);
 static int gInjFd = -1;  // the program's input; -1 while the classic route is used
 static pid_t gInjPid;
 // Consumer-page usages: Menu (Home) and Power (Lock, and the side button).
-static const char *const INJ_BUTTON[SIM_BUTTON_MAX + 1] = {NULL, "c 40", "c 30", "c 30", NULL, NULL, NULL, NULL, NULL, NULL};
+static const char *const INJ_BUTTON[SIM_BUTTON_MAX + 1] = {NULL, "c 40", "c 30", "c 30", NULL, NULL, NULL, NULL, NULL, NULL, NULL};
 // The pose and turn buttons are one whole line to the program, sent on the
 // press: the hinge in degrees (closed 0, book 130, open 180, as Xcode's Device
-// Hub sends them) and a quarter turn left or right.
-static const char *const INJ_LINE[SIM_BUTTON_MAX + 1] = {NULL, NULL, NULL, NULL, NULL, "h 0", "h 130", "h 180", "o l", "o r"};
+// Hub sends them) and the way the device is held.
+static const char *const INJ_LINE[SIM_BUTTON_MAX + 1] = {NULL, NULL, NULL, NULL, NULL, "h 0", "h 130", "h 180", "o p", "o r", "o l"};
 static bool gInjPose;  // the program found the service that takes them
 
 static void inj_stop(void) {

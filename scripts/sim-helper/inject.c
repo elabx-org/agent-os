@@ -11,10 +11,9 @@
 // Lines:  t d|m|u <x 0..1> <y 0..1>     touch down, move, up
 //         k <usage page> <usage> 0|1    key or button up/down
 //         h <degrees 0..180>            the hinge of a foldable
-//         o l|r                         the device a quarter turn left or right
+//         o p|r|l                       the device upright, or on its right or left side
 // End of input lifts a finger left down and exits.
 #include <CoreFoundation/CoreFoundation.h>
-#include <dlfcn.h>
 #include <mach/mach_time.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,8 +39,7 @@ Event IOHIDEventCreateVendorDefinedEvent(CFAllocatorRef, uint64_t, uint32_t, uin
                                          CFIndex, uint32_t);
 
 // Xcode's Device Hub sets a simulator's pose and turn with a vendor message
-// to this service: a small keyed list (see control() below). The turn only
-// shows in an app that turns; the home screen of a closed foldable stays put.
+// to this service: a small keyed list (see control() below).
 #define CONTROL_PAGE 0xFF61
 #define CONTROL_USAGE 0x5B
 
@@ -53,7 +51,6 @@ Event IOHIDEventCreateVendorDefinedEvent(CFAllocatorRef, uint64_t, uint32_t, uin
 static Client gClient;
 static const char *gDisplay;
 static uint64_t gTouch, gButtons, gControl, gFoundAt;
-static int gTurn = -1;  // quarter turns clockwise last sent; -1 before the first
 static int gDown;
 static double gX, gY;
 
@@ -177,33 +174,10 @@ static void control(const char *source, const char *type, const char *word, doub
   CFRelease(e);
 }
 
-// Quarter turns clockwise the device is at now, as the simulator knows it;
-// -1 when it can't be asked.
-static int turn_now(void) {
-  static int (*get)(void);
-  static int looked;
-  if (!looked) {
-    looked = 1;
-    void *h = dlopen("/System/Library/PrivateFrameworks/BackBoardServices.framework/BackBoardServices", RTLD_LAZY);
-    if (h) get = (int (*)(void))dlsym(h, "BKHIDServicesGetNonFlatDeviceOrientation");
-  }
-  switch (get ? get() : 0) {  // UIDeviceOrientation
-    case 1: return 0;  // portrait
-    case 4: return 1;  // landscape right
-    case 2: return 2;  // upside down
-    case 3: return 3;  // landscape left
-    default: return -1;
-  }
-}
-
-static void turn(int by) {
-  // An iPhone has no upside-down, so a turn past a side goes on to the other.
-  static const char *const WORD[4] = {"portrait", "landscape-right", NULL, "landscape-left"};
-  int at = turn_now();
-  if (at < 0) at = gTurn < 0 ? 0 : gTurn;
-  gTurn = (at + by + 4) % 4;
-  if (!WORD[gTurn]) gTurn = (gTurn + by + 4) % 4;
-  control("orientation-picker-control", "enum", WORD[gTurn], 0);
+// An iPhone has no upside-down. The turn only shows in an app that turns;
+// the home screen of a closed foldable stays put.
+static void turn(char to) {
+  control("orientation-picker-control", "enum", to == 'r' ? "landscape-right" : to == 'l' ? "landscape-left" : "portrait", 0);
 }
 
 static double unit(double v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
@@ -237,9 +211,9 @@ int main(int argc, char **argv) {
     } else if (gControl && sscanf(line, "h %lf", &degrees) == 1 && degrees >= 0 && degrees <= 180) {
       refresh();
       control("hinge-slider-control", "range", NULL, degrees);
-    } else if (gControl && sscanf(line, "o %c", &side) == 1 && (side == 'l' || side == 'r')) {
+    } else if (gControl && sscanf(line, "o %c", &side) == 1 && (side == 'p' || side == 'l' || side == 'r')) {
       refresh();
-      turn(side == 'r' ? 1 : -1);
+      turn(side);
     }
   }
   if (gDown) touch(gX, gY, 2);

@@ -136,9 +136,10 @@ export const SIM_BUTTON_SIRI = 4;
 export const SIM_BUTTON_POSE_CLOSED = 5;
 export const SIM_BUTTON_POSE_BOOK = 6;
 export const SIM_BUTTON_POSE_OPEN = 7;
-export const SIM_BUTTON_ROTATE_LEFT = 8;
-export const SIM_BUTTON_ROTATE_RIGHT = 9;
-export const SIM_BUTTON_MAX = 9;
+export const SIM_BUTTON_TURN_PORTRAIT = 8;
+export const SIM_BUTTON_TURN_RIGHT = 9;
+export const SIM_BUTTON_TURN_LEFT = 10;
+export const SIM_BUTTON_MAX = 10;
 export const SIM_ACTION_PRESS = 1;
 export const SIM_ACTION_DOWN = 2;
 export const SIM_ACTION_UP = 3;
@@ -486,8 +487,9 @@ export const BUTTON_CODES: Record<ButtonName, number> = {
   "pose-closed": SIM_BUTTON_POSE_CLOSED,
   "pose-book": SIM_BUTTON_POSE_BOOK,
   "pose-open": SIM_BUTTON_POSE_OPEN,
-  "rotate-left": SIM_BUTTON_ROTATE_LEFT,
-  "rotate-right": SIM_BUTTON_ROTATE_RIGHT,
+  "turn-portrait": SIM_BUTTON_TURN_PORTRAIT,
+  "turn-right": SIM_BUTTON_TURN_RIGHT,
+  "turn-left": SIM_BUTTON_TURN_LEFT,
 };
 
 const ACTIONS: Record<KeyAction, number> = {
