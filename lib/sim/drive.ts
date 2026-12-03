@@ -43,6 +43,20 @@ export interface DriveState {
   handedBackAt: number;
   /** Who waits, by session: the name the bar shows, and when it last asked */
   waitTitles: Record<string, { title: string; at: number }>;
+  /**
+   * The chat whose drive ended last, and why: the bar says so for a while
+   * ("Toolbar fix stopped driving") until the owner or a chat drives
+   */
+  lastChat?: LastChat | null;
+}
+
+/** Why a chat's drive ended: idle, out of unwatched time, or chats turned off */
+export type ChatEndWhy = "done" | "unwatched" | "off";
+
+export interface LastChat {
+  title: string;
+  why: ChatEndWhy;
+  at: number;
 }
 
 export type OwnerInput = "down" | "move" | "up" | "key" | "text" | "button";
@@ -72,8 +86,15 @@ export type DriveEvent =
       title?: string;
       at?: number;
     }
-  | { t: "chatEnded"; sessionId: string }
-  | { t: "driveSwitchOff" }
+  | {
+      t: "chatEnded";
+      sessionId: string;
+      /** With at: the bar notes that this chat stopped, and why */
+      why?: ChatEndWhy;
+      title?: string;
+      at?: number;
+    }
+  | { t: "driveSwitchOff"; at?: number }
   | { t: "tick"; at: number }
   /** One of the owner's viewers closed (not a reconnect of the same page) */
   | { t: "ownerViewerGone"; viewerId: string; at: number }
@@ -110,6 +131,8 @@ export const CHAT_WAIT_MS = 120_000;
 export const OWNER_LOCK_RETRY_S = 30;
 /** ...and while the owner's typing is still going in */
 export const OWNER_TYPING_RETRY_S = 5;
+/** How long the bar says which chat stopped driving, and why */
+export const LAST_CHAT_SHOW_MS = 10 * 60_000;
 
 export const initialDrive = (): DriveState => ({
   driver: { kind: "none" },
@@ -145,7 +168,9 @@ function decide(
     forward: o.forward ?? false,
     cancelInput: o.cancelInput ?? false,
     refuse: o.refuse ?? null,
-    changed: !sameDriver(before.driver, state.driver),
+    changed:
+      !sameDriver(before.driver, state.driver) ||
+      (before.lastChat ?? null) !== (state.lastChat ?? null),
   };
 }
 
@@ -207,6 +232,7 @@ export function step(s: DriveState, e: DriveEvent): Decision {
     case "ownerInput": {
       const next: DriveState = { ...s, lastOwnerInput: e.at };
       if (e.input === "key" || e.input === "text") next.lastOwnerType = e.at;
+      if (s.lastChat) next.lastChat = null;
       // The takeover touch presses nothing, down to its own up
       if (s.swallow?.viewerId === e.viewerId) {
         if (e.input === "move") return decide(s, next);
@@ -282,6 +308,7 @@ export function step(s: DriveState, e: DriveEvent): Decision {
         ...s,
         driver: owner(e.viewerId, e.client, e.at),
         lastOwnerInput: e.at,
+        ...(s.lastChat ? { lastChat: null } : {}),
       });
     }
     case "chatInput": {
@@ -312,6 +339,7 @@ export function step(s: DriveState, e: DriveEvent): Decision {
             lastInput: e.at,
           },
           ...withoutWaiter(s, e.sessionId),
+          ...(s.lastChat ? { lastChat: null } : {}),
         },
         { forward: true }
       );
@@ -325,17 +353,46 @@ export function step(s: DriveState, e: DriveEvent): Decision {
       });
     case "chatEnded": {
       const waiting = withoutWaiter(s, e.sessionId);
-      if (s.driver.kind === "chat" && s.driver.sessionId === e.sessionId)
+      const d = s.driver;
+      const drove = d.kind === "chat" && d.sessionId === e.sessionId;
+      // The bar says which chat stopped, and why (only with a time to end it)
+      const ended =
+        e.at !== undefined && (drove || e.why === "unwatched")
+          ? {
+              lastChat: {
+                title: e.title ?? (d.kind === "chat" ? d.title : "A chat"),
+                why: e.why ?? "done",
+                at: e.at,
+              } as LastChat,
+            }
+          : {};
+      if (drove)
         return decide(
           s,
-          { ...s, driver: NONE, ...waiting },
+          { ...s, driver: NONE, ...waiting, ...ended },
           { cancelInput: true }
         );
-      return decide(s, { ...s, ...waiting });
+      return decide(s, { ...s, ...waiting, ...ended });
     }
     case "driveSwitchOff":
       if (s.driver.kind === "chat")
-        return decide(s, { ...s, driver: NONE }, { cancelInput: true });
+        return decide(
+          s,
+          {
+            ...s,
+            driver: NONE,
+            ...(e.at !== undefined
+              ? {
+                  lastChat: {
+                    title: s.driver.title,
+                    why: "off" as const,
+                    at: e.at,
+                  },
+                }
+              : {}),
+          },
+          { cancelInput: true }
+        );
       return decide(s, s);
     case "tick": {
       const expiry = waitExpiry(s);
@@ -374,7 +431,18 @@ export function step(s: DriveState, e: DriveEvent): Decision {
           });
       }
       if (d.kind === "chat" && e.at - d.lastInput >= CHAT_IDLE_MS)
-        return decide(s, { ...s, driver: NONE }, { cancelInput: true });
+        return decide(
+          s,
+          {
+            ...s,
+            driver: NONE,
+            lastChat: { title: d.title, why: "done", at: e.at },
+          },
+          { cancelInput: true }
+        );
+      // The bar's note about the last chat goes after a while
+      if (s.lastChat && e.at >= s.lastChat.at + LAST_CHAT_SHOW_MS)
+        return decide(s, { ...s, lastChat: null });
       return decide(s, s);
     }
     case "ownerViewerGone": {
@@ -393,6 +461,13 @@ export function step(s: DriveState, e: DriveEvent): Decision {
 
 /** When the next tick could change something; null when nothing waits */
 export function nextDeadline(s: DriveState): number | null {
+  const base = driveDeadline(s);
+  if (!s.lastChat) return base;
+  const note = s.lastChat.at + LAST_CHAT_SHOW_MS;
+  return base === null ? note : Math.min(base, note);
+}
+
+function driveDeadline(s: DriveState): number | null {
   const wait = waitExpiry(s);
   const d = s.driver;
   if (d.kind === "owner") {
@@ -495,10 +570,29 @@ export function driverView(s: DriveState, forViewerId: string): DriverView {
       hint: `From a chat on ${d.hubName}`.slice(0, 120),
       act: "take",
     };
+  if (s.lastChat)
+    return {
+      kind: "none",
+      you: false,
+      label: "No one is driving",
+      hint: lastChatHint(s.lastChat),
+    };
   return {
     kind: "none",
     you: false,
     label: "No one is driving",
     hint: "Touch the picture to drive",
   };
+}
+
+/** What the bar says after a chat's drive ended (≤120 characters) */
+export function lastChatHint(c: LastChat): string {
+  const name = c.title.slice(0, 60) || "A chat";
+  const why =
+    c.why === "unwatched"
+      ? `${name} stopped after 10 minutes with nobody watching`
+      : c.why === "off"
+        ? `${name} stopped: chats were turned off`
+        : `${name} stopped driving`;
+  return why.slice(0, 120);
 }

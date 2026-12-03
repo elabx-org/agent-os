@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   CHAT_IDLE_MS,
   CHAT_WAIT_MS,
+  LAST_CHAT_SHOW_MS,
   OWNER_HOLD_MS,
   OWNER_TYPED_MS,
   chatLook,
@@ -475,4 +476,71 @@ test("the chat's bar: its name drives, from a chat on the hub, with Take over", 
     hint: "From a chat on Unraid",
     act: "take",
   });
+});
+
+test("after a chat's drive ends, the bar says which chat stopped and why, for a while", () => {
+  const none = {
+    kind: "none",
+    you: false,
+    label: "No one is driving",
+  } as const;
+  // Idle: the drive ends on a tick
+  const idle = run([chat("S", 1), { t: "tick", at: 1 + CHAT_IDLE_MS }]).s;
+  assert.deepEqual(driverView(idle, "A"), {
+    ...none,
+    hint: "Closed layout toolbar stopped driving",
+  });
+  // The note goes after a while, and the tick knows when
+  assert.equal(nextDeadline(idle), 1 + CHAT_IDLE_MS + LAST_CHAT_SHOW_MS);
+  const later = step(idle, {
+    t: "tick",
+    at: 1 + CHAT_IDLE_MS + LAST_CHAT_SHOW_MS,
+  });
+  assert.equal(later.changed, true);
+  assert.deepEqual(driverView(later.state, "A"), {
+    ...none,
+    hint: "Touch the picture to drive",
+  });
+  // The owner's touch or a chat driving again ends the note
+  const touched = step(idle, own("A", "down", 2 + CHAT_IDLE_MS));
+  assert.equal(touched.state.lastChat, null);
+  assert.equal(step(idle, chat("T", 3 + CHAT_IDLE_MS)).state.lastChat, null);
+  // Out of unwatched time, even while only looking
+  const out = run([
+    {
+      t: "chatEnded",
+      sessionId: "S",
+      why: "unwatched",
+      title: "Toolbar fix",
+      at: 5,
+    },
+  ]);
+  assert.equal(out.out[0].changed, true);
+  assert.deepEqual(driverView(out.s, "A"), {
+    ...none,
+    hint: "Toolbar fix stopped after 10 minutes with nobody watching",
+  });
+  // Chats turned off while one drives
+  const off = run([chat("S", 1), { t: "driveSwitchOff", at: 2 }]).s;
+  assert.deepEqual(driverView(off, "A"), {
+    ...none,
+    hint: "Closed layout toolbar stopped: chats were turned off",
+  });
+  // Without a time (as before), nothing new is noted
+  const plain = run([chat("S"), { t: "chatEnded", sessionId: "S" }]).s;
+  assert.deepEqual(driverView(plain, "A"), {
+    ...none,
+    hint: "Touch the picture to drive",
+  });
+});
+
+test("owner-only sequences never carry a chat note", () => {
+  const s = run([
+    own("A", "down", 1),
+    own("A", "up", 2),
+    { t: "ownerHandback", viewerId: "A", at: 3 },
+    { t: "tick", at: 3 + OWNER_IDLE_MS },
+  ]).s;
+  assert.equal(s.lastChat ?? null, null);
+  assert.equal(driverView(s, "A").hint, "Touch the picture to drive");
 });

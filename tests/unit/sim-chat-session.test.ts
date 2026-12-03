@@ -356,7 +356,7 @@ const PNG_420x912 = (() => {
 })();
 
 test("unwatched time used up: a screenshot is refused too and the hold ends; one total per chat", async () => {
-  const { s, clock } = makeSession();
+  const { s, clock, usage } = makeSession();
   (s as unknown as { deps: SessionDeps }).deps.shot = async () => PNG_420x912;
   const c = caller();
   const shot = await s.chatShot(c);
@@ -374,6 +374,8 @@ test("unwatched time used up: a screenshot is refused too and the hold ends; one
   const tap = await s.chatAct(c, { kind: "tap", x: 10, y: 10 });
   assert.equal("code" in tap && tap.code, "unwatched");
   assert.equal(s.chatHeldNow(), false, "the hold ends at once");
+  const ended = usage.find((l) => l.kind === "hold");
+  assert.equal(ended?.why, "unwatched", "Recent use says why it stopped");
   const again = await s.chatShot(c);
   assert.equal("code" in again && again.code, "unwatched");
   assert.equal(s.chatHeldNow(), false, "a refused screenshot holds nothing");
@@ -385,6 +387,11 @@ test("unwatched time used up: a screenshot is refused too and the hold ends; one
   const ws = new FakeWs();
   s.addViewer(ws, hello("a"), "link");
   await until(() => ws.state?.input.touch === true, "live");
+  // the owner's bar says which chat stopped, and why
+  assert.equal(
+    ws.state?.driver.hint,
+    "Toolbar fix stopped after 10 minutes with nobody watching"
+  );
   assert.ok("ok" in (await s.chatShot(c)));
   other.dispose();
   s.dispose();

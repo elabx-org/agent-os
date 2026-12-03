@@ -54,6 +54,8 @@ export interface UsageLine {
   /** The app's name (≤60) */
   app?: string;
   bundle?: string;
+  /** A "hold" line: why the chat's use ended, when it wasn't simply done */
+  why?: "unwatched" | "off";
 }
 
 export const USAGE_MAX_BYTES = 1024 * 1024;
@@ -203,6 +205,10 @@ export function chatUseText(g: Pick<ChatGroup, "title" | "events">): string {
     .filter((l) => l.kind === "hold")
     .reduce((a, l) => a + (l.seconds ?? 0), 0);
   if (held) parts.push(`${Math.max(1, Math.round(held / 60))} min`);
+  if (lines.some((l) => l.kind === "hold" && l.why === "unwatched"))
+    parts.push("stopped after 10 minutes with nobody watching");
+  else if (lines.some((l) => l.kind === "hold" && l.why === "off"))
+    parts.push("stopped when chats were turned off");
   return `${g.title}: ${parts.length ? parts.join(", ") : "used the simulator"}`;
 }
 

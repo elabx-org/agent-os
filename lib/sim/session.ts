@@ -18,6 +18,7 @@ import {
   nextDeadline,
   retryS,
   step as driveStep,
+  type ChatEndWhy,
   type DriveState,
   type OwnerInput,
 } from "./drive";
@@ -1541,7 +1542,7 @@ export class SimSession {
   }
 
   /** A chat's hold ends: its counts and its time go in the log */
-  private endHold(now: number, settle = true): void {
+  private endHold(now: number, settle = true, why?: ChatEndWhy): void {
     const h = this.chatHold;
     if (!h) return;
     this.chatHold = null;
@@ -1557,8 +1558,15 @@ export class SimSession {
       n: 1,
       seconds: Math.max(1, Math.round((h.last - h.since) / 1000)),
       chat: { session: h.session, title: h.title, hub: h.hub },
+      ...(why && why !== "done" ? { why } : {}),
     });
-    this.driveEvent({ t: "chatEnded", sessionId: h.session });
+    this.driveEvent({
+      t: "chatEnded",
+      sessionId: h.session,
+      title: h.title,
+      at: now,
+      ...(why ? { why } : {}),
+    });
     if (!settle) return;
     this.maybeSleep();
     if (this.viewers.size === 0) this.noViewers();
@@ -1570,9 +1578,9 @@ export class SimSession {
    */
   endChats(): void {
     const now = this.deps.now();
-    this.driveEvent({ t: "driveSwitchOff" });
+    this.driveEvent({ t: "driveSwitchOff", at: now });
     this.chatGen++;
-    this.endHold(now);
+    this.endHold(now, true, "off");
   }
 
   private refuse(code: ChatCode, params?: ChatRefusalParams): ChatRefusal {
@@ -1626,7 +1634,7 @@ export class SimSession {
     const budget = c.budget.check(now);
     if (!("code" in budget)) return null;
     if (this.chatHold?.session === c.session && !this.chatBusy)
-      this.endHold(now);
+      this.endHold(now, true, "unwatched");
     return this.refuse("unwatched", {
       minutes: budget.minutes,
       device: this.device.name,
@@ -2015,8 +2023,9 @@ export class SimSession {
       h.budget.note(now, true, this.visibleCount() > 0, this.holdMs());
       // A long call (an install) keeps its hold until it answers
       if (this.chatBusy) h.until = Math.max(h.until, now + this.holdMs());
-      else if (now >= h.until || "code" in h.budget.check(now))
-        this.endHold(now);
+      else if (now >= h.until) this.endHold(now);
+      else if ("code" in h.budget.check(now))
+        this.endHold(now, true, "unwatched");
     }
     const deadline = nextDeadline(this.drive);
     if (deadline !== null && now >= deadline)

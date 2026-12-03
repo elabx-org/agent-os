@@ -149,6 +149,31 @@ test("a chat's use reads as one line in plain words", () => {
   ]);
 });
 
+test("a chat's use that ran out of unwatched time, or was turned off, says so", () => {
+  const t0 = 2_000_000;
+  const out = usageViews([
+    chatLine({ at: t0, kind: "tap", n: 3 }),
+    chatLine({
+      at: t0 + 600_000,
+      kind: "hold",
+      seconds: 600,
+      why: "unwatched",
+    }),
+  ]);
+  assert.equal(
+    out[0].text,
+    "Toolbar fix: 3 taps, 10 min, stopped after 10 minutes with nobody watching"
+  );
+  const off = usageViews([
+    chatLine({ at: t0, kind: "tap", n: 1 }),
+    chatLine({ at: t0 + 30_000, kind: "hold", seconds: 30, why: "off" }),
+  ]);
+  assert.equal(
+    off[0].text,
+    "Toolbar fix: 1 tap, 1 min, stopped when chats were turned off"
+  );
+});
+
 test("chats and the owner: separate views, newest first; owner views unchanged", () => {
   const owner: UsageLine[] = [
     { at: 1000, ...base, who: "owner", kind: "open", n: 1 },
