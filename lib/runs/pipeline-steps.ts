@@ -86,6 +86,9 @@ function stateOf(s: PipelineStepRow, cmd: CommandRun | null): StepState {
           return "failed";
         case "stopped":
           return "cancelled";
+        // Waiting its turn on a busy machine: not running yet
+        case "queued":
+          return "waiting";
         default:
           return "going";
       }
@@ -189,6 +192,7 @@ function currentOf(columns: RunColumn[]): string | null {
   return (
     steps.find((s) => s.state === "failed")?.id ??
     steps.find((s) => s.state === "going")?.id ??
+    steps.find((s) => s.state === "waiting" && s.pick.kind === "command")?.id ??
     [...steps]
       .reverse()
       .find((s) => s.state === "passed" || s.state === "cancelled")?.id ??
@@ -332,7 +336,20 @@ export function spaceFacts(
   const until = row.space_until ?? null;
   const taken = !!row.space_taken;
   let againFrom: PipelineFacts["againFrom"] = null;
-  if (over && space === "shared" && !taken && until !== null && until > now) {
+  // Offered once every step's process has ended: a stopped one may still
+  // write in the copy for a few seconds
+  const ending = input.steps.some((s) => {
+    const c = commandOf(input, s);
+    return !!c && c.startedAt !== null && !(isOver(c.state) && c.log.final);
+  });
+  if (
+    over &&
+    !ending &&
+    space === "shared" &&
+    !taken &&
+    until !== null &&
+    until > now
+  ) {
     const reserved = input.steps.map((s) => s.state === "reserved");
     const index = againFromIndex({
       state: row.state,

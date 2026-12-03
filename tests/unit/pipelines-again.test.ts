@@ -227,3 +227,53 @@ test("pipelineWhere: a step that sends no code is starting, not sending code", (
   assert.equal(where(true), "Sending the code to Mac Studio for Build");
   assert.equal(where(undefined), "Sending the code to Mac Studio for Build");
 });
+
+test("spaceFacts: run again from a step is offered only once a stopped step's process has ended", async () => {
+  const { spaceFacts } = await import("../../lib/runs/pipeline-steps");
+  const now = 1_000_000;
+  const row = {
+    id: "pl_0123456789ab",
+    state: "cancelled",
+    failed_step: null,
+    space: "shared",
+    space_until: now + 60_000,
+    space_taken: null,
+    from_step: null,
+    home: null,
+  };
+  const steps = [
+    { idx: 0, state: "started", cmd_id: "cmd_000000000001" },
+    { idx: 1, state: "not_run", cmd_id: null },
+  ];
+  const command = (final: boolean) => ({
+    id: "cmd_000000000001",
+    state: "stopped",
+    endReason: "cancelled",
+    startedAt: now - 5000,
+    log: { final },
+  });
+  const input = (final: boolean) =>
+    ({
+      row,
+      steps,
+      commands: new Map([["cmd_000000000001", command(final)]]),
+      def: {
+        version: 1,
+        name: "Loop",
+        steps: [
+          { name: "loop", run: "x" },
+          { name: "next", run: "y" },
+        ],
+      },
+      machineName: "Mac Studio",
+    }) as unknown as Parameters<typeof spaceFacts>[0];
+  const ending = spaceFacts(input(false), now);
+  assert.equal(ending.againFrom, null);
+  assert.equal(ending.copyGone, false);
+  const ended = spaceFacts(input(true), now);
+  assert.deepEqual(ended.againFrom, {
+    index: 0,
+    name: "loop",
+    until: now + 60_000,
+  });
+});

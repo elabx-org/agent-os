@@ -126,6 +126,7 @@ export function spaceCheck(
     record,
     from,
     going,
+    fromGoing = false,
     open,
     now,
   }: {
@@ -135,6 +136,8 @@ export function spaceCheck(
     from: SpaceRecord | null;
     /** A step bound to wire.id's record is sending or running */
     going: boolean;
+    /** A step bound to wire.from's record (adopt) is still ending */
+    fromGoing?: boolean;
     /** Records being made or live */
     open: number;
     now: number;
@@ -168,6 +171,8 @@ export function spaceCheck(
         from.key !== key
       )
         return no(409, R.adopt_gone);
+      // The stopped run's step still writes in it until its process ends
+      if (fromGoing) return no(409, R.step_ending);
       if (open >= SPACES_OPEN_MAX) return no(429, R.space_full);
       return { ok: true };
   }
@@ -380,4 +385,27 @@ export function cleanSpaceAnswer(v: unknown, now: number): SpaceAnswer | null {
     now + KEEP_FOR_AGAIN_MS + 60_000
   );
   return { v: 1, state, until: clamped <= now ? 0 : clamped };
+}
+
+const NETWORK =
+  /^(?:read |write |connect )?(?:ECONNRESET|ECONNREFUSED|ECONNABORTED|EPIPE|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH)\b|^socket hang up$|^fetch failed$/;
+
+/**
+ * A pipeline step's "couldn't start" reason as this server's page says it:
+ * a machine's own refusals, which say "this machine", name it; a dropped
+ * connection reads as plain words. Anything else stays as it was
+ */
+export function holderWords(message: string, machine: string): string {
+  switch (message) {
+    case R.home_off:
+      return R.home_off_at(machine);
+    case R.home_project:
+      return R.home_project_at(machine);
+    case R.home_unapproved:
+      return R.home_unapproved_at(machine);
+    case R.home_mismatch:
+      return R.home_mismatch_at(machine);
+  }
+  if (NETWORK.test(message)) return R.unreachable(machine);
+  return message;
 }

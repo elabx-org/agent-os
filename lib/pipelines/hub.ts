@@ -501,7 +501,9 @@ function begin(b: Begin, ctx: ViewContext, now: number): RunView {
   } catch (error) {
     if (error instanceof store.CopyTaken) {
       const old = b.takes ? store.runRow(b.takes) : null;
-      throw new PipelineRefused(R.copy_taken(old?.number ?? 0), 409);
+      throw new PipelineRefused(R.copy_taken(old?.number ?? 0), 409, {
+        conflict: "copy_taken",
+      });
     }
     throw error;
   }
@@ -710,7 +712,18 @@ export async function startAgainFrom(
   )
     throw new PipelineRefused(R.again_from_step, 400);
   if (row.space !== "shared") throw new PipelineRefused(R.copy_fresh, 409);
-  if (row.space_taken) throw new PipelineRefused(R.copy_taken(row.number), 409);
+  if (row.space_taken)
+    throw new PipelineRefused(R.copy_taken(row.number), 409, {
+      conflict: "copy_taken",
+    });
+  // A stopped step's process may still be writing in the copy until it ends
+  if (
+    steps.some((s) => {
+      const c = s.cmd_id ? commandView(s.cmd_id) : null;
+      return !!c && c.startedAt !== null && !(isOver(c.state) && c.log.final);
+    })
+  )
+    throw new PipelineRefused(R.step_ending, 409);
   const target = findCommandTarget(row.machine_id);
   if (!target)
     throw new PipelineRefused(R.no_machine(machineNameOf(row.machine_id)), 409);
@@ -720,7 +733,9 @@ export async function startAgainFrom(
     throw new PipelineRefused(R.space_old(target.name), 409);
   const until = await keptUntil(row, now);
   if (until === null || until <= now)
-    throw new PipelineRefused(R.copy_gone(row.number), 409);
+    throw new PipelineRefused(R.copy_gone(row.number), 409, {
+      conflict: "copy_gone",
+    });
   const project = row.home
     ? { id: row.project_id }
     : ownerProject(row.project_id);

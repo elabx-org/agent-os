@@ -65,6 +65,16 @@ export function spaceDir(madeBy: string): string {
 const GOING = new Set(["queued", "sending", "running"]);
 const KEEP_WAIT_MS = 24 * 60 * 60 * 1000;
 
+/** The run's end, from its wrapper, is recorded */
+function finalOf(logMeta: string | null): boolean {
+  if (!logMeta) return false;
+  try {
+    return (JSON.parse(logMeta) as { final?: unknown }).final === true;
+  } catch {
+    return false;
+  }
+}
+
 function busyOf(
   r: SpaceRecord,
   now: number,
@@ -75,7 +85,14 @@ function busyOf(
   for (const x of rows)
     if (x.ended_at !== null) lastEnd = Math.max(lastEnd ?? 0, x.ended_at);
   return {
-    going: rows.some((x) => GOING.has(x.state)),
+    // Going, or stopped with its process not yet ended (it may still write)
+    going: rows.some(
+      (x) =>
+        GOING.has(x.state) ||
+        (x.started_at !== null &&
+          !finalOf(x.log_meta) &&
+          (x.ended_at === null || x.ended_at > now - KEEP_WAIT_MS))
+    ),
     keeping: rows.some(
       (x) =>
         !!x.keep &&
@@ -104,6 +121,7 @@ export function prepareSpace(
     record,
     from,
     going: record ? busyOf(record, now).going : false,
+    fromGoing: from ? busyOf(from, now).going : false,
     open: spaces.openCount(),
     now,
   });

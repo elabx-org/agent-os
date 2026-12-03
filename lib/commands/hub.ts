@@ -62,6 +62,7 @@ import { commandsHere } from "./switch";
 import { CAP_PIPELINES } from "../link/protocol";
 import { prepareSpace, SpaceRefused } from "../pipelines/space";
 import { bindStep, spaceStepOf } from "../pipelines/space-store";
+import { holderWords } from "../pipelines/space-wire";
 import { liveRunFor, runRow as pipelineRunRow } from "../pipelines/store";
 import {
   PIPELINE_REFUSALS,
@@ -827,6 +828,7 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
   const call = caller(machine.id);
   const id = row.id;
   let top: string | null = null;
+  let spaceStep = false;
   const wanted = () => {
     if (jobRow(id, "sent")?.state !== "sending") throw new Error("Stopped");
   };
@@ -846,6 +848,7 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
     // from the hub's code sends code; the others (and a machine project's)
     // bring none. Never to a machine that stopped naming pipe1
     const space = spaceWireOf(id);
+    spaceStep = !!space;
     if (space && linkHub().hasCap(machine.id, CAP_PIPELINES) !== true) {
       throw new Error(PIPELINE_REFUSALS.space_old(machine.name));
     }
@@ -896,9 +899,13 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
   } catch (error) {
     const now = jobRow(id, "sent");
     if (now?.state === "sending") {
+      const message =
+        error instanceof Error ? error.message : "It couldn't be sent";
       failRow(
         now,
-        error instanceof Error ? error.message : "It couldn't be sent",
+        // A pipeline step: a machine's own refusal names it, a dropped
+        // connection is said in plain words
+        spaceStep ? holderWords(message, machine.name) : message,
         "error"
       );
     }

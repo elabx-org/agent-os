@@ -291,9 +291,9 @@ export const PIPELINE_REFUSALS = {
   again_from_state: "Only a failed or stopped run can run again from a step.",
   again_from_step: "It can run again only from the step it stopped at.",
   copy_gone: (n: number) =>
-    `The copy of the code #${n} left behind is gone, so it can run again only from the start.`,
+    `The copy of the code that run #${n} left behind is gone, so it can run again only from the start.`,
   copy_taken: (n: number) =>
-    `Another run already took the copy of the code #${n} left behind.`,
+    `Another run already took the copy of the code that run #${n} left behind.`,
   copy_fresh:
     "Each step of this run had its own copy of the code, so it can run again only from the start.",
   home_machine: (x: string, m: string) =>
@@ -317,6 +317,17 @@ export const PIPELINE_REFUSALS = {
   home_unapproved: "This version isn't approved on this machine.",
   home_mismatch: "Its step doesn't match the approved version.",
   couldnt_start: "It couldn't start.",
+  // ---- the second slice, after review ----
+  step_ending: "Its stopped step is still ending. Try again in a moment.",
+  // A machine's own refusal, said on this server's page with its name
+  home_off_at: (m: string) =>
+    `Pipelines are off on ${m}. Switch to ${m}, then turn on Runs and Pipelines in Settings, Labs.`,
+  home_project_at: (m: string) => `That project isn't on ${m} any more.`,
+  home_unapproved_at: (m: string) =>
+    `This version isn't approved on ${m}. Open the pipeline to approve it, then run it again.`,
+  home_mismatch_at: (m: string) =>
+    `This step doesn't match the version approved on ${m}. Open the pipeline to approve it again.`,
+  unreachable: (m: string) => `Couldn't reach ${m}. Run it again.`,
 } as const;
 
 /** A step's outcome, for the runner (lib/pipelines/rules.ts nextMove) */

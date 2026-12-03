@@ -198,10 +198,13 @@ export function boundRows(
   ended_at: number | null;
   keep: string | null;
   kept: string | null;
+  started_at: number | null;
+  log_meta: string | null;
 }[] {
   return getDb()
     .prepare(
-      `SELECT j.id AS id, j.state AS state, j.ended_at AS ended_at, j.keep AS keep, j.kept AS kept
+      `SELECT j.id AS id, j.state AS state, j.ended_at AS ended_at, j.keep AS keep, j.kept AS kept,
+              j.started_at AS started_at, j.log_meta AS log_meta
          FROM pipeline_space_steps b
          JOIN machine_jobs j ON j.id = b.cmd_id AND j.role = ?
         WHERE b.space_id = ?`
@@ -212,5 +215,7 @@ export function boundRows(
     ended_at: number | null;
     keep: string | null;
     kept: string | null;
+    started_at: number | null;
+    log_meta: string | null;
   }[];
 }

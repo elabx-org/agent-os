@@ -21,6 +21,7 @@ process.env.HOME = path.join(tmp, "home");
 import {
   cleanSpaceAnswer,
   cleanSpaceWire,
+  holderWords,
   homeCheck,
   orphanNames,
   spaceCheck,
@@ -30,7 +31,10 @@ import {
   type SpaceRecord,
   type SweepItem,
 } from "../../lib/pipelines/space-wire";
-import { KEEP_FOR_AGAIN_MS } from "../../lib/pipelines/types";
+import {
+  KEEP_FOR_AGAIN_MS,
+  PIPELINE_REFUSALS as R,
+} from "../../lib/pipelines/types";
 
 const H = "a".repeat(64);
 const key = { project: "p1", file: "build", hash: H };
@@ -373,6 +377,49 @@ test("orphanNames: copy folders no live record holds, never a run's <slug>-<hex>
     ),
     ["pl_aaaaaaaaaaaa", "pl_bbbbbbbbbbbb"]
   );
+});
+
+test("spaceCheck: adopt waits while the stopped run's step is still ending", () => {
+  const from = rec({
+    id: "pl_aaaaaaaaaaaa",
+    made_by: "pl_aaaaaaaaaaaa",
+    state: "kept",
+    keep_until: 5000,
+  });
+  const w = {
+    id: good.id,
+    mode: "adopt" as const,
+    from: "pl_aaaaaaaaaaaa",
+    key,
+  };
+  const r = spaceCheck(w, ctx({ from, fromGoing: true }));
+  assert.deepEqual(r, { ok: false, status: 409, error: R.step_ending });
+});
+
+test("holderWords: a machine's refusals name it on this server's page; a dropped connection is plain", () => {
+  const m = "Mac Studio";
+  assert.equal(holderWords(R.home_off, m), R.home_off_at(m));
+  assert.match(
+    holderWords(R.home_off, m),
+    /^Pipelines are off on Mac Studio\./
+  );
+  assert.equal(holderWords(R.home_unapproved, m), R.home_unapproved_at(m));
+  assert.equal(holderWords(R.home_project, m), R.home_project_at(m));
+  assert.equal(holderWords(R.home_mismatch, m), R.home_mismatch_at(m));
+  for (const net of [
+    "read ECONNRESET",
+    "connect ECONNREFUSED 127.0.0.1:3175",
+    "socket hang up",
+    "write EPIPE",
+  ])
+    assert.equal(
+      holderWords(net, m),
+      "Couldn't reach Mac Studio. Run it again."
+    );
+  // Anything else stays as it was
+  assert.equal(holderWords("No room on the disk", m), "No room on the disk");
+  for (const v of Object.values(R))
+    if (typeof v === "string") assert.doesNotMatch(holderWords(v, m), /ECONN/);
 });
 
 test("cleanSpaceAnswer: only the known shapes, the time clamped", () => {
