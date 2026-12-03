@@ -272,7 +272,13 @@ export function PullsPage({ page, view, onOpenSession }: PageProps<"pulls">) {
           className="flex min-h-0 flex-none flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-5 pt-5 pb-6"
           style={{ width: pages.left }}
         >
-          <PullListHeader model={model} now={now} bar={false} short={false} />
+          <PullListHeader
+            model={model}
+            now={now}
+            bar={false}
+            short={false}
+            tight
+          />
           <PullListBody
             model={model}
             now={now}

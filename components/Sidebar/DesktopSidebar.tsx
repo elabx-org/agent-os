@@ -12,6 +12,7 @@ import { useSnapshot } from "valtio";
 import { Folder, Plus, Search } from "lucide-react";
 import { columnIcon } from "@/components/ControlColumn/icons";
 import { placesFor } from "@/lib/places";
+import { PullsCount } from "@/components/Pulls/PullsEntry";
 import { placesStore } from "@/stores/places";
 import { AppLogo } from "@/components/SessionList/SessionListHeader";
 import type { Session } from "@/lib/db";
@@ -546,6 +547,7 @@ export function DesktopSidebar({
                 >
                   <Icon className="text-muted-foreground h-4 w-4 flex-none" />
                   <span className="min-w-0 flex-1 truncate">{place.label}</span>
+                  {place.id === "pullRequests" && <PullsCount />}
                 </button>
               );
             })}

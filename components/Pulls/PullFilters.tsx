@@ -151,10 +151,10 @@ export function RefreshButton({
       className={cn(
         "pill pill-secondary inline-flex flex-none items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-60",
         compact
-          ? "h-[var(--nx-btn-sm)] px-2.5 text-[length:var(--nx-fs-sm)]"
+          ? "h-[var(--nx-btn-sm)] min-w-[96px] px-2.5 text-[length:var(--nx-fs-sm)]"
           : iconOnly
             ? "h-[38px] w-[38px] px-0"
-            : "h-[38px] px-3.5 text-[14px]"
+            : "h-[38px] min-w-[122px] px-3.5 text-[14px]"
       )}
     >
       <RefreshCw

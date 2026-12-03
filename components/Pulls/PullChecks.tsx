@@ -259,7 +259,7 @@ export function LocalRuns({ view, touch }: { view: PullView; touch: boolean }) {
                     <span className="nx-desk:text-[length:var(--nx-fs)] truncate text-[14px]">
                       {r.title}
                     </span>
-                    <span className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-xs)] truncate text-[12px]">
+                    <span className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-xs)] text-[12px] [overflow-wrap:anywhere]">
                       {meta}
                     </span>
                   </span>
@@ -341,6 +341,10 @@ function CheckOpen({
           </div>
           {log && (
             <div
+              ref={(el) => {
+                // The end of a log is what matters: open at its foot
+                if (el) el.scrollTop = el.scrollHeight;
+              }}
               role="log"
               aria-label={`The last ${data.tail.length} lines of the log`}
               className="run-log nx-desk:text-[12px] max-h-[360px] overflow-y-auto rounded-[10px] px-3 py-2.5 font-mono text-[12.5px] leading-[1.45] [overflow-wrap:anywhere] whitespace-pre-wrap"
@@ -417,11 +421,9 @@ export function ChecksTab({
                 >
                   {checkStateWord(c.state)}
                 </span>
-                {took && (
-                  <span className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-xs)] w-[64px] flex-none text-right text-[12px] tabular-nums">
-                    {took}
-                  </span>
-                )}
+                <span className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-xs)] w-[64px] flex-none text-right text-[12px] tabular-nums">
+                  {took}
+                </span>
               </>
             );
             const row = cn(

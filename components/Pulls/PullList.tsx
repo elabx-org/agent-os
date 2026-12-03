@@ -125,6 +125,7 @@ export function PullListHeader({
   now,
   bar,
   short,
+  tight = false,
   back,
 }: {
   model: PullListModel;
@@ -133,6 +134,8 @@ export function PullListHeader({
   bar: boolean;
   /** A phone or the closed Duo */
   short: boolean;
+  /** A narrow page (the open Duo's left): Refresh as an icon, the time under */
+  tight?: boolean;
   /** The page's own Back, where no column or sidebar holds one */
   back?: React.ReactNode;
 }) {
@@ -161,7 +164,7 @@ export function PullListHeader({
       busy={model.refreshing}
       onClick={model.refresh}
       compact={bar}
-      iconOnly={short}
+      iconOnly={short || tight}
     />
   );
   if (bar)
@@ -198,7 +201,7 @@ export function PullListHeader({
           </p>
         </div>
         <div className="flex flex-none items-center gap-2 pb-0.5">
-          {updated && !short && (
+          {updated && !short && !tight && (
             <span
               data-pulls-updated
               className="text-muted-foreground text-[13px]"
@@ -209,7 +212,7 @@ export function PullListHeader({
           {refresh}
         </div>
       </div>
-      {short && updated && (
+      {(short || tight) && updated && (
         <p
           data-pulls-updated
           className="text-muted-foreground -mt-2 text-[13px]"

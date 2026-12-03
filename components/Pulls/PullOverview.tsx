@@ -10,6 +10,7 @@ import {
   filesLine,
 } from "@/lib/pulls/words";
 import { ageText, sha7 } from "./filters";
+import { LongText } from "./LongText";
 import { PlainLine } from "./PullList";
 import { SectionHead } from "./PullChecks";
 
@@ -85,13 +86,13 @@ export function OverviewTab({
       >
         <SectionHead>Description</SectionHead>
         {view.body.trim() ? (
-          <p
-            data-pull-body
-            className="nx-desk:text-[length:var(--nx-fs)] px-1 text-[15px] leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap"
-          >
-            {view.body}
-            {view.bodyCut && "…"}
-          </p>
+          <div data-pull-body className="px-1">
+            <LongText
+              text={`${view.body.replace(/\n{3,}/g, "\n\n")}${view.bodyCut ? "…" : ""}`}
+              limit={1500}
+              className="nx-desk:text-[length:var(--nx-fs)] text-[15px] leading-relaxed"
+            />
+          </div>
         ) : (
           <PlainLine className="px-1">{NO_DESCRIPTION}</PlainLine>
         )}

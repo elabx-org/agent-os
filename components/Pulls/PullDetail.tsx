@@ -44,6 +44,8 @@ export interface DetailCtx {
   project: string | null;
 }
 
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 /** The chat behind it: this server's, else a linked machine's by its URL */
 function chatCard(pv: PullView, ctx: DetailCtx): ChatCard | null {
   const chat = pv.pull.chat;
@@ -58,9 +60,9 @@ function chatCard(pv: PullView, ctx: DetailCtx): ChatCard | null {
     );
     return {
       name: chat.name,
-      meta: [ctx.hubName, agentName(chat.agent), status]
-        .filter(Boolean)
-        .join(" · "),
+      meta: capital(
+        [ctx.hubName, agentName(chat.agent), status].filter(Boolean).join(" · ")
+      ),
       open: session
         ? () => ctx.onOpenSession(session)
         : ctx.tabOnHub
@@ -97,7 +99,7 @@ function Tabs({
   compact: boolean;
 }) {
   return (
-    <div className="min-w-0 overflow-x-auto [scrollbar-width:none]">
+    <div className="min-w-0 flex-none overflow-x-auto [scrollbar-width:none]">
       <div
         role="tablist"
         aria-label="Pull request"
@@ -313,7 +315,7 @@ export function PullDetail({
       sessions: ctx.tabOnHub ? ctx.view.sessions : [],
       openChat: ctx.onOpenSession,
     };
-    const narrowOnly = "@min-[760px]:hidden";
+    const narrowOnly = "@min-[680px]:hidden";
     const content =
       tab === "overview" ? (
         <OverviewTab
@@ -350,11 +352,11 @@ export function PullDetail({
           openThreads={pv.threads?.open ?? null}
           compact={compact}
         />
-        <div className="grid min-w-0 grid-cols-1 gap-6 @min-[760px]:grid-cols-[minmax(0,1fr)_260px] @min-[1000px]:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="grid min-w-0 grid-cols-1 gap-6 @min-[680px]:grid-cols-[minmax(0,1fr)_260px] @min-[1000px]:grid-cols-[minmax(0,1fr)_300px]">
           <div className="min-w-0">{content}</div>
           <aside
             aria-label="Merge and checks"
-            className="border-border hidden min-w-0 flex-col gap-5 border-l pl-5 @min-[760px]:flex"
+            className="border-border hidden min-w-0 flex-col gap-5 border-l pl-5 @min-[680px]:flex"
           >
             <Blockers view={pv} />
             {tab !== "checks" && <CheckSummary view={pv} touch={touch} />}

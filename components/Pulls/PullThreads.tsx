@@ -20,6 +20,7 @@ import {
   threadPlace,
   threadsDraftFor,
 } from "./filters";
+import { LongText } from "./LongText";
 import { Chip } from "./PullRow";
 import { PlainLine } from "./PullList";
 import { DraftPreview, SendBar, type SendCtx } from "./SendBar";
@@ -95,9 +96,11 @@ function ThreadCard({
             <span className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-xs)] text-[12px]">
               {`${c.author} · ${ageText(c.at, now)}`}
             </span>
-            <p className="nx-desk:text-[length:var(--nx-fs)] text-[15px] leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap">
-              {c.body}
-            </p>
+            <LongText
+              text={c.body}
+              limit={700}
+              className="nx-desk:text-[length:var(--nx-fs)] text-[15px] leading-relaxed"
+            />
           </li>
         ))}
       </ul>
