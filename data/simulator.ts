@@ -174,19 +174,6 @@ export function simStop(
   });
 }
 
-/** Turns the simulator itself a quarter turn */
-export function simRotate(
-  place: SimPlace,
-  udid: string,
-  direction: "left" | "right"
-) {
-  return simJson<{ ok?: boolean }>(place, "/api/sim", {
-    op: "rotate",
-    udid,
-    direction,
-  });
-}
-
 export function simCheck(place: SimPlace) {
   return simJson<SimHere>(place, "/api/sim", { op: "check" });
 }

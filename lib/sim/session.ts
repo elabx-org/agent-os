@@ -46,6 +46,7 @@ import {
   type InputView,
   type QualityView,
   type ServerMsg,
+  SIM_BUTTONS,
   type SimButton,
   type SimClient,
   type SimMode,
@@ -196,6 +197,9 @@ type TypingStep = { text: string } | { run: () => Promise<void> | undefined };
 const HELD_KEYS_MAX = 16;
 const TAP_MOVE_POINTS = 10;
 const TAP_MS = 500;
+
+const isSimButton = (b: string): b is SimButton =>
+  (SIM_BUTTONS as readonly string[]).includes(b);
 
 export class SimSession {
   readonly udid: string;
@@ -1568,8 +1572,7 @@ export class SimSession {
     const buttons: SimButton[] = [];
     if (on && h) {
       for (const b of h.input.buttons)
-        if ((b === "home" || b === "lock") && !buttons.includes(b))
-          buttons.push(b);
+        if (isSimButton(b) && !buttons.includes(b)) buttons.push(b);
     }
     return {
       touch: on && !!h?.input.touch,

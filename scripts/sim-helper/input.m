@@ -32,13 +32,14 @@ static ButtonFn fButton;
 static MouseFn fMouse;
 static KeyFn fKey;
 static id gHid;
-static bool gButtonOk[5];  // by SIM_BUTTON_*
+static bool gButtonOk[SIM_BUTTON_MAX + 1];  // by SIM_BUTTON_*
 
 // Button sources (IndigoHIDMessageForButton), target 0x33. Home was measured
 // in the spike; the others come from idb's Indigo.h and are offered only when
 // the self-check lists them for this Xcode build.
 static const int BUTTON_SOURCE[5] = {0, 0x0, 0x1, 0xbb8, 0x400002};
-static const char *const BUTTON_NAME[5] = {"", "home", "lock", "side", "siri"};
+static const char *const BUTTON_NAME[SIM_BUTTON_MAX + 1] = {"",           "home",      "lock",      "side",        "siri",
+                                                           "pose-closed", "pose-book", "pose-open", "rotate-left", "rotate-right"};
 #define BUTTON_TARGET 0x33
 #define TOUCH_TARGET 0x32
 #define EV_DOWN 1
@@ -70,7 +71,7 @@ static double h_x, h_y;
 static double h_lastDragMs = -1e9;
 static double h_lastKeyMs = -1e9;
 static bool h_keys[256];
-static bool h_buttons[5];
+static bool h_buttons[SIM_BUTTON_MAX + 1];
 static double h_failAt[2] = {-1e9, -1e9};
 static bool h_restarted;
 
@@ -84,7 +85,12 @@ static int hid_send(void *msg, double waitSec);
 static int gInjFd = -1;  // the program's input; -1 while the classic route is used
 static pid_t gInjPid;
 // Consumer-page usages: Menu (Home) and Power (Lock, and the side button).
-static const char *const INJ_BUTTON[5] = {NULL, "c 40", "c 30", "c 30", NULL};
+static const char *const INJ_BUTTON[SIM_BUTTON_MAX + 1] = {NULL, "c 40", "c 30", "c 30", NULL, NULL, NULL, NULL, NULL, NULL};
+// The pose and turn buttons are one whole line to the program, sent on the
+// press: the hinge in degrees (closed 0, book 130, open 180, as Xcode's Device
+// Hub sends them) and a quarter turn left or right.
+static const char *const INJ_LINE[SIM_BUTTON_MAX + 1] = {NULL, NULL, NULL, NULL, NULL, "h 0", "h 130", "h 180", "o l", "o r"};
+static bool gInjPose;  // the program found the service that takes them
 
 static void inj_stop(void) {
   if (gInjFd >= 0) close(gInjFd);  // it lifts a finger left down and exits
@@ -174,11 +180,12 @@ static bool inj_start(void) {
   }
   close(out[0]);
   gInjPid = pid;
-  if (strncmp(line, "ready\n", 6) != 0) {
+  if (strncmp(line, "ready", 5) != 0) {
     close(in[1]);
     inj_stop();
     return false;
   }
+  gInjPose = strncmp(line, "ready pose", 10) == 0;
   gInjFd = in[1];
   LOGI("input goes through the simulator's own services (screen %s)", uuid.UTF8String);
   return true;
@@ -234,6 +241,7 @@ bool input_init(NSArray<NSString *> *buttons, NSString **error) {
   c_tokensAt = mono_ms();
   dispatch_queue_set_specific(gHidQ, gHidQKey, gHidQKey, NULL);
   if (!hid_create(error)) return false;
+  for (int b = SIM_BUTTON_POSE_CLOSED; b <= SIM_BUTTON_MAX; b++) gButtonOk[b] = gInjPose;
   // A helper that died with a finger down left it down on the device: the
   // next touch would continue that old gesture. Lift it where it was.
   double x, y;
@@ -382,6 +390,16 @@ static bool send_key(int usage, bool down) {
 }
 
 static bool send_button(int b, bool down) {
+  if (INJ_LINE[b]) {
+    if (!down) return true;
+    char line[16];
+    snprintf(line, sizeof line, "%s\n", INJ_LINE[b]);
+    if (gInjFd < 0 || !gInjPose || !inj_write(line)) {
+      atomic_fetch_add(&s_failed, 1);
+      return false;
+    }
+    return true;
+  }
   if (gInjFd >= 0) {
     if (!INJ_BUTTON[b]) {
       atomic_fetch_add(&s_failed, 1);
@@ -685,8 +703,8 @@ static void do_swipe(uint32_t id, const uint8_t *b) {
 static void do_button(uint32_t id, const uint8_t *b) {
   uint8_t btn = b[0], action = b[1];
   uint16_t hold = rd16(b + 2);
-  if (btn < SIM_BUTTON_HOME || btn > SIM_BUTTON_SIRI) {
-    out_error(id, SIM_E_BAD_VALUE, SIM_T_BUTTON, "button must be 1..4");
+  if (btn < SIM_BUTTON_HOME || btn > SIM_BUTTON_MAX) {
+    out_error(id, SIM_E_BAD_VALUE, SIM_T_BUTTON, "button must be 1..%d", SIM_BUTTON_MAX);
     return;
   }
   if (!gButtonOk[btn]) {
@@ -949,6 +967,14 @@ void input_release_for_exit(void) {
   });
   if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC)))
     LOGW("input wasn't released within 200 ms");
+}
+
+// The pose and turn buttons this device takes, by name (after input_init)
+NSArray<NSString *> *input_extra_buttons(void) {
+  NSMutableArray<NSString *> *out = [NSMutableArray array];
+  for (int b = SIM_BUTTON_POSE_CLOSED; b <= SIM_BUTTON_MAX; b++)
+    if (gButtonOk[b]) [out addObject:@(BUTTON_NAME[b])];
+  return out;
 }
 
 NSDictionary *input_stats(void) {

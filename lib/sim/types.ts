@@ -5,7 +5,16 @@
  */
 
 export type TouchPhase = "down" | "move" | "up";
-export type ButtonName = "home" | "lock" | "side" | "siri";
+export type ButtonName =
+  | "home"
+  | "lock"
+  | "side"
+  | "siri"
+  | "pose-closed"
+  | "pose-book"
+  | "pose-open"
+  | "rotate-left"
+  | "rotate-right";
 export type KeyAction = "press" | "down" | "up";
 export type EncoderChoice = "auto" | "hardware" | "lowlatency" | "software";
 export type StreamName = "h264" | "jpeg";

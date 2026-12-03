@@ -8,7 +8,6 @@ import {
   refused,
   simRouteGuard,
 } from "@/lib/sim/http";
-import { SIM_ROTATIONS, rotateDevice } from "@/lib/sim/orient";
 import { simHome } from "@/lib/sim/platform";
 import {
   SIM_CLIENTS,
@@ -31,13 +30,12 @@ import { appendUsage, readUsage, usageViews } from "@/lib/sim/usage";
 
 export const dynamic = "force-dynamic";
 
-const OPS = ["here", "check", "devices", "start", "stop", "rotate", "usage"];
+const OPS = ["here", "check", "devices", "start", "stop", "usage"];
 
 // POST /api/sim {op, udid?, client?} - this Mac's iOS Simulator for the
 // owner's own page: what it can do ("here"), its simulators ("devices"),
 // start and stop (one AgentOS started, or any when the owner's page says
-// `any` after asking them), "rotate" (the simulator itself, a quarter turn),
-// "check" (build the helper again) and "usage". POST so the browser's Origin travels and requireUser
+// `any` after asking them), "check" (build the helper again) and "usage". POST so the browser's Origin travels and requireUser
 // holds here and on the hub. Never a session's: refused to any agent and to
 // another machine's session (lib/sim/http.ts simRouteGuard)
 export async function POST(request: Request): Promise<NextResponse> {
@@ -127,19 +125,6 @@ export async function POST(request: Request): Promise<NextResponse> {
       .catch(() => null)
       .finally(() => forgetDeviceList());
     return json({ state: "booting" }, 202);
-  }
-
-  if (body.op === "rotate") {
-    const direction = SIM_ROTATIONS.find((d) => d === body.direction);
-    if (!direction) return refused("bad_request", 400);
-    if (device.state !== "booted")
-      return refused("not_running", 409, SIM_TEXT.notRunning(device.name));
-    if (!(await rotateDevice(device.udid, direction)))
-      return json(
-        { error: "internal", text: SIM_TEXT.rotateFailed(device.name, mac) },
-        500
-      );
-    return json({ ok: true });
   }
 
   // stop: one AgentOS started, or any once the owner's page has asked them

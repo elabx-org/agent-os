@@ -80,7 +80,21 @@ export type SimClient = "phone" | "duo" | "desktop" | "mac";
 export type SimPref = "auto" | "sharp" | "saver";
 export type SimNet = "wifi" | "cellular" | "slow" | "unknown";
 export type SimCodec = "h264" | "jpeg";
-export type SimButton = "home" | "lock";
+/**
+ * The buttons a page may press. The pose ones are a foldable's (closed,
+ * half open, open) and the rotate ones turn the device itself; a Mac lists
+ * them only for a simulator whose own services take them.
+ */
+export const SIM_BUTTONS = [
+  "home",
+  "lock",
+  "pose-closed",
+  "pose-book",
+  "pose-open",
+  "rotate-left",
+  "rotate-right",
+] as const;
+export type SimButton = (typeof SIM_BUTTONS)[number];
 
 export const SIM_CLIENTS: readonly SimClient[] = [
   "phone",
@@ -265,7 +279,7 @@ export function parseViewerMsg(
     }
     case "button":
       if (!onlyKeys(o, ["t", "name"])) return null;
-      if (!oneOf(o.name, ["home", "lock"] as const)) return null;
+      if (!oneOf(o.name, SIM_BUTTONS)) return null;
       if (ctx.buttons && !ctx.buttons.includes(o.name)) return null;
       return { t: "button", name: o.name };
     case "ping":
@@ -488,9 +502,8 @@ function parseInput(v: unknown): InputView | null {
     if (typeof v[k] !== "boolean") return null;
   }
   const buttons: SimButton[] = [];
-  for (const b of v.buttons.slice(0, 4)) {
-    if (oneOf(b, ["home", "lock"] as const) && !buttons.includes(b))
-      buttons.push(b);
+  for (const b of v.buttons.slice(0, 16)) {
+    if (oneOf(b, SIM_BUTTONS) && !buttons.includes(b)) buttons.push(b);
   }
   return {
     touch: v.touch as boolean,
@@ -673,9 +686,6 @@ export const SIM_TEXT = {
   offHere: "The simulator was turned off in Labs.",
   idle: "The simulator closed after a while with nothing on screen.",
   stalled: "The picture stopped arriving. Reconnecting.",
-  notRunning: (device: string) => `${device} isn't running.`,
-  rotateFailed: (device: string, mac: string) =>
-    `${device} didn't turn on ${mac}. Try again.`,
   notOurs: (mac: string) =>
     `AgentOS only stops simulators it started. Stop this one in Xcode on ${mac}.`,
   simOff: (mac: string) =>
@@ -780,6 +790,5 @@ export type SimRouteError =
   | "no_device"
   | "most"
   | "not_ours"
-  | "not_running"
   | "busy"
   | "bad_request";

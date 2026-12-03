@@ -133,6 +133,12 @@ export const SIM_BUTTON_HOME = 1;
 export const SIM_BUTTON_LOCK = 2;
 export const SIM_BUTTON_SIDE = 3;
 export const SIM_BUTTON_SIRI = 4;
+export const SIM_BUTTON_POSE_CLOSED = 5;
+export const SIM_BUTTON_POSE_BOOK = 6;
+export const SIM_BUTTON_POSE_OPEN = 7;
+export const SIM_BUTTON_ROTATE_LEFT = 8;
+export const SIM_BUTTON_ROTATE_RIGHT = 9;
+export const SIM_BUTTON_MAX = 9;
 export const SIM_ACTION_PRESS = 1;
 export const SIM_ACTION_DOWN = 2;
 export const SIM_ACTION_UP = 3;
@@ -477,6 +483,11 @@ export const BUTTON_CODES: Record<ButtonName, number> = {
   lock: SIM_BUTTON_LOCK,
   side: SIM_BUTTON_SIDE,
   siri: SIM_BUTTON_SIRI,
+  "pose-closed": SIM_BUTTON_POSE_CLOSED,
+  "pose-book": SIM_BUTTON_POSE_BOOK,
+  "pose-open": SIM_BUTTON_POSE_OPEN,
+  "rotate-left": SIM_BUTTON_ROTATE_LEFT,
+  "rotate-right": SIM_BUTTON_ROTATE_RIGHT,
 };
 
 const ACTIONS: Record<KeyAction, number> = {
@@ -495,7 +506,7 @@ export function encodeButton(
   needId(id);
   const b = BUTTON_CODES[name];
   const a = ACTIONS[action];
-  if (!b) throw new RangeError("button must be home, lock, side or siri");
+  if (!b) throw new RangeError("not a button the helper knows");
   if (!a) throw new RangeError("action must be press, down or up");
   if (a === SIM_ACTION_PRESS) {
     if (holdMs !== 0) intIn("holdMs", holdMs, SIM_HOLD_MS_MIN, SIM_HOLD_MS_MAX);
@@ -691,7 +702,7 @@ function xcodeOf(v: unknown): XcodeVersion | null {
   return version !== null && build !== null ? { version, build } : null;
 }
 
-const BUTTONS: ButtonName[] = ["home", "lock", "side", "siri"];
+const BUTTONS = Object.keys(BUTTON_CODES) as ButtonName[];
 const H264_ENCODERS = ["hardware", "lowlatency", "software"];
 
 export function parseHello(v: unknown): Hello | null {

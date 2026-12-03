@@ -124,6 +124,14 @@
 #define SIM_BUTTON_LOCK 2
 #define SIM_BUTTON_SIDE 3
 #define SIM_BUTTON_SIRI 4
+// A foldable's pose and the device's turn: a press only, and only where the
+// simulator's own services take them (hello lists them then)
+#define SIM_BUTTON_POSE_CLOSED 5
+#define SIM_BUTTON_POSE_BOOK 6
+#define SIM_BUTTON_POSE_OPEN 7
+#define SIM_BUTTON_ROTATE_LEFT 8
+#define SIM_BUTTON_ROTATE_RIGHT 9
+#define SIM_BUTTON_MAX 9
 #define SIM_ACTION_PRESS 1
 #define SIM_ACTION_DOWN 2
 #define SIM_ACTION_UP 3

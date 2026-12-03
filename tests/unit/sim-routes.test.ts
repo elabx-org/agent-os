@@ -285,15 +285,8 @@ test("targets on a hub; settings refuse a machine that isn't approved", async ()
   assert.equal(bad.status, 400);
 });
 
-test("rotate turns a running simulator; any shuts down one AgentOS didn't start", async () => {
+test("any shuts down a simulator AgentOS didn't start, and only the exact word true", async () => {
   flags.setFlags({ simulator: true, machines: true });
-  const rot = (body: Record<string, unknown>) =>
-    sim(req("/api/sim", { op: "rotate", udid: BOOTED, ...body }));
-  assert.equal((await rot({ direction: "right" })).status, 200);
-  assert.equal((await rot({ direction: "left" })).status, 200);
-  for (const direction of ["up", "", 1, undefined, "right; rm"])
-    assert.equal((await rot({ direction })).status, 400);
-  // only the exact word true takes a simulator AgentOS didn't start
   for (const any of [undefined, false, "true", 1]) {
     const r = await sim(req("/api/sim", { op: "stop", udid: BOOTED, any }));
     assert.equal(r.status, 409);
@@ -302,8 +295,8 @@ test("rotate turns a running simulator; any shuts down one AgentOS didn't start"
   const r = await sim(req("/api/sim", { op: "stop", udid: BOOTED, any: true }));
   assert.equal(r.status, 200);
   assert.equal((await r.json()).state, "shutdown");
-  // a simulator that isn't running doesn't turn
-  const off = await rot({ direction: "right" });
-  assert.equal(off.status, 409);
-  assert.equal((await off.json()).error, "not_running");
+  assert.equal(
+    (await sim(req("/api/sim", { op: "rotate", udid: BOOTED }))).status,
+    400
+  );
 });
