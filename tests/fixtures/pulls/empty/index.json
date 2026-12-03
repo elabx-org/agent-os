@@ -1,0 +1,26 @@
+{
+ "calls": [
+  {
+   "args": [
+    "api",
+    "user"
+   ],
+   "out": "user.json"
+  },
+  {
+   "args": [
+    "pr",
+    "list",
+    "-R",
+    "acme-labs/harbor",
+    "--state",
+    "open",
+    "--limit",
+    "50",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt"
+   ],
+   "out": "list.json"
+  }
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "calls": [
+  {
+   "args": [
+    "api",
+    "user"
+   ],
+   "code": 1,
+   "stderr": "HTTP 403: API rate limit exceeded for user ID 1. (https://api.github.com/user)"
+  }
+ ]
+}
