@@ -19,6 +19,7 @@ import { WebSocketServer, type WebSocket, type RawData } from "ws";
 import { hasUserCookie } from "../user-proof";
 import { simOnFor, simSettingsHere, viaLink } from "./gate";
 import { simPlatform } from "./platform";
+import { Rate } from "./rate";
 import {
   HELLO_WAIT_MS,
   SIM_CLOSE,
@@ -130,42 +131,6 @@ export function simUpgrade(
   wss.handleUpgrade(req, socket, head, (ws) => {
     void accept(ws, udid, via);
   });
-}
-
-const RATE = 300;
-const BURST = 120;
-const FLOOD = 1000;
-const FLOOD_MS = 2000;
-
-/** A token bucket, plus the flood rule: over 1000 a second for 2 s closes it */
-export class Rate {
-  private tokens = BURST;
-  private last: number;
-  private windowStart: number;
-  private windowCount = 0;
-  private lastOver = false;
-  constructor(now: number) {
-    this.last = now;
-    this.windowStart = now;
-  }
-  /** "ok", "drop" (over the rate), or "flood" (two seconds over 1000 a second: close it) */
-  take(now: number): "ok" | "drop" | "flood" {
-    this.tokens = Math.min(
-      BURST,
-      this.tokens + ((now - this.last) * RATE) / 1000
-    );
-    this.last = now;
-    if (now - this.windowStart >= 1000) {
-      this.lastOver = this.windowCount > FLOOD && now - this.windowStart < 2000;
-      this.windowStart = now;
-      this.windowCount = 0;
-    }
-    this.windowCount++;
-    if (this.lastOver && this.windowCount > FLOOD) return "flood";
-    if (this.tokens < 1) return "drop";
-    this.tokens -= 1;
-    return "ok";
-  }
 }
 
 function sendError(
@@ -316,7 +281,8 @@ async function accept(
         { t: "error", code: "rate", text: SIM_TEXT.rate },
         SIM_CLOSE.rate
       );
-    if (r === "drop" && msg.t !== "ack") return;
+    // Over the rate, acks too: an honest page never gets near it
+    if (r === "drop") return;
     session.onMessage(viewerId, msg);
   }
 

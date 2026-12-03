@@ -19,6 +19,8 @@ import {
   type Seal,
 } from "./seal";
 import { CAP_SIM, type SimWord } from "./sim-word";
+import { RELAY_RATE, Rate, isSimSocketPath } from "../sim/rate";
+import { SIM_CLOSE } from "../sim/protocol";
 import {
   isPublicKey,
   matchCode,
@@ -1539,7 +1541,14 @@ export class LinkHub {
           ...(options.browser ? { browser: true } : {}),
         } satisfies HubFrame)
       );
+      // The simulator's socket: a flood is stopped here, before the link
+      const simRate = isSimSocketPath(options.path)
+        ? new Rate(Date.now(), RELAY_RATE)
+        : null;
       browser.on("message", (data, isBinary) => {
+        const r = simRate?.take(Date.now());
+        if (r === "flood") return browser.close(SIM_CLOSE.rate);
+        if (r === "drop") return;
         if (relay.open) {
           this.toMachineSocket(tunnel, id, data, isBinary);
         } else if (relay.queue.length < QUEUE_MAX) {

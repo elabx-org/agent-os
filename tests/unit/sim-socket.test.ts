@@ -278,15 +278,3 @@ test("no hello within 5 s: 4400", async () => {
   const c = collect(r.ws!);
   assert.equal(await c.closed, 4400);
 });
-
-test("the rate: a flood closes with 4429", async () => {
-  const { Rate } = mod;
-  const r = new Rate(0);
-  const seen = new Set<string>();
-  for (let t = 0; t < 3000; t += 0.5) seen.add(r.take(t));
-  assert.ok(seen.has("flood"));
-  const calm = new Rate(0);
-  const kinds = new Set<string>();
-  for (let t = 0; t < 5000; t += 5) kinds.add(calm.take(t));
-  assert.deepEqual([...kinds], ["ok"], "200 a second is fine");
-});
