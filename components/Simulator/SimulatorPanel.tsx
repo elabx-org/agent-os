@@ -601,15 +601,18 @@ export function SimulatorPanel({
         />
         {!page && driver}
         <SimButtons buttons={buttons} touch={isTouch} compact={compact} />
-        <QualityLine
-          quality={c.status === "open" ? (s?.quality ?? null) : null}
-          pref={snap.pref}
-          onPref={onPref}
-          jpeg={liveSnap.jpeg}
-          keyboard={!isTouch}
-          mac={cmdKey}
-          home={deviceButtons.includes("home")}
-        />
+        {/* Nothing to measure once it has ended or is lost: the box says so */}
+        {c.status !== "final" && c.status !== "lost" && (
+          <QualityLine
+            quality={c.status === "open" ? (s?.quality ?? null) : null}
+            pref={snap.pref}
+            onPref={onPref}
+            jpeg={liveSnap.jpeg}
+            keyboard={!isTouch}
+            mac={cmdKey}
+            home={deviceButtons.includes("home")}
+          />
+        )}
       </>
     );
   }
