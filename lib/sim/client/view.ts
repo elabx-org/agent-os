@@ -59,6 +59,10 @@ export const PAGE_TEXT = {
     heading: `No simulator is running on ${mac}`,
     line: "Start one to watch and touch it here.",
   }),
+  notRunning: (device: string) => ({
+    heading: `${device} isn't running`,
+    line: "Start it to watch and touch it here.",
+  }),
   starting: (device: string) => ({
     heading: `Starting ${device}`,
     line: "The first start can take half a minute.",
@@ -206,7 +210,12 @@ export function panelState(i: PanelInput): PanelState {
       line: "",
       note: i.startNote,
     };
-  const none = PAGE_TEXT.noneRunning(mac);
+  // Another one runs: this one isn't, and the picker shows the others
+  const others = devices.view.devices.some(
+    (x) => x.state === "booted" || x.state === "booting"
+  );
+  const none =
+    d && others ? PAGE_TEXT.notRunning(d.name) : PAGE_TEXT.noneRunning(mac);
   return {
     kind: "start",
     heading: none.heading,

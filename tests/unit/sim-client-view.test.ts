@@ -416,3 +416,24 @@ test("lookOnly: no touch, except while busy says why itself", async () => {
     false
   );
 });
+
+test("panelState: the chosen one isn't running while another is", () => {
+  const list = [
+    dev({ udid: "A27E077A-EB5C-4588-99A7-0567DA63FCEB", name: "iPhone Air" }),
+    dev({
+      udid: "B27E077A-EB5C-4588-99A7-0567DA63FCEB",
+      state: "shutdown",
+      startedByAgentOS: false,
+    }),
+  ];
+  const s = panelState(
+    base({
+      devices: {
+        status: "ok",
+        view: { v: 1, devices: list, most: 1, booted: 1 },
+      },
+      device: list[1],
+    })
+  );
+  assert.equal(s.kind === "start" && s.heading, "iPhone 17 Pro isn't running");
+});

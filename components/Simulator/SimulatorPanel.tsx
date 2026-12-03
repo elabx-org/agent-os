@@ -565,10 +565,15 @@ export function SimulatorPanel({
         busy: stopping,
         onClick: () => void stop(),
       });
-    // Busy: the notice says it all, no bar under it
+    // Busy: the notice says it all, no bar under it. Away from the Mac,
+    // who was driving is old news: the bar keeps its room, empty
     const driver =
       notice?.code === "busy" ? null : (
-        <DriverBar driver={s?.driver ?? null} lookOnly={lookOnly(s)} />
+        <DriverBar
+          driver={s?.driver ?? null}
+          lookOnly={lookOnly(s)}
+          className={c.status === "open" ? undefined : "invisible"}
+        />
       );
     body = (
       <>
@@ -597,7 +602,7 @@ export function SimulatorPanel({
         {!page && driver}
         <SimButtons buttons={buttons} touch={isTouch} compact={compact} />
         <QualityLine
-          quality={s?.quality ?? null}
+          quality={c.status === "open" ? (s?.quality ?? null) : null}
           pref={snap.pref}
           onPref={onPref}
           jpeg={liveSnap.jpeg}
