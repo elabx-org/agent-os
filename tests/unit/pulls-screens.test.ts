@@ -432,13 +432,15 @@ describe("Send to the chat goes only where it can", () => {
 describe("the place", () => {
   const flags = { runs: true, running: true, runners: false };
 
-  test("Pull requests shows only with its flag, after Runs", () => {
+  test("Pull requests shows only with its flag, last", () => {
     const off = placesFor(flags, "sidebar").map((p) => p.id);
     assert.ok(!off.includes("pullRequests"));
     const on = placesFor({ ...flags, pullRequests: true }, "sidebar").map(
       (p) => p.id
     );
-    assert.equal(on[on.indexOf("runs") + 1], "pullRequests");
+    // Last, so the places before it keep their order
+    assert.equal(on.at(-1), "pullRequests");
+    assert.deepEqual(on.slice(0, -1), off);
     for (const where of ["more", "palette"] as const)
       assert.ok(
         placesFor({ ...flags, pullRequests: true }, where).some(

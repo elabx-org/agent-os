@@ -207,9 +207,7 @@ export function CheckSummary({
                   STATE_TONE[c.state]
                 )}
               >
-                {c.state === "failed" || c.state === "running"
-                  ? checkStateWord(c.state)
-                  : checkTook(c) || checkStateWord(c.state)}
+                {checkStateWord(c.state)}
               </span>
             </li>
           ))}

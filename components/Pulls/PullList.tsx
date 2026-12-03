@@ -158,7 +158,9 @@ export function PullListHeader({
       compact={bar}
     />
   );
-  const updated = data ? updatedLine(data.fetchedAt, now) : null;
+  // Only for a list that was read: a refusal is not news from GitHub
+  const updated =
+    data?.state === "ok" ? updatedLine(data.fetchedAt, now) : null;
   const refresh = (
     <RefreshButton
       busy={model.refreshing}
@@ -288,7 +290,9 @@ export function PullListBody({
             <GitPullRequest aria-hidden className="h-6 w-6" />
           </span>
           <PlainLine className="text-[15px]">
-            {nothingLine(model.filter)}
+            {model.filter === "all" && model.groups.some((g) => g.line)
+              ? "No pull requests could be read."
+              : nothingLine(model.filter)}
           </PlainLine>
           {model.filter !== "all" && (
             <NoteButton onClick={() => model.setFilter("all")}>

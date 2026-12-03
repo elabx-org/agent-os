@@ -215,7 +215,10 @@ export function PullsPage({ page, view, onOpenSession }: PageProps<"pulls">) {
     </button>
   );
 
-  const pick = (
+  // Only when there is one to pick: a list that couldn't be read says so itself
+  const pick = !rows.length ? (
+    <div className="flex-1" />
+  ) : (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
       <span className="bg-foreground/[0.06] text-muted-foreground grid h-12 w-12 place-items-center rounded-full">
         <GitPullRequest aria-hidden className="h-6 w-6" />

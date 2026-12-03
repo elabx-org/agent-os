@@ -21,7 +21,10 @@ const OFF: PlaceFlags = { runs: false, running: false, runners: false };
 const ids = (places: { id: string }[]) => places.map((p) => p.id).join(" ");
 
 test("PLACES: the order, every nav an action, every page a page kind", () => {
-  assert.equal(ids([...PLACES]), "now runs all running mocks runners");
+  assert.equal(
+    ids([...PLACES]),
+    "now runs all running mocks runners pullRequests"
+  );
   for (const p of PLACES) {
     assert.ok((NAV_ACTIONS as readonly string[]).includes(p.nav), p.id);
     if (p.page) assert.ok(p.page in PAGES, p.id);
