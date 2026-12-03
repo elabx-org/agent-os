@@ -79,18 +79,30 @@ const overLink = (request: Request) =>
   );
 
 /**
- * The stricter proof the writes and their confirm sheet need: not a
- * machine, not a coding agent, nothing that came over the link, and the
- * owner's page with its per-boot proof (requireUser: same origin, a
- * matching Origin, the cookie). Null when it is the owner's page.
+ * Refuses a machine, a coding agent, or anything that came over the link.
+ * The confirm sheet (a read: a same-origin GET carries no Origin, so it
+ * can't take requireUser) adds this to pullsGuard; the writes take it
+ * inside ownerProof
  */
-export function ownerProof(request: Request): NextResponse | null {
+export function notOverLink(request: Request): NextResponse | null {
   if (fromMachine(request) || isAgentOrigin(request) || overLink(request)) {
     return NextResponse.json(
       { error: "user_only" },
       { status: 403, headers: NO_STORE }
     );
   }
+  return null;
+}
+
+/**
+ * The stricter proof the writes need: not a
+ * machine, not a coding agent, nothing that came over the link, and the
+ * owner's page with its per-boot proof (requireUser: same origin, a
+ * matching Origin, the cookie). Null when it is the owner's page.
+ */
+export function ownerProof(request: Request): NextResponse | null {
+  const viaLink = notOverLink(request);
+  if (viaLink) return viaLink;
   const proof = requireUser(request);
   if (!proof.ok) {
     return NextResponse.json(

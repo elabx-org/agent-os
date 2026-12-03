@@ -1,5 +1,5 @@
 import {
-  ownerProof,
+  notOverLink,
   pullsFailed,
   pullsGuard,
   pullsJson,
@@ -16,9 +16,9 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const refused = pullsGuard(request);
   if (refused) return refused;
-  // The sheet leads to a write: the writes' stricter proof too
-  const notOwner = ownerProof(request);
-  if (notOwner) return notOwner;
+  // The sheet leads to a write: nothing that came over the link either
+  const viaLink = notOverLink(request);
+  if (viaLink) return viaLink;
   try {
     const params = new URL(request.url).searchParams;
     const asked = readRepoNumber(params, await knownSlugs());

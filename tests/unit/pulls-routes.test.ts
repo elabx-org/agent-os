@@ -686,8 +686,13 @@ describe("approve, merge and the confirm sheet", () => {
         const before = gh.ghCallCount();
         const a = await post("approve", approveBody(401), await headers());
         const m = await post("merge", mergeBody(401), await headers());
-        const s = await sheet(401, "merge", await headers());
-        for (const r of [a, m, s]) {
+        // A sandboxed page may read the sheet (a read, like the list); it
+        // never gets past the writes' Origin check
+        const sandboxed = who.startsWith("a sandboxed page");
+        const checked = sandboxed
+          ? [a, m]
+          : [a, m, await sheet(401, "merge", await headers())];
+        for (const r of checked) {
           assert.equal(r.status, status);
           assert.equal(r.body.error, "user_only");
           assert.equal(r.res.headers.get("cache-control"), "no-store");

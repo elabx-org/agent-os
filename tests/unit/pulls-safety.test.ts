@@ -206,7 +206,7 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
     }
     assert.match(
       text("app/api/pulls/sheet/route.ts"),
-      /const notOwner = ownerProof\(request\);\n\s+if \(notOwner\) return notOwner;/
+      /const viaLink = notOverLink\(request\);\n\s+if \(viaLink\) return viaLink;/
     );
   });
 
