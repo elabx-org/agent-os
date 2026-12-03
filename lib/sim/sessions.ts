@@ -223,11 +223,13 @@ export function recomputeCap(): void {
 /** The owner pressed Stop: viewers are told, the helper stops, the device shuts down */
 export async function stopDevice(
   device: ListedDevice,
-  by: SimClient
+  by: SimClient,
+  /** What the viewers read instead (a chat stopped it) */
+  text?: string
 ): Promise<void> {
   const s = existingSession(device.udid);
   if (s) {
-    s.end("stopped", () => SimSession.stoppedText(device.name, by));
+    s.end("stopped", () => text ?? SimSession.stoppedText(device.name, by));
     await s.shutdownHelper();
     forget(device.udid);
   }

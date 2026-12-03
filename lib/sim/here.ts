@@ -21,6 +21,9 @@ import {
 } from "./sessions";
 import { listDevices } from "./simctl";
 import { readUsage, usageViews } from "./usage";
+import { chatsOn } from "./chat-switch";
+import type { SimChatsHere } from "./chat-types";
+import { hubAgents, hubCommands } from "../link/machine";
 
 function agentHome(): string {
   return process.env.AGENT_OS_HOME || path.join(os.homedir(), ".agent-os");
@@ -91,6 +94,18 @@ export async function simHere(
     settings,
     running,
     recent: usageViews(readUsage(simDir), 5),
+    chats: chatsHere(simDir),
+  };
+}
+
+/**
+ * "Let chats use the simulator" here, and whether a chat may also install
+ * (the hub let its sessions use this Mac and allowed commands here)
+ */
+export function chatsHere(simDir: string): SimChatsHere {
+  return {
+    on: chatsOn(simDir),
+    installs: hubCommands() && hubAgents() === true,
   };
 }
 
