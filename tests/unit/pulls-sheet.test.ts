@@ -743,6 +743,14 @@ describe("nothing a chat writes opens or fills the sheet", () => {
     assert.ok(disabled.length >= 2);
     for (const d of disabled) assert.ok(!/phase/.test(d), d);
     assert.match(actions, /if \(state\.phase !== "closed"\) return;/);
+    // Closing gives focus back to the button that opened the sheet
+    assert.match(actions, /onClose=\{closeSheet\}/);
+    assert.match(
+      actions,
+      /const closeSheet = \(\) => \{[^]*?refocus\(action\)/
+    );
+    assert.match(actions, /ref=\{approveRef\}/);
+    assert.match(actions, /ref=\{mergeRef\}/);
   });
 
   test("the answer, the reason and what will happen sit in the fixed footer, never below the scroll", () => {

@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useReducer,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -113,6 +114,23 @@ export function PullActions({
   const outcome = useOutcome(key);
   const setOutcome = (o: Outcome) => setOutcomeFor(key, o);
   const write = usePullWrite();
+  // When the sheet closes, focus goes back to the button that opened it
+  // (the sheet unmounts, so the dialog can't do it by itself)
+  const approveRef = useRef<HTMLButtonElement>(null);
+  const mergeRef = useRef<HTMLButtonElement>(null);
+  const refocus = (action: WriteAction) => {
+    const el = action === "approve" ? approveRef.current : mergeRef.current;
+    requestAnimationFrame(() => {
+      if (el?.isConnected && !el.disabled) el.focus({ preventScroll: true });
+    });
+  };
+  const closeSheet = () => {
+    if (state.phase === "closed" || state.phase === "sending") return;
+    const { action } = state.target;
+    dispatch({ type: "close" });
+    refocus(action);
+  };
+
   const read = async (target: SheetTarget, ask: number) => {
     try {
       const answer = await readPullSheet(
@@ -190,6 +208,7 @@ export function PullActions({
       });
     }
     dispatch({ type: "result", result: answer });
+    if (answer.state === "done") refocus(s.action);
   };
 
   const st = actionsState({
@@ -276,6 +295,7 @@ export function PullActions({
           <div className="flex min-w-0 gap-2">
             <button
               type="button"
+              ref={approveRef}
               disabled={!st.approve || !!running}
               onClick={() => openSheet("approve")}
               className={BTN}
@@ -287,6 +307,7 @@ export function PullActions({
             </button>
             <button
               type="button"
+              ref={mergeRef}
               disabled={!st.merge || !!running}
               onClick={() => openSheet("merge")}
               aria-describedby={st.mergeMuted && st.merge ? mutedId : undefined}
@@ -324,7 +345,7 @@ export function PullActions({
         setChoice={setChoice}
         onConfirm={() => void confirm()}
         onAgain={again}
-        onClose={() => dispatch({ type: "close" })}
+        onClose={closeSheet}
       />
     </section>
   );
