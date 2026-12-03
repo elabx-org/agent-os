@@ -438,6 +438,24 @@ describe("the repository read", () => {
 
 describe("classifyWrite", () => {
   const table: [Parameters<typeof classifyWrite>[0], string][] = [
+    // GitHub's real answers, 3 December 2026
+    [
+      {
+        code: 1,
+        stderr: "gh: Unprocessable Entity (HTTP 422)",
+        stdout:
+          '{"message":"Unprocessable Entity","errors":["The commitOID is not part of the pull request"],"status":"422"}',
+      },
+      "head_moved",
+    ],
+    [
+      {
+        code: 1,
+        stderr:
+          "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)",
+      },
+      "head_moved",
+    ],
     [{ spawnError: { code: "ENOENT" } }, "gh_missing"],
     [{ timedOut: true }, "timeout"],
     [{ code: 4, stderr: "" }, "signed_out"],
