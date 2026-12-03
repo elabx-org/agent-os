@@ -469,8 +469,8 @@ export function SimulatorPanel({
           onClose={onClose}
           className={
             touchUi
-              ? "h-10 w-10"
-              : "nx-touch:h-10 nx-touch:w-10 pointer-coarse:h-10 pointer-coarse:w-10"
+              ? "h-[40px] w-[40px]"
+              : "nx-touch:h-[40px] nx-touch:w-[40px] pointer-coarse:h-[40px] pointer-coarse:w-[40px]"
           }
         />
       )}
