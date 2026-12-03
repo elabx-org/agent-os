@@ -19,6 +19,7 @@ import { generateMachineKey, signProof } from "../../lib/link/keys";
 import {
   BIN_UP,
   CAP_COMMANDS,
+  CAP_PIPELINES,
   CAP_MARKS,
   CAP_JOBS,
   CAP_PEER,
@@ -385,6 +386,7 @@ test("up: the machine hears what it may ask, at welcome and when it changes", as
       CAP_PEER,
       CAP_JOBS,
       CAP_COMMANDS,
+      CAP_PIPELINES,
       CAP_MARKS,
       CAP_SIM,
     ])

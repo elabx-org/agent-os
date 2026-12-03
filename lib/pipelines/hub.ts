@@ -1074,7 +1074,18 @@ function moveOf(
     } else if (s.ended_at) {
       lastEndAt = Math.max(lastEndAt, s.ended_at);
     }
-    return outcomeOf(s, cmd);
+    const outcome = outcomeOf(s, cmd);
+    // One copy for all the steps: the next step waits until this one's files
+    // to keep are set aside, so they are what this step left (a while at most)
+    if (
+      row.space === "shared" &&
+      cmd &&
+      isOver(cmd.state) &&
+      cmd.kept.state === "pending" &&
+      (cmd.endedAt ?? now) > now - KEEP_WAIT_MS
+    )
+      return { at: "going" } as const;
+    return outcome;
   });
   return nextMove({
     steps: def.steps.map((s) => ({
@@ -1087,6 +1098,9 @@ function moveOf(
     now,
   });
 }
+
+/** How long the next step of a shared run waits for this one's kept files */
+const KEEP_WAIT_MS = 120_000;
 
 /**
  * Starts step `index`: claimed, its command run made and recorded in one
