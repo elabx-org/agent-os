@@ -262,6 +262,9 @@ export function SimViewer({
       onPaste={onPaste}
       onContextMenu={(e) => e.preventDefault()}
       className="group relative min-h-0 flex-1 touch-none outline-none select-none [-webkit-touch-callout:none]"
+      // The new look's desktop outline would ring the whole box: the ring
+      // is drawn on the picture instead
+      style={{ outline: "none" }}
     >
       <canvas
         ref={canvasRef}
