@@ -45,6 +45,10 @@ export const LIVE_MAX = 20;
 export const STALE_MS = 600_000;
 export const TICK_MS = 1500;
 export const DIFF_LINES_MAX = 400;
+/** Empty lines in a row a step's command may have (none at its ends) */
+export const COMMAND_BLANK_LINES_MAX = 2;
+/** Spaces or tabs in a row a step's command may have */
+export const COMMAND_SPACES_MAX = 40;
 /** A request body at most */
 export const BODY_MAX = 65536;
 /** The newest approvals kept per pipeline */
@@ -158,7 +162,8 @@ export interface PipelineList {
 }
 
 export interface DiffLine {
-  kind: " " | "+" | "-";
+  /** "~": a note in place of lines left out ("… 40 unchanged lines") */
+  kind: " " | "+" | "-" | "~";
   text: string;
 }
 
@@ -215,7 +220,7 @@ export interface PipelinePage {
 export const PIPELINE_REFUSALS = {
   not_object: "A pipeline file holds one JSON object.",
   bad_json: "This file isn't valid JSON.",
-  too_big: `A pipeline file is at most ${FILE_MAX} bytes.`,
+  too_big: `A pipeline file is at most ${FILE_MAX / 1024} KB.`,
   unknown_key: (key: string) => `"${key}" isn't something a pipeline holds.`,
   unknown_step_key: (key: string) => `"${key}" isn't something a step holds.`,
   version: 'A pipeline file needs "version": 1.',
@@ -224,6 +229,7 @@ export const PIPELINE_REFUSALS = {
   name_chars:
     "A name starts with a letter or a digit and holds letters, digits, spaces and . , - _ : ( ) + & ' / #.",
   name_spaces: "A name has no spaces at its ends and no double spaces.",
+  name_blank: "A name can't hold letters that draw as blank space.",
   machine_long: `A machine's name is at most ${MACHINE_MAX} characters.`,
   machine_chars: "That machine name has characters a name can't hold.",
   steps_missing: "A pipeline needs at least one step.",
@@ -238,6 +244,9 @@ export const PIPELINE_REFUSALS = {
     "A step that arrives with the simulator has no time limit, keep going or files to keep.",
   minutes: `A time limit is a whole number of minutes from ${MINUTES_MIN} to ${MINUTES_MAX}.`,
   keep_going: '"keepGoing" is true or false.',
+  command_edges: "A command can't start or end with an empty line.",
+  command_blank_lines: `A command can't have more than ${COMMAND_BLANK_LINES_MAX} empty lines in a row.`,
+  command_spaces: `A command can't have more than ${COMMAND_SPACES_MAX} spaces in a row.`,
   no_commands: "This pipeline has no command steps yet.",
   unreadable: "This file can't be read.",
   write_failed: "The file couldn't be saved.",

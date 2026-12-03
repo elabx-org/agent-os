@@ -10,6 +10,8 @@
 import { cleanKeepList } from "../commands/keep";
 import { cleanCommandText } from "../commands/types";
 import {
+  COMMAND_BLANK_LINES_MAX,
+  COMMAND_SPACES_MAX,
   FILE_MAX,
   isReserved,
   MACHINE_MAX,
@@ -32,6 +34,11 @@ const TOP_KEYS = ["version", "name", "machine", "steps"];
 const STEP_KEYS = ["name", "run", "uses", "minutes", "keepGoing", "keep"];
 /** A letter or digit first, then letters, digits, spaces and a few marks */
 const NAME_CHARS = /^[\p{L}\p{N}][\p{L}\p{N} .,\-_:()+&'/#]*$/u;
+/**
+ * Letters that draw as nothing (the Hangul fillers and the rest Unicode
+ * calls ignorable), so "Lint" and "Lint" plus a filler would look the same
+ */
+const BLANK_LETTERS = /\p{Default_Ignorable_Code_Point}/u;
 
 /** UTF-8 bytes of a text */
 export const byteLength = (text: string) =>
@@ -52,6 +59,7 @@ export function nameProblem(value: unknown, max = NAME_MAX): string | null {
   }
   if (value.trim() !== value || /\s\s/.test(value)) return R.name_spaces;
   if (!NAME_CHARS.test(value)) return R.name_chars;
+  if (BLANK_LETTERS.test(value)) return R.name_blank;
   return null;
 }
 
@@ -59,8 +67,33 @@ export function nameProblem(value: unknown, max = NAME_MAX): string | null {
 export function machineProblem(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return R.machine_chars;
   if (value.length > MACHINE_MAX) return R.machine_long;
-  if (value.trim() !== value || /\s\s/.test(value) || !NAME_CHARS.test(value))
+  if (
+    value.trim() !== value ||
+    /\s\s/.test(value) ||
+    !NAME_CHARS.test(value) ||
+    BLANK_LETTERS.test(value)
+  )
     return R.machine_chars;
+  return null;
+}
+
+/**
+ * Why a step's command can't be shown in full at a glance; null when it
+ * can. Every line of it is drawn when the owner looks, so nothing may push
+ * a later line out of sight: no empty line at its ends, no long run of
+ * empty lines, no long run of spaces
+ */
+export function commandShapeProblem(command: string): string | null {
+  const lines = command.split("\n");
+  const blank = (line: string) => !line.trim();
+  if (blank(lines[0]) || blank(lines[lines.length - 1])) return R.command_edges;
+  let run = 0;
+  for (const line of lines) {
+    run = blank(line) ? run + 1 : 0;
+    if (run > COMMAND_BLANK_LINES_MAX) return R.command_blank_lines;
+  }
+  if (new RegExp(`[ \\t]{${COMMAND_SPACES_MAX + 1}}`).test(command))
+    return R.command_spaces;
   return null;
 }
 
@@ -98,6 +131,8 @@ export function stepProblem(value: unknown, i: number): StepCheck {
   }
   const command = cleanCommandText(value.run);
   if (!command.ok) return { ok: false, error: command.error, field: at("run") };
+  const shape = commandShapeProblem(command.text);
+  if (shape) return { ok: false, error: shape, field: at("run") };
   step.run = command.text;
   if (value.minutes !== undefined) {
     const m = value.minutes;
