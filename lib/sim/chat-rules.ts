@@ -305,7 +305,16 @@ export class Bucket {
   }
 }
 
-export type LimitKind = "action" | "type" | "shot" | "install" | "start";
+export type LimitKind =
+  | "action"
+  | "type"
+  | "shot"
+  | "install"
+  | "start"
+  | "list";
+
+/** Lists from one chat in any minute: each asks the Mac's simctl */
+export const CHAT_LISTS_PER_MIN = 30;
 
 export type LimitCheck =
   | { ok: true }
@@ -335,6 +344,7 @@ export class ChatLimiter {
   private shots = new WindowCount(CHAT_SHOTS_PER_MIN, 60_000);
   private installs = new WindowCount(CHAT_INSTALLS_PER_HOUR, 3600_000);
   private starts = new WindowCount(CHAT_STARTS_PER_HOUR, 3600_000);
+  private lists = new WindowCount(CHAT_LISTS_PER_MIN, 60_000);
   /** The last call, for forgetting an idle limiter */
   lastAt = 0;
 
@@ -356,6 +366,10 @@ export class ChatLimiter {
           ? { code: "starts_rate", retryS: seconds(w), minutes: minutes(w) }
           : { ok: true };
       }
+      case "list": {
+        const w = this.lists.waitFor(at);
+        return w ? { code: "rate", retryS: seconds(w) } : { ok: true };
+      }
       default: {
         const w = Math.max(
           this.perSecond.waitFor(at),
@@ -376,6 +390,8 @@ export class ChatLimiter {
         return this.installs.add(at);
       case "start":
         return this.starts.add(at);
+      case "list":
+        return this.lists.add(at);
       default:
         this.perSecond.take(at);
         this.perMinute.add(at);
@@ -404,6 +420,17 @@ export class UnwatchedBudget {
       this.usedMs += Math.min(at - this.lastAt, holdMs);
     }
     this.lastAt = at;
+  }
+
+  /**
+   * Holds nothing worth keeping: no time used and no block, or idle and
+   * unblocked for longer than a block lasts. Only these may be forgotten
+   */
+  forgettable(at: number): boolean {
+    if (this.blockedAt !== null)
+      return at - this.blockedAt >= CHAT_UNWATCHED_RESET_MS;
+    if (this.usedMs === 0) return true;
+    return this.lastAt !== null && at - this.lastAt >= CHAT_UNWATCHED_RESET_MS;
   }
 
   check(at: number): { ok: true } | { code: "unwatched"; minutes: number } {

@@ -104,8 +104,17 @@ function prune(now: number): void {
   if (r.lastDevice.size > 200)
     for (const [k, d] of r.lastDevice)
       if (now - d.at > CHAT_IDLE_MS) r.lastDevice.delete(k);
-  if (r.budgets.size > 400) r.budgets.clear();
+  // Only budgets that hold nothing: one with time used or a block stays
+  // until its own hour is over, however many other chats come
+  if (r.budgets.size > 100)
+    for (const [k, b] of r.budgets) if (b.forgettable(now)) r.budgets.delete(k);
 }
+
+/**
+ * A fresh enough device list for a chat's call: one simctl run a second at
+ * most, however many chats call (a start or stop forgets it at once)
+ */
+const CHAT_LIST_MAX_AGE_MS = 1000;
 
 function limiterFor(session: string): ChatLimiter {
   const r = registry();
@@ -219,7 +228,13 @@ async function chatOpNow(
   prune(now);
   const dir = simHome();
   const settings = simSettingsHere();
-  const list = await listDevices(0);
+  if (op === "list") {
+    // Its own pace first, so a flood of lists starts no simctl
+    const lim = limiterFor(chat.session).check("list", now);
+    if ("code" in lim) return refuse(lim.code, { retryS: lim.retryS });
+    limiterFor(chat.session).take("list", now);
+  }
+  const list = await listDevices(CHAT_LIST_MAX_AGE_MS);
 
   if (op === "list") {
     const started = ownStartedNow(dir, list);

@@ -103,7 +103,8 @@ export interface ChatHubDeps {
 
 interface Registry {
   uses: Map<string, SimChatUse>;
-  rates: Map<string, Rate>;
+  /** A chat's pace here, and when it last called */
+  rates: Map<string, { rate: Rate; at: number }>;
   inflight: Map<string, number>;
 }
 
@@ -121,6 +122,9 @@ function registry(): Registry {
 }
 
 const USES_MAX = 50;
+
+/** A chat's pace idle this long is full again: forgetting it changes nothing */
+const RATE_IDLE_MS = 10_000;
 
 /**
  * Which chats use a simulator now, newest first (the owner's sign).
@@ -606,13 +610,18 @@ export async function hubChatCall(
   // This chat's own pace on the hub: a flood never reaches the link
   const r = registry();
   const now = deps.now();
-  let rate = r.rates.get(session);
-  if (!rate) {
-    rate = new Rate(now, HUB_CHAT_RATE);
-    r.rates.set(session, rate);
-    if (r.rates.size > 500) r.rates.clear();
+  let paced = r.rates.get(session);
+  if (!paced) {
+    // Only paces idle long enough to be full again are forgotten, never a
+    // chat that is calling now
+    if (r.rates.size >= 500)
+      for (const [k, p] of r.rates)
+        if (now - p.at > RATE_IDLE_MS) r.rates.delete(k);
+    paced = { rate: new Rate(now, HUB_CHAT_RATE), at: now };
+    r.rates.set(session, paced);
   }
-  if (rate.take(now) !== "ok") return refusal("rate", { retryS: 1 }, pre);
+  paced.at = now;
+  if (paced.rate.take(now) !== "ok") return refusal("rate", { retryS: 1 }, pre);
   if ((r.inflight.get(session) ?? 0) >= HUB_CHAT_INFLIGHT)
     return refusal("busy", { retryS: 1 }, pre);
 

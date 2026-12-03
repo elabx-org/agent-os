@@ -222,6 +222,64 @@ test("open: refused while the owner drives, for this chat and another; allowed l
   sessions.endAllChats();
 });
 
+test("many other chats never clear a chat's used-up unwatched time", async () => {
+  chatMac.resetChatMac();
+  sessions.endAllChats();
+  const reg = () =>
+    (
+      globalThis as unknown as {
+        __agentosSimChatMac: { budgets: Map<string, { usedMs: number }> };
+      }
+    ).__agentosSimChatMac;
+  // Its budget is made with its first call, whatever the call gives
+  await call("screenshot", "s_a", { device: BOOTED });
+  reg().budgets.get("s_a")!.usedMs = 10 * 60_000;
+  const blocked = await call("screenshot", "s_a", { device: BOOTED });
+  assert.equal(blocked.body.code, "unwatched");
+  for (let i = 0; i < 450; i++)
+    await call("stop", `s_x${i}`, { device: BOOTED });
+  assert.ok(reg().budgets.get("s_a"), "s_a's budget is kept");
+  assert.ok(reg().budgets.size <= 101, `size ${reg().budgets.size}`);
+  await sleep(1100);
+  const again = await call("screenshot", "s_a", { device: BOOTED });
+  assert.equal(again.body?.code, "unwatched", JSON.stringify(again.body));
+  sessions.endAllChats();
+});
+
+test("a flood of chat calls asks simctl for the list at most about once a second", async () => {
+  chatMac.resetChatMac();
+  sessions.endAllChats();
+  const base = simctlMod.simctl();
+  let lists = 0;
+  simctlMod.setSimctl({
+    ...base,
+    list: () => {
+      lists++;
+      return base.list();
+    },
+  });
+  try {
+    const t0 = Date.now();
+    for (let i = 0; i < 40; i++) {
+      await call("list", `s_l${i % 4}`);
+      await call("stop", `s_l${i % 4}`, { device: BOOTED });
+    }
+    const secs = Math.ceil((Date.now() - t0) / 1000);
+    assert.ok(lists <= secs + 1, `${lists} lists in ${secs} s`);
+    // One chat listing over and over is held to its own pace
+    chatMac.resetChatMac();
+    const codes: (number | string)[] = [];
+    for (let i = 0; i < 40; i++) {
+      const r = await call("list", "s_a");
+      codes.push(r.body.code ?? r.status);
+    }
+    assert.ok(codes.includes("rate"), codes.join());
+    assert.ok(codes.filter((c) => c === 200).length <= 30, codes.join());
+  } finally {
+    simctlMod.setSimctl(base);
+  }
+});
+
 test("unwatched time is one total for a chat on this Mac, every device together", async () => {
   chatMac.resetChatMac();
   sessions.endAllChats();
@@ -276,4 +334,51 @@ test("a chat's calls go one at a time; starts go one after another so Most at on
   ]);
   const codes = [c, d].map((r) => r.body.code ?? r.status).sort();
   assert.deepEqual(codes, [200, "most"], JSON.stringify([c.body, d.body]));
+});
+
+test("a chat can't tap or type while the owner's typed text still goes in, even after Hand back", async () => {
+  chatMac.resetChatMac();
+  sessions.endAllChats();
+  const s = sessions.sessionFor({
+    udid: BOOTED,
+    name: "iPhone 17 Pro",
+    runtime: "iOS 27.1",
+    state: "booted",
+  } as never);
+  const ws = new FakeWs();
+  const A = "o".padEnd(16, "x");
+  s.addViewer(ws, hello("o"), "link");
+  await until(() => ws.state?.input.touch === true, "live");
+  const inner = s as unknown as { typing: boolean; textQueue: unknown[] };
+  // A long text from the owner's page goes in piece by piece
+  s.onMessage(A, { t: "text", text: "a".repeat(900) });
+  await until(() => inner.typing, "typing");
+  s.onMessage(A, { t: "drive", action: "give" });
+  for (const [op, extra] of [
+    ["tap", { device: BOOTED, x: 10, y: 10 }],
+    ["swipe", { device: BOOTED, x: 10, y: 10, toX: 20, toY: 20 }],
+    ["button", { device: BOOTED, button: "home" }],
+    ["type", { device: BOOTED, text: "zz" }],
+    ["open", OPEN],
+  ] as const) {
+    const r = await call(op, "s_a", extra);
+    assert.equal(r.status, 429, `${op} ${JSON.stringify(r.body)}`);
+    assert.equal(r.body.code, "owner_hold", op);
+    assert.ok(r.body.params.retryS >= 1, op);
+  }
+  assert.ok(
+    inner.typing || inner.textQueue.length > 0,
+    "the owner's text still goes in"
+  );
+  assert.notEqual(ws.state?.driver.label, "Chat A is driving");
+  // Once the owner's text is in, the chat may tap (they handed back)
+  await until(
+    () => !inner.typing && inner.textQueue.length === 0,
+    "typed",
+    60_000
+  );
+  const ok = await call("tap", "s_a", { device: BOOTED, x: 10, y: 10 });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  s.removeViewer(A, ws);
+  sessions.endAllChats();
 });

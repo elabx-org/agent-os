@@ -1769,6 +1769,20 @@ export class SimSession {
     // The lock first, without taking it: a refused chat starts nothing
     const look = driveStep(this.drive, { ...ev, at: now });
     if (look.refuse) return this.driveRefusal(c, look.refuse, now);
+    // Never while the owner's typed text still goes in, even after Hand
+    // back: a tap could move the rest of it into another field
+    const ownerTyping = () => this.typing || this.textQueue.length > 0;
+    const waitTyping = (at: number): ChatOutcome => {
+      this.driveEvent({
+        t: "chatWait",
+        sessionId: c.session,
+        waiting: true,
+        title: c.title,
+        at,
+      });
+      return this.refuse("owner_hold", { retryS: 5 });
+    };
+    if (ownerTyping()) return waitTyping(now);
     const kind = a.kind === "type" ? "type" : "action";
     const chars = a.kind === "type" ? Array.from(a.text).length : 0;
     const lim = c.limiter.check(kind, now, chars);
@@ -1818,6 +1832,7 @@ export class SimSession {
       now = this.deps.now();
       const d = driveStep(this.drive, { ...ev, at: now });
       if (d.refuse) return this.driveRefusal(c, d.refuse, now);
+      if (ownerTyping()) return waitTyping(now);
       this.applyDrive(d, now);
       c.limiter.take(kind, now, chars);
       const gen = this.chatGen;

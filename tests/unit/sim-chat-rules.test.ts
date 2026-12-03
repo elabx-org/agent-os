@@ -362,3 +362,41 @@ test("holding the screen with nobody watching: 10 minutes, reset when watched or
   g.note(3600_001, true, true, HOLD);
   assert.deepEqual(g.check(3600_002), { ok: true });
 });
+
+test("a budget is forgettable only when it holds nothing", () => {
+  const b = new UnwatchedBudget();
+  assert.equal(b.forgettable(0), true, "new");
+  b.note(0, true, false, 60_000);
+  b.note(30_000, true, false, 60_000);
+  assert.equal(b.forgettable(30_000), false, "time used");
+  assert.equal(
+    b.forgettable(30_000 + CHAT_UNWATCHED_RESET_MS),
+    true,
+    "idle an hour"
+  );
+  b.usedMs = CHAT_UNWATCHED_MAX_MS;
+  assert.equal("code" in b.check(40_000), true);
+  assert.equal(
+    b.forgettable(40_000 + CHAT_UNWATCHED_RESET_MS - 1),
+    false,
+    "blocked"
+  );
+  assert.equal(
+    b.forgettable(40_000 + CHAT_UNWATCHED_RESET_MS),
+    true,
+    "block over"
+  );
+});
+
+test("lists: 30 a minute from one chat", () => {
+  const l = new ChatLimiter();
+  for (let i = 0; i < 30; i++) {
+    assert.deepEqual(l.check("list", i), { ok: true });
+    l.take("list", i);
+  }
+  const r = l.check("list", 30);
+  assert.equal("code" in r && r.code, "rate");
+  assert.deepEqual(l.check("list", 60_000), { ok: true });
+  // lists don't use up taps
+  assert.deepEqual(l.check("action", 31), { ok: true });
+});

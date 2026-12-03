@@ -202,6 +202,38 @@ test("hub: a flood never reaches the link; one device per chat across Macs", asy
   );
 });
 
+test("hub: many other chats never reset a busy chat's pace", async () => {
+  const { d, calls, tick } = deps();
+  for (let i = 0; i < 16; i++)
+    await hubChatCall("s_busy", { op: "list", machine: "Mac Studio" }, d);
+  const before = calls.length;
+  const r = await hubChatCall(
+    "s_busy",
+    { op: "list", machine: "Mac Studio" },
+    d
+  );
+  assert.equal(r.status, 429);
+  for (let i = 0; i < 600; i++)
+    await hubChatCall(`s_o${i}`, { op: "list", machine: "Mac Studio" }, d);
+  const again = await hubChatCall(
+    "s_busy",
+    { op: "list", machine: "Mac Studio" },
+    d
+  );
+  assert.equal(again.status, 429, "still paced");
+  assert.equal(calls.length, before + 600);
+  // idle long enough, the old paces go and the chat is fresh again
+  tick(11_000);
+  for (let i = 0; i < 3; i++)
+    await hubChatCall(`s_n${i}`, { op: "list", machine: "Mac Studio" }, d);
+  const later = await hubChatCall(
+    "s_busy",
+    { op: "list", machine: "Mac Studio" },
+    d
+  );
+  assert.notEqual(later.status, 429, JSON.stringify(later.body));
+});
+
 test("hub: the Mac's refusals are read field by field; anything odd is one plain line", async () => {
   const cases: [MacReply, number, string, RegExp][] = [
     [
