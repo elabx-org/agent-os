@@ -11,6 +11,7 @@ import { serializePipeline, slugFromName } from "@/lib/pipelines/format";
 import {
   formProblems,
   fromForm,
+  homeLine,
   limitOptionText,
   limitOptions,
   limitShortText,
@@ -63,6 +64,7 @@ export function PipelineEditor({
   onSaved,
   onCancel,
   onShowNew,
+  home = null,
 }: {
   project: { id: string; name: string };
   /** The pipeline being edited; null for a new one */
@@ -74,6 +76,17 @@ export function PipelineEditor({
   onSaved: (item: PipelineListItem) => void;
   onCancel: () => void;
   onShowNew: (() => void) | null;
+  /**
+   * A project that lives only on this linked machine: it runs there, and
+   * saving goes to that machine (and approves the version there)
+   */
+  home?: {
+    name: string;
+    save: (
+      def: PipelineDef,
+      edit: { file: string; baseHash: string } | null
+    ) => Promise<PipelineListItem>;
+  } | null;
 }) {
   const isTouch = useTouchSizes();
   const [form, setForm] = useState<PipelineForm>(() => toForm(def));
@@ -113,9 +126,14 @@ export function PipelineEditor({
     setChanged(false);
     try {
       const next = fromForm(form);
-      const saved = item
-        ? await editPipeline(project.id, item.file, next, item.hash)
-        : await savePipeline(project.id, next);
+      const saved = home
+        ? await home.save(
+            next,
+            item ? { file: item.file, baseHash: item.hash } : null
+          )
+        : item
+          ? await editPipeline(project.id, item.file, next, item.hash)
+          : await savePipeline(project.id, next);
       onSaved(saved);
     } catch (e) {
       if (isChanged(e)) setChanged(true);
@@ -165,42 +183,51 @@ export function PipelineEditor({
         )}
       </label>
 
-      <label className="flex min-w-0 flex-col gap-1.5">
-        <span className={LABEL}>Runs on</span>
-        <select
-          value={form.machine ?? ""}
-          onChange={(e) =>
-            setForm({ ...form, machine: e.target.value || null })
-          }
-          className={cn(FIELD, isTouch ? "text-[16px]" : "text-[15px]")}
-        >
-          <option value="">This server, where the project is</option>
-          {machines.map((t) => (
-            <option key={t.id} value={t.name}>
-              {t.name}
-            </option>
-          ))}
-          {unknownMachine && (
-            <option
-              value={form.machine!}
-            >{`${form.machine} (not linked)`}</option>
-          )}
-        </select>
-        <span
-          className={cn(
-            HINT,
-            picked && targetStatus(picked) === "update" && "text-nx-warn"
-          )}
-        >
-          {unknownMachine
-            ? R.no_machine(form.machine!)
-            : picked
-              ? canPick(picked)
-                ? "Ready"
-                : targetLine(picked)
-              : null}
-        </span>
-      </label>
+      {home ? (
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <span className={LABEL}>Runs on</span>
+          <p className="nx-desk:text-[length:var(--nx-fs)] text-[15px] [overflow-wrap:anywhere]">
+            {`${homeLine(home.name)}.`}
+          </p>
+        </div>
+      ) : (
+        <label className="flex min-w-0 flex-col gap-1.5">
+          <span className={LABEL}>Runs on</span>
+          <select
+            value={form.machine ?? ""}
+            onChange={(e) =>
+              setForm({ ...form, machine: e.target.value || null })
+            }
+            className={cn(FIELD, isTouch ? "text-[16px]" : "text-[15px]")}
+          >
+            <option value="">This server, where the project is</option>
+            {machines.map((t) => (
+              <option key={t.id} value={t.name}>
+                {t.name}
+              </option>
+            ))}
+            {unknownMachine && (
+              <option
+                value={form.machine!}
+              >{`${form.machine} (not linked)`}</option>
+            )}
+          </select>
+          <span
+            className={cn(
+              HINT,
+              picked && targetStatus(picked) === "update" && "text-nx-warn"
+            )}
+          >
+            {unknownMachine
+              ? R.no_machine(form.machine!)
+              : picked
+                ? canPick(picked)
+                  ? "Ready"
+                  : targetLine(picked)
+                : null}
+          </span>
+        </label>
+      )}
 
       <fieldset className="flex min-w-0 flex-col gap-3">
         <legend className={cn(LABEL, "mb-1.5")}>Steps</legend>

@@ -70,6 +70,7 @@ export function PipelineConfirmBody({
   onCancel,
   onDone,
   onShowNew,
+  onRefused,
 }: {
   input: ConfirmInput;
   steps: readonly PipelineStepDef[];
@@ -80,6 +81,8 @@ export function PipelineConfirmBody({
   onDone: () => void;
   /** After a 409: show the pipeline as it is now */
   onShowNew: (() => void) | null;
+  /** It didn't start: the refusal, for the caller to act on too */
+  onRefused?: (error: unknown) => void;
 }) {
   const text = confirmText({ ...input, noChangeList: !changes });
   const [busy, setBusy] = useState(false);
@@ -100,6 +103,7 @@ export function PipelineConfirmBody({
         setRefused(
           e instanceof Error ? ownerProblem(e.message) : "It didn't start."
         );
+      onRefused?.(e);
     } finally {
       setBusy(false);
     }
@@ -187,12 +191,14 @@ export function PipelineConfirmDialog({
   input,
   steps,
   run,
+  onRefused,
 }: {
   open: boolean;
   onClose: () => void;
   input: ConfirmInput;
   steps: readonly PipelineStepDef[];
   run: () => Promise<RunView>;
+  onRefused?: (error: unknown) => void;
 }) {
   const { isTouch } = useViewport();
   const text = confirmText(input);
@@ -220,6 +226,7 @@ export function PipelineConfirmDialog({
             onCancel={onClose}
             onDone={onClose}
             onShowNew={null}
+            onRefused={onRefused}
           />
         )}
       </DialogContent>

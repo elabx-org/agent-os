@@ -15,30 +15,45 @@ import { ShimmeringLoader } from "@/components/ui/skeleton";
 import { useCommandTargets, type CommandTarget } from "@/data/commands";
 import {
   PipelineError,
+  approveOnMachine,
   approvePipeline,
   pipelineKeys,
+  saveOnMachine,
+  startHomePipeline,
   startPipeline,
-  usePipeline,
-  usePipelines,
+  useMachinePipelineProjects,
+  usePipelineAt,
+  usePipelinesAt,
 } from "@/data/pipelines";
 import { useViewport } from "@/hooks/useViewport";
 import { changesSince } from "@/lib/pipelines/changes";
 import { hasCommandSteps, parsePipeline } from "@/lib/pipelines/format";
 import {
+  HUB_PLACE,
   approvalWords,
   canRun,
   confirmText,
+  fromPlaceValue,
+  homeApproveFailed,
+  homeLine,
   machineLine,
   machineName,
   ownerProblem,
+  placeGroups,
+  placeValue,
   rowLine,
   sameLooking,
+  type ConfirmInput,
+  type PipelinePlace,
+  type PlaceGroup,
 } from "@/lib/pipelines/screen";
-import type {
-  PipelineFull,
-  PipelineList,
-  PipelineListItem,
+import {
+  PIPELINE_REFUSALS as R,
+  type PipelineFull,
+  type PipelineList,
+  type PipelineListItem,
 } from "@/lib/pipelines/types";
+import type { RunView } from "@/lib/runs/types";
 import { cn } from "@/lib/utils";
 import { openSettings } from "@/stores/settingsPage";
 import { EarlierRuns } from "./EarlierRuns";
@@ -63,6 +78,8 @@ const MUTED =
 export interface PipelinesAt {
   project: string | null;
   file: string | null;
+  /** A project that lives only on this linked machine */
+  machine?: { id: string; name: string } | null;
 }
 
 type View =
@@ -121,22 +138,53 @@ function Sheet({
   const targets = useCommandTargets(true);
   const projects = targets.data?.code.projects ?? [];
   const sessions = targets.data?.code.sessions ?? [];
+  // Each linked machine's own projects, through the owner's relay, while open
+  const machines = useMachinePipelineProjects(true);
+  const groups = placeGroups(
+    projects,
+    machines.map((m) => ({
+      id: m.machine.id,
+      name: m.machine.name,
+      projects: m.projects,
+      note: m.note,
+    }))
+  );
   const fromChat =
     sessions.find((s) => s.id === defaultSession)?.projectId ?? null;
-  const fallback =
-    (at?.project && projects.some((p) => p.id === at.project)
-      ? at.project
-      : null) ??
-    (fromChat && projects.some((p) => p.id === fromChat) ? fromChat : null) ??
-    projects[0]?.id ??
-    null;
-  const [chosen, setChosen] = useState<string | null>(null);
-  const project = chosen ?? fallback;
-  const projectName = projects.find((p) => p.id === project)?.name ?? "";
+  const atMachine = at?.machine ?? null;
+  const fallback: { place: PipelinePlace; project: string } | null =
+    atMachine && at?.project
+      ? {
+          place: { kind: "machine", id: atMachine.id, name: atMachine.name },
+          project: at.project,
+        }
+      : ((at?.project && projects.some((p) => p.id === at.project)
+          ? { place: HUB_PLACE, project: at.project }
+          : null) ??
+        (fromChat && projects.some((p) => p.id === fromChat)
+          ? { place: HUB_PLACE, project: fromChat }
+          : null) ??
+        (projects[0] ? { place: HUB_PLACE, project: projects[0].id } : null) ??
+        firstMachineProject(groups));
+  const [chosen, setChosen] = useState<{
+    place: PipelinePlace;
+    project: string;
+  } | null>(null);
+  const picked = chosen ?? fallback;
+  const place = picked?.place ?? HUB_PLACE;
+  const project = picked?.project ?? null;
   const [view, setView] = useState<View>(
     at?.file ? { kind: "one", file: at.file } : { kind: "list" }
   );
-  const list = usePipelines(project, true);
+  const list = usePipelinesAt(place, project, true);
+  const projectName =
+    (place.kind === "hub"
+      ? projects.find((p) => p.id === project)?.name
+      : machines
+          .find((m) => m.machine.id === place.id)
+          ?.projects.find((p) => p.id === project)?.name) ??
+    list.data?.project.name ??
+    "";
   // Each view starts at its top, with its Back in sight
   const top = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -146,11 +194,15 @@ function Sheet({
   // The pipeline in view, for the title (the same read its view makes)
   const viewFile =
     view.kind === "one" || view.kind === "edit" ? view.file : null;
-  const current = usePipeline(project, viewFile, !!viewFile);
+  const current = usePipelineAt(place, project, viewFile, !!viewFile);
   const shownName =
     current.data?.item.name ??
     list.data?.pipelines.find((p) => p.file === viewFile)?.name ??
     null;
+  // A machine project's "can't run there now" is this server's own word
+  const cmdTargets = targets.data?.targets ?? [];
+  const withWhy = (item: PipelineListItem): PipelineListItem =>
+    place.kind === "hub" ? item : machineItem(item, place, cmdTargets);
 
   const refresh = () =>
     void client.invalidateQueries({ queryKey: pipelineKeys.all });
@@ -177,22 +229,34 @@ function Sheet({
     );
   else if (!project)
     body = (
-      <p className={MUTED}>
-        This server has no projects yet. Pipelines are saved in a project.
-      </p>
+      <div className="flex min-w-0 flex-col gap-3">
+        <p className={MUTED}>
+          This server has no projects yet. Pipelines are saved in a project.
+        </p>
+        <PlaceNotes groups={groups} />
+      </div>
     );
   else if (view.kind === "list")
     body = (
       <ListView
-        list={list.data ?? null}
+        list={
+          list.data
+            ? { ...list.data, pipelines: list.data.pipelines.map(withWhy) }
+            : null
+        }
         pending={list.isPending}
-        error={list.isError}
+        error={
+          list.isError
+            ? errorText(list.error, "Couldn't read this project's pipelines.")
+            : null
+        }
         retry={() => void list.refetch()}
         projectName={projectName}
-        projects={projects}
+        groups={groups}
+        place={place}
         project={project}
-        onProject={(id) => {
-          setChosen(id);
+        onProject={(next) => {
+          setChosen(next);
           setView({ kind: "list" });
         }}
         onOpen={(file) => setView({ kind: "one", file })}
@@ -205,9 +269,11 @@ function Sheet({
     back = { label: "Pipelines", to: { kind: "list" } };
     body = (
       <OneView
+        place={place}
         project={project}
         file={view.file}
         touch={isTouch}
+        withWhy={withWhy}
         onRun={(item) => setView({ kind: "confirm", item, from: "one" })}
         onEdit={() => setView({ kind: "edit", file: view.file })}
         onSettings={toSettings}
@@ -224,12 +290,14 @@ function Sheet({
       label: view.from === "one" ? (item.name ?? "Pipelines") : "Pipelines",
       to,
     };
-    title = confirmText(confirmInput(item, projectName)).title;
+    title = confirmText(confirmInput(item, projectName, place)).title;
     body = (
       <ConfirmView
+        place={place}
         project={project}
         projectName={projectName}
         listed={item}
+        withWhy={withWhy}
         onCancel={() => setView(to)}
         onDone={() => {
           refresh();
@@ -248,6 +316,7 @@ function Sheet({
       : { label: "Pipelines", to: { kind: "list" } };
     body = (
       <EditView
+        place={place}
         project={{ id: project, name: projectName }}
         file={file}
         list={list.data ?? null}
@@ -332,6 +401,58 @@ function Problem({ text, retry }: { text: string; retry: () => void }) {
   );
 }
 
+/** The first project on a linked machine, when this server has none */
+function firstMachineProject(
+  groups: readonly PlaceGroup[]
+): { place: PipelinePlace; project: string } | null {
+  for (const g of groups)
+    if (g.place.kind === "machine" && g.projects[0])
+      return { place: g.place, project: g.projects[0].id };
+  return null;
+}
+
+/**
+ * A machine project's pipeline as this page draws it: it runs on that
+ * machine, and whether it can run there now is this server's own word
+ * (its command targets), never the machine's
+ */
+function machineItem(
+  item: PipelineListItem,
+  place: Extract<PipelinePlace, { kind: "machine" }>,
+  targets: readonly CommandTarget[]
+): PipelineListItem {
+  const target = targets.find((t) => t.id === place.id);
+  return {
+    ...item,
+    machine: {
+      name: place.name,
+      id: place.id,
+      why: target ? target.blocked : R.no_machine(place.name),
+    },
+  };
+}
+
+const errorText = (error: unknown, fallback: string) =>
+  error instanceof PipelineError ? error.message : fallback;
+
+/** The machines whose projects can't be listed now: one plain line each */
+function PlaceNotes({ groups }: { groups: readonly PlaceGroup[] }) {
+  const notes = groups.filter((g) => g.note);
+  if (notes.length === 0) return null;
+  return (
+    <ul aria-label="Linked machines" className="flex min-w-0 flex-col gap-1">
+      {notes.map((g) => (
+        <li
+          key={placeValue(g.place, "")}
+          className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[13px] [overflow-wrap:anywhere]"
+        >
+          {g.note}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function NewButton({ onNew }: { onNew: () => void }) {
   return (
     <button
@@ -350,7 +471,8 @@ function ListView({
   error,
   retry,
   projectName,
-  projects,
+  groups,
+  place,
   project,
   onProject,
   onOpen,
@@ -360,28 +482,36 @@ function ListView({
 }: {
   list: PipelineList | null;
   pending: boolean;
-  error: boolean;
+  /** Why it couldn't be read; null when it could */
+  error: string | null;
   retry: () => void;
   projectName: string;
-  projects: { id: string; name: string }[];
+  groups: readonly PlaceGroup[];
+  place: PipelinePlace;
   project: string;
-  onProject: (id: string) => void;
+  onProject: (to: { place: PipelinePlace; project: string }) => void;
   onOpen: (file: string) => void;
   onRun: (item: PipelineListItem) => void;
   onNew: () => void;
   touch: boolean;
 }) {
+  const where = place.kind === "hub" ? "this server" : place.name;
+  const value = placeValue(place, project);
+  const listed = groups.some((g) =>
+    g.projects.some((p) => placeValue(g.place, p.id) === value)
+  );
   let body: React.ReactNode;
   if (pending) body = <Rows />;
   else if (!list || error)
     body = (
-      <Problem text="Couldn't read this project's pipelines." retry={retry} />
+      <Problem
+        text={error ?? "Couldn't read this project's pipelines."}
+        retry={retry}
+      />
     );
   else if (list.folder === "missing")
     body = (
-      <p className={MUTED}>
-        This project&apos;s folder isn&apos;t on this server.
-      </p>
+      <p className={MUTED}>{`This project's folder isn't on ${where}.`}</p>
     );
   else if (list.folder === "refused")
     body = (
@@ -466,25 +596,48 @@ function ListView({
     );
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {projects.length > 0 && (
+      {groups.some((g) => g.projects.length > 0) && (
         <label className="flex min-w-0 flex-col gap-1.5">
           <span className={LABEL}>Project</span>
           <select
-            value={project}
-            onChange={(e) => onProject(e.target.value)}
+            value={value}
+            onChange={(e) => {
+              const to = fromPlaceValue(e.target.value, groups);
+              if (to) onProject(to);
+            }}
             className={cn(
               "bg-nx-b1 border-border nx-desk:h-[32px] nx-desk:text-[length:var(--nx-fs)] focus-visible:ring-ring nx-desk:rounded-[8px] h-[44px] w-full min-w-0 rounded-xl border px-3 focus-visible:ring-2 focus-visible:outline-none",
               touch ? "text-[16px]" : "text-[15px]"
             )}
           >
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
+            {!listed && <option value={value}>{projectName || project}</option>}
+            {groups.filter((g) => g.projects.length > 0).length > 1 ||
+            place.kind === "machine"
+              ? groups.map((g) =>
+                  g.projects.length > 0 ? (
+                    <optgroup key={placeValue(g.place, "")} label={g.label}>
+                      {g.projects.map((p) => (
+                        <option key={p.id} value={placeValue(g.place, p.id)}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : null
+                )
+              : groups[0]?.projects.map((p) => (
+                  <option key={p.id} value={placeValue(groups[0].place, p.id)}>
+                    {p.name}
+                  </option>
+                ))}
           </select>
+          {place.kind === "machine" && (
+            <span className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[13px] [overflow-wrap:anywhere]">
+              {`${homeLine(place.name)}.`}
+            </span>
+          )}
         </label>
       )}
+      <PlaceNotes groups={groups} />
       {body}
     </div>
   );
@@ -492,25 +645,29 @@ function ListView({
 
 /** One pipeline: where it runs, its version, its steps, what changed, its runs */
 function OneView({
+  place,
   project,
   file,
   touch,
+  withWhy,
   onRun,
   onEdit,
   onSettings,
   onOpenRun,
   onChanged,
 }: {
+  place: PipelinePlace;
   project: string;
   file: string;
   touch: boolean;
+  withWhy: (item: PipelineListItem) => PipelineListItem;
   onRun: (item: PipelineListItem) => void;
   onEdit: () => void;
   onSettings: () => void;
   onOpenRun: () => void;
   onChanged: () => void;
 }) {
-  const one = usePipeline(project, file, true);
+  const one = usePipelineAt(place, project, file, true);
   const [approving, setApproving] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   if (one.isPending) return <Rows />;
@@ -530,13 +687,22 @@ function OneView({
     );
   }
   const full: PipelineFull = one.data;
-  const { item } = full;
+  const item = withWhy(full.item);
 
   const approve = async () => {
     setApproving(true);
     setRefused(null);
     try {
-      await approvePipeline(project, item.file, item.hash);
+      if (place.kind === "hub")
+        await approvePipeline(project, item.file, item.hash);
+      else
+        await approveOnMachine(
+          { id: place.id, name: place.name },
+          project,
+          item.file,
+          item.hash,
+          full.text
+        );
       toast.success("Approved this version");
       onChanged();
       await one.refetch();
@@ -580,7 +746,11 @@ function OneView({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex min-w-0 flex-col gap-1">
-        <p className={TEXT}>{machineLine(item.machine)}</p>
+        <p className={TEXT}>
+          {place.kind === "hub"
+            ? machineLine(item.machine)
+            : homeLine(place.name)}
+        </p>
         {why && (
           <div className="bg-nx-warn-bg flex min-w-0 flex-col items-start gap-2 rounded-[10px] px-3 py-2.5">
             <p className="nx-desk:text-[length:var(--nx-fs)] text-[14px] [overflow-wrap:anywhere]">
@@ -684,15 +854,21 @@ function OneView({
 }
 
 /** What the confirmation says about a listed pipeline */
-function confirmInput(item: PipelineListItem, projectName: string) {
+function confirmInput(
+  item: PipelineListItem,
+  projectName: string,
+  place: PipelinePlace
+): ConfirmInput {
   return {
     name: item.name ?? item.file,
-    machine: machineName(item.machine),
+    machine: place.kind === "hub" ? machineName(item.machine) : place.name,
     codeName: projectName,
     approved: item.approval === "approved",
     again: null,
     state: item.approval,
     savedBy: item.savedBy?.name ?? null,
+    copy: item.machine.copy ?? "shared",
+    home: place.kind === "machine",
   };
 }
 
@@ -702,36 +878,70 @@ function confirmInput(item: PipelineListItem, projectName: string) {
  * and marks the steps, and runs exactly the version it shows
  */
 function ConfirmView({
+  place,
   project,
   projectName,
   listed,
+  withWhy,
   onCancel,
   onDone,
   onShowNew,
 }: {
+  place: PipelinePlace;
   project: string;
   projectName: string;
   listed: PipelineListItem;
+  withWhy: (item: PipelineListItem) => PipelineListItem;
   onCancel: () => void;
   onDone: () => void;
   onShowNew: () => void;
 }) {
-  const changed = listed.approval === "changed";
-  const one = usePipeline(project, listed.file, changed);
+  // A machine project's version is always read in full: its exact text is
+  // what this server starts (and what the machine approves first)
+  const home = place.kind === "machine" ? place : null;
+  const changed = listed.approval === "changed" || !!home;
+  const one = usePipelineAt(place, project, listed.file, changed);
   if (changed && one.isPending) return <Rows />;
   if (changed && !one.data)
     return (
       <Problem
-        text="Couldn't read this pipeline."
+        text={errorText(one.error, "Couldn't read this pipeline.")}
         retry={() => void one.refetch()}
       />
     );
   // What runs is what is shown: the version read here, by its hash
-  const item = changed && one.data ? one.data.item : listed;
+  const item = changed && one.data ? withWhy(one.data.item) : listed;
+  const text = one.data?.text ?? null;
   const changes =
-    changed && one.data
+    item.approval === "changed" && one.data
       ? changesSince(one.data.approvedText, one.data.text)
       : null;
+  const start = async (): Promise<RunView> => {
+    if (!home) return startPipeline(project, item.file, item.hash);
+    if (text === null) throw new PipelineError(R.changed, 409, "changed");
+    const machine = { id: home.id, name: home.name };
+    // Approving there first: the machine runs only what it has approved
+    if (item.approval !== "approved") {
+      try {
+        await approveOnMachine(machine, project, item.file, item.hash, text);
+      } catch (e) {
+        if (isChanged(e)) throw e;
+        throw new PipelineError(
+          e instanceof PipelineError && e.status < 500 && e.status !== 0
+            ? e.message
+            : homeApproveFailed(home.name),
+          e instanceof PipelineError ? e.status : 502
+        );
+      }
+    }
+    return startHomePipeline({
+      machine,
+      project: { id: project, name: projectName || project },
+      file: item.file,
+      hash: item.hash,
+      text,
+    });
+  };
   if (item.error || !item.steps || !canRun(item))
     return (
       <div className="flex min-w-0 flex-col items-start gap-3">
@@ -751,10 +961,10 @@ function ConfirmView({
     );
   return (
     <PipelineConfirmBody
-      input={confirmInput(item, projectName)}
+      input={confirmInput(item, projectName, place)}
       steps={item.steps}
       changes={changes}
-      run={() => startPipeline(project, item.file, item.hash)}
+      run={start}
       onCancel={onCancel}
       onDone={onDone}
       onShowNew={onShowNew}
@@ -763,6 +973,7 @@ function ConfirmView({
 }
 
 function EditView({
+  place,
   project,
   file,
   list,
@@ -771,6 +982,7 @@ function EditView({
   onCancel,
   onShowNew,
 }: {
+  place: PipelinePlace;
   project: { id: string; name: string };
   file: string | null;
   list: PipelineList | null;
@@ -779,13 +991,13 @@ function EditView({
   onCancel: () => void;
   onShowNew: (() => void) | null;
 }) {
-  const one = usePipeline(project.id, file, !!file);
+  const one = usePipelineAt(place, project.id, file, !!file);
   if (file) {
     if (one.isPending) return <Rows />;
     if (!one.data)
       return (
         <Problem
-          text="Couldn't read this pipeline."
+          text={errorText(one.error, "Couldn't read this pipeline.")}
           retry={() => void one.refetch()}
         />
       );
@@ -806,6 +1018,20 @@ function EditView({
       onSaved={onSaved}
       onCancel={onCancel}
       onShowNew={onShowNew}
+      home={
+        place.kind === "machine"
+          ? {
+              name: place.name,
+              save: (def, edit) =>
+                saveOnMachine(
+                  { id: place.id, name: place.name },
+                  project.id,
+                  def,
+                  edit
+                ),
+            }
+          : null
+      }
     />
   );
 }

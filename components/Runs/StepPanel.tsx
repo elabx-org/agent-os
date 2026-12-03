@@ -9,6 +9,7 @@ import type { RunPageData } from "@/lib/runs/page";
 import { panelTabs, type PanelTab } from "@/lib/runs/screen";
 import { stepDuration, stepWord, type RunStep } from "@/lib/runs/steps";
 import type { ScriptRunLogResponse } from "@/lib/project-config-types";
+import type { StepProgress } from "@/lib/pipelines/types";
 import { cn } from "@/lib/utils";
 import { KeptFiles } from "./KeptFiles";
 import { RunLog } from "./RunLog";
@@ -31,6 +32,8 @@ export function StepPanel({
   onOpenAgent,
   onOpenJobChat,
   onRefetch,
+  progress = null,
+  note = null,
 }: {
   data: RunPageData;
   step: RunStep | null;
@@ -42,6 +45,10 @@ export function StepPanel({
   onOpenAgent: ((agentId: string) => void) | null;
   onOpenJobChat: (() => void) | null;
   onRefetch: () => void;
+  /** A pipeline's going step: what it is doing, in everyday words */
+  progress?: StepProgress | null;
+  /** Said above the tabs' content (a pipeline step kept from an earlier run) */
+  note?: React.ReactNode;
 }) {
   const tabs = panelTabs(data);
   const [chosen, setChosen] = useState<Tab>("summary");
@@ -87,6 +94,7 @@ export function StepPanel({
         onOpenChat={onOpenChat}
         onOpenAgent={onOpenAgent}
         onOpenJobChat={onOpenJobChat}
+        progress={progress}
       />
     );
   } else if (tab === "log") {
@@ -183,6 +191,7 @@ export function StepPanel({
           </div>
         )}
       </div>
+      {note}
       <div
         id={panelId}
         role={tabs.length > 1 ? "tabpanel" : undefined}
