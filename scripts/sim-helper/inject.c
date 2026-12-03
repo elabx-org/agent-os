@@ -40,7 +40,8 @@ Event IOHIDEventCreateVendorDefinedEvent(CFAllocatorRef, uint64_t, uint32_t, uin
                                          CFIndex, uint32_t);
 
 // Xcode's Device Hub sets a simulator's pose and turn with a vendor message
-// to this service: a small keyed list (see control() below).
+// to this service: a small keyed list (see control() below). The turn only
+// shows in an app that turns; the home screen of a closed foldable stays put.
 #define CONTROL_PAGE 0xFF61
 #define CONTROL_USAGE 0x5B
 
@@ -184,7 +185,7 @@ static int turn_now(void) {
   if (!looked) {
     looked = 1;
     void *h = dlopen("/System/Library/PrivateFrameworks/BackBoardServices.framework/BackBoardServices", RTLD_LAZY);
-    if (h) get = (int (*)(void))dlsym(h, "BKSHIDServicesGetNonFlatDeviceOrientation");
+    if (h) get = (int (*)(void))dlsym(h, "BKHIDServicesGetNonFlatDeviceOrientation");
   }
   switch (get ? get() : 0) {  // UIDeviceOrientation
     case 1: return 0;  // portrait
@@ -196,10 +197,12 @@ static int turn_now(void) {
 }
 
 static void turn(int by) {
-  static const char *const WORD[4] = {"portrait", "landscape-right", "portrait-upside-down", "landscape-left"};
+  // An iPhone has no upside-down, so a turn past a side goes on to the other.
+  static const char *const WORD[4] = {"portrait", "landscape-right", NULL, "landscape-left"};
   int at = turn_now();
   if (at < 0) at = gTurn < 0 ? 0 : gTurn;
   gTurn = (at + by + 4) % 4;
+  if (!WORD[gTurn]) gTurn = (gTurn + by + 4) % 4;
   control("orientation-picker-control", "enum", WORD[gTurn], 0);
 }
 
