@@ -272,12 +272,23 @@ export type HubFrame =
        * (lib/link/hub-identity.ts). A machine acts on it only when sealed.
        */
       identity?: { enforce: boolean; from: number };
+      /**
+       * Approved, on a sealed link, to a machine that named CAP_SIM
+       * (lib/link/sim-word.ts): whether the simulator is on, and its settings
+       */
+      sim?: unknown;
     }
   /**
    * That setting, when it changes on either side; raw: the second switch;
    * commands: the third (as in the welcome)
    */
-  | { t: "agents"; allowed: boolean; raw?: boolean; commands?: boolean }
+  | {
+      t: "agents";
+      allowed: boolean;
+      raw?: boolean;
+      commands?: boolean;
+      sim?: unknown;
+    }
   | { t: "refused"; reason: string }
   | {
       t: "req";

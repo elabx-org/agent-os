@@ -1,5 +1,6 @@
 "use client";
 
+import { SimulatorAvailability } from "@/components/Simulator/SimulatorAvailability";
 import { useEffect, useMemo, useRef } from "react";
 import { SessionList } from "@/components/SessionList";
 import { ProjectList } from "@/components/Projects";
@@ -248,6 +249,8 @@ export function DesktopView(props: ViewProps) {
       className="bg-background flex h-dvh overflow-hidden pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]"
       style={{ "--safe-right": "0px" } as React.CSSProperties}
     >
+      {/* Labs' iOS Simulator in the column's More (nothing while off) */}
+      <SimulatorAvailability />
       {/* The session header names the session and its back shows the home;
           New, Inbox, Find and Settings are in the control column */}
       <SessionSpread

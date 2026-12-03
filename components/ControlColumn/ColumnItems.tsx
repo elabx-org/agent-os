@@ -36,6 +36,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SYNC_OPTIONS } from "@/components/GitPanel/GitMenu";
+import { simStore } from "@/stores/simulator";
 import { ColumnItem } from "./ColumnItem";
 import { columnIcon } from "./icons";
 
@@ -153,6 +154,7 @@ function MoreMenu({ shown, ...props }: MoreProps) {
   const { offer: portable } = useSnapshot(continueSheetStore);
   const { enabled: running, runners, previewPort } = useSnapshot(runningStore);
   const { runs } = useSnapshot(placesStore);
+  const { available: simulator } = useSnapshot(simStore);
   const actions = useSnapshot(sessionActionsStore);
   const inSession = surface === "session" || surface === "beside";
   const wide = mode === "duo-open" || mode === "book" || mode === "desktop";
@@ -182,6 +184,7 @@ function MoreMenu({ shown, ...props }: MoreProps) {
     running,
     runners,
     runs,
+    simulator,
     preview: previewPort !== null,
     wide,
     session: {

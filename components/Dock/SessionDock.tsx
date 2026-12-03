@@ -14,6 +14,7 @@ import { useGitStatus } from "@/data/git/queries";
 import { dockStore, setDockOpen, setDockTab } from "@/stores/dock";
 import { toggleMacInspector, useMacApp } from "@/hooks/useMacHost";
 import { useAttention } from "@/data/attention";
+import { useFlag } from "@/hooks/useFlags";
 import { DOCK_BODIES } from "./tabs";
 
 /**
@@ -27,7 +28,13 @@ export function SessionDock({ session }: { session: Session }) {
   const folder = session.working_directory ?? "";
   // Notes only while the owner's marks are there (the new look, 1E)
   const { available } = useAttention();
-  const tabs = dockTabs({ folder: !!folder, attention: available });
+  // Simulator while Labs' iOS Simulator is on (with no Mac, it says why)
+  const simOn = useFlag("simulator");
+  const tabs = dockTabs({
+    folder: !!folder,
+    attention: available,
+    simulator: simOn,
+  });
   const tab = pickDockTab(saved, tabs);
   const { data } = useGitStatus(folder);
   const changes = changedFiles(data).length;
@@ -44,6 +51,9 @@ export function SessionDock({ session }: { session: Session }) {
     tabRefs.current.get(next.id)?.focus();
   };
 
+  // Four tabs (with Labs' Simulator) still fit the bar beside its button
+  const crowded = tabs.length >= 4;
+
   return (
     <aside
       aria-label="Side panel"
@@ -51,7 +61,7 @@ export function SessionDock({ session }: { session: Session }) {
       data-mac-pane="inspector"
       className="bg-sidebar-background border-border flex min-h-0 shrink-0 flex-col border-l"
     >
-      <div data-nx="dock-bar">
+      <div data-nx="dock-bar" style={crowded ? { paddingLeft: 6 } : undefined}>
         <div
           role="tablist"
           aria-label="Side panel"
@@ -80,6 +90,7 @@ export function SessionDock({ session }: { session: Session }) {
                 }
                 tabIndex={selected ? 0 : -1}
                 data-nx="dock-tab"
+                style={crowded ? { padding: "0 7px", gap: 4 } : undefined}
                 onClick={() => setDockTab(t.id)}
               >
                 {t.label}
