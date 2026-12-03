@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { MachineView } from "@/data/machines";
 import {
+  simChatsOffHub,
   simCheck,
   simKeys,
   simSaveSettings,
@@ -30,7 +31,11 @@ import {
 import { CheckRow } from "./SimControls";
 import { confirmAction } from "@/components/ui/confirm";
 import { Switch } from "@/components/ui/switch";
-import { CHAT_TEXT, chatSwitchView } from "@/lib/sim/client/chat-view";
+import {
+  CHAT_TEXT,
+  chatSwitchAway,
+  chatSwitchView,
+} from "@/lib/sim/client/chat-view";
 
 const keepText = (m: SimSettings["keepMinutes"]) =>
   m === 0 ? "Until I stop it" : `${m} minutes`;
@@ -120,24 +125,20 @@ function SimulatorFacts({
     </div>
   );
 
-  if (target.state === "offline")
-    return shell(
-      <span className="text-muted-foreground text-[13px]">
-        {mac} is offline.
-      </span>
+  // The Mac can't be asked: chats can still be turned off on this server
+  const away = (line: React.ReactNode) =>
+    shell(
+      <>
+        <span className="text-muted-foreground text-[13px]">{line}</span>
+        <ChatsOffAway target={target} />
+      </>
     );
-  if (target.state === "older")
-    return shell(
-      <span className="text-muted-foreground text-[13px]">
-        {PAGE_TEXT.older(mac).line}
-      </span>
-    );
+  if (target.state === "offline") return away(`${mac} is offline.`);
+  if (target.state === "older") return away(PAGE_TEXT.older(mac).line);
   if (hereQ.isError)
-    return shell(
-      <span className="text-muted-foreground text-[13px]">
-        {(hereQ.error as { text?: string })?.text ??
-          PAGE_TEXT.unreachable(mac).line}
-      </span>
+    return away(
+      (hereQ.error as { text?: string })?.text ??
+        PAGE_TEXT.unreachable(mac).line
     );
   const h = hereQ.data;
   if (!h) return null;
@@ -372,5 +373,52 @@ function SimulatorFacts({
       )}
       <p className="text-muted-foreground text-[13px]">{chats.sentence}</p>
     </>
+  );
+}
+
+/**
+ * "Let chats use the simulator" while the Mac is offline, older or can't be
+ * reached: shown only while this server's half is on, and only to turn it
+ * off (that half alone stops chats; the Mac's own is changed once it can be
+ * asked)
+ */
+function ChatsOffAway({ target }: { target: SimTarget }) {
+  const queryClient = useQueryClient();
+  const [saving, setSaving] = useState(false);
+  const view = chatSwitchAway(target.chats, target.name);
+  if (!view) return null;
+  const off = async () => {
+    setSaving(true);
+    try {
+      await simChatsOffHub(target);
+      toast.success(CHAT_TEXT.savedOff(target.name));
+    } catch {
+      toast.error(CHAT_TEXT.failed(target.name));
+    }
+    setSaving(false);
+    void queryClient.invalidateQueries({ queryKey: simKeys.targets() });
+    void queryClient.invalidateQueries({ queryKey: simKeys.chats() });
+  };
+  return (
+    <div
+      data-sim-chats="away"
+      className="flex items-start justify-between gap-3"
+    >
+      <label htmlFor={`sim-chats-away-${target.id}`} className="min-w-0 flex-1">
+        <span className="block text-[15px]">{CHAT_TEXT.switchTitle}</span>
+        <span className="text-muted-foreground block text-[13px]">
+          {view.detail}
+        </span>
+      </label>
+      <Switch
+        id={`sim-chats-away-${target.id}`}
+        checked={view.on}
+        disabled={saving}
+        // Only off from here: turning it on needs the Mac
+        onCheckedChange={(next) => {
+          if (!next) void off();
+        }}
+      />
+    </div>
   );
 }

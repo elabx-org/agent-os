@@ -1,15 +1,21 @@
 "use client";
 
 import { ChevronRight, Smartphone } from "lucide-react";
+import { useSnapshot } from "valtio";
 import { useSimChatUses } from "@/data/simulator";
 import { useFlag } from "@/hooks/useFlags";
 import { useLayoutMode } from "@/hooks/useLayoutMode";
 import { CHAT_TEXT, signWords } from "@/lib/sim/client/chat-view";
 import type { SimChatUse } from "@/lib/sim/chat-types";
 import { cn } from "@/lib/utils";
-import { openSimulator, setSimDevice, setSimTarget } from "@/stores/simulator";
+import {
+  openSimulator,
+  setSimDevice,
+  setSimTarget,
+  simStore,
+} from "@/stores/simulator";
 
-type Variant = "row" | "card" | "pill";
+type Variant = "row" | "card" | "pill" | "chip";
 
 /** A small live dot: the words say what is going on, the dot only marks it */
 function LiveDot() {
@@ -31,7 +37,8 @@ function open(use: SimChatUse) {
  * The sign outside the simulator panel while a chat uses a simulator on a
  * linked Mac: a row above the sidebar's places ("row"), a card on the home
  * ("card"), a pill under a session's title on the phone and the Duo
- * ("pill"). It opens the simulator on that Mac and device. Nothing at all
+ * ("pill"), and a smaller pill under the focused session's title on the
+ * desktop while the sidebar's row is out of sight ("chip"). It opens the simulator on that Mac and device. Nothing at all
  * with Labs' iOS Simulator off, and nothing while no chat uses one
  */
 export function SimChatSign({
@@ -56,9 +63,41 @@ function SimChatSignOn({
   const { data } = useSimChatUses();
   const newLook = useFlag("newLook");
   const mode = useLayoutMode();
+  const { deskSign } = useSnapshot(simStore);
   const words = signWords(data?.uses ?? [], data?.allowedMacs ?? 2);
   if (!words) return null;
   if (variant === "pill" && mode === "desktop") return null;
+
+  // The desktop's title bar: the pill's look, a size smaller, only while
+  // the sidebar's row is out of sight
+  if (variant === "chip") {
+    if (mode !== "desktop" || !deskSign) return null;
+    return (
+      <div className={cn("flex min-w-0 px-3 pb-1.5", className)}>
+        <button
+          type="button"
+          data-sim-chat-sign="chip"
+          onClick={() => open(words.open)}
+          aria-label={words.aria}
+          title={words.line + (words.where ?? "")}
+          className="bg-secondary text-foreground hover:bg-accent flex h-7 max-w-full min-w-0 items-center gap-2 rounded-full px-2.5 text-[12px] font-medium"
+        >
+          <LiveDot />
+          <Smartphone aria-hidden className="h-3.5 w-3.5 flex-none" />
+          {words.pill ? (
+            <span className="flex min-w-0">
+              <span className="min-w-0 truncate">{words.pill.name}</span>
+              <span className="flex-none whitespace-pre">
+                {words.pill.tail}
+              </span>
+            </span>
+          ) : (
+            <span className="min-w-0 truncate">{words.short}</span>
+          )}
+        </button>
+      </div>
+    );
+  }
 
   if (variant === "pill")
     return (

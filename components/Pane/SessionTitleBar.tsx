@@ -1038,6 +1038,9 @@ export function SessionTitleBar({
       </div>
       {header}
       {session && !hidden && <SimChatSign variant="pill" />}
+      {/* The desktop with the sidebar's row out of sight: the small sign,
+          once, under the focused session's title */}
+      {session && !hidden && isFocused && <SimChatSign variant="chip" />}
       {session && switchable && (
         <SwitchSheet
           session={session}

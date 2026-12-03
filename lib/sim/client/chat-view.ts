@@ -5,7 +5,11 @@
  * is tested without a browser. Chat titles and device names are drawn as
  * text by React, never as HTML.
  */
-import type { SimChatUse, SimChatsHere } from "../chat-types";
+import {
+  SIGN_POLL_MS,
+  type SimChatUse,
+  type SimChatsHere,
+} from "../chat-types";
 import type { DriverView } from "../protocol";
 
 export const CHAT_TEXT = {
@@ -15,7 +19,7 @@ export const CHAT_TEXT = {
     `On: chats on ${hub} can use simulators on ${mac}. You always win the screen.`,
   confirmTitle: (mac: string) => `Let chats use the simulator on ${mac}?`,
   confirmMessage: (hub: string, mac: string) =>
-    `Any chat on ${hub} will be able to see and start any simulator on ${mac}, stop the ones AgentOS started, take screenshots, tap, swipe, type, press Home or Lock, and open any app installed there. Installing an app also needs commands allowed for ${mac}, and only an app that the same chat's own run built there. When you touch the simulator, the chat stops at once and waits. Chats can't see the screen while you use it. A chat stops after 10 minutes with nobody watching. Every use is listed under Recent use. You can turn this off at any time.`,
+    `Any chat on ${hub} will be able to see and start any simulator on ${mac}, stop the ones they started, take screenshots, tap, swipe, type, press Home or Lock, and open any app installed there. Installing an app also needs commands allowed for ${mac}, and only an app that the same chat's own run built there. When you touch the simulator, the chat stops at once and waits. Chats can't see the screen while you use it. A chat stops after 10 minutes with nobody watching. Every use is listed under Recent use. You can turn this off at any time.`,
   allow: "Allow",
   notNow: "Not now",
   savedOn: "Saved",
@@ -29,7 +33,7 @@ export const CHAT_TEXT = {
   ownerOnly: (mac: string) =>
     `Only you can watch and touch the simulator, from your own signed-in pages. Chats can't use it through AgentOS. A chat that runs commands on ${mac} can still use Apple's own simulator tools there.`,
   chatsOn: (hub: string, mac: string, installs: boolean) =>
-    `Chats on ${hub} can see and start any simulator on ${mac}, stop the ones AgentOS started, take screenshots, tap, swipe, type, press Home or Lock, and open any app installed there. ${
+    `Chats on ${hub} can see and start any simulator on ${mac}, stop the ones they started, take screenshots, tap, swipe, type, press Home or Lock, and open any app installed there. ${
       installs
         ? `They can also install an app their own run built on ${mac}.`
         : `Installing apps also needs commands allowed for ${mac}.`
@@ -38,6 +42,9 @@ export const CHAT_TEXT = {
   macOnly: (mac: string) =>
     `${mac} says chats may use its simulator, but you didn't turn that on here, so chats still can't. Something on ${mac} may have changed it.`,
   clearMac: (mac: string) => `Turn it off on ${mac}`,
+  /** The Mac can't be asked now, but the hub's half is on */
+  away: (mac: string) =>
+    `On. ${mac} can't be reached now: turning this off stops chats at once, even before ${mac} is back.`,
   takeOver: "Take over",
   handBack: "Hand back",
   openSimulator: "Open the simulator",
@@ -93,6 +100,39 @@ export function chatSwitchView(
     clearMac: false,
     sentence: CHAT_TEXT.chatsOn(hub, mac, chats.installs),
   };
+}
+
+/**
+ * The switch while the Mac is offline, older or can't be reached: only
+ * the hub's half can change, so it shows only while that half is on, to
+ * turn chats off. Null when there is nothing to turn off
+ */
+export function chatSwitchAway(
+  hubOn: boolean | undefined,
+  mac: string
+): { on: true; detail: string } | null {
+  return hubOn === true ? { on: true, detail: CHAT_TEXT.away(mac) } : null;
+}
+
+/**
+ * How often the sign asks which chats use a simulator: every 10 s for as
+ * long as the session list's marker says one does, whatever the last
+ * answer was (empty, or failed), so a new use always shows
+ */
+export function signPollMs(enabled: boolean): number | false {
+  return enabled ? SIGN_POLL_MS : false;
+}
+
+/**
+ * The desktop's own small sign: only where the sidebar's row is not on
+ * screen (the home column closed, or the avatar rail in its place)
+ */
+export function deskSignShown(o: {
+  desktop: boolean;
+  homeOpen: boolean;
+  rail: boolean;
+}): boolean {
+  return o.desktop && (!o.homeOpen || o.rail);
 }
 
 /**

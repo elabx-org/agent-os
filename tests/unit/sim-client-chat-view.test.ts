@@ -4,10 +4,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   CHAT_TEXT,
+  chatSwitchAway,
   chatSwitchView,
+  deskSignShown,
   driverParts,
   parseAllowedMacs,
   parseChatUses,
+  signPollMs,
   signWords,
 } from "../../lib/sim/client/chat-view";
 import type { SimChatUse } from "../../lib/sim/chat-types";
@@ -65,7 +68,7 @@ test("switch on: says what chats can do, and whether they can install", () => {
   );
   assert.match(
     on.sentence,
-    /^Chats on Unraid can see and start any simulator on Mac Studio, stop the ones AgentOS started,/
+    /^Chats on Unraid can see and start any simulator on Mac Studio, stop the ones they started,/
   );
   assert.match(on.sentence, /open any app installed there\./);
   assert.match(
@@ -343,4 +346,27 @@ test("driver bar: after a chat stopped, two lines with the reason never cut", ()
       action: null,
     }
   );
+});
+
+test("the sign asks every 10 s while the marker says a chat uses one, whatever the last answer was", () => {
+  assert.equal(signPollMs(true), 10_000);
+  assert.equal(signPollMs(false), false);
+});
+
+test("desktop: the small sign shows only while the sidebar's row is out of sight", () => {
+  const at = (desktop: boolean, homeOpen: boolean, rail: boolean) =>
+    deskSignShown({ desktop, homeOpen, rail });
+  assert.equal(at(true, true, false), false, "the sidebar's row shows it");
+  assert.equal(at(true, false, false), true, "the home column closed");
+  assert.equal(at(true, true, true), true, "the avatar rail instead");
+  assert.equal(at(false, false, false), false, "the phone has its own pill");
+});
+
+test("switch while the Mac can't be asked: shown on only to turn this server's half off", () => {
+  const v = chatSwitchAway(true, "Mac Studio");
+  assert.equal(v?.on, true);
+  assert.match(v!.detail, /Mac Studio can't be reached now/);
+  assert.match(v!.detail, /stops chats at once/);
+  assert.equal(chatSwitchAway(false, "Mac Studio"), null);
+  assert.equal(chatSwitchAway(undefined, "Mac Studio"), null);
 });

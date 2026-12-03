@@ -28,6 +28,10 @@ export const simStore = proxy({
   /** Labs' iOS Simulator is on: the column's More lists Simulator
       (components/Simulator/SimulatorAvailability.tsx) */
   available: false,
+  /** The desktop's sidebar row for a chat using a simulator is out of sight
+      (the home column closed, or the avatar rail): the focused session's
+      title bar shows the small sign instead (DesktopView sets it) */
+  deskSign: false,
 });
 
 let opener: (() => void) | null = null;

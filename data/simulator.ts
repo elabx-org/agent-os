@@ -19,7 +19,11 @@ import {
   type SimChatUse,
   type SimChatsHere,
 } from "@/lib/sim/chat-types";
-import { parseAllowedMacs, parseChatUses } from "@/lib/sim/client/chat-view";
+import {
+  parseAllowedMacs,
+  parseChatUses,
+  signPollMs,
+} from "@/lib/sim/client/chat-view";
 import type {
   SimDevicesView,
   SimHere,
@@ -254,6 +258,18 @@ export async function simSetChats(place: SimPlace, on: boolean) {
   }
 }
 
+/**
+ * Chats off with only the hub's half, for a Mac that is offline, older or
+ * can't be reached: every chat's call goes through the hub, so chats stop
+ * at once; the Mac's own half stays as it was until it can be asked
+ */
+export async function simChatsOffHub(place: SimPlace) {
+  await simJson<{ chats: boolean }>("hub", "/api/sim/settings", {
+    machineId: place.id,
+    chats: false,
+  });
+}
+
 /** The sign's answer: the uses now, and how many Macs allow chats */
 export interface SimChatSignData {
   uses: SimChatUse[];
@@ -305,10 +321,7 @@ export function useSimChatUses() {
     enabled,
     staleTime: SIGN_POLL_MS / 2,
     retry: noRetry,
-    refetchInterval: (query) =>
-      enabled && (query.state.data?.uses.length ?? 0) > 0
-        ? SIGN_POLL_MS
-        : false,
+    refetchInterval: signPollMs(enabled),
     refetchIntervalInBackground: false,
   });
   // No chat uses one now: the sign goes, whatever was asked before

@@ -45,6 +45,8 @@ import {
 } from "@/components/Sidebar";
 import { useRootFontPx } from "@/hooks/useRootFontPx";
 import { placesStore } from "@/stores/places";
+import { deskSignShown } from "@/lib/sim/client/chat-view";
+import { simStore } from "@/stores/simulator";
 
 export function DesktopView(props: ViewProps) {
   const {
@@ -199,6 +201,15 @@ export function DesktopView(props: ViewProps) {
         : shell
           ? Math.round((NEXT_SIDEBAR_WIDTH * rootPx) / 16)
           : DESKTOP_SIDEBAR_WIDTH;
+  // A chat using a simulator: with the sidebar's row out of sight, the
+  // focused session's title bar shows the small sign instead
+  const deskSign = deskSignShown({ desktop, homeOpen: sidebarOpen, rail });
+  useEffect(() => {
+    simStore.deskSign = deskSign;
+    return () => {
+      simStore.deskSign = false;
+    };
+  }, [deskSign]);
   // New's desktop layer (portalled to body) starts where the home ends
   useEffect(() => {
     const root = document.documentElement.style;
