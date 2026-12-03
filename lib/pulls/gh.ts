@@ -246,13 +246,27 @@ export function classify(f: GhFailure): GhProblem {
   return "failed";
 }
 
-/** What may be logged of gh's errors: 200 characters, no links */
-export function logSafe(stderr: string): string {
-  return stderr
-    .replace(/https?:\/\/\S+/gi, "[link]")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 200);
+/**
+ * Which of the reader's calls an argument list is, by name only: a log line
+ * never carries a repository, a commit or gh's own words (they can name a
+ * private repository)
+ */
+export function callKind(args: string[]): string {
+  if (args[0] === "pr") return args[1] === "list" ? "list" : (args[1] ?? "pr");
+  if (args[1] === "user") return "viewer";
+  if (args[1] === "graphql") return "threads";
+  if (/\/check-runs\?/.test(args[1] ?? "")) return "checkRuns";
+  if (/\/logs$/.test(args[1] ?? "")) return "log";
+  return "api";
+}
+
+/** The one line a failed call logs: its kind, the problem and the HTTP status */
+export function failureLog(
+  args: string[],
+  problem: GhProblem,
+  http?: number
+): string {
+  return `[pulls] gh ${callKind(args)}: ${problem}${http ? ` (HTTP ${http})` : ""}`;
 }
 
 /** The cap applied to a whole answer (the recorded ones, and tests) */
@@ -325,6 +339,11 @@ function spawnGh(args: string[], opts: GhOptions): Promise<GhResult> {
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill("SIGKILL");
+      // Something gh started may still hold its output open, and "close"
+      // waits for that: let go of the pipes and end now, so the slot frees
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      finish({ ok: false, problem: "timeout" });
     }, opts.timeoutMs);
 
     child.stdout!.on("data", (chunk: Buffer) => {
@@ -361,8 +380,9 @@ function spawnGh(args: string[], opts: GhOptions): Promise<GhResult> {
       }
       if (code !== 0) {
         const problem = classify({ code, stderr });
-        console.error(`[pulls] gh ${args[0]} ${args[1]}: ${logSafe(stderr)}`);
-        return finish({ ok: false, problem, ...httpStatus(stderr) });
+        const http = httpStatus(stderr);
+        console.error(failureLog(args, problem, http.http));
+        return finish({ ok: false, problem, ...http });
       }
       finish(capOutput(buf, opts));
     });

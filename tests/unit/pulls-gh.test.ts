@@ -9,7 +9,7 @@ import {
   capOutput,
   classify,
   GH_LIMITS,
-  logSafe,
+  failureLog,
   runGh,
   THREADS_QUERY,
 } from "../../lib/pulls/gh";
@@ -221,13 +221,15 @@ describe("classify", () => {
     });
   }
 
-  test("logSafe drops links and keeps 200 characters", () => {
-    const s = logSafe(
-      `HTTP 404 https://api.github.com/x?token=abc ${"x".repeat(500)}`
+  test("the failure line names the call, never the repository", () => {
+    assert.equal(
+      failureLog(buildArgs.log("acme-secret/plans", "123"), "no_access", 403),
+      "[pulls] gh log: no_access (HTTP 403)"
     );
-    assert.ok(!s.includes("https://"));
-    assert.ok(!s.includes("token=abc"));
-    assert.ok(s.length <= 200);
+    assert.equal(
+      failureLog(buildArgs.list("acme-secret/plans"), "failed"),
+      "[pulls] gh list: failed"
+    );
   });
 });
 
@@ -391,6 +393,8 @@ if (mode === "args") { process.stdout.write(JSON.stringify({ args: process.argv.
 else if (mode === "hang") { setTimeout(() => {}, 60000); }
 else if (mode === "flood") { const s = "y".repeat(65536); const w = () => { while (process.stdout.write(s)); process.stdout.once("drain", w); }; w(); }
 else if (mode === "signed-out") { process.stderr.write("You are not logged in to any GitHub hosts. To log in, run: gh auth login"); process.exit(4); }
+else if (mode === "grandchild") { require("child_process").spawn("sleep", ["5"], { stdio: ["ignore", "inherit", "inherit"] }); setTimeout(() => {}, 60000); }
+else if (mode === "not-found") { process.stderr.write("GraphQL: Could not resolve to a Repository with the name 'acme-secret/merger-plans-2027'. (HTTP 404)"); process.exit(1); }
 else if (mode === "tail") { for (let i = 0; i < 5000; i++) process.stdout.write("line " + i + "\\n"); }
 `,
     { mode: 0o755 }
@@ -432,6 +436,40 @@ else if (mode === "tail") { for (let i = 0; i < 5000; i++) process.stdout.write(
     });
     assert.deepEqual(r, { ok: false, problem: "timeout" });
     assert.ok(Date.now() - t < 5000);
+  });
+  test("a gh that leaves a child holding its output still ends at the time limit", async () => {
+    process.env.PULLS_FAKE_MODE = "grandchild";
+    const t = Date.now();
+    const r = await runGh(buildArgs.viewer(), {
+      ...GH_LIMITS.viewer,
+      timeoutMs: 400,
+    });
+    assert.deepEqual(r, { ok: false, problem: "timeout" });
+    assert.ok(Date.now() - t < 2500, `took ${Date.now() - t}ms`);
+  });
+  test("a failed call logs its kind and problem, never the repository", async () => {
+    process.env.PULLS_FAKE_MODE = "not-found";
+    const logged: string[] = [];
+    console.error = (...a: unknown[]) => void logged.push(a.join(" "));
+    try {
+      const r = await runGh(
+        buildArgs.checkRuns("acme-secret/merger-plans-2027", SHA),
+        GH_LIMITS.checkRuns
+      );
+      assert.equal(r.ok, false);
+      await runGh(
+        buildArgs.threads("acme-secret/merger-plans-2027", 3),
+        GH_LIMITS.threads
+      );
+    } finally {
+      console.error = () => {};
+    }
+    assert.equal(logged.length, 2);
+    for (const line of logged) {
+      assert.ok(!/merger|acme-secret|0123456789abcdef/.test(line), line);
+    }
+    assert.match(logged[0], /^\[pulls\] gh checkRuns: no_access \(HTTP 404\)$/);
+    assert.match(logged[1], /^\[pulls\] gh threads: no_access \(HTTP 404\)$/);
   });
   test("an endless answer is stopped at the cap", async () => {
     process.env.PULLS_FAKE_MODE = "flood";
