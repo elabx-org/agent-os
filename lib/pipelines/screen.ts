@@ -54,9 +54,37 @@ export function approvalStateWords(
   }
 }
 
-/** "Can't be read: this file isn't valid JSON." */
-export function cantReadWords(error: string): string {
-  if (error === R.unreadable) return "Can't be read";
+/** The file's own layout is wrong: said in one plain sentence to the owner */
+const LAYOUT_PROBLEMS: ReadonlySet<string> = new Set([
+  R.not_object,
+  R.bad_json,
+  R.version,
+  R.step_object,
+  R.run_or_uses,
+  R.neither,
+  R.uses_unknown,
+  R.reserved_extra,
+  R.keep_going,
+]);
+const LAYOUT_PATTERN = /isn't something a (?:pipeline|step) holds\.$/;
+
+export const LAYOUT_WORDS = "It isn't written the way AgentOS expects.";
+
+/**
+ * A server's sentence about a file, in the owner's words: a file whose
+ * layout is wrong says so plainly, without the file format's own words (a
+ * chat gets those, to fix the file)
+ */
+export function ownerProblem(error: string): string {
+  return LAYOUT_PROBLEMS.has(error) || LAYOUT_PATTERN.test(error)
+    ? LAYOUT_WORDS
+    : error;
+}
+
+/** "Can't be read: it isn't written the way AgentOS expects." */
+export function cantReadWords(raw: string): string {
+  if (raw === R.unreadable) return "Can't be read";
+  const error = ownerProblem(raw);
   const first = error.charAt(0);
   // A sentence that starts with a quote or a capital name stays as it is
   const lower =
@@ -82,11 +110,50 @@ export function machineLine(
     : `Runs on ${machine.name}`;
 }
 
-/** A row's second line: "Mac Studio · 4 steps · Approved" */
+/**
+ * A row's second line: "Mac Studio · 4 steps · Approved"; when it can't
+ * run, why, in place of the approval ("Build box isn't linked")
+ */
 export function rowLine(item: PipelineListItem): string {
   if (item.error || !item.steps) return approvalWords(item);
   const where = item.machine.id === HERE ? "This server" : item.machine.name;
-  return [where, stepsWord(item.steps.length), approvalWords(item)].join(" · ");
+  return [
+    where,
+    stepsWord(item.steps.length),
+    whyNotWords(item) ?? approvalWords(item),
+  ].join(" · ");
+}
+
+/** Why a readable pipeline can't run, short enough for its row; null when it can */
+export function whyNotWords(item: PipelineListItem): string | null {
+  if (item.error || !item.steps) return null;
+  if (!item.steps.some((s) => s.uses === undefined))
+    return "No command steps yet";
+  if (!item.machine.why) return null;
+  if (item.machine.id === null) return `${item.machine.name} isn't linked`;
+  return "Can't run there now";
+}
+
+/** A name as it looks: NFKC, any case, no blank or ignorable letters */
+const looks = (name: string) =>
+  name
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\s\p{Default_Ignorable_Code_Point}]+/gu, "");
+
+/**
+ * Another pipeline in the list looks the same by name ("Lint" and "lint"):
+ * the row then says its file name too, so the two can be told apart
+ */
+export function sameLooking(
+  item: Pick<PipelineListItem, "file" | "name">,
+  all: readonly Pick<PipelineListItem, "file" | "name">[]
+): boolean {
+  const mine = looks(item.name ?? item.file);
+  return all.some(
+    (other) =>
+      other.file !== item.file && looks(other.name ?? other.file) === mine
+  );
 }
 
 /** It can be run from the page: readable, with a command step */
@@ -151,6 +218,10 @@ export interface ConfirmInput {
   approved: boolean;
   /** "Run again": the run it repeats */
   again: { number: number; version: string } | null;
+  /** Why it isn't approved, when known: changed since, or saved by a chat */
+  state?: ApprovalState;
+  /** The chat that saved it ("chat") */
+  savedBy?: string | null;
 }
 
 export interface ConfirmText {
@@ -168,7 +239,11 @@ export function confirmText(c: ConfirmInput): ConfirmText {
     body: `On ${c.machine}, with ${c.codeName}'s code as it is now. Each step runs in its own fresh copy of the code.`,
     approval: c.approved
       ? null
-      : "You haven't approved this version yet. Running it approves it.",
+      : c.state === "changed"
+        ? "This changed since you approved it. Look at what changed above. Running it approves the new version."
+        : c.state === "chat"
+          ? `${c.savedBy ?? "A chat"} saved this version. You haven't approved it yet. Running it approves it.`
+          : "You haven't approved this version yet. Running it approves it.",
     again: c.again
       ? `The same version as #${c.again.number} (Version ${c.again.version}).`
       : null,
@@ -181,7 +256,15 @@ export const ownerApproved = (allowedBy: AllowedBy) => allowedBy !== "own";
 
 /** A diff line as text: "+ ", "- " or "  " first */
 export const diffText = (line: DiffLine) =>
-  `${line.kind === " " ? " " : line.kind} ${line.text}`;
+  line.kind === "~"
+    ? line.text
+    : `${line.kind === " " ? " " : line.kind} ${line.text}`;
+
+/** "3 lines", for a command of more than one line; null for one line */
+export function linesWord(command: string): string | null {
+  const n = command.split("\n").length;
+  return n > 1 ? `${n} lines` : null;
+}
 
 // ---- the editor's form ----
 
@@ -242,6 +325,10 @@ const keepList = (text: string): string[] => {
   return check.ok ? check.paths : text.split("\n").filter((l) => l.trim());
 };
 
+/** A command as typed or pasted, without empty lines at its ends */
+export const trimCommand = (run: string) =>
+  run.replace(/^(?:[ \t]*\r?\n)+/, "").replace(/(?:\r?\n[ \t]*)+$/, "");
+
 /** The definition the form holds (checked by the server's own rules) */
 export function fromForm(form: PipelineForm): PipelineDef {
   const def: PipelineDef = {
@@ -250,7 +337,7 @@ export function fromForm(form: PipelineForm): PipelineDef {
     steps: form.steps.map((s) => {
       const name = s.name.trim();
       if (s.kind !== "command") return { name, uses: s.kind };
-      const step: PipelineStepDef = { name, run: s.run };
+      const step: PipelineStepDef = { name, run: trimCommand(s.run) };
       if (s.minutes !== MINUTES_DEFAULT) step.minutes = s.minutes;
       if (s.keepGoing) step.keepGoing = true;
       const keep = keepList(s.keepText);
@@ -281,7 +368,7 @@ export function formProblems(form: PipelineForm): Record<string, string> {
       {
         // The name is checked above, by itself
         name: "Step",
-        run: s.run,
+        run: trimCommand(s.run),
         minutes: s.minutes,
         ...(s.keepGoing ? { keepGoing: true } : {}),
       },

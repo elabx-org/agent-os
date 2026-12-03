@@ -14,6 +14,10 @@ import {
 import {
   approvalWords,
   canRun,
+  ownerProblem,
+  sameLooking,
+  trimCommand,
+  whyNotWords,
   cantReadWords,
   confirmText,
   diffText,
@@ -69,14 +73,30 @@ test("approval words for every state, and a file that can't be read", () => {
   assert.equal(approvalWords(item({ approval: "new" })), "Not approved yet");
   assert.equal(
     approvalWords(item({ error: R.bad_json })),
-    "Can't be read: this file isn't valid JSON."
+    "Can't be read: it isn't written the way AgentOS expects."
   );
   assert.equal(cantReadWords(R.unreadable), "Can't be read");
-  // A sentence that starts with a quote stays as it is
-  assert.equal(
-    cantReadWords(R.unknown_key("x")),
-    `Can't be read: "x" isn't something a pipeline holds.`
-  );
+  // The file format's own words never reach the owner
+  for (const error of [
+    R.bad_json,
+    R.not_object,
+    R.version,
+    R.unknown_key("x"),
+    R.unknown_step_key("y"),
+    R.step_object,
+    R.run_or_uses,
+    R.neither,
+    R.uses_unknown,
+    R.reserved_extra,
+    R.keep_going,
+    R.too_big,
+  ]) {
+    const words = cantReadWords(error);
+    assert.ok(!/json|"|\bbytes\b|keepGoing|\buses\b/i.test(words), words);
+    assert.equal(ownerProblem(error) === error, error === R.too_big);
+  }
+  // A plain sentence about a field stays as it is
+  assert.equal(ownerProblem(R.minutes), R.minutes);
 });
 
 test("machine and row lines", () => {
@@ -95,8 +115,32 @@ test("machine and row lines", () => {
   );
   assert.equal(
     rowLine(item({ steps: null, name: null, error: R.too_big })),
-    `Can't be read: a pipeline file is at most 16384 bytes.`
+    `Can't be read: a pipeline file is at most 16 KB.`
   );
+  // When it can't run, the row says why where the approval was
+  assert.equal(
+    rowLine(item({ steps: [{ name: "P", uses: "screenshots" }] })),
+    "Mac Studio · 1 step · No command steps yet"
+  );
+  assert.equal(
+    rowLine(
+      item({
+        machine: {
+          id: null,
+          name: "Build box",
+          why: R.no_machine("Build box"),
+        },
+      })
+    ),
+    "Build box · 2 steps · Build box isn't linked"
+  );
+  assert.equal(
+    rowLine(
+      item({ machine: { id: "m_1", name: "Mac Studio", why: "Offline" } })
+    ),
+    "Mac Studio · 2 steps · Can't run there now"
+  );
+  assert.equal(whyNotWords(item()), null);
   assert.equal(canRun(item()), true);
   assert.equal(
     canRun(item({ steps: [{ name: "P", uses: "screenshots" }] })),
@@ -163,10 +207,24 @@ test("the confirmation for approved, not approved and again", () => {
     "You haven't approved this version yet. Running it approves it."
   );
   assert.equal(b.button, "Approve and run");
+  // Changed since approved, or saved by a chat: the confirmation says which
+  const changed = confirmText({ ...base, approved: false, state: "changed" });
+  assert.match(changed.approval!, /^This changed since you approved it\./);
+  assert.equal(changed.button, "Approve and run");
+  const chat = confirmText({
+    ...base,
+    approved: false,
+    state: "chat",
+    savedBy: "Fix the toolbar",
+  });
+  assert.equal(
+    chat.approval,
+    "Fix the toolbar saved this version. You haven't approved it yet. Running it approves it."
+  );
   const c = confirmText({ ...base, again: { number: 4, version: "3f9c2ab1" } });
   assert.equal(c.title, "Run iOS build again?");
   assert.equal(c.again, "The same version as #4 (Version 3f9c2ab1).");
-  for (const t of [a, b, c])
+  for (const t of [a, b, c, changed, chat])
     for (const s of Object.values(t)) assert.ok(!String(s).includes("—"));
 });
 
@@ -243,4 +301,33 @@ test("moving and removing steps", () => {
   assert.equal(diffText({ kind: "+", text: "x" }), "+ x");
   assert.equal(diffText({ kind: "-", text: "x" }), "- x");
   assert.equal(diffText({ kind: " ", text: "x" }), "  x");
+});
+
+test("the editor drops empty lines at a command's ends", () => {
+  assert.equal(
+    trimCommand("\n\n  \nmake\n\nmake test\n\n  \n"),
+    "make\n\nmake test"
+  );
+  assert.equal(trimCommand("make"), "make");
+  const form = toForm(null);
+  form.name = "Build";
+  form.steps[0].name = "Build";
+  form.steps[0].run = "make\n";
+  assert.deepEqual(formProblems(form), {});
+  assert.equal(fromForm(form).steps[0].run, "make");
+});
+
+test("pipelines whose names look the same are told apart by their file", () => {
+  const all = [
+    { file: "lint", name: "Lint" },
+    { file: "lint-2", name: "lint " },
+    { file: "build", name: "Build" },
+  ];
+  assert.equal(sameLooking(all[0], all), true);
+  assert.equal(sameLooking(all[1], all), true);
+  assert.equal(sameLooking(all[2], all), false);
+  assert.equal(
+    sameLooking({ file: "a", name: "A\u200B" }, [{ file: "b", name: "a" }]),
+    true
+  );
 });
