@@ -18,6 +18,7 @@ import {
   type ViewerHello,
   type ViewerMsg,
 } from "../protocol";
+import { splitText } from "./keys";
 
 export type ConnStatus =
   /** The first connect, nothing shown yet */
@@ -52,6 +53,8 @@ export const GIVE_UP_MS = 120_000;
 export const PING_MS = 20_000;
 export const PONG_WAIT_MS = 10_000;
 export const HIDDEN_CLOSE_MS = 60_000;
+/** Typed text is gathered this long, then sent in pieces */
+export const TYPE_MS = 50;
 
 /** The little of a WebSocket this uses (a fake in the tests) */
 export interface SocketLike {
@@ -107,6 +110,7 @@ export class SimConnection {
   private visible = true;
   private focused = true;
   private stopped = false;
+  private typed = "";
   private readonly clock: Clock;
   private readonly openSocket: (url: string) => SocketLike;
 
@@ -283,6 +287,8 @@ export class SimConnection {
   }
 
   send(msg: ViewerMsg): boolean {
+    // Typed text still waiting goes first, so nothing overtakes it
+    if (msg.t === "key" || msg.t === "button") this.flushTyped();
     if (!this.isOpen) return false;
     try {
       this.ws!.send(JSON.stringify(msg));
@@ -294,6 +300,7 @@ export class SimConnection {
 
   /** A 16-byte touch (lib/sim/protocol.ts encodeViewerTouch) */
   sendBinary(bytes: Uint8Array): boolean {
+    this.flushTyped();
     if (!this.isOpen) return false;
     try {
       this.ws!.send(bytes);
@@ -356,9 +363,30 @@ export class SimConnection {
     this.connect();
   }
 
+  /**
+   * Typed text (already checked by splitText): gathered for 50 ms, then sent
+   * in pieces of at most 100. A key, button or touch sent meanwhile flushes
+   * it first.
+   */
+  type(text: string) {
+    if (!text) return;
+    this.typed += text;
+    if (!this.timers.has("type"))
+      this.later("type", TYPE_MS, () => this.flushTyped());
+  }
+
+  private flushTyped() {
+    this.clear("type");
+    if (!this.typed) return;
+    const { pieces } = splitText(this.typed);
+    this.typed = "";
+    for (const text of pieces) this.send({ t: "text", text });
+  }
+
   /** Gone for good: no timers, no socket */
   close() {
     this.stopped = true;
+    this.typed = "";
     for (const t of this.timers.values()) this.clock.clearTimeout(t);
     this.timers.clear();
     const ws = this.ws;

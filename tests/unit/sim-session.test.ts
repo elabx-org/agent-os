@@ -526,3 +526,46 @@ test("the bar never names a window that closed; a reconnect of the same page kee
   assert.equal(b.state?.driver.hint, "Touch the picture to drive");
   s.dispose();
 });
+
+test("a key or button sent after typed text waits behind it on the Mac", async () => {
+  const { s, helpers } = makeSession();
+  const a = new FakeWs();
+  const A = "a".padEnd(16, "x");
+  s.addViewer(a, hello("a"), "local");
+  await until(() => a.state?.input.text === true, "text input on");
+  const order: string[] = [];
+  const h = helpers[0];
+  const text = h.text.bind(h);
+  const key = h.key.bind(h);
+  const button = h.button.bind(h);
+  h.text = (t) => {
+    order.push(`text ${t.length}`);
+    return text(t);
+  };
+  h.key = (u, act, m) => {
+    order.push(`key ${u}`);
+    return key(u, act, m);
+  };
+  h.button = (n, ...rest) => {
+    order.push(`button ${n}`);
+    return button(n, ...rest);
+  };
+  // a long paste in pieces, then Return, then Home
+  for (let i = 0; i < 3; i++)
+    s.onMessage(A, { t: "text", text: "x".repeat(100) });
+  s.onMessage(A, { t: "key", usage: 40, action: "press", mods: 0 });
+  s.onMessage(A, { t: "button", name: "home" });
+  await until(() => order.length === 5, "all sent", 5000);
+  assert.deepEqual(order, [
+    "text 100",
+    "text 100",
+    "text 100",
+    "key 40",
+    "button home",
+  ]);
+  // with nothing typing, a key goes at once
+  await sleep(100);
+  s.onMessage(A, { t: "key", usage: 4, action: "press", mods: 0 });
+  assert.equal(order.at(-1), "key 4");
+  s.dispose();
+});

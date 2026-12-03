@@ -64,8 +64,6 @@ export function SimViewer({
   const tracker = useRef(new TouchTracker());
   const raf = useRef(0);
   const repeat = useRef(new RepeatGate());
-  const textBuf = useRef("");
-  const textTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const surfaceW = snap.size?.surfaceWidth ?? FALLBACK.w;
   const surfaceH = snap.size?.surfaceHeight ?? FALLBACK.h;
@@ -106,7 +104,6 @@ export function SimViewer({
       raf.current = 0;
       const up = t.release();
       if (up) live.conn.sendBinary(up);
-      if (textTimer.current) clearTimeout(textTimer.current);
     };
   }, [live]);
 
@@ -150,20 +147,12 @@ export function SimViewer({
       live.conn.sendBinary(b);
   };
 
-  // Typed text goes in pieces, every 50 ms
+  // Typed text goes in pieces, every 50 ms; a key sent meanwhile waits
+  // behind it (lib/sim/client/connection.ts type)
   const queueText = (text: string) => {
     const { pieces, dropped } = splitText(text);
     if (dropped) onUnmappable();
-    if (!pieces.length) return;
-    textBuf.current += pieces.join("");
-    if (textTimer.current) return;
-    const flush = () => {
-      textTimer.current = null;
-      const { pieces: out } = splitText(textBuf.current);
-      textBuf.current = "";
-      for (const p of out) live.conn.send({ t: "text", text: p });
-    };
-    textTimer.current = setTimeout(flush, 50);
+    live.conn.type(pieces.join(""));
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {

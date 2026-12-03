@@ -175,6 +175,10 @@ interface Viewer {
 type Timer = ReturnType<typeof setTimeout>;
 
 const TEXT_QUEUE_MAX = 8;
+/** Keys and buttons waiting behind text, too */
+const TYPING_STEPS_MAX = 40;
+
+type TypingStep = { text: string } | { run: () => Promise<void> | undefined };
 const HELD_KEYS_MAX = 16;
 const TAP_MOVE_POINTS = 10;
 const TAP_MS = 500;
@@ -230,7 +234,11 @@ export class SimSession {
   private stillSeq = 0;
   private stillSize: { width: number; height: number } | null = null;
   private stillBusy = false;
-  private textQueue: string[] = [];
+  /**
+   * Typed text, and the keys and buttons sent while it waits, in the order
+   * they came: one at a time into the helper
+   */
+  private textQueue: TypingStep[] = [];
   private typing = false;
   private ended = false;
   /** "lost": the helper gave up; only "Try live again" starts it */
@@ -550,6 +558,15 @@ export class SimSession {
     if (!d.forward) return;
     v.lastInputAt = now;
     v.counter.add(kind);
+    // Typed text still on its way: this key or button goes after it
+    if (this.typing || this.textQueue.length) {
+      if (this.textQueue.length >= TYPING_STEPS_MAX) {
+        this.flashNotice({ code: "typing_full", text: SIM_TEXT.typingFull });
+        return;
+      }
+      this.textQueue.push({ run: send });
+      return;
+    }
     send()?.catch((e) => this.onInputError(e));
   }
 
@@ -565,13 +582,16 @@ export class SimSession {
     });
     this.applyDrive(d, now);
     if (!d.forward) return;
-    if (this.textQueue.length >= TEXT_QUEUE_MAX) {
+    if (
+      this.textQueue.filter((q) => "text" in q).length >= TEXT_QUEUE_MAX ||
+      this.textQueue.length >= TYPING_STEPS_MAX
+    ) {
       this.flashNotice({ code: "typing_full", text: SIM_TEXT.typingFull });
       return;
     }
     v.lastInputAt = now;
     v.counter.add("type", 1, Array.from(text).length);
-    this.textQueue.push(text);
+    this.textQueue.push({ text });
     void this.pumpText();
   }
 
@@ -580,8 +600,9 @@ export class SimSession {
     this.typing = true;
     try {
       while (this.textQueue.length && this.helper) {
-        const piece = this.textQueue.shift()!;
-        await this.helper.text(piece).catch((e) => this.onInputError(e));
+        const step = this.textQueue.shift()!;
+        const done = "text" in step ? this.helper.text(step.text) : step.run();
+        await done?.catch((e) => this.onInputError(e));
       }
     } finally {
       this.typing = false;

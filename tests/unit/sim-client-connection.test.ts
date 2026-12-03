@@ -502,3 +502,39 @@ test("open counts at the machine's first answer: a socket that opens and drops k
   assert.notEqual(conn.getSnapshot().status, "open");
   conn.close();
 });
+
+test("typed text goes in 50 ms pieces; a key, button or touch sent meanwhile goes after it", () => {
+  const { conn, sockets, clock } = rig();
+  conn.start();
+  sockets[0].accept();
+  const sent = () =>
+    sockets[0].sent
+      .filter((s) => typeof s !== "string" || JSON.parse(s).t !== "hello")
+      .map((s) =>
+        typeof s === "string"
+          ? `${JSON.parse(s).t} ${JSON.parse(s).text ?? JSON.parse(s).usage ?? JSON.parse(s).name ?? ""}`
+          : "touch"
+      );
+  conn.type("Hi");
+  conn.type(" 1");
+  assert.deepEqual(sent(), [], "held for 50 ms");
+  conn.send({ t: "key", usage: 42, action: "press", mods: 0 });
+  conn.send({ t: "key", usage: 40, action: "press", mods: 0 });
+  assert.deepEqual(sent(), ["text Hi 1", "key 42", "key 40"]);
+  conn.type("x".repeat(150));
+  const touch = new Uint8Array(16);
+  touch[0] = 0x10;
+  conn.sendBinary(touch);
+  conn.send({ t: "button", name: "home" });
+  assert.deepEqual(sent().slice(3), [
+    `text ${"x".repeat(100)}`,
+    `text ${"x".repeat(50)}`,
+    "touch",
+    "button home",
+  ]);
+  conn.type("ok");
+  clock.advance(50);
+  assert.equal(sent().at(-1), "text ok");
+  conn.close();
+  assert.equal(conn.pendingTimers, 0);
+});
