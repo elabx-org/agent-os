@@ -830,7 +830,7 @@ export class SimSession {
           state: "unsupported",
           text: e.text ?? "",
           missing: [],
-          xcode: { developerDir: "", version: "this", build: "" },
+          xcode: { developerDir: "", version: "", build: "" },
         });
       case "no_device":
       case "not_booted":
@@ -868,7 +868,7 @@ export class SimSession {
         state: "unsupported",
         text: "",
         missing: [],
-        xcode: { developerDir: "", version: "this", build: "" },
+        xcode: { developerDir: "", version: "", build: "" },
       });
     }
     const delay = restartDelay(kind, this.recentRestarts, now);

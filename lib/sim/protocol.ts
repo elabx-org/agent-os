@@ -649,7 +649,7 @@ export const SIM_TEXT = {
       ? `Something else on ${mac} is using this simulator (process ${pid}). Close it there, then try again.`
       : `Something else on ${mac} is using this simulator. Close it there, then try again.`,
   lookOnly: (xcode: string) =>
-    `Live picture isn't available with Xcode ${xcode} yet. Showing a still every 2 seconds.`,
+    `Live picture isn't available with ${xcode ? `Xcode ${xcode}` : "this Xcode"} yet. Showing a still every 2 seconds.`,
   lookOnlyBar: "Look only. Touch isn't available with this Xcode.",
   failed: (mac: string) =>
     `AgentOS couldn't set up the live picture on ${mac}. Showing a still every 2 seconds. The details are in Settings, Machines, ${mac}.`,
