@@ -51,3 +51,43 @@ export function forgetStarted(dir: string, udid: string): void {
 export function wasStarted(dir: string, udid: string): boolean {
   return udid in readStarted(dir);
 }
+
+/** A boot AgentOS asked for shows in simctl's lastBootedAt within this */
+export const BOOT_SLACK_MS = 120_000;
+/** Right after a boot the listing may still say shut down for a moment */
+const JUST_STARTED_MS = 15_000;
+
+/**
+ * started.json checked against what simctl says now. An entry stops counting
+ * (and is removed) when its device was seen shut down after the boot AgentOS
+ * asked for, when simctl says it was booted again well after that boot, or
+ * when the device is gone: a simulator someone else boots later is never
+ * taken for one AgentOS started. An empty listing (simctl failed) changes
+ * nothing.
+ */
+export function ownStarted(
+  dir: string,
+  list: readonly {
+    udid: string;
+    state: string;
+    bootedAt?: number;
+  }[],
+  now: number
+): Started {
+  const s = readStarted(dir);
+  if (list.length === 0) return s;
+  let changed = false;
+  for (const [udid, e] of Object.entries(s)) {
+    const d = list.find((x) => x.udid === udid);
+    const gone =
+      !d ||
+      (d.state === "shutdown" && now - e.at > JUST_STARTED_MS) ||
+      (d.bootedAt !== undefined && d.bootedAt > e.at + BOOT_SLACK_MS);
+    if (gone) {
+      delete s[udid];
+      changed = true;
+    }
+  }
+  if (changed) write(dir, s);
+  return s;
+}

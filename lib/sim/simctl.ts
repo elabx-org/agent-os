@@ -20,6 +20,8 @@ export interface ListedDevice {
   /** "iOS 27.1" */
   runtime: string;
   state: SimDeviceState;
+  /** simctl's lastBootedAt (ms), when it says */
+  bootedAt?: number;
 }
 
 export interface RunResult {
@@ -97,11 +99,16 @@ export function parseDevices(json: unknown): ListedDevice[] {
       if (typeof o.name !== "string" || !o.name.trim()) continue;
       if (o.isAvailable === false) continue;
       if (out.some((x) => x.udid === o.udid)) continue;
+      const bootedAt =
+        typeof o.lastBootedAt === "string" && o.lastBootedAt.length <= 40
+          ? Date.parse(o.lastBootedAt)
+          : NaN;
       out.push({
         udid: o.udid,
         name: o.name.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 120),
         runtime,
         state: deviceState(o.state),
+        ...(Number.isFinite(bootedAt) ? { bootedAt } : {}),
       });
     }
   }
@@ -189,6 +196,8 @@ const fail = (text: string): RunResult => ({
 export function fakeSimctl(fake: FakeSim, bootMs = 300): Simctl {
   const devices = fake.devices;
   const find = (udid: string) => devices.find((d) => d.udid === udid);
+  /** lastBootedAt, for the boots this fake made */
+  const bootedAt = new Map<string, number>();
   return {
     async list() {
       return devices.map((d) => ({
@@ -196,6 +205,7 @@ export function fakeSimctl(fake: FakeSim, bootMs = 300): Simctl {
         name: d.name,
         runtime: d.runtime,
         state: deviceState(d.state),
+        ...(bootedAt.has(d.udid) ? { bootedAt: bootedAt.get(d.udid) } : {}),
       }));
     },
     async boot(udid) {
@@ -204,6 +214,7 @@ export function fakeSimctl(fake: FakeSim, bootMs = 300): Simctl {
       if (d.state === "Booted")
         return fail("Unable to boot device in current state: Booted");
       d.state = "Booting";
+      bootedAt.set(d.udid, Date.now());
       setTimeout(() => {
         if (d.state === "Booting") d.state = "Booted";
       }, bootMs).unref?.();

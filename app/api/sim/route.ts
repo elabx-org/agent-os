@@ -25,7 +25,7 @@ import {
   watching,
 } from "@/lib/sim/sessions";
 import { forgetDeviceList, listDevices, simctl } from "@/lib/sim/simctl";
-import { markStarted, readStarted } from "@/lib/sim/started";
+import { markStarted, ownStarted } from "@/lib/sim/started";
 import { appendUsage, readUsage, usageViews } from "@/lib/sim/usage";
 
 export const dynamic = "force-dynamic";
@@ -58,12 +58,15 @@ export async function POST(request: Request): Promise<NextResponse> {
       void buildHelper(true).catch(() => {});
       return json(await simHere(settings, dir, true));
     case "devices": {
-      const started = readStarted(dir);
       const list = await listDevices(0);
+      const started = ownStarted(dir, list, Date.now());
       const view: SimDevicesView = {
         v: SIM_V,
         devices: list.map((d) => ({
-          ...d,
+          udid: d.udid,
+          name: d.name,
+          runtime: d.runtime,
+          state: d.state,
           startedByAgentOS: d.udid in started,
           live: watching(d.udid),
         })),
@@ -125,7 +128,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   // stop
-  if (!(device.udid in readStarted(dir)))
+  if (!(device.udid in ownStarted(dir, await listDevices(0), Date.now())))
     return refused("not_ours", 409, SIM_TEXT.notOurs(mac));
   await stopDevice(device, client);
   usage("stop");

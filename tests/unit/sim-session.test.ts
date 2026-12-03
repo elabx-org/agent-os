@@ -444,3 +444,35 @@ test("the end: every viewer hears why and the helper stops", async () => {
   await until(() => helpers[0].exited !== null, "the helper stops");
   s.dispose();
 });
+
+test("a simulator shut down outside AgentOS is no longer counted as one it started", async () => {
+  for (const how of ["device_gone", "two readings"] as const) {
+    const { s, helpers, events } = makeSession({ started: true });
+    const a = new FakeWs();
+    s.addViewer(a, hello("a"), "local");
+    await until(() => helpers.length === 1 && a.videos().length > 0, "live");
+    const h = helpers[0] as unknown as {
+      emit(name: string, v: unknown): void;
+    };
+    if (how === "device_gone") {
+      h.emit("exit", {
+        code: 4,
+        signal: null,
+        kind: "device_gone",
+        stderrTail: "",
+      });
+    } else {
+      h.emit("event", { event: "device", state: "Shutdown" });
+      h.emit("event", { event: "device", state: "Shutdown" });
+    }
+    assert.equal(a.closed, 4410, how);
+    assert.ok(events.includes("forget"), `${how}: forgotten`);
+    assert.ok(
+      !events.some((e) => e.startsWith("shutdown")),
+      `${how}: AgentOS shuts nothing down itself`
+    );
+    s.dispose();
+    // the exit above was made up: the fake helper itself still runs
+    await helpers[0].stop();
+  }
+});

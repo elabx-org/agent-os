@@ -22,7 +22,7 @@ import {
 } from "./simctl";
 import { StillLimiter } from "./stills";
 import { fakeSim, fakeSpawn, macName, simHome } from "./platform";
-import { forgetStarted, readStarted, wasStarted } from "./started";
+import { forgetStarted, ownStarted, readStarted, wasStarted } from "./started";
 import { appendUsage } from "./usage";
 import { hubSimWord, simSettingsHere } from "./gate";
 
@@ -145,6 +145,8 @@ function realSessionDeps(udid: string): SessionDeps {
     },
     settings: simSettingsHere,
     startedByAgentOS: (u) => wasStarted(simHome(), u),
+    ownsNow: async (u) =>
+      u in ownStarted(simHome(), await listDevices(0), Date.now()),
     forgetStarted: (u) => forgetStarted(simHome(), u),
     usage: (line) => appendUsage(simHome(), line),
     stillLimiter: r.stillLimiter,
@@ -263,8 +265,9 @@ export function sweepStarted(): void {
   const started = readStarted(simHome());
   if (Object.keys(started).length === 0) return;
   void listDevices(0).then((list) => {
+    const ours = ownStarted(simHome(), list, Date.now());
     for (const d of list) {
-      if (d.state !== "booted" || !(d.udid in started)) continue;
+      if (d.state !== "booted" || !(d.udid in ours)) continue;
       sessionFor(d).startKeepAlive();
     }
   });

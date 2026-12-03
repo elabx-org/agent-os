@@ -125,6 +125,11 @@ export interface SessionDeps {
   settings(): SimSettings;
   /** The device is in started.json */
   startedByAgentOS(udid: string): boolean;
+  /**
+   * Checked against simctl now, just before a shutdown: still the boot
+   * AgentOS made (lib/sim/started.ts ownStarted)
+   */
+  ownsNow?(udid: string): Promise<boolean>;
   forgetStarted(udid: string): void;
   usage(line: UsageLine): void;
   stillLimiter: StillLimiter;
@@ -788,9 +793,7 @@ export class SimSession {
         });
       case "no_device":
       case "not_booted":
-        return this.end("shutdown", () =>
-          SIM_TEXT.shutDown(this.device.name, mac)
-        );
+        return this.shutDownOutside();
       default: {
         const delay = restartDelay("crash", this.recentRestarts, now);
         if (delay === null) return this.toLost();
@@ -818,11 +821,7 @@ export class SimSession {
     const now = this.deps.now();
     const kind = x.kind ?? classifyExit(x.code, x.signal, x.ended);
     if (kind === "normal" && this.visibleCount() === 0) return;
-    if (kind === "device_gone") {
-      return this.end("shutdown", () =>
-        SIM_TEXT.shutDown(this.device.name, this.deps.macName())
-      );
-    }
+    if (kind === "device_gone") return this.shutDownOutside();
     if (kind === "unsupported") {
       return this.toStills({
         state: "unsupported",
@@ -842,12 +841,24 @@ export class SimSession {
     if (this.helper !== helper) return;
     if (e.event === "device") {
       this.notBooted = e.state === "Booted" ? 0 : this.notBooted + 1;
-      if (this.notBooted >= 2) {
-        this.end("shutdown", () =>
-          SIM_TEXT.shutDown(this.device.name, this.deps.macName())
-        );
-      }
+      if (this.notBooted >= 2) this.shutDownOutside();
     }
+  }
+
+  /**
+   * The simulator was shut down by something other than AgentOS (Xcode, the
+   * Simulator app, a restart): it is no longer one AgentOS started, so a
+   * later boot by someone else is never stopped or shut down from here.
+   */
+  private shutDownOutside(): void {
+    try {
+      this.deps.forgetStarted(this.udid);
+    } catch {
+      // unreadable or unwritable: started.ts treats it as nothing started
+    }
+    this.end("shutdown", () =>
+      SIM_TEXT.shutDown(this.device.name, this.deps.macName())
+    );
   }
 
   private toLost(): void {
@@ -939,7 +950,10 @@ export class SimSession {
       void (async () => {
         await this.stopHelper();
         this.stopStills();
-        if (this.deps.startedByAgentOS(this.udid)) {
+        const ours = this.deps.ownsNow
+          ? await this.deps.ownsNow(this.udid).catch(() => false)
+          : this.deps.startedByAgentOS(this.udid);
+        if (ours && this.viewers.size === 0) {
           await this.deps.shutdown(this.udid).catch(() => {});
           this.deps.forgetStarted(this.udid);
         }

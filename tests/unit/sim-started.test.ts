@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   forgetStarted,
+  ownStarted,
   markStarted,
   readStarted,
   wasStarted,
@@ -39,5 +40,57 @@ test("an unreadable file counts as nothing started", () => {
     fs.writeFileSync(path.join(dir, "started.json"), text);
     assert.deepEqual(readStarted(dir), {}, text);
   }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("an entry stops counting once the device was seen shut down or booted again by someone else", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sim-started-"));
+  const t0 = 1_000_000;
+  markStarted(dir, U1, t0);
+  markStarted(dir, U2, t0);
+  const dev = (
+    udid: string,
+    state: "booted" | "shutdown",
+    bootedAt?: number
+  ) => ({
+    udid,
+    name: "iPhone Air",
+    runtime: "iOS 27.1",
+    state,
+    ...(bootedAt !== undefined ? { bootedAt } : {}),
+  });
+  // just started: still shut down in the listing for a moment, still ours
+  assert.deepEqual(
+    Object.keys(
+      ownStarted(dir, [dev(U1, "shutdown"), dev(U2, "booted")], t0 + 2000)
+    ),
+    [U1, U2]
+  );
+  // an empty listing (simctl failed) changes nothing
+  assert.deepEqual(Object.keys(ownStarted(dir, [], t0 + 60_000)), [U1, U2]);
+  // U1 seen shut down later: no longer ours, and it stays forgotten
+  assert.deepEqual(
+    Object.keys(
+      ownStarted(
+        dir,
+        [dev(U1, "shutdown"), dev(U2, "booted", t0 + 3000)],
+        t0 + 60_000
+      )
+    ),
+    [U2]
+  );
+  assert.equal(wasStarted(dir, U1), false);
+  // U2 booted again long after AgentOS started it: someone else's boot
+  assert.deepEqual(
+    Object.keys(
+      ownStarted(
+        dir,
+        [dev(U1, "booted"), dev(U2, "booted", t0 + 600_000)],
+        t0 + 700_000
+      )
+    ),
+    []
+  );
+  assert.deepEqual(readStarted(dir), {});
   fs.rmSync(dir, { recursive: true, force: true });
 });

@@ -189,6 +189,56 @@ test("start, then stop only what AgentOS started", async () => {
   );
 });
 
+test("a simulator someone else boots later is never stopped as one AgentOS started", async () => {
+  flags.setFlags({ simulator: true, machines: true });
+  const { simctl, forgetDeviceList } = await import("../../lib/sim/simctl");
+  const { markStarted } = await import("../../lib/sim/started");
+  const { simHome } = await import("../../lib/sim/platform");
+  const devices = async () =>
+    (await (await sim(req("/api/sim", { op: "devices" }))).json()).devices.find(
+      (x: { udid: string }) => x.udid === OFF
+    ) as { state: string; startedByAgentOS: boolean };
+  const booted = async () => {
+    const end = Date.now() + 3000;
+    while ((await devices()).state !== "booted" && Date.now() < end)
+      await new Promise((r) => setTimeout(r, 100));
+  };
+  // 1) AgentOS starts it a while ago, then Xcode shuts it down, the page
+  //    lists it, then the owner boots it themselves
+  assert.equal(
+    (await sim(req("/api/sim", { op: "start", udid: OFF }))).status,
+    202
+  );
+  await booted();
+  markStarted(simHome(), OFF, Date.now() - 60_000);
+  assert.equal((await devices()).startedByAgentOS, true);
+  await simctl().shutdown(OFF);
+  forgetDeviceList();
+  assert.equal((await devices()).startedByAgentOS, false);
+  await simctl().boot(OFF);
+  forgetDeviceList();
+  await booted();
+  assert.equal((await devices()).startedByAgentOS, false);
+  const r1 = await sim(req("/api/sim", { op: "stop", udid: OFF }));
+  assert.equal(r1.status, 409);
+  assert.equal((await r1.json()).error, "not_ours");
+  assert.equal(
+    (await devices()).state,
+    "booted",
+    "the owner's simulator runs on"
+  );
+  // 2) nobody saw it shut down, but simctl says it was booted long after
+  //    AgentOS's boot (a Mac restart, then the owner's own boot)
+  markStarted(simHome(), OFF, Date.now() - 10 * 60_000);
+  assert.equal((await devices()).startedByAgentOS, false);
+  assert.equal(
+    (await sim(req("/api/sim", { op: "stop", udid: OFF }))).status,
+    409
+  );
+  await simctl().shutdown(OFF);
+  forgetDeviceList();
+});
+
 test("screenshot: a PNG to download, of a booted device only", async () => {
   flags.setFlags({ simulator: true, machines: true });
   const r = await shot(req("/api/sim/screenshot", { udid: BOOTED }));
