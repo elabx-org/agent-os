@@ -12,6 +12,7 @@ import {
   panelState,
   pickDevice,
   qualityLine,
+  usageWhen,
   startChoice,
   type PanelInput,
 } from "../../lib/sim/client/view";
@@ -477,4 +478,17 @@ test("panelState: the chosen one isn't running while another is", () => {
     })
   );
   assert.equal(s.kind === "start" && s.heading, "iPhone 17 Pro isn't running");
+});
+
+test("usageWhen: the time of day for today, with the day before that", () => {
+  const now = new Date(2026, 11, 3, 15, 0).getTime();
+  assert.equal(
+    usageWhen(new Date(2026, 11, 3, 13, 40).getTime(), now),
+    "13:40"
+  );
+  assert.equal(usageWhen(new Date(2026, 11, 3, 9, 5).getTime(), now), "09:05");
+  assert.equal(
+    usageWhen(new Date(2026, 11, 2, 22, 1).getTime(), now),
+    "2 Dec, 22:01"
+  );
 });

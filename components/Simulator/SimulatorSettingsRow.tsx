@@ -13,7 +13,12 @@ import {
   useSimTargets,
 } from "@/data/simulator";
 import { useFlag } from "@/hooks/useFlags";
-import { PAGE_TEXT, checkedAgo, runningLine } from "@/lib/sim/client/view";
+import {
+  PAGE_TEXT,
+  checkedAgo,
+  runningLine,
+  usageWhen,
+} from "@/lib/sim/client/view";
 import {
   KEEP_CHOICES,
   MOST_CHOICES,
@@ -143,7 +148,7 @@ function SimulatorFacts({ target }: { target: SimTarget }) {
   const settings = h.settings;
   const runtimes = h.runtimes.length ? h.runtimes.join(", ") : null;
   const select =
-    "bg-secondary text-foreground nx-touch:min-h-[38px] flex-none rounded-lg px-2 py-1 text-[13px]";
+    "bg-secondary text-foreground flex-none rounded-lg px-2 py-1 text-[13px] pointer-coarse:min-h-10";
 
   return shell(
     <>
@@ -156,7 +161,7 @@ function SimulatorFacts({ target }: { target: SimTarget }) {
           type="button"
           onClick={() => void check()}
           disabled={busy || h.state === "building"}
-          className="pill pill-sm ml-auto disabled:opacity-60"
+          className="pill pill-sm ml-auto disabled:opacity-60 pointer-coarse:min-h-10"
         >
           {busy || h.state === "building" ? "Checking" : "Check again"}
         </button>
@@ -192,7 +197,7 @@ function SimulatorFacts({ target }: { target: SimTarget }) {
           }
           detail={
             h.helper
-              ? `Version ${h.helper.version}${h.helper.built ? " · built on this Mac" : ""}`
+              ? `Version ${h.helper.version}${h.helper.built ? ` · built on ${mac}` : ""}`
               : "AgentOS sets it up the first time you watch"
           }
         />
@@ -274,7 +279,7 @@ function SimulatorFacts({ target }: { target: SimTarget }) {
               key={`${r.at}-${i}`}
               className="text-muted-foreground text-[13px] [overflow-wrap:anywhere]"
             >
-              {r.text}
+              {r.text} · {usageWhen(r.at, now)}
             </span>
           ))}
         </div>

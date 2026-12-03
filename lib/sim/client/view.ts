@@ -397,3 +397,30 @@ export function checkedAgo(at: number | null, now: number): string {
   const h = Math.floor(min / 60);
   return `checked ${h} hour${h === 1 ? "" : "s"} ago`;
 }
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+/** When a line of Recent use happened: "13:40", or "2 Dec, 22:01" before today */
+export function usageWhen(at: number, now: number): string {
+  const d = new Date(at);
+  const n = new Date(now);
+  const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const today =
+    d.getFullYear() === n.getFullYear() &&
+    d.getMonth() === n.getMonth() &&
+    d.getDate() === n.getDate();
+  return today ? time : `${d.getDate()} ${MONTHS[d.getMonth()]}, ${time}`;
+}
