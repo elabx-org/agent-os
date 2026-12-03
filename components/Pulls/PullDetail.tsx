@@ -222,13 +222,22 @@ function Loading() {
   );
 }
 
-/** The page's side padding, carried out to the edges by the sticky tabs */
+/**
+ * The page's padding, carried out to the edges by the sticky tabs: a
+ * sticky top sits under the scroller's own top padding, so it is pulled up
+ * by as much
+ */
 function stickyEdge(pad: string): string {
+  const top = /\bpt-\[18px\]/.test(pad)
+    ? "-top-[18px]"
+    : /\bpt-5\b/.test(pad)
+      ? "-top-5"
+      : "top-0";
   if (/\bpl-5\b/.test(pad) && /\bpr-2\b/.test(pad))
-    return "-ml-5 -mr-2 pl-5 pr-2";
-  if (/\bpx-5\b/.test(pad)) return "-mx-5 px-5";
-  if (/\bpx-6\b/.test(pad)) return "-mx-6 px-6";
-  return "";
+    return `${top} -ml-5 -mr-2 pl-5 pr-2`;
+  if (/\bpx-5\b/.test(pad)) return `${top} -mx-5 px-5`;
+  if (/\bpx-6\b/.test(pad)) return `${top} -mx-6 px-6`;
+  return top;
 }
 
 /**
@@ -366,7 +375,7 @@ export function PullDetail({
         <Header pv={pv} project={ctx.project} short={short} />
         <div
           className={cn(
-            short && "bg-background sticky top-0 z-10 -mt-2 py-2",
+            short && "bg-background sticky z-10 -mt-2 py-2",
             short && stickyEdge(pad)
           )}
           data-pull-tabs
