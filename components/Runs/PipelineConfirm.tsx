@@ -9,6 +9,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { PipelineError } from "@/data/pipelines";
+import { useSpreadFold } from "@/components/views/SessionSpread";
+import { FOLD_CLEAR } from "@/hooks/useHinge";
 import { useViewport } from "@/hooks/useViewport";
 import { confirmText, type ConfirmInput } from "@/lib/pipelines/screen";
 import { PIPELINE_REFUSALS, type PipelineStepDef } from "@/lib/pipelines/types";
@@ -16,6 +18,29 @@ import type { RunView } from "@/lib/runs/types";
 import { cn } from "@/lib/utils";
 import { openPage } from "@/stores/workspacePage";
 import { PipelineSteps } from "./PipelineSteps";
+import { useRunsLayout } from "./layout";
+
+/**
+ * On the open Duo the sheet keeps to the right page, clear of the hinge;
+ * elsewhere it sits where every dialog does
+ */
+export function useFoldStyle(): React.CSSProperties | undefined {
+  const fold = useSpreadFold();
+  const { isTouch } = useViewport();
+  if (!fold) return undefined;
+  const clear = fold.end > fold.start ? 0 : FOLD_CLEAR;
+  const left = Math.ceil(fold.end + clear) + (isTouch ? 0 : 16);
+  return isTouch
+    ? { left, right: 0, width: "auto", maxWidth: "none", margin: 0 }
+    : { left, right: 16, width: "auto", maxWidth: "none", translate: "0 -50%" };
+}
+
+/** Touch-sized controls wherever the run page has them (not the desktop bar) */
+export function useTouchSizes(): boolean {
+  const { isTouch } = useViewport();
+  const { bar, mode } = useRunsLayout();
+  return !bar && (isTouch || mode !== "desktop");
+}
 
 export const PILL =
   "pill nx-desk:h-[var(--nx-btn-sm)] nx-desk:text-[length:var(--nx-fs-sm)] h-[44px] px-4 text-[15px] disabled:opacity-50";
@@ -148,10 +173,12 @@ export function PipelineConfirmDialog({
 }) {
   const { isTouch } = useViewport();
   const text = confirmText(input);
+  const foldStyle = useFoldStyle();
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent
         showCloseButton={!isTouch}
+        style={foldStyle}
         className="nx-desk:max-w-[560px] max-h-[min(88vh,860px)] gap-4 overflow-y-auto sm:max-w-[560px]"
       >
         <DialogHeader className="text-left">

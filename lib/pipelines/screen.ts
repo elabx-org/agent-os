@@ -26,6 +26,8 @@ import {
   type StepKind,
 } from "./types";
 
+export const STEP_NAME_MISSING = "A step needs a name.";
+
 export const stepsWord = (n: number) => (n === 1 ? "1 step" : `${n} steps`);
 
 /** "Approved", "Changed since you approved it", … */
@@ -90,7 +92,10 @@ export function rowLine(item: PipelineListItem): string {
 /** It can be run from the page: readable, with a command step */
 export function canRun(item: PipelineListItem): boolean {
   return (
-    !item.error && !!item.steps && item.steps.some((s) => s.uses === undefined)
+    !item.error &&
+    !item.machine.why &&
+    !!item.steps &&
+    item.steps.some((s) => s.uses === undefined)
   );
 }
 
@@ -266,7 +271,9 @@ export function formProblems(form: PipelineForm): Record<string, string> {
   if (form.steps.length > STEPS_MAX) out.steps = R.steps_many;
   form.steps.forEach((s, i) => {
     const stepName = nameProblem(s.name.trim(), STEP_NAME_MAX);
-    if (stepName) out[`steps.${i}.name`] = stepName;
+    if (stepName)
+      out[`steps.${i}.name`] =
+        stepName === R.name_missing ? STEP_NAME_MISSING : stepName;
     if (s.kind !== "command") return;
     const keep = keepFromText(s.keepText);
     if (!keep.ok) out[`steps.${i}.keep`] = keep.error;
@@ -310,5 +317,14 @@ export function limitOptions(current: number): number[] {
 
 export const limitOptionText = (minutes: number) =>
   limitWords(minutes * 60_000);
+
+/** The same, short enough for four in a row on a phone: "10 min", "1 hour" */
+export function limitShortText(minutes: number): string {
+  if (minutes % 60 === 0) {
+    const h = minutes / 60;
+    return `${h} ${h === 1 ? "hour" : "hours"}`;
+  }
+  return `${minutes} min`;
+}
 
 export const reservedTitle = (kind: ReservedKind) => RESERVED_NAMES[kind];

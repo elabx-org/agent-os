@@ -21,6 +21,7 @@ import {
   fromForm,
   keepWords,
   limitOptions,
+  limitShortText,
   machineLine,
   moveStep,
   newStep,
@@ -102,6 +103,10 @@ test("machine and row lines", () => {
     false
   );
   assert.equal(canRun(item({ error: R.bad_json })), false);
+  assert.equal(
+    canRun(item({ machine: { id: null, name: "X", why: R.no_machine("X") } })),
+    false
+  );
 });
 
 test("a step's facts", () => {
@@ -204,7 +209,7 @@ test("the form's problems, by field", () => {
   const form = toForm(null);
   const p = formProblems(form);
   assert.equal(p.name, R.name_missing);
-  assert.equal(p["steps.0.name"], R.name_missing);
+  assert.equal(p["steps.0.name"], "A step needs a name.");
   assert.ok(p["steps.0.run"]);
   form.name = "Ok";
   form.steps = [
@@ -229,6 +234,12 @@ test("moving and removing steps", () => {
   assert.deepEqual(removeStep(["a", "b", "c"], 1), ["a", "c"]);
   assert.deepEqual(limitOptions(30), [10, 30, 60, 180]);
   assert.deepEqual(limitOptions(45), [10, 30, 45, 60, 180]);
+  assert.deepEqual([10, 45, 60, 180].map(limitShortText), [
+    "10 min",
+    "45 min",
+    "1 hour",
+    "3 hours",
+  ]);
   assert.equal(diffText({ kind: "+", text: "x" }), "+ x");
   assert.equal(diffText({ kind: "-", text: "x" }), "- x");
   assert.equal(diffText({ kind: " ", text: "x" }), "  x");

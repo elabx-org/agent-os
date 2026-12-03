@@ -39,7 +39,13 @@ import type {
 import { cn } from "@/lib/utils";
 import { openSettings } from "@/stores/settingsPage";
 import { EarlierRuns } from "./EarlierRuns";
-import { PILL, PipelineConfirmBody, isChanged } from "./PipelineConfirm";
+import {
+  PILL,
+  PipelineConfirmBody,
+  isChanged,
+  useFoldStyle,
+  useTouchSizes,
+} from "./PipelineConfirm";
 import { PipelineEditor } from "./PipelineEditor";
 import { PipelineSteps } from "./PipelineSteps";
 import { DiffText, Disclosure, FileText } from "./PipelineText";
@@ -82,10 +88,12 @@ export function PipelinesSheet({
   defaultSession: string | null;
 }) {
   const { isTouch } = useViewport();
+  const foldStyle = useFoldStyle();
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent
         showCloseButton={!isTouch}
+        style={foldStyle}
         className="nx-desk:max-w-[600px] max-h-[min(88vh,880px)] gap-4 overflow-x-hidden overflow-y-auto sm:max-w-[600px]"
       >
         {open && (
@@ -105,7 +113,7 @@ function Sheet({
   at: PipelinesAt | null;
   defaultSession: string | null;
 }) {
-  const { isTouch } = useViewport();
+  const isTouch = useTouchSizes();
   const client = useQueryClient();
   const targets = useCommandTargets(true);
   const projects = targets.data?.code.projects ?? [];
@@ -198,7 +206,7 @@ function Sheet({
         onChanged={refresh}
       />
     );
-    title = shownName ?? "";
+    title = shownName ?? `${view.file}.json`;
   } else if (view.kind === "confirm") {
     const item = view.item;
     back = {
@@ -235,7 +243,7 @@ function Sheet({
   } else {
     const file = view.file;
     back = file
-      ? { label: "Back", to: { kind: "one", file } }
+      ? { label: shownName ?? "Back", to: { kind: "one", file } }
       : { label: "Pipelines", to: { kind: "list" } };
     body = (
       <EditView
@@ -431,6 +439,7 @@ function ListView({
                 type="button"
                 onClick={() => onRun(item)}
                 disabled={!canRun(item)}
+                title={item.machine.why ?? undefined}
                 aria-label={`Run ${item.name ?? item.file}`}
                 className={cn(PILL, "pill-secondary flex-none")}
               >
@@ -447,7 +456,7 @@ function ListView({
     );
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {projects.length > 1 && (
+      {projects.length > 0 && (
         <label className="flex min-w-0 flex-col gap-1.5">
           <span className={LABEL}>Project</span>
           <select

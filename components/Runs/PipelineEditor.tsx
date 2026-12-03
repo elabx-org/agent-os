@@ -5,7 +5,6 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import type { CommandTarget } from "@/data/commands";
 import { PipelineError, editPipeline, savePipeline } from "@/data/pipelines";
-import { useViewport } from "@/hooks/useViewport";
 import { targetLine, targetStatus } from "@/lib/commands/screen-text";
 import { HERE } from "@/lib/commands/types";
 import { serializePipeline, slugFromName } from "@/lib/pipelines/format";
@@ -14,6 +13,7 @@ import {
   fromForm,
   limitOptionText,
   limitOptions,
+  limitShortText,
   moveStep,
   newStep,
   removeStep,
@@ -32,7 +32,7 @@ import {
   type PipelineListItem,
 } from "@/lib/pipelines/types";
 import { cn } from "@/lib/utils";
-import { isChanged, PILL } from "./PipelineConfirm";
+import { isChanged, PILL, useTouchSizes } from "./PipelineConfirm";
 import { FileText, Disclosure } from "./PipelineText";
 
 const LABEL =
@@ -73,7 +73,7 @@ export function PipelineEditor({
   onCancel: () => void;
   onShowNew: (() => void) | null;
 }) {
-  const { isTouch } = useViewport();
+  const isTouch = useTouchSizes();
   const [form, setForm] = useState<PipelineForm>(() => toForm(def));
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -459,6 +459,7 @@ function StepCard({
                   type="button"
                   role="radio"
                   aria-checked={step.minutes === m}
+                  aria-label={limitOptionText(m)}
                   onClick={() => onChange({ minutes: m })}
                   className={cn(
                     "nx-desk:h-[28px] nx-desk:text-[length:var(--nx-fs-sm)] focus-visible:ring-ring h-[38px] min-w-0 flex-1 rounded-full px-1.5 text-[14px] whitespace-nowrap focus-visible:ring-2 focus-visible:outline-none",
@@ -467,7 +468,7 @@ function StepCard({
                       : "text-muted-foreground"
                   )}
                 >
-                  {limitOptionText(m)}
+                  {limitShortText(m)}
                 </button>
               ))}
             </div>
