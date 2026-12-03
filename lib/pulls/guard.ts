@@ -9,7 +9,12 @@ import { isAgentOrigin } from "../agent-origin";
 import { getFlag } from "../flags";
 import { fromMachine } from "../link/from-machine";
 import { isMachineMode } from "../link/machine";
-import { isUserPageRequest } from "../user-proof";
+import {
+  LINK_MACHINE_HEADER,
+  LINK_PROOF_HEADER,
+  LINK_RELAY_HEADER,
+} from "../link/protocol";
+import { isUserPageRequest, requireUser } from "../user-proof";
 import { resetPulls } from "./cache";
 
 export const NO_STORE = { "Cache-Control": "no-store" };
@@ -55,4 +60,84 @@ export function pullsFailed(error: unknown): NextResponse {
 
 export function pullsJson(body: unknown, status = 200): NextResponse {
   return NextResponse.json(body, { status, headers: NO_STORE });
+}
+
+/** The largest body an approve or merge takes */
+export const WRITE_BODY_MAX = 4096;
+
+// Any of these means the call came over the link (proof, machine, relay,
+// own, setup, local), never straight from the owner's page
+const LINK_HEADERS = [
+  LINK_PROOF_HEADER,
+  LINK_MACHINE_HEADER,
+  LINK_RELAY_HEADER,
+];
+const overLink = (request: Request) =>
+  LINK_HEADERS.some((h) => request.headers.has(h)) ||
+  [...request.headers.keys()].some((k) =>
+    k.toLowerCase().startsWith("x-agentos-link-")
+  );
+
+/**
+ * The stricter proof the writes and their confirm sheet need: not a
+ * machine, not a coding agent, nothing that came over the link, and the
+ * owner's page with its per-boot proof (requireUser: same origin, a
+ * matching Origin, the cookie). Null when it is the owner's page.
+ */
+export function ownerProof(request: Request): NextResponse | null {
+  if (fromMachine(request) || isAgentOrigin(request) || overLink(request)) {
+    return NextResponse.json(
+      { error: "user_only" },
+      { status: 403, headers: NO_STORE }
+    );
+  }
+  const proof = requireUser(request);
+  if (!proof.ok) {
+    return NextResponse.json(
+      { error: "user_only", reason: proof.reason },
+      { status: 403, headers: NO_STORE }
+    );
+  }
+  return null;
+}
+
+/**
+ * Who may approve or merge: only the owner's page on the hub, with the
+ * owner's proof, by POST with JSON. Everything else is refused before any
+ * gh or git call, in this order.
+ */
+export function pullsWriteGuard(request: Request): NextResponse | null {
+  if (!getFlag("pullRequests")) {
+    resetPulls();
+    return NextResponse.json(
+      { error: "not_found" },
+      { status: 404, headers: NO_STORE }
+    );
+  }
+  if (isMachineMode()) {
+    return NextResponse.json(
+      { error: "not_found" },
+      { status: 404, headers: NO_STORE }
+    );
+  }
+  const notOwner = ownerProof(request);
+  if (notOwner) return notOwner;
+  const type = (request.headers.get("content-type") ?? "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  if (type !== "application/json") {
+    return NextResponse.json(
+      { error: "Send JSON" },
+      { status: 415, headers: NO_STORE }
+    );
+  }
+  const length = request.headers.get("content-length");
+  if (length !== null && !(Number(length) <= WRITE_BODY_MAX)) {
+    return NextResponse.json(
+      { error: "Too large" },
+      { status: 413, headers: NO_STORE }
+    );
+  }
+  return null;
 }

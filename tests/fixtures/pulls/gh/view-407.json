@@ -1,0 +1,65 @@
+{
+ "author": {
+  "login": "mira-dev"
+ },
+ "baseRefName": "main",
+ "createdAt": "2026-11-28T09:00:00Z",
+ "headRefName": "no/permission",
+ "headRefOid": "0407beef0407beef0407beef0407beef0407beef",
+ "isCrossRepository": false,
+ "isDraft": false,
+ "number": 407,
+ "reviewDecision": "",
+ "reviewRequests": [],
+ "statusCheckRollup": [
+  {
+   "__typename": "CheckRun",
+   "name": "build",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-12-01T10:02:00Z",
+   "completedAt": "2026-12-01T10:14:00Z",
+   "workflowName": "CI",
+   "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000001/job/9000000001"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "lint",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-12-01T10:02:00Z",
+   "completedAt": "2026-12-01T10:14:00Z",
+   "workflowName": "CI",
+   "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000001/job/9000000001"
+  }
+ ],
+ "title": "No permission",
+ "updatedAt": "2026-12-02T09:00:00Z",
+ "url": "https://github.com/acme-labs/harbor/pull/407",
+ "state": "OPEN",
+ "body": "A change.",
+ "mergeable": "MERGEABLE",
+ "mergeStateStatus": "CLEAN",
+ "files": [
+  {
+   "path": "a.ts",
+   "additions": 3,
+   "deletions": 1
+  }
+ ],
+ "commits": [
+  {
+   "oid": "0407beef0407beef0407beef0407beef0407beef",
+   "messageHeadline": "A change",
+   "authors": [
+    {
+     "login": "mira-dev"
+    }
+   ],
+   "committedDate": "2026-12-01T10:00:00Z"
+  }
+ ],
+ "additions": 3,
+ "deletions": 1,
+ "changedFiles": 1
+}

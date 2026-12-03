@@ -11,6 +11,10 @@ import type {
   PullItem,
   PullLogState,
   PullsResponse,
+  MergeMethod,
+  WriteAction,
+  WriteProblem,
+  WriteRefusal,
 } from "./types";
 
 const plural = (n: number, one: string, many: string) =>
@@ -364,3 +368,138 @@ export const longFileLabel = (n: number) =>
   `Show all ${n.toLocaleString("en-GB")} lines`;
 /** A file folded only because a line is very long (a minified file) */
 export const LONG_LINES_LABEL = "Show the long lines in full";
+
+// Approve and merge (second slice): the lines the server sends
+
+const verbOf = (action: WriteAction) =>
+  action === "approve" ? "approve" : "merge";
+
+/** Why the confirm sheet can't offer the write; the page shows it as is */
+export function stopLine(
+  action: WriteAction,
+  reason: WriteRefusal,
+  base: string
+): string {
+  switch (reason) {
+    case "not_open":
+      return `It isn't open any more, so there is nothing to ${verbOf(action)}.`;
+    case "draft":
+      return action === "approve"
+        ? "It is a draft, so AgentOS doesn't approve it yet."
+        : "It is a draft, so it can't be merged yet.";
+    case "own_pull":
+      return "You opened it, so GitHub doesn't let you approve it.";
+    case "conflicts":
+      return `It has conflicts with ${base}. Fix them first, then merge.`;
+    case "odd_base":
+      return "Its base branch has a name AgentOS doesn't pass on. Merge it on GitHub.";
+    case "repo_unread":
+      return "AgentOS couldn't read how this repository merges. Try again.";
+    case "merge_queue":
+      return `${base} uses a merge queue. Merge it on GitHub.`;
+    case "method_not_allowed":
+      return "This repository allows no way of merging that AgentOS uses. Merge it on GitHub.";
+    case "no_permission":
+      return "This server's GitHub sign-in can't merge in this repository.";
+    default:
+      return writeLine(action, { state: "refused", reason }, base);
+  }
+}
+
+/** The one plain line for a write that was refused here or by GitHub */
+export function writeLine(
+  action: WriteAction,
+  r:
+    | { state: "refused"; reason: WriteRefusal }
+    | { state: "failed"; reason: WriteProblem },
+  base: string
+): string {
+  const verb = verbOf(action);
+  if (r.state === "refused") {
+    switch (r.reason) {
+      case "not_open":
+        return "It isn't open any more, so nothing was sent.";
+      case "head_moved":
+        return "New commits arrived after you checked it, so nothing was sent. Read it again to see them.";
+      case "base_changed":
+        return "Its base branch changed after you checked it, so nothing was sent. Read it again.";
+      case "draft":
+        return "It is a draft now, so nothing was sent.";
+      case "conflicts":
+        return `It has conflicts with ${base} now, so nothing was sent.`;
+      case "fork_unsaid":
+        return "It comes from a fork, which the check you saw didn't say, so nothing was sent. Read it again.";
+      case "new_failure":
+        return "Another check failed after you checked it, so nothing was sent. Read it again.";
+      case "own_pull":
+        return "You opened it, so GitHub doesn't let you approve it. Nothing was sent.";
+      case "method_not_allowed":
+        return "This repository doesn't allow that way of merging now, so nothing was sent. Read it again.";
+      case "merge_queue":
+        return `${base} uses a merge queue, so nothing was sent. Merge it on GitHub.`;
+      case "no_permission":
+        return `This server's GitHub sign-in can't ${verb} in this repository, so nothing was sent.`;
+      case "repo_unread":
+        return "AgentOS couldn't read how this repository merges, so nothing was sent. Try again.";
+      case "odd_base":
+        return "Its base branch has a name AgentOS doesn't pass on, so nothing was sent. Merge it on GitHub.";
+      case "read_failed":
+        return "AgentOS couldn't read it again from GitHub, so nothing was sent. Try again.";
+      case "unknown_repo":
+        return "It isn't in one of your projects' repositories, so nothing was sent.";
+      case "busy":
+        return "Another approve or merge is still running. Wait for it to finish.";
+      case "too_many":
+        return "AgentOS has sent 10 approvals and merges in the last 10 minutes. Wait a few minutes, then try again.";
+    }
+  }
+  switch (r.reason) {
+    case "own_pull":
+      return "GitHub doesn't let you approve your own pull request.";
+    case "head_moved":
+      return "GitHub refused it because new commits arrived. Read it again to see them.";
+    case "merge_queue":
+      return `GitHub says ${base} uses a merge queue. Merge it on GitHub.`;
+    case "draft":
+      return "GitHub says it is a draft, so it can't be merged yet.";
+    case "not_open":
+      return "GitHub says it isn't open any more.";
+    case "rules":
+      return action === "merge"
+        ? `A rule on ${base} stopped the merge. Open it on GitHub to see what it needs.`
+        : "A rule on this repository stopped it. Open it on GitHub to see why.";
+    case "not_mergeable":
+      return "GitHub says it can't be merged as it is. Open it on GitHub to see why.";
+    case "no_permission":
+      return `This server's GitHub sign-in isn't allowed to ${verb} here.`;
+    case "rate_limited":
+      return pageLine("rate_limited")!;
+    case "signed_out":
+      return "GitHub isn't signed in on this server. In a terminal on this server, run gh auth login, then try again.";
+    case "gh_missing":
+      return "The GitHub program isn't installed on this server.";
+    case "timeout":
+      return `GitHub didn't answer in time, so AgentOS can't tell whether it was ${verb === "approve" ? "approved" : "merged"}. It is being read again.`;
+    case "failed":
+      return "GitHub didn't take it and didn't say why. Open it on GitHub to see.";
+  }
+}
+
+const METHOD_WORDS: Record<MergeMethod, string> = {
+  squash: "with a squash commit",
+  merge: "with a merge commit",
+  rebase: "by rebasing its commits",
+};
+
+/** What GitHub did, after it said yes */
+export function doneLine(
+  action: WriteAction,
+  n: number,
+  base: string,
+  method: MergeMethod | null,
+  deletedBranch: boolean
+): string {
+  if (action === "approve") return `You approved #${n} on GitHub.`;
+  const how = method ? ` ${METHOD_WORDS[method]}` : "";
+  return `#${n} is merged into ${base}${how}.${deletedBranch ? " Its branch was deleted." : ""}`;
+}

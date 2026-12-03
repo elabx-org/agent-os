@@ -20,6 +20,8 @@ import {
 } from "../../lib/pulls/gh-write";
 import { parseRepoSettings } from "../../lib/pulls/parse";
 import { isBranchName } from "../../lib/pulls/slug";
+import * as words from "../../lib/pulls/words";
+import * as rules from "../../lib/pulls/write-rules";
 
 const SLUG = "acme-labs/harbor";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
@@ -685,5 +687,300 @@ else if (mode === "flood") { process.stdout.write("y".repeat(200000)); }
       runGhWrite(buildWriteArgs.approve(SLUG, 402, SHA), WRITE_LIMITS.approve)
     );
     assert.equal((await first).ok, false);
+  });
+});
+
+describe("the write rules", () => {
+  const fresh = (
+    over: Record<string, unknown> = {},
+    pull: Record<string, unknown> = {}
+  ) => ({
+    state: "OPEN",
+    mergeable: "MERGEABLE",
+    mergeStateStatus: "CLEAN",
+    ...over,
+    pull: {
+      headSha: SHA,
+      base: "main",
+      isDraft: false,
+      cross: false,
+      checks: { total: 2, failed: 1, running: 0, passed: 1 },
+      ...pull,
+    },
+  });
+  const body = {
+    repo: SLUG,
+    number: 1,
+    head: SHA,
+    base: "main",
+    method: "squash" as const,
+    deleteBranch: false,
+    fork: false,
+    failing: 1,
+  };
+  test("freshMismatch: null when everything matches", () => {
+    assert.equal(rules.freshMismatch(fresh(), body, "merge"), null);
+    assert.equal(rules.freshMismatch(fresh(), body, "approve"), null);
+  });
+  test("freshMismatch: each reason, in order", () => {
+    const cases: [ReturnType<typeof fresh>, string, "approve" | "merge"][] = [
+      [
+        fresh({ state: "MERGED" }, { headSha: "f".repeat(40) }),
+        "not_open",
+        "merge",
+      ],
+      [fresh({ state: "CLOSED" }), "not_open", "approve"],
+      [
+        fresh({}, { headSha: "f".repeat(40), base: "dev" }),
+        "head_moved",
+        "approve",
+      ],
+      [fresh({}, { base: "dev", isDraft: true }), "base_changed", "merge"],
+      [
+        fresh({ mergeable: "CONFLICTING" }, { isDraft: true }),
+        "draft",
+        "merge",
+      ],
+      [
+        fresh({ mergeable: "CONFLICTING" }, { cross: true }),
+        "conflicts",
+        "merge",
+      ],
+      [fresh({ mergeStateStatus: "DIRTY" }), "conflicts", "merge"],
+      [
+        fresh(
+          {},
+          {
+            cross: true,
+            checks: { total: 2, failed: 2, running: 0, passed: 0 },
+          }
+        ),
+        "fork_unsaid",
+        "merge",
+      ],
+      [
+        fresh({}, { checks: { total: 2, failed: 2, running: 0, passed: 0 } }),
+        "new_failure",
+        "merge",
+      ],
+    ];
+    for (const [f, want, action] of cases)
+      assert.equal(rules.freshMismatch(f, body, action), want, want);
+    // Approve doesn't care about conflicts, forks or checks
+    assert.equal(
+      rules.freshMismatch(
+        fresh(
+          { mergeable: "CONFLICTING" },
+          {
+            cross: true,
+            checks: { total: 9, failed: 9, running: 0, passed: 0 },
+          }
+        ),
+        body,
+        "approve"
+      ),
+      null
+    );
+    // Fewer failures than the sheet showed is fine
+    assert.equal(
+      rules.freshMismatch(
+        fresh({}, { checks: { total: 2, failed: 0, running: 0, passed: 2 } }),
+        body,
+        "merge"
+      ),
+      null
+    );
+  });
+  const settings = {
+    methods: ["squash", "merge"] as ("squash" | "merge" | "rebase")[],
+    deleteOnMerge: false,
+    queue: false,
+    permission: "write" as const,
+  };
+  const facts = (
+    over: Partial<Parameters<typeof rules.sheetStop>[0]> = {}
+  ) => ({
+    action: "merge" as const,
+    open: true,
+    isDraft: false,
+    author: "mira-dev",
+    viewer: "harbor-owner",
+    conflicts: false,
+    base: "main",
+    settings,
+    ...over,
+  });
+  test("sheetStop: every branch", () => {
+    assert.equal(rules.sheetStop(facts()), null);
+    assert.equal(
+      rules.sheetStop(facts({ open: false, isDraft: true })),
+      "not_open"
+    );
+    assert.equal(rules.sheetStop(facts({ isDraft: true })), "draft");
+    assert.equal(
+      rules.sheetStop(facts({ action: "approve", author: "Harbor-Owner" })),
+      "own_pull"
+    );
+    assert.equal(
+      rules.sheetStop(
+        facts({ action: "approve", conflicts: true, settings: null })
+      ),
+      null
+    );
+    assert.equal(
+      rules.sheetStop(facts({ author: "harbor-owner" })),
+      null,
+      "merging your own is fine"
+    );
+    assert.equal(
+      rules.sheetStop(facts({ conflicts: true, settings: null })),
+      "conflicts"
+    );
+    assert.equal(rules.sheetStop(facts({ base: "-x" })), "odd_base");
+    assert.equal(rules.sheetStop(facts({ settings: null })), "repo_unread");
+    assert.equal(
+      rules.sheetStop(
+        facts({ settings: { ...settings, queue: true, methods: [] } })
+      ),
+      "merge_queue"
+    );
+    assert.equal(
+      rules.sheetStop(facts({ settings: { ...settings, methods: [] } })),
+      "method_not_allowed"
+    );
+    assert.equal(
+      rules.sheetStop(facts({ settings: { ...settings, permission: "read" } })),
+      "no_permission"
+    );
+    assert.equal(
+      rules.sheetStop(
+        facts({ settings: { ...settings, permission: "unknown" } })
+      ),
+      null
+    );
+    assert.equal(
+      rules.sheetStop(facts({ action: "approve", viewer: null })),
+      null
+    );
+  });
+  test("mergeAllowed: every branch, and when the branch is deleted", () => {
+    assert.deepEqual(rules.mergeAllowed(settings, "rebase", false, false), {
+      refusal: "method_not_allowed",
+    });
+    assert.deepEqual(
+      rules.mergeAllowed(
+        { ...settings, permission: "read" },
+        "squash",
+        false,
+        false
+      ),
+      { refusal: "no_permission" }
+    );
+    assert.deepEqual(
+      rules.mergeAllowed({ ...settings, queue: true }, "squash", false, false),
+      { refusal: "merge_queue" }
+    );
+    assert.deepEqual(rules.mergeAllowed(settings, "squash", true, false), {
+      deleteBranch: true,
+    });
+    assert.deepEqual(rules.mergeAllowed(settings, "squash", false, false), {
+      deleteBranch: false,
+    });
+    assert.deepEqual(rules.mergeAllowed(settings, "squash", true, true), {
+      deleteBranch: false,
+    });
+    assert.deepEqual(
+      rules.mergeAllowed(
+        { ...settings, deleteOnMerge: true },
+        "merge",
+        true,
+        false
+      ),
+      { deleteBranch: false }
+    );
+  });
+  test("writeGate: busy, and too_many at the 11th within 10 minutes", () => {
+    const now = 1_000_000_000;
+    assert.equal(
+      rules.writeGate({ writing: true, writeTimes: [] }, now),
+      "busy"
+    );
+    assert.equal(
+      rules.writeGate({ writing: false, writeTimes: [] }, now),
+      null
+    );
+    const nine = Array.from({ length: 9 }, (_, i) => now - i * 1000);
+    assert.equal(
+      rules.writeGate({ writing: false, writeTimes: nine }, now),
+      null
+    );
+    const ten = [...nine, now - 599_999];
+    assert.equal(
+      rules.writeGate({ writing: false, writeTimes: ten }, now),
+      "too_many"
+    );
+    const old = [...nine, now - 600_000];
+    assert.equal(
+      rules.writeGate({ writing: false, writeTimes: old }, now),
+      null
+    );
+  });
+  test("every line is one plain sentence or two, no em dash, no gh words", () => {
+    const refusals = [
+      "not_open",
+      "head_moved",
+      "base_changed",
+      "draft",
+      "conflicts",
+      "fork_unsaid",
+      "new_failure",
+      "own_pull",
+      "method_not_allowed",
+      "merge_queue",
+      "no_permission",
+      "repo_unread",
+      "odd_base",
+      "read_failed",
+      "unknown_repo",
+      "busy",
+      "too_many",
+    ] as const;
+    const problems = [
+      "own_pull",
+      "head_moved",
+      "merge_queue",
+      "draft",
+      "not_open",
+      "rules",
+      "not_mergeable",
+      "no_permission",
+      "rate_limited",
+      "signed_out",
+      "gh_missing",
+      "timeout",
+      "failed",
+    ] as const;
+    const all: string[] = [];
+    for (const action of ["approve", "merge"] as const) {
+      for (const reason of refusals) {
+        all.push(words.writeLine(action, { state: "refused", reason }, "main"));
+        all.push(words.stopLine(action, reason, "main"));
+      }
+      for (const reason of problems)
+        all.push(words.writeLine(action, { state: "failed", reason }, "main"));
+    }
+    all.push(words.doneLine("approve", 4, "main", null, false));
+    all.push(words.doneLine("merge", 4, "main", "rebase", true));
+    for (const l of all) {
+      assert.ok(l.length > 10 && l.length < 200, l);
+      assert.ok(!/[—\n]/.test(l), l);
+      assert.match(l, /^[A-Z#0-9m]/, l);
+      assert.match(l, /\.$/, l);
+      assert.ok(!/sorry|error|HTTP|GraphQL|--/i.test(l), l);
+    }
+    assert.equal(
+      words.doneLine("merge", 4, "main", "squash", false),
+      "#4 is merged into main with a squash commit."
+    );
   });
 });

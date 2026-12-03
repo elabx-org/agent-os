@@ -559,3 +559,631 @@ describe("git asked about chats", () => {
     assert.ok(peak <= 4, `peak ${peak} git at once`);
   });
 });
+
+// Approve and merge (second slice): the seam is a copy of the fixtures in a
+// temporary folder, so what would have been sent lands in its writes.jsonl
+
+describe("approve, merge and the confirm sheet", () => {
+  type Post = { POST: (r: Request) => Promise<Response> };
+  const w: {
+    approve?: Post;
+    merge?: Post;
+    sheet?: { GET: (r: Request) => Promise<Response> };
+  } = {};
+  const seam = path.join(tmp, "seam");
+  const writes = path.join(seam, "writes.jsonl");
+  let writeArgs: typeof import("../../lib/pulls/gh-write");
+  const head = (n: number) =>
+    `${String(n).padStart(4, "0")}beef`.repeat(5).slice(0, 40);
+  const lines = (): string[][] =>
+    fs.existsSync(writes)
+      ? fs
+          .readFileSync(writes, "utf8")
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map((l) => JSON.parse(l).args)
+      : [];
+
+  before(async () => {
+    w.approve = await import("../../app/api/pulls/approve/route");
+    w.merge = await import("../../app/api/pulls/merge/route");
+    w.sheet = await import("../../app/api/pulls/sheet/route");
+    writeArgs = await import("../../lib/pulls/gh-write");
+  });
+  beforeEach(() => {
+    fs.rmSync(seam, { recursive: true, force: true });
+    fs.cpSync(path.join(FIXTURES, "gh"), seam, { recursive: true });
+    process.env.AGENTOS_FAKE_GH_DIR = seam;
+    cache.resetPulls();
+  });
+
+  const post = (
+    which: "approve" | "merge",
+    body: unknown,
+    headers: Record<string, string>,
+    type = "application/json"
+  ) =>
+    w[which]!.POST(
+      new Request(`https://${HOST}/api/pulls/${which}`, {
+        method: "POST",
+        headers: { ...headers, "content-type": type },
+        body: typeof body === "string" ? body : JSON.stringify(body),
+      })
+    ).then(async (res) => ({
+      status: res.status,
+      body: await res.json(),
+      res,
+    }));
+  const sheet = (n: number, action: string, headers: Record<string, string>) =>
+    w
+      .sheet!.GET(
+        get(
+          `/api/pulls/sheet?repo=${SLUG}&number=${n}&action=${action}`,
+          headers
+        )
+      )
+      .then(async (res) => ({
+        status: res.status,
+        body: await res.json(),
+        res,
+      }));
+  const approveBody = (n: number, over: Record<string, unknown> = {}) => ({
+    repo: SLUG,
+    number: n,
+    head: head(n),
+    base: "main",
+    ...over,
+  });
+  const mergeBody = (n: number, over: Record<string, unknown> = {}) => ({
+    ...approveBody(n),
+    method: "squash",
+    deleteBranch: false,
+    fork: false,
+    failing: 0,
+    ...over,
+  });
+
+  describe("refused before any gh call, by every new route", () => {
+    const linkHeaders = [
+      "x-agentos-link-proof",
+      "x-agentos-link-machine",
+      "x-agentos-link-relay",
+      "x-agentos-link-own",
+      "x-agentos-link-setup",
+      "x-agentos-link-local",
+    ];
+    const cases: [string, () => Promise<Record<string, string>>, number][] = [
+      ["a coding agent", agent, 403],
+      ["a linked machine", machine, 403],
+      ["another site", crossSite, 403],
+      ["a script with no proof", script, 403],
+      [
+        "the owner's page without its cookie",
+        async () => {
+          const h = await owner();
+          delete h.cookie;
+          return h;
+        },
+        403,
+      ],
+      [
+        "a sandboxed page (Origin null)",
+        async () => ({ ...(await owner()), origin: "null" }),
+        403,
+      ],
+      ...linkHeaders.map(
+        (h) =>
+          [
+            `a call carrying ${h}`,
+            async () => ({ ...(await owner()), [h]: "x" }),
+            403,
+          ] as [string, () => Promise<Record<string, string>>, number]
+      ),
+    ];
+    for (const [who, headers, status] of cases) {
+      test(`${who}: ${status}`, async () => {
+        const before = gh.ghCallCount();
+        const a = await post("approve", approveBody(401), await headers());
+        const m = await post("merge", mergeBody(401), await headers());
+        const s = await sheet(401, "merge", await headers());
+        for (const r of [a, m, s]) {
+          assert.equal(r.status, status);
+          assert.equal(r.body.error, "user_only");
+          assert.equal(r.res.headers.get("cache-control"), "no-store");
+        }
+        assert.equal(gh.ghCallCount(), before);
+        assert.equal(fs.existsSync(writes), false);
+      });
+    }
+    test("flag off: 404 everywhere, nothing read or sent", async () => {
+      flags.setFlags({ pullRequests: false });
+      const before = gh.ghCallCount();
+      for (const r of [
+        await post("approve", approveBody(401), await owner()),
+        await post("merge", mergeBody(401), await owner()),
+        await sheet(401, "approve", await owner()),
+      ]) {
+        assert.equal(r.status, 404);
+        assert.equal(r.body.error, "not_found");
+      }
+      assert.equal(gh.ghCallCount(), before);
+      assert.equal(fs.existsSync(writes), false);
+    });
+  });
+
+  describe("bad requests", () => {
+    test("each is a plain error, nothing read or sent", async () => {
+      const o = await owner();
+      const cases: [string, unknown, string, number][] = [
+        ["approve", approveBody(401), "text/plain", 415],
+        ["approve", approveBody(401), "application/x-www-form-urlencoded", 415],
+        [
+          "merge",
+          JSON.stringify({ ...mergeBody(401), pad: "x".repeat(5000) }),
+          "application/json",
+          413,
+        ],
+        ["approve", "{not json", "application/json", 400],
+        ["approve", { ...approveBody(401), extra: 1 }, "application/json", 400],
+        [
+          "approve",
+          { ...approveBody(401), __proto__x: 1 },
+          "application/json",
+          400,
+        ],
+        [
+          "merge",
+          { ...mergeBody(401), method: "admin" },
+          "application/json",
+          400,
+        ],
+        ["merge", { ...mergeBody(401), auto: true }, "application/json", 400],
+        [
+          "merge",
+          { ...mergeBody(401), number: "401" },
+          "application/json",
+          400,
+        ],
+        ["merge", { ...mergeBody(401), number: 1.5 }, "application/json", 400],
+        [
+          "merge",
+          { ...mergeBody(401), head: head(401).toUpperCase() },
+          "application/json",
+          400,
+        ],
+        ["merge", { ...mergeBody(401), base: "-x" }, "application/json", 400],
+        ["merge", { ...mergeBody(401), base: "a..b" }, "application/json", 400],
+        ["merge", { ...mergeBody(401), failing: -1 }, "application/json", 400],
+        [
+          "merge",
+          { ...mergeBody(401), deleteBranch: "yes" },
+          "application/json",
+          400,
+        ],
+        [
+          "merge",
+          (() => {
+            const b: Record<string, unknown> = mergeBody(401);
+            delete b.fork;
+            return b;
+          })(),
+          "application/json",
+          400,
+        ],
+        ["merge", [mergeBody(401)], "application/json", 400],
+        ["merge", null, "application/json", 400],
+        [
+          "merge",
+          { ...mergeBody(401), repo: "someone/else" },
+          "application/json",
+          404,
+        ],
+      ];
+      for (const [which, body, type, status] of cases) {
+        const before = gh.ghCallCount();
+        const r = await post(which as "approve" | "merge", body, o, type);
+        assert.equal(
+          r.status,
+          status,
+          `${which} ${JSON.stringify(body).slice(0, 80)} ${type}`
+        );
+        assert.equal(typeof r.body.error, "string");
+        assert.equal(gh.ghCallCount(), before);
+      }
+      const fork = await post(
+        "merge",
+        mergeBody(411, { fork: true, deleteBranch: true }),
+        o
+      );
+      assert.equal(fork.status, 400);
+      assert.equal(
+        fork.body.error,
+        "A fork's branch can't be deleted from here"
+      );
+      const action = await sheet(401, "close", o);
+      assert.equal(action.status, 400);
+      assert.equal(action.body.error, "Not an action");
+      assert.equal(fs.existsSync(writes), false);
+    });
+  });
+
+  describe("the owner approves and merges", () => {
+    test("the merge sheet is a fresh read with the repository's rules", async () => {
+      const o = await owner();
+      // Prime the view cache, then the sheet still asks GitHub again
+      await call(`/api/pulls/view?repo=${SLUG}&number=401`, o);
+      const before = gh.ghCallCount();
+      const s = await sheet(401, "merge", o);
+      assert.equal(s.status, 200);
+      assert.equal(s.res.headers.get("cache-control"), "no-store");
+      const b = s.body as import("../../lib/pulls/types").PullSheet;
+      assert.equal(
+        gh.ghCallCount() - before,
+        3,
+        "view, threads and the repository"
+      );
+      assert.equal(b.state, "ok");
+      assert.equal(b.headSha, head(401));
+      assert.equal(b.base, "main");
+      assert.equal(b.branch, "settings/header");
+      assert.equal(b.author, "mira-dev");
+      assert.equal(b.viewer, "harbor-owner");
+      assert.deepEqual(b.merge, {
+        methods: ["squash", "merge"],
+        deleteOnMerge: false,
+        canDelete: true,
+        queue: false,
+        permission: "write",
+      });
+      assert.equal(b.stop, null);
+      assert.equal(b.commits, 1);
+      assert.equal(b.mergeable, "yes");
+      assert.equal(fs.existsSync(writes), false, "a sheet sends nothing");
+    });
+    test("the approve sheet: no repository read; hidden characters as codes", async () => {
+      const o = await owner();
+      await call(`/api/pulls/count`, o);
+      await sheet(401, "approve", o);
+      const before = gh.ghCallCount();
+      const s = await sheet(417, "approve", o);
+      assert.equal(gh.ghCallCount() - before, 2);
+      assert.equal(s.body.merge, null);
+      assert.match(s.body.title, /\[U\+202E\]evil\[U\+202C\]/);
+      assert.ok(!/‮/.test(s.body.title));
+    });
+    test("approve #401: exactly one call, pinned to the commit shown, and the record", async () => {
+      const o = await owner();
+      const r = await post("approve", approveBody(401), o);
+      assert.equal(r.status, 200);
+      assert.equal(r.body.state, "done");
+      assert.equal(r.body.line, "You approved #401 on GitHub.");
+      assert.deepEqual(lines(), [
+        writeArgs.buildWriteArgs.approve(SLUG, 401, head(401)),
+      ]);
+      const v = await call(`/api/pulls/view?repo=${SLUG}&number=401`, o);
+      assert.equal(v.body.fromAgentOS.length, 1);
+      assert.equal(v.body.fromAgentOS[0].action, "approve");
+      assert.equal(v.body.fromAgentOS[0].sha, head(401));
+      assert.equal(v.body.prState, "open");
+    });
+    test("after a write the list, the pull request and the count are read again", async () => {
+      const o = await owner();
+      await call("/api/pulls", o);
+      await call(`/api/pulls/view?repo=${SLUG}&number=401`, o);
+      assert.equal((await call("/api/pulls/count", o)).body.known, true);
+      await post("approve", approveBody(401), o);
+      assert.equal((await call("/api/pulls/count", o)).body.known, false);
+      const before = gh.ghCallCount();
+      await call(`/api/pulls/view?repo=${SLUG}&number=401`, o);
+      assert.ok(gh.ghCallCount() > before, "the view is read again");
+    });
+    test("merge #401 with squash: one call with --match-head-commit and no --delete-branch", async () => {
+      const r = await post("merge", mergeBody(401), await owner());
+      assert.equal(r.body.state, "done");
+      assert.equal(
+        r.body.line,
+        "#401 is merged into main with a squash commit."
+      );
+      assert.deepEqual(lines(), [
+        [
+          "pr",
+          "merge",
+          "401",
+          "-R",
+          SLUG,
+          "--squash",
+          "--match-head-commit",
+          head(401),
+        ],
+      ]);
+    });
+    test("merge with the box ticked deletes the branch; never when the repository does it", async () => {
+      const o = await owner();
+      const r = await post(
+        "merge",
+        mergeBody(401, { method: "merge", deleteBranch: true }),
+        o
+      );
+      assert.equal(r.body.state, "done");
+      assert.equal(r.body.record.deletedBranch, true);
+      assert.match(r.body.line, /Its branch was deleted\.$/);
+      assert.deepEqual(lines().at(-1)!.slice(-2), [
+        head(401),
+        "--delete-branch",
+      ]);
+      const auto = await post(
+        "merge",
+        mergeBody(417, { base: "autodelete", deleteBranch: true }),
+        o
+      );
+      assert.equal(auto.body.state, "done");
+      assert.equal(lines().at(-1)!.includes("--delete-branch"), false);
+      assert.equal(lines().length, 2);
+    });
+    test("a fork's, said in the sheet, merges; with failing checks the sheet showed, too", async () => {
+      const o = await owner();
+      const fork = await post("merge", mergeBody(411, { fork: true }), o);
+      assert.equal(fork.body.state, "done");
+      const failing = await post("merge", mergeBody(415, { failing: 1 }), o);
+      assert.equal(failing.body.state, "done");
+      assert.equal(lines().length, 2);
+    });
+  });
+
+  describe("refused before anything is sent", () => {
+    const cases: [
+      string,
+      "approve" | "merge",
+      () => Record<string, unknown>,
+      string,
+    ][] = [
+      [
+        "the head moved since the sheet",
+        "merge",
+        () => mergeBody(401, { head: "f".repeat(40) }),
+        "head_moved",
+      ],
+      [
+        "the head moved, approve",
+        "approve",
+        () => approveBody(401, { head: "f".repeat(40) }),
+        "head_moved",
+      ],
+      [
+        "the base changed",
+        "merge",
+        () => mergeBody(401, { base: "dev" }),
+        "base_changed",
+      ],
+      ["already merged", "merge", () => mergeBody(412), "not_open"],
+      [
+        "already merged, approve",
+        "approve",
+        () => approveBody(412),
+        "not_open",
+      ],
+      ["a draft", "merge", () => mergeBody(413), "draft"],
+      ["a draft, approve", "approve", () => approveBody(413), "draft"],
+      ["conflicts", "merge", () => mergeBody(414), "conflicts"],
+      [
+        "a fork the sheet didn't say",
+        "merge",
+        () => mergeBody(411),
+        "fork_unsaid",
+      ],
+      [
+        "a fork said where there is none",
+        "merge",
+        () => mergeBody(401, { fork: true }),
+        "fork_unsaid",
+      ],
+      ["a check failed since", "merge", () => mergeBody(415), "new_failure"],
+      [
+        "a method the repository doesn't allow",
+        "merge",
+        () => mergeBody(401, { method: "rebase" }),
+        "method_not_allowed",
+      ],
+      [
+        "a merge queue",
+        "merge",
+        () => mergeBody(410, { base: "release" }),
+        "merge_queue",
+      ],
+      [
+        "a read-only sign-in",
+        "merge",
+        () => mergeBody(416, { base: "readonly" }),
+        "no_permission",
+      ],
+      ["the owner's own", "approve", () => approveBody(403), "own_pull"],
+      [
+        "a pull request GitHub doesn't know",
+        "merge",
+        () => mergeBody(999),
+        "read_failed",
+      ],
+    ];
+    for (const [name, which, body, reason] of cases) {
+      test(`${name}: ${reason}, and nothing sent`, async () => {
+        const r = await post(which, body(), await owner());
+        assert.equal(r.status, 200);
+        assert.equal(r.body.state, "refused");
+        assert.equal(r.body.reason, reason);
+        assert.equal(r.body.sent, false);
+        assert.equal(typeof r.body.line, "string");
+        assert.ok(!r.body.line.includes("\n"));
+        assert.equal(lines().length, 0);
+      });
+    }
+    test("the head swapped between the sheet and the press", async () => {
+      const o = await owner();
+      const s = await sheet(401, "merge", o);
+      assert.equal(s.body.headSha, head(401));
+      const view = path.join(seam, "view-401.json");
+      const json = JSON.parse(fs.readFileSync(view, "utf8"));
+      json.headRefOid = "e".repeat(40);
+      fs.writeFileSync(view, JSON.stringify(json));
+      const r = await post(
+        "merge",
+        mergeBody(401, { head: s.body.headSha }),
+        o
+      );
+      assert.equal(r.body.reason, "head_moved");
+      assert.equal(
+        r.body.line,
+        "New commits arrived after you checked it, so nothing was sent. Read it again to see them."
+      );
+      assert.equal(lines().length, 0);
+    });
+    test("one at a time: a second write while one runs is busy (409), nothing sent", async () => {
+      const m = cache.memory();
+      m.writing = true;
+      try {
+        const r = await post("merge", mergeBody(401), await owner());
+        assert.equal(r.status, 409);
+        assert.equal(r.body.reason, "busy");
+      } finally {
+        m.writing = false;
+      }
+      assert.equal(lines().length, 0);
+    });
+    test("at most 10 in 10 minutes: the 11th is too_many (429)", async () => {
+      const o = await owner();
+      for (let i = 0; i < 10; i++) {
+        const r = await post("approve", approveBody(401), o);
+        assert.equal(r.body.state, "done", `write ${i + 1}`);
+      }
+      const r = await post("approve", approveBody(401), o);
+      assert.equal(r.status, 429);
+      assert.equal(r.body.reason, "too_many");
+      assert.equal(lines().length, 10);
+    });
+    test("the sheet says why it can't offer it", async () => {
+      const o = await owner();
+      for (const [n, action, reason] of [
+        [403, "approve", "own_pull"],
+        [412, "merge", "not_open"],
+        [413, "merge", "draft"],
+        [414, "merge", "conflicts"],
+        [410, "merge", "merge_queue"],
+        [416, "merge", "no_permission"],
+      ] as const) {
+        const s = await sheet(n, action, o);
+        assert.equal(s.body.stop?.reason, reason, `#${n}`);
+        assert.equal(typeof s.body.stop?.line, "string");
+      }
+      assert.equal(
+        (await sheet(403, "merge", o)).body.stop,
+        null,
+        "the owner may merge their own"
+      );
+      assert.equal(lines().length, 0);
+    });
+  });
+
+  describe("GitHub's refusals, each one call and one plain line", () => {
+    const cases: [
+      string,
+      "approve" | "merge",
+      () => Record<string, unknown>,
+      string,
+      string,
+    ][] = [
+      [
+        "own (GitHub says so)",
+        "approve",
+        () => approveBody(402),
+        "own_pull",
+        "GitHub doesn't let you approve your own pull request.",
+      ],
+      [
+        "the head moved at GitHub",
+        "merge",
+        () => mergeBody(404),
+        "head_moved",
+        "GitHub refused it because new commits arrived. Read it again to see them.",
+      ],
+      [
+        "not mergeable",
+        "merge",
+        () => mergeBody(405),
+        "not_mergeable",
+        "GitHub says it can't be merged as it is. Open it on GitHub to see why.",
+      ],
+      [
+        "a rule",
+        "merge",
+        () => mergeBody(406),
+        "rules",
+        "A rule on main stopped the merge. Open it on GitHub to see what it needs.",
+      ],
+      [
+        "no permission",
+        "merge",
+        () => mergeBody(407),
+        "no_permission",
+        "This server's GitHub sign-in isn't allowed to merge here.",
+      ],
+      [
+        "rate limited",
+        "approve",
+        () => approveBody(408),
+        "rate_limited",
+        "GitHub says this account has made too many requests for now. Try again in a few minutes.",
+      ],
+      [
+        "timeout",
+        "merge",
+        () => mergeBody(409),
+        "timeout",
+        "GitHub didn't answer in time, so AgentOS can't tell whether it was merged. It is being read again.",
+      ],
+    ];
+    for (const [name, which, body, reason, line] of cases) {
+      test(name, async () => {
+        const r = await post(which, body(), await owner());
+        assert.equal(r.status, 200);
+        assert.equal(r.body.state, "failed");
+        assert.equal(r.body.reason, reason);
+        assert.equal(r.body.sent, true);
+        assert.equal(r.body.line, line);
+        assert.equal(lines().length, 1);
+        assert.ok(!JSON.stringify(r.body).includes("acme-labs/harbor#"));
+      });
+    }
+    test("a timeout drops what was cached", async () => {
+      const o = await owner();
+      await call("/api/pulls", o);
+      assert.equal((await call("/api/pulls/count", o)).body.known, true);
+      await post("merge", mergeBody(409), o);
+      assert.equal((await call("/api/pulls/count", o)).body.known, false);
+    });
+    test("the server's line has no repository, number, branch or gh's words", async () => {
+      const logged: string[] = [];
+      const saved = { log: console.log, error: console.error };
+      console.log = (...a: unknown[]) => logged.push(a.join(" "));
+      console.error = (...a: unknown[]) => logged.push(a.join(" "));
+      try {
+        const o = await owner();
+        await post("merge", mergeBody(406), o);
+        await post("approve", approveBody(401), o);
+        await post("merge", mergeBody(401, { head: "f".repeat(40) }), o);
+      } finally {
+        console.log = saved.log;
+        console.error = saved.error;
+      }
+      const writeLines = logged.filter((l) =>
+        /\[pulls\] gh (approve|merge)/.test(l)
+      );
+      assert.deepEqual(writeLines, [
+        "[pulls] gh merge: rules",
+        "[pulls] gh approve: ok",
+        "[pulls] gh merge refused before sending: head_moved",
+      ]);
+      for (const l of logged)
+        assert.ok(!/harbor|406|401|rules\/blocked|policy/.test(l), l);
+    });
+  });
+});

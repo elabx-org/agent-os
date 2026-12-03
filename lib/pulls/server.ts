@@ -17,7 +17,7 @@ import { commandToRun } from "../runs/sources/commands";
 import { jobToRun } from "../runs/sources/jobs";
 import type { RunView } from "../runs/types";
 import { serverNameOr } from "../server-name";
-import { memory, TTL, type PullsMemory } from "./cache";
+import { memory, TTL, writeRecords, type PullsMemory } from "./cache";
 import { buildArgs, GH_LIMITS, runGh, type GhResult } from "./gh";
 import {
   blockers,
@@ -52,6 +52,7 @@ import {
   type PullRepo,
   type PullsResponse,
   type PullThreadsResponse,
+  type PullView,
   type PullViewResponse,
 } from "./types";
 
@@ -63,10 +64,10 @@ function hubName(): string {
 
 const hub = () => ({ id: HUB_TARGET, name: hubName() });
 
-type Viewer = { login: string | null; problem: GhProblem | null };
+export type Viewer = { login: string | null; problem: GhProblem | null };
 
 /** The signed-in GitHub user (also the "is gh ready" check) */
-async function viewer(mem: PullsMemory): Promise<Viewer> {
+export async function viewer(mem: PullsMemory): Promise<Viewer> {
   const known = mem.viewer.get("me") as Viewer | undefined;
   if (known) return known;
   return mem.inflight.run("viewer", async () => {
@@ -357,7 +358,16 @@ export async function pullView(
     cleanMerge: b.cleanMerge,
     threads: threadCounts,
     local: localRuns(pull.headSha, pull.chat?.sessionId ?? null),
+    ...prStateOf(v.state),
+    fromAgentOS: writeRecords(slug, n),
   };
+}
+
+function prStateOf(state: string): Pick<PullView, "prState"> {
+  if (state === "OPEN") return { prState: "open" };
+  if (state === "CLOSED") return { prState: "closed" };
+  if (state === "MERGED") return { prState: "merged" };
+  return {};
 }
 
 /** GET /api/pulls/threads */
@@ -468,4 +478,14 @@ export async function pullCheck(
 export async function knownSlugs(): Promise<Map<string, string>> {
   const known = await knownRepos();
   return new Map(known.repos.map((r) => [slugKey(r.slug), r.slug]));
+}
+
+/**
+ * Where a repository is known from when only a linked machine's project
+ * names it (shown in the confirm sheet); null for the hub's own
+ */
+export async function repoSource(
+  _slug: string
+): Promise<{ machine: string; project: string } | null> {
+  return null;
 }

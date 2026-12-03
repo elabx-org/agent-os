@@ -6,6 +6,8 @@
  * found off. Server only, but nothing here imports the server.
  */
 
+import { slugKey, type WriteRecord } from "./types";
+
 export type Clock = () => number;
 
 /** A map whose entries expire, keeping at most `max` (least recently used goes) */
@@ -48,6 +50,12 @@ export class TtlCache<V> {
 
   delete(key: string): void {
     this.entries.delete(key);
+  }
+
+  /** Drops every entry whose key starts with `prefix` */
+  deletePrefix(prefix: string): void {
+    for (const key of [...this.entries.keys()])
+      if (key.startsWith(prefix)) this.entries.delete(key);
   }
 
   clear(): void {
@@ -119,6 +127,11 @@ export const TTL = {
   threads: 60_000,
   diff: 5 * 60_000,
   check: 5 * 60_000,
+  /** What the owner did from AgentOS, shown under the pull request */
+  writes: 24 * 60 * 60_000,
+  /** A linked machine's answer about its repositories and chats */
+  machineOk: 60_000,
+  machineProblem: 15_000,
 } as const;
 
 /** At most this many gh programs at a time */
@@ -147,6 +160,14 @@ export interface PullsMemory {
   gh: Semaphore;
   git: Semaphore;
   counts: LastCounts | null;
+  /** Approvals and merges sent from AgentOS, by `${slugKey}#${n}` */
+  writes: TtlCache<WriteRecord[]>;
+  /** A write is running (one at a time) */
+  writing: boolean;
+  /** When the recent writes were sent */
+  writeTimes: number[];
+  /** Linked machines' answers (lib/pulls/machines.ts), by machine id */
+  machineWords: TtlCache<unknown>;
 }
 
 export function newMemory(clock: Clock = Date.now): PullsMemory {
@@ -163,6 +184,10 @@ export function newMemory(clock: Clock = Date.now): PullsMemory {
     gh: new Semaphore(GH_PARALLEL),
     git: new Semaphore(GIT_PARALLEL),
     counts: null,
+    writes: new TtlCache(200, clock),
+    writing: false,
+    writeTimes: [],
+    machineWords: new TtlCache(20, clock),
   };
 }
 
@@ -179,4 +204,41 @@ export function memory(): PullsMemory {
 export function resetPulls(clock?: Clock): void {
   if (!globalForPulls.__agentosPulls && !clock) return;
   globalForPulls.__agentosPulls = clock ? newMemory(clock) : undefined;
+}
+
+/** At most this many records are kept per pull request */
+export const RECORDS_PER_PULL = 5;
+
+const pullKey = (slug: string, n: number) => `${slugKey(slug)}#${n}`;
+
+/** What the owner did to one pull request from AgentOS, newest first */
+export function writeRecords(slug: string, n: number): WriteRecord[] {
+  return memory().writes.get(pullKey(slug, n)) ?? [];
+}
+
+export function addWriteRecord(
+  slug: string,
+  n: number,
+  record: WriteRecord
+): void {
+  const mem = memory();
+  const key = pullKey(slug, n);
+  const list = [record, ...(mem.writes.get(key) ?? [])].slice(
+    0,
+    RECORDS_PER_PULL
+  );
+  mem.writes.set(key, list, TTL.writes);
+}
+
+/** After a write (or one whose outcome is unknown): read it all again */
+export function dropAfterWrite(slug: string, n: number): void {
+  const mem = memory();
+  const key = slugKey(slug);
+  const pull = pullKey(slug, n);
+  mem.lists.delete(key);
+  mem.views.delete(pull);
+  mem.threads.delete(pull);
+  mem.diffs.deletePrefix(`${pull}@`);
+  mem.checks.deletePrefix(`${pull}@`);
+  mem.counts = null;
 }

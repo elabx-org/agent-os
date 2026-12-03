@@ -284,6 +284,770 @@
    ],
    "code": 1,
    "stderr": "HTTP 404: Not Found (https://api.github.com/repos/acme-labs/harbor/actions/jobs/9000000007/logs)"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "401",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-401.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=401"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "402",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-402.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=402"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "403",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-403.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=403"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "404",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-404.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=404"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "405",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-405.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=405"
+   ],
+   "out": "threads-212.json"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "406",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-406.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=406"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "407",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-407.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=407"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "408",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-408.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=408"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "409",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-409.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=409"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "410",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-410.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=410"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "411",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-411.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=411"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "412",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-412.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=412"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "413",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-413.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=413"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "414",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-414.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=414"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "415",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-415.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=415"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "416",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-416.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=416"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "417",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-417.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=417"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$base:String!){repository(owner:$owner,name:$name){viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge mergeQueue(branch:$base){id}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-f",
+    "base=main"
+   ],
+   "out": "repo-main.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$base:String!){repository(owner:$owner,name:$name){viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge mergeQueue(branch:$base){id}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-f",
+    "base=release"
+   ],
+   "out": "repo-release.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$base:String!){repository(owner:$owner,name:$name){viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge mergeQueue(branch:$base){id}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-f",
+    "base=readonly"
+   ],
+   "out": "repo-readonly.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$base:String!){repository(owner:$owner,name:$name){viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge mergeQueue(branch:$base){id}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-f",
+    "base=autodelete"
+   ],
+   "out": "repo-autodelete.json"
+  },
+  {
+   "args": [
+    "pr",
+    "merge",
+    "401",
+    "-R",
+    "acme-labs/harbor",
+    "--squash",
+    "--match-head-commit",
+    "0401beef0401beef0401beef0401beef0401beef"
+   ]
+  },
+  {
+   "args": [
+    "pr",
+    "merge",
+    "401",
+    "-R",
+    "acme-labs/harbor",
+    "--squash",
+    "--match-head-commit",
+    "0401beef0401beef0401beef0401beef0401beef",
+    "--delete-branch"
+   ]
+  },
+  {
+   "args": [
+    "pr",
+    "merge",
+    "401",
+    "-R",
+    "acme-labs/harbor",
+    "--merge",
+    "--match-head-commit",
+    "0401beef0401beef0401beef0401beef0401beef"
+   ]
+  },
+  {
+   "args": [
+    "pr",
+    "merge",
+    "401",
+    "-R",
+    "acme-labs/harbor",
+    "--merge",
+    "--match-head-commit",
+    "0401beef0401beef0401beef0401beef0401beef",
+    "--delete-branch"
+   ]
+  },
+  {
+   "args": [
+    "pr",
+    "merge",
+    "401",
+    "-R",
+    "acme-labs/harbor",
+    "--rebase",
+    "--match-head-commit",
+    "0401beef0401beef0401beef0401beef0401beef"
+   ]
+  },
+  {
+   "args": [
+    "pr",
+    "merge",
+    "401",
+    "-R",
+    "acme-labs/harbor",
+    "--rebase",
+    "--match-head-commit",
+    "0401beef0401beef0401beef0401beef0401beef",
+    "--delete-branch"
+   ]
+  },
+  {
+   "args": [
+    "api",
+    "--method",
+    "POST",
+    "repos/acme-labs/harbor/pulls/401/reviews",
+    "-f",
+    "commit_id=0401beef0401beef0401beef0401beef0401beef",
+    "-f",
+    "event=APPROVE"
+   ]
+  },
+  {
+   "args": [
+    "pr",
+    "merge",
+    "417",
+    "-R",
+    "acme-labs/harbor",
+    "--squash",
+    "--match-head-commit",
+    "0417beef0417beef0417beef0417beef0417beef"
+   ]
+  },
+  {
+   "args": [
+    "pr",
+    "merge",
+    "411",
+    "-R",
+    "acme-labs/harbor",
+    "--squash",
+    "--match-head-commit",
+    "0411beef0411beef0411beef0411beef0411beef"
+   ]
+  },
+  {
+   "args": [
+    "pr",
+    "merge",
+    "415",
+    "-R",
+    "acme-labs/harbor",
+    "--squash",
+    "--match-head-commit",
+    "0415beef0415beef0415beef0415beef0415beef"
+   ]
+  },
+  {
+   "args": [
+    "api",
+    "--method",
+    "POST",
+    "repos/acme-labs/harbor/pulls/415/reviews",
+    "-f",
+    "commit_id=0415beef0415beef0415beef0415beef0415beef",
+    "-f",
+    "event=APPROVE"
+   ]
+  },
+  {
+   "args": [
+    "api",
+    "--method",
+    "POST",
+    "repos/acme-labs/harbor/pulls/411/reviews",
+    "-f",
+    "commit_id=0411beef0411beef0411beef0411beef0411beef",
+    "-f",
+    "event=APPROVE"
+   ]
+  },
+  {
+   "args": [
+    "api",
+    "--method",
+    "POST",
+    "repos/acme-labs/harbor/pulls/402/reviews",
+    "-f",
+    "commit_id=0402beef0402beef0402beef0402beef0402beef",
+    "-f",
+    "event=APPROVE"
+   ],
+   "code": 1,
+   "stderr": "gh: Unprocessable Entity (HTTP 422)",
+   "stdout": "{\"message\":\"Unprocessable Entity\",\"errors\":[\"Can not approve your own pull request\"],\"documentation_url\":\"https://docs.github.com/rest/pulls/reviews#create-a-review-for-a-pull-request\",\"status\":\"422\"}"
+  },
+  {
+   "args": [
+    "pr",
+    "merge",
+    "404",
+    "-R",
+    "acme-labs/harbor",
+    "--squash",
+    "--match-head-commit",
+    "0404beef0404beef0404beef0404beef0404beef"
+   ],
+   "code": 1,
+   "stderr": "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)"
+  },
+  {
+   "args": [
+    "pr",
+    "merge",
+    "405",
+    "-R",
+    "acme-labs/harbor",
+    "--squash",
+    "--match-head-commit",
+    "0405beef0405beef0405beef0405beef0405beef"
+   ],
+   "code": 1,
+   "stderr": "X Pull request acme-labs/harbor#405 is not mergeable: the merge commit cannot be cleanly created."
+  },
+  {
+   "args": [
+    "pr",
+    "merge",
+    "406",
+    "-R",
+    "acme-labs/harbor",
+    "--squash",
+    "--match-head-commit",
+    "0406beef0406beef0406beef0406beef0406beef"
+   ],
+   "code": 1,
+   "stderr": "X Pull request acme-labs/harbor#406 is not mergeable: the base branch policy prohibits the merge.\nTo have the pull request merged after all the requirements have been met, add the `--auto` flag.\nTo use administrator privileges to immediately merge the pull request, add the `--admin` flag."
+  },
+  {
+   "args": [
+    "pr",
+    "merge",
+    "407",
+    "-R",
+    "acme-labs/harbor",
+    "--squash",
+    "--match-head-commit",
+    "0407beef0407beef0407beef0407beef0407beef"
+   ],
+   "code": 1,
+   "stderr": "GraphQL: mira-dev does not have the correct permissions to execute `MergePullRequest` (mergePullRequest)"
+  },
+  {
+   "args": [
+    "api",
+    "--method",
+    "POST",
+    "repos/acme-labs/harbor/pulls/408/reviews",
+    "-f",
+    "commit_id=0408beef0408beef0408beef0408beef0408beef",
+    "-f",
+    "event=APPROVE"
+   ],
+   "code": 1,
+   "stderr": "gh: API rate limit exceeded for user ID 1. (HTTP 403)"
+  },
+  {
+   "args": [
+    "pr",
+    "merge",
+    "409",
+    "-R",
+    "acme-labs/harbor",
+    "--squash",
+    "--match-head-commit",
+    "0409beef0409beef0409beef0409beef0409beef"
+   ],
+   "timeout": true
   }
  ]
 }
