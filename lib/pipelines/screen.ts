@@ -1,0 +1,314 @@
+/**
+ * The words and the form model of the Pipelines screens (Runs, Labs'
+ * Pipelines): how a pipeline's row, its machine and its steps read, what
+ * the confirmation says before anything runs, and the editor's plain form
+ * to and from a pipeline definition. Pure and client-safe.
+ */
+
+import { keepFromText } from "../commands/keep";
+import { LIMIT_CHOICES } from "../commands/screen-text";
+import { HERE, limitWords } from "../commands/types";
+import { nameProblem, stepProblem } from "./format";
+import { RESERVED_LINE } from "./rules";
+import {
+  MINUTES_DEFAULT,
+  PIPELINE_REFUSALS as R,
+  RESERVED_NAMES,
+  STEP_NAME_MAX,
+  STEPS_MAX,
+  type AllowedBy,
+  type ApprovalState,
+  type DiffLine,
+  type PipelineDef,
+  type PipelineListItem,
+  type PipelineStepDef,
+  type ReservedKind,
+  type StepKind,
+} from "./types";
+
+export const stepsWord = (n: number) => (n === 1 ? "1 step" : `${n} steps`);
+
+/** "Approved", "Changed since you approved it", … */
+export function approvalWords(
+  item: Pick<PipelineListItem, "approval" | "savedBy" | "error">
+): string {
+  if (item.error) return cantReadWords(item.error);
+  return approvalStateWords(item.approval, item.savedBy?.name ?? null);
+}
+
+export function approvalStateWords(
+  approval: ApprovalState,
+  savedBy: string | null = null
+): string {
+  switch (approval) {
+    case "approved":
+      return "Approved";
+    case "changed":
+      return "Changed since you approved it";
+    case "chat":
+      return `Saved by ${savedBy ?? "a chat"}. Not approved yet.`;
+    case "new":
+      return "Not approved yet";
+  }
+}
+
+/** "Can't be read: this file isn't valid JSON." */
+export function cantReadWords(error: string): string {
+  if (error === R.unreadable) return "Can't be read";
+  const first = error.charAt(0);
+  // A sentence that starts with a quote or a capital name stays as it is
+  const lower =
+    /^[A-Z](?![A-Z])/.test(error) && !/^(?:AgentOS|JSON)\b/.test(error)
+      ? first.toLowerCase() + error.slice(1)
+      : error;
+  return `Can't be read: ${lower}`;
+}
+
+/** The machine a pipeline names, in words */
+export function machineName(
+  machine: Pick<PipelineListItem["machine"], "id" | "name">
+): string {
+  return machine.id === HERE ? "this server" : machine.name;
+}
+
+/** "Runs on Mac Studio", or "Runs on this server, where the project is" */
+export function machineLine(
+  machine: Pick<PipelineListItem["machine"], "id" | "name">
+): string {
+  return machine.id === HERE
+    ? "Runs on this server, where the project is"
+    : `Runs on ${machine.name}`;
+}
+
+/** A row's second line: "Mac Studio · 4 steps · Approved" */
+export function rowLine(item: PipelineListItem): string {
+  if (item.error || !item.steps) return approvalWords(item);
+  const where = item.machine.id === HERE ? "This server" : item.machine.name;
+  return [where, stepsWord(item.steps.length), approvalWords(item)].join(" · ");
+}
+
+/** It can be run from the page: readable, with a command step */
+export function canRun(item: PipelineListItem): boolean {
+  return (
+    !item.error && !!item.steps && item.steps.some((s) => s.uses === undefined)
+  );
+}
+
+export interface StepFacts {
+  name: string;
+  kind: StepKind;
+  /** A command step's command, as it runs */
+  command: string | null;
+  /** "30 minutes limit" */
+  limit: string | null;
+  keepGoing: boolean;
+  keep: string[];
+  /** A reserved step's line */
+  note: string | null;
+}
+
+/** What one step does, for the view, the confirmation and the editor */
+export function stepFacts(step: PipelineStepDef): StepFacts {
+  if (step.uses !== undefined)
+    return {
+      name: step.name,
+      kind: step.uses,
+      command: null,
+      limit: null,
+      keepGoing: false,
+      keep: [],
+      note: RESERVED_LINE,
+    };
+  return {
+    name: step.name,
+    kind: "command",
+    command: step.run ?? "",
+    limit: `${limitWords((step.minutes ?? MINUTES_DEFAULT) * 60_000)} limit`,
+    keepGoing: !!step.keepGoing,
+    keep: step.keep ?? [],
+    note: null,
+  };
+}
+
+/** "Keeps build/App.app and report.xml" */
+export function keepWords(keep: readonly string[]): string | null {
+  if (keep.length === 0) return null;
+  if (keep.length === 1) return `Keeps ${keep[0]}`;
+  return `Keeps ${keep.slice(0, -1).join(", ")} and ${keep[keep.length - 1]}`;
+}
+
+export interface ConfirmInput {
+  name: string;
+  /** The machine's name; "this server" for this server */
+  machine: string;
+  /** Whose code: the project's or the chat's name */
+  codeName: string;
+  approved: boolean;
+  /** "Run again": the run it repeats */
+  again: { number: number; version: string } | null;
+}
+
+export interface ConfirmText {
+  title: string;
+  body: string;
+  approval: string | null;
+  again: string | null;
+  button: string;
+}
+
+/** What the confirmation says before anything runs */
+export function confirmText(c: ConfirmInput): ConfirmText {
+  return {
+    title: c.again ? `Run ${c.name} again?` : `Run ${c.name}?`,
+    body: `On ${c.machine}, with ${c.codeName}'s code as it is now. Each step runs in its own fresh copy of the code.`,
+    approval: c.approved
+      ? null
+      : "You haven't approved this version yet. Running it approves it.",
+    again: c.again
+      ? `The same version as #${c.again.number} (Version ${c.again.version}).`
+      : null,
+    button: c.approved ? "Run" : "Approve and run",
+  };
+}
+
+/** A run's version counts as the owner's once they confirmed or approved it */
+export const ownerApproved = (allowedBy: AllowedBy) => allowedBy !== "own";
+
+/** A diff line as text: "+ ", "- " or "  " first */
+export const diffText = (line: DiffLine) =>
+  `${line.kind === " " ? " " : line.kind} ${line.text}`;
+
+// ---- the editor's form ----
+
+export interface StepForm {
+  /** Stable for React while steps move */
+  key: string;
+  name: string;
+  kind: StepKind;
+  run: string;
+  minutes: number;
+  keepGoing: boolean;
+  /** One path per line */
+  keepText: string;
+}
+
+export interface PipelineForm {
+  name: string;
+  /** A machine's name; null: this server, where the project is */
+  machine: string | null;
+  steps: StepForm[];
+}
+
+let keys = 0;
+const nextKey = () => `step-${++keys}`;
+
+export function newStep(): StepForm {
+  return {
+    key: nextKey(),
+    name: "",
+    kind: "command",
+    run: "",
+    minutes: MINUTES_DEFAULT,
+    keepGoing: false,
+    keepText: "",
+  };
+}
+
+/** The form for a definition, or a new pipeline with one empty step */
+export function toForm(def: PipelineDef | null): PipelineForm {
+  if (!def) return { name: "", machine: null, steps: [newStep()] };
+  return {
+    name: def.name,
+    machine: def.machine ?? null,
+    steps: def.steps.map((s) => ({
+      key: nextKey(),
+      name: s.name,
+      kind: s.uses ?? "command",
+      run: s.run ?? "",
+      minutes: s.minutes ?? MINUTES_DEFAULT,
+      keepGoing: !!s.keepGoing,
+      keepText: (s.keep ?? []).join("\n"),
+    })),
+  };
+}
+
+const keepList = (text: string): string[] => {
+  const check = keepFromText(text);
+  return check.ok ? check.paths : text.split("\n").filter((l) => l.trim());
+};
+
+/** The definition the form holds (checked by the server's own rules) */
+export function fromForm(form: PipelineForm): PipelineDef {
+  const def: PipelineDef = {
+    version: 1,
+    name: form.name.trim(),
+    steps: form.steps.map((s) => {
+      const name = s.name.trim();
+      if (s.kind !== "command") return { name, uses: s.kind };
+      const step: PipelineStepDef = { name, run: s.run };
+      if (s.minutes !== MINUTES_DEFAULT) step.minutes = s.minutes;
+      if (s.keepGoing) step.keepGoing = true;
+      const keep = keepList(s.keepText);
+      if (keep.length) step.keep = keep;
+      return step;
+    }),
+  };
+  if (form.machine !== null) def.machine = form.machine;
+  return def;
+}
+
+/** Each field's problem, by "name", "steps" or "steps.<i>.<field>" */
+export function formProblems(form: PipelineForm): Record<string, string> {
+  const out: Record<string, string> = {};
+  const name = nameProblem(form.name.trim());
+  if (name) out.name = name;
+  if (form.steps.length === 0) out.steps = R.steps_missing;
+  if (form.steps.length > STEPS_MAX) out.steps = R.steps_many;
+  form.steps.forEach((s, i) => {
+    const stepName = nameProblem(s.name.trim(), STEP_NAME_MAX);
+    if (stepName) out[`steps.${i}.name`] = stepName;
+    if (s.kind !== "command") return;
+    const keep = keepFromText(s.keepText);
+    if (!keep.ok) out[`steps.${i}.keep`] = keep.error;
+    const check = stepProblem(
+      {
+        // The name is checked above, by itself
+        name: "Step",
+        run: s.run,
+        minutes: s.minutes,
+        ...(s.keepGoing ? { keepGoing: true } : {}),
+      },
+      i
+    );
+    if (!check.ok) {
+      const field = check.field.split(".").pop() ?? "run";
+      out[`steps.${i}.${field}`] ??= check.error;
+    }
+  });
+  return out;
+}
+
+/** Moves a step up (-1) or down (+1); the same list when it can't */
+export function moveStep<T>(steps: readonly T[], i: number, by: -1 | 1): T[] {
+  const j = i + by;
+  if (i < 0 || i >= steps.length || j < 0 || j >= steps.length)
+    return [...steps];
+  const next = [...steps];
+  [next[i], next[j]] = [next[j], next[i]];
+  return next;
+}
+
+export function removeStep<T>(steps: readonly T[], i: number): T[] {
+  return steps.filter((_, at) => at !== i);
+}
+
+/** The time limits offered: the usual ones, and the file's own when it is another */
+export function limitOptions(current: number): number[] {
+  const all = new Set<number>([...LIMIT_CHOICES, current]);
+  return [...all].sort((a, b) => a - b);
+}
+
+export const limitOptionText = (minutes: number) =>
+  limitWords(minutes * 60_000);
+
+export const reservedTitle = (kind: ReservedKind) => RESERVED_NAMES[kind];
