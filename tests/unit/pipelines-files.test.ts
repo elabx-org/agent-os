@@ -224,3 +224,45 @@ test("a write makes the folders, and is refused on a conflict", () => {
     []
   );
 });
+
+test("a pipelines folder swapped for a link mid-write never gets a file outside", async () => {
+  const { root, dir } = project();
+  fs.mkdirSync(dir, { recursive: true });
+  const outside = path.join(tmp, `outside${n++}`);
+  fs.mkdirSync(outside);
+  const real = path.join(root, ".agent-os", "pipelines-real");
+  // Another process keeps swapping the folder and a link to `outside`
+  const flipper = `
+    const fs = require("fs");
+    const [p, real, out, ms] = process.argv.slice(1);
+    const end = Date.now() + Number(ms);
+    while (Date.now() < end) {
+      try { fs.renameSync(p, real); } catch {}
+      try { fs.symlinkSync(out, p); } catch {}
+      try { fs.unlinkSync(p); } catch {}
+      try { fs.renameSync(real, p); } catch {}
+    }`;
+  const { spawn } = await import("node:child_process");
+  const child = spawn(
+    process.execPath,
+    ["-e", flipper, dir, real, outside, "2500"],
+    {
+      stdio: "ignore",
+    }
+  );
+  const text = `${JSON.stringify({ version: 1, name: "X", steps: [{ name: "S", run: "echo hi" }] })}\n`;
+  let ok = 0;
+  const end = Date.now() + 2000;
+  for (let i = 0; Date.now() < end; i++) {
+    if (files.writeOne(root, `p${i}`, text, { baseHash: null }).ok) ok++;
+    if (i % 50 === 0) await new Promise((r) => setImmediate(r));
+  }
+  await new Promise((r) => child.on("exit", r));
+  assert.deepEqual(fs.readdirSync(outside), [], "nothing landed outside");
+  assert.ok(ok > 0, "some writes still went through");
+  // Every write that said ok is in the project, and no temp file is left
+  const inside = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+  const parked = fs.existsSync(real) ? fs.readdirSync(real) : [];
+  assert.equal([...inside, ...parked].length, ok);
+  assert.ok(![...inside, ...parked].some((f) => f.endsWith(".tmp")));
+});

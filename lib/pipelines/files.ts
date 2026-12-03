@@ -224,10 +224,87 @@ function ensureDir(root: string): string | null {
   return at;
 }
 
+const PROC_FD = "/proc/self/fd";
+const O_DIRECTORY = fs.constants.O_DIRECTORY ?? 0;
+/** Linux: a held folder can be named by its descriptor, whatever its path becomes */
+const procFd = ((): boolean => {
+  try {
+    return (
+      O_DIRECTORY !== 0 && NOFOLLOW !== 0 && fs.statSync(PROC_FD).isDirectory()
+    );
+  } catch {
+    return false;
+  }
+})();
+
+/** The pipelines folder, held for one write */
+interface Held {
+  /** A path that names the held folder itself, not whatever is at its path now */
+  dir: string;
+  /** Where the folder is now, or null when it can't be told */
+  whereNow: () => string | null;
+  close: () => void;
+}
+
+const openDir = (p: string) =>
+  fs.openSync(p, fs.constants.O_RDONLY | O_DIRECTORY | NOFOLLOW);
+
+/**
+ * The pipelines folder, made when missing and held open: each part is
+ * opened inside the one before it without following a link, so swapping a
+ * part for a link after this can't move where the file is written. Where
+ * descriptors can't name folders, the folder's path, checked again later
+ */
+function holdDir(root: string): Held | null {
+  if (!procFd) {
+    const dir = ensureDir(root);
+    if (!dir) return null;
+    return {
+      dir,
+      whereNow: () => (realDir(dir) === "dir" ? real(dir) : null),
+      close: () => {},
+    };
+  }
+  let fd: number | null = null;
+  try {
+    fd = openDir(root);
+    if (fs.readlinkSync(`${PROC_FD}/${fd}`) !== root) throw new Error("moved");
+    for (const part of [".agent-os", "pipelines"]) {
+      const at = `${PROC_FD}/${fd}/${part}`;
+      try {
+        fs.mkdirSync(at, { mode: 0o755 });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      }
+      const next = openDir(at);
+      fs.closeSync(fd);
+      fd = next;
+    }
+  } catch {
+    if (fd !== null) fs.closeSync(fd);
+    return null;
+  }
+  const held = fd;
+  return {
+    dir: `${PROC_FD}/${held}`,
+    whereNow: () => {
+      try {
+        return fs.readlinkSync(`${PROC_FD}/${held}`);
+      } catch {
+        return null;
+      }
+    },
+    close: () => fs.closeSync(held),
+  };
+}
+
 /**
  * Writes a pipeline file. `baseHash` null: a new one (refused as "taken"
  * when one is there by then); else an edit of the version with that hash
- * (refused as "changed" when the file is no longer it)
+ * (refused as "changed" when the file is no longer it). The folder is held
+ * open from its check to the rename, and must still be the project's own
+ * pipelines folder just before and after it: a folder swapped for a link
+ * mid-write gets nothing
  */
 export function writeOne(
   folder: string | null | undefined,
@@ -244,18 +321,19 @@ export function writeOne(
       ok: false,
       refused: check.state === "missing" ? R.folder_missing : R.folder_refused,
     };
-  const dir = ensureDir(check.root);
-  if (!dir) return { ok: false, refused: R.folder_refused };
-  // Once the folders are there: they still mustn't be or hold AgentOS's own
-  if (pipelineFolderCheck(check.root).state !== "ok")
-    return { ok: false, refused: R.folder_refused };
-  const target = path.join(dir, `${slug}.json`);
-  const temp = path.join(
-    dir,
-    `.${slug}.json.${process.pid}.${randomBytes(4).toString("hex")}.tmp`
-  );
+  const held = holdDir(check.root);
+  if (!held) return { ok: false, refused: R.folder_refused };
+  const expected = path.join(check.root, ".agent-os", "pipelines");
+  const inPlace = () => held.whereNow() === expected;
+  const name = `${slug}.json`;
+  const tempName = `.${name}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  const target = path.join(held.dir, name);
+  const temp = path.join(held.dir, tempName);
   let fd: number | null = null;
   try {
+    // Once the folders are there: they still mustn't be or hold AgentOS's own
+    if (!inPlace() || pipelineFolderCheck(check.root).state !== "ok")
+      return { ok: false, refused: R.folder_refused };
     fd = fs.openSync(
       temp,
       fs.constants.O_WRONLY |
@@ -279,16 +357,23 @@ export function writeOne(
     if (baseHash === null) {
       if (there) return { ok: false, conflict: "taken" };
     } else {
-      const now = there ? readAt(dir, slug) : null;
+      const now = there ? readAt(held.dir, slug) : null;
       if (!now || now.hash !== baseHash)
         return { ok: false, conflict: "changed" };
     }
+    if (!inPlace()) return { ok: false, refused: R.folder_refused };
     fs.renameSync(temp, target);
+    // Moved out of the project at the last moment: the file goes again
+    if (!inPlace()) {
+      fs.rmSync(target, { force: true });
+      return { ok: false, refused: R.folder_refused };
+    }
     return { ok: true, hash: sha256Hex(bytes) };
   } catch {
     return { ok: false, refused: R.write_failed };
   } finally {
     if (fd !== null) fs.closeSync(fd);
     fs.rmSync(temp, { force: true });
+    held.close();
   }
 }
