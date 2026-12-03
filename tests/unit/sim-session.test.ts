@@ -503,3 +503,26 @@ test("a key held down comes up when its viewer leaves or another device drives",
     s.dispose();
   }
 });
+
+test("the bar never names a window that closed; a reconnect of the same page keeps driving", async () => {
+  const { s, helpers } = makeSession();
+  const a = new FakeWs();
+  const b = new FakeWs();
+  const M = "m".padEnd(16, "x");
+  s.addViewer(a, hello("m", { client: "mac" }), "local");
+  s.addViewer(b, hello("p", { client: "phone" }), "link");
+  await until(() => helpers.length === 1 && a.videos().length > 0, "live");
+  s.onTouch(M, { phase: "down", x: 1, y: 1 });
+  s.onTouch(M, { phase: "up", x: 1, y: 1 });
+  assert.equal(b.state?.driver.label, "You are driving in the Mac app");
+  // the same page again on a new socket: still driving
+  const a2 = new FakeWs();
+  s.addViewer(a2, hello("m", { client: "mac" }), "local");
+  assert.equal(a2.state?.driver.label, "You are driving");
+  assert.equal(b.state?.driver.label, "You are driving in the Mac app");
+  // the Mac app closes
+  s.removeViewer(M);
+  assert.equal(b.state?.driver.label, "No one is driving");
+  assert.equal(b.state?.driver.hint, "Touch the picture to drive");
+  s.dispose();
+});

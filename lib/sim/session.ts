@@ -318,7 +318,7 @@ export class SimSession {
     const now = this.deps.now();
     const old = this.viewers.get(hello.viewer);
     // The same page again (a reconnect): its old socket goes quietly
-    if (old) this.dropViewer(old, SIM_CLOSE_NORMAL, false);
+    if (old) this.dropViewer(old, SIM_CLOSE_NORMAL, false, true);
     const jpegOnly = !hello.codecs.includes("h264");
     const v: Viewer = {
       id: hello.viewer,
@@ -607,7 +607,12 @@ export class SimSession {
     this.dropViewer(v, null, true);
   }
 
-  private dropViewer(v: Viewer, code: number | null, after: boolean): void {
+  private dropViewer(
+    v: Viewer,
+    code: number | null,
+    after: boolean,
+    replaced = false
+  ): void {
     if (v.closed) return;
     v.closed = true;
     const now = this.deps.now();
@@ -625,6 +630,9 @@ export class SimSession {
       this.drive = { ...this.drive, gesture: null };
     }
     this.releaseKeys(v);
+    // Its drive ends with it, unless the same page is back on a new socket
+    if (!replaced)
+      this.driveEvent({ t: "ownerViewerGone", viewerId: v.id, at: now });
     v.counter.flush(now);
     const seconds = Math.round((now - v.joinedAt) / 1000);
     this.deps.usage({

@@ -59,7 +59,9 @@ export type DriveEvent =
   | { t: "chatWait"; sessionId: string; waiting: boolean }
   | { t: "chatEnded"; sessionId: string }
   | { t: "driveSwitchOff" }
-  | { t: "tick"; at: number };
+  | { t: "tick"; at: number }
+  /** One of the owner's viewers closed (not a reconnect of the same page) */
+  | { t: "ownerViewerGone"; viewerId: string; at: number };
 
 export type Refusal = "owner_driving" | "busy_other_chat" | "not_allowed";
 
@@ -240,6 +242,17 @@ export function step(s: DriveState, e: DriveEvent): Decision {
       if (d.kind === "chat" && e.at - d.lastInput >= CHAT_IDLE_MS)
         return decide(s, { ...s, driver: NONE }, { cancelInput: true });
       return decide(s, s);
+    }
+    case "ownerViewerGone": {
+      // The bar never names a window that is gone: its drive ends with it
+      const next: DriveState = {
+        ...s,
+        gesture: s.gesture?.viewerId === e.viewerId ? null : s.gesture,
+        swallow: s.swallow?.viewerId === e.viewerId ? null : s.swallow,
+      };
+      if (s.driver.kind === "owner" && s.driver.viewerId === e.viewerId)
+        next.driver = NONE;
+      return decide(s, next);
     }
   }
 }

@@ -230,3 +230,25 @@ test("the bar's words for each viewer and each client", () => {
     "Claude is driving · from Unraid chat 'Closed layout toolbar'"
   );
 });
+
+test("the driving viewer closing ends its drive: no bar names a window that is gone", () => {
+  const { s, out } = run([
+    own("M", "down", 1, "mac"),
+    own("M", "key", 2, "mac"),
+    { t: "ownerViewerGone", viewerId: "M", at: 3 },
+  ]);
+  assert.equal(s.driver.kind, "none");
+  assert.equal(s.gesture, null);
+  assert.equal(out[2].changed, true);
+  assert.equal(driverView(s, "P").label, "No one is driving");
+  // another viewer closing changes nothing
+  const other = run([
+    own("A", "key", 1),
+    { t: "ownerViewerGone", viewerId: "B", at: 2 },
+  ]);
+  assert.equal(other.s.driver.kind, "owner");
+  assert.equal(other.out[1].changed, false);
+  // a chat's drive isn't the owner's viewer
+  const c = run([chat("s1"), { t: "ownerViewerGone", viewerId: "A", at: 2 }]);
+  assert.equal(c.s.driver.kind, "chat");
+});
