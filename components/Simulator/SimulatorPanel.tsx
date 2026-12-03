@@ -120,9 +120,14 @@ const stoppingHere = new Set<string>();
 
 /** A foldable's poses, as Xcode's Device Hub orders them */
 const POSES = [
-  { name: "pose-closed", label: "Closed", icon: Smartphone },
-  { name: "pose-book", label: "Book (half open)", icon: BookOpen },
-  { name: "pose-open", label: "Open", icon: Tablet },
+  { name: "pose-closed", label: "Closed", short: "Closed", icon: Smartphone },
+  {
+    name: "pose-book",
+    label: "Book (half open)",
+    short: "Book",
+    icon: BookOpen,
+  },
+  { name: "pose-open", label: "Open", short: "Open", icon: Tablet },
 ] as const;
 
 const noSub = () => () => {};
@@ -770,6 +775,14 @@ export function SimulatorPanel({
       busy: shooting,
       onClick: () => void takeShot(),
     });
+    for (const x of POSES)
+      if (deviceButtons.includes(x.name))
+        buttons.push({
+          id: x.name,
+          label: x.short,
+          disabled: !canTouch,
+          onClick: () => live.conn.send({ t: "button", name: x.name }),
+        });
     if (isTouch && s?.input.text)
       buttons.push({
         id: "keyboard",
