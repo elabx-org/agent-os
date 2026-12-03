@@ -2082,7 +2082,9 @@ export class SimSession {
         const long = pts ? shotLongSide(pts) : undefined;
         const fit = data
           ? fitShot(data, {
-              turn,
+              // simctl already stands a turned screen upright (measured on
+              // an iPhone Duo, Xcode 27.2)
+              turn: 0,
               max: CHAT_SHOT_FULL_MAX,
               ...(long ? { longSide: long } : {}),
             })
