@@ -182,9 +182,9 @@ export function PipelineConfirmBody({
           type="button"
           onClick={() => void go()}
           disabled={busy || changed}
-          className={cn(PILL, "pill-primary px-5")}
+          className={cn(PILL, "pill-primary max-w-full min-w-0 px-5")}
         >
-          {busy ? "Starting…" : text.button}
+          <span className="truncate">{busy ? "Starting…" : text.button}</span>
         </button>
       </div>
     </div>

@@ -745,6 +745,9 @@ export function RunDetail({
             againFrom: {
               step: pipelineFrom.name,
               number: data.pipeline.facts.number,
+              first: data.pipeline.definition.steps
+                .slice(0, pipelineFrom.index)
+                .every((s) => s.uses !== undefined),
             },
           }}
           steps={data.pipeline.definition.steps.slice(pipelineFrom.index)}
@@ -757,7 +760,12 @@ export function RunDetail({
             )
           }
           onRefused={(e) => {
-            if (e instanceof PipelineError && e.status === 409) {
+            // Only a copy that is gone or taken hides the button; any
+            // other refusal keeps the server's own words in the dialog
+            if (
+              e instanceof PipelineError &&
+              (e.conflict === "copy_gone" || e.conflict === "copy_taken")
+            ) {
               setFromRefused(run.id);
               void refetch();
             }

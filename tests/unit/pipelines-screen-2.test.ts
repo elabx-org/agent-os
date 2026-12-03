@@ -80,10 +80,11 @@ test("run again from a step: its title, body, version line and button", () => {
   assert.equal(t.title, "Run iOS build again from Unit tests?");
   assert.equal(
     t.body,
-    "On Mac Studio, in the copy of the code #7 left behind, with the files its steps made. The steps before Unit tests don't run again: they keep their results from #7."
+    "On Mac Studio, in the copy of the code that run #7 left behind, with the files its steps made. The steps before Unit tests don't run again: they keep their results from #7."
   );
   assert.equal(t.again, "The same version as #7 (Version 3f9c2ab1).");
-  assert.equal(t.button, "Run again from Unit tests");
+  // A fixed short label: the step's name (up to 60 letters) is in the title
+  assert.equal(t.button, "Run again from this step");
   // Not approved yet: the line says so, the button still says where it starts
   const u = confirmText({
     ...base,
@@ -91,9 +92,21 @@ test("run again from a step: its title, body, version line and button", () => {
     again: { number: 7, version: "3f9c2ab1" },
     againFrom: { step: "Lint", number: 7 },
   });
-  assert.equal(u.button, "Run again from Lint");
+  assert.equal(u.button, "Run again from this step");
   assert.match(u.approval!, /You haven't approved this version yet/);
   noDash(t);
+  // From the first step: nothing comes before it, so nothing is kept
+  const f = confirmText({
+    ...base,
+    again: { number: 5, version: "3f9c2ab1" },
+    againFrom: { step: "Compile", number: 5, first: true },
+  });
+  assert.equal(
+    f.body,
+    "On Mac Studio, in the copy of the code that run #5 left behind, with the files Compile made before it stopped, not the code as it is now. Run again starts from the code as it is now."
+  );
+  assert.doesNotMatch(f.body, /steps before/);
+  noDash(f);
 });
 
 test("until: a time today, tomorrow, or a date", () => {
@@ -171,7 +184,7 @@ test("the going step's words: what it does, how long it usually takes, what is n
   };
   assert.deepEqual(progressWords(p, now), {
     doing: "Compiling Foo, 3 of 10 done",
-    after: "Usually takes 2m 10s on Mac Studio. Next: Unit tests.",
+    after: "This step usually takes 2m 10s on Mac Studio. Next: Unit tests.",
   });
   // Nothing read: how long it has been running
   assert.deepEqual(progressWords({ ...p, doing: null, usualMs: null }, now), {

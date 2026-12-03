@@ -234,7 +234,12 @@ export interface ConfirmInput {
   /** A project that lives only on that machine: its code is the machine's own */
   home?: boolean;
   /** "Run again from": the step it starts at, in the copy run #number left */
-  againFrom?: { step: string; number: number } | null;
+  againFrom?: {
+    step: string;
+    number: number;
+    /** No command step comes before it: nothing is kept from the earlier run */
+    first?: boolean;
+  } | null;
 }
 
 export interface ConfirmText {
@@ -255,7 +260,9 @@ export function confirmText(c: ConfirmInput): ConfirmText {
         ? `Run ${c.name} again?`
         : `Run ${c.name}?`,
     body: from
-      ? `On ${c.machine}, in the copy of the code #${from.number} left behind, with the files its steps made. The steps before ${from.step} don't run again: they keep their results from #${from.number}.`
+      ? from.first
+        ? `On ${c.machine}, in the copy of the code that run #${from.number} left behind, with the files ${from.step} made before it stopped, not the code as it is now. Run again starts from the code as it is now.`
+        : `On ${c.machine}, in the copy of the code that run #${from.number} left behind, with the files its steps made. The steps before ${from.step} don't run again: they keep their results from #${from.number}.`
       : copyBody(c),
     approval: c.approved
       ? null
@@ -269,8 +276,9 @@ export function confirmText(c: ConfirmInput): ConfirmText {
     again: c.again
       ? `The same version as #${c.again.number} (Version ${c.again.version}).`
       : null,
+    // The step's name is in the title: a long one never widens the button
     button: from
-      ? `Run again from ${from.step}`
+      ? "Run again from this step"
       : c.approved
         ? "Run"
         : "Approve and run",
@@ -339,7 +347,7 @@ export function progressWords(
       : "Running");
   const usual =
     progress.usualMs !== null && progress.usualMs > 0
-      ? `Usually takes ${durationText(Math.round(progress.usualMs / 1000) * 1000)} on ${progress.machine}.`
+      ? `This step usually takes ${durationText(Math.round(progress.usualMs / 1000) * 1000)} on ${progress.machine}.`
       : null;
   const next = progress.next ? `Next: ${progress.next}.` : null;
   const after = [usual, next].filter(Boolean).join(" ");

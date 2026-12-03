@@ -50,7 +50,12 @@ export class PipelineError extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly conflict: "changed" | "taken" | null = null,
+    readonly conflict:
+      | "changed"
+      | "taken"
+      | "copy_gone"
+      | "copy_taken"
+      | null = null,
     readonly field: string | null = null
   ) {
     super(message);
@@ -80,7 +85,10 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
         ? "Pipelines are off. Turn them on in Settings, Labs."
         : refusalText(body),
       res.status,
-      body.conflict === "changed" || body.conflict === "taken"
+      body.conflict === "changed" ||
+        body.conflict === "taken" ||
+        body.conflict === "copy_gone" ||
+        body.conflict === "copy_taken"
         ? body.conflict
         : null,
       typeof body.field === "string" ? body.field : null
