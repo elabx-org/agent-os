@@ -1,0 +1,178 @@
+"use client";
+
+import { useState } from "react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { PipelineError } from "@/data/pipelines";
+import { useViewport } from "@/hooks/useViewport";
+import { confirmText, type ConfirmInput } from "@/lib/pipelines/screen";
+import { PIPELINE_REFUSALS, type PipelineStepDef } from "@/lib/pipelines/types";
+import type { RunView } from "@/lib/runs/types";
+import { cn } from "@/lib/utils";
+import { openPage } from "@/stores/workspacePage";
+import { PipelineSteps } from "./PipelineSteps";
+
+export const PILL =
+  "pill nx-desk:h-[var(--nx-btn-sm)] nx-desk:text-[length:var(--nx-fs-sm)] h-[44px] px-4 text-[15px] disabled:opacity-50";
+
+/** The file changed after it was shown: a 409 that says so */
+export const isChanged = (e: unknown) =>
+  e instanceof PipelineError &&
+  e.status === 409 &&
+  (e.conflict === "changed" || e.message === PIPELINE_REFUSALS.changed);
+
+/**
+ * Before anything runs: where, on whose code, and every step's exact
+ * command, parsed from the same bytes the server will run. Running a
+ * version the owner hasn't approved approves it, and this says so
+ */
+export function PipelineConfirmBody({
+  input,
+  steps,
+  run,
+  onCancel,
+  onDone,
+  onShowNew,
+}: {
+  input: ConfirmInput;
+  steps: readonly PipelineStepDef[];
+  run: () => Promise<RunView>;
+  onCancel: () => void;
+  onDone: () => void;
+  /** After a 409: show the pipeline as it is now */
+  onShowNew: (() => void) | null;
+}) {
+  const text = confirmText(input);
+  const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const [changed, setChanged] = useState(false);
+
+  const go = async () => {
+    setBusy(true);
+    setRefused(null);
+    setChanged(false);
+    try {
+      const started = await run();
+      onDone();
+      openPage({ kind: "runs", runId: started.id });
+    } catch (e) {
+      if (isChanged(e)) setChanged(true);
+      else setRefused(e instanceof Error ? e.message : "It didn't start.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <p className="nx-desk:text-[length:var(--nx-fs)] text-[15px]">
+        {text.body}
+      </p>
+      {text.again && (
+        <p className="text-muted-foreground nx-desk:text-[length:var(--nx-fs)] text-[14px]">
+          {text.again}
+        </p>
+      )}
+      <PipelineSteps steps={steps} />
+      {text.approval && (
+        <p className="bg-nx-warn-bg nx-desk:text-[length:var(--nx-fs-sm)] rounded-[10px] px-3 py-2 text-[14px]">
+          {text.approval}
+        </p>
+      )}
+      {changed && (
+        <div
+          role="alert"
+          className="bg-nx-b1 border-border flex flex-col items-start gap-2 rounded-[10px] border px-3 py-2.5"
+        >
+          <p className="nx-desk:text-[length:var(--nx-fs)] text-[14px]">
+            {PIPELINE_REFUSALS.changed}
+          </p>
+          {onShowNew && (
+            <button
+              type="button"
+              onClick={onShowNew}
+              className={cn(PILL, "pill-secondary")}
+            >
+              Show the new version
+            </button>
+          )}
+        </div>
+      )}
+      {refused && (
+        <p
+          role="alert"
+          className="text-nx-bad nx-desk:text-[length:var(--nx-fs)] text-[14px] [overflow-wrap:anywhere]"
+        >
+          {refused}
+        </p>
+      )}
+      <div className="flex flex-col-reverse gap-2 min-[440px]:flex-row min-[440px]:justify-end">
+        <button
+          type="button"
+          onClick={onCancel}
+          className={cn(PILL, "pill-secondary")}
+        >
+          Not now
+        </button>
+        <button
+          type="button"
+          onClick={() => void go()}
+          disabled={busy || changed}
+          className={cn(PILL, "pill-primary px-5")}
+        >
+          {busy ? "Starting…" : text.button}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The confirmation by itself, for a run page's "Run again" */
+export function PipelineConfirmDialog({
+  open,
+  onClose,
+  input,
+  steps,
+  run,
+}: {
+  open: boolean;
+  onClose: () => void;
+  input: ConfirmInput;
+  steps: readonly PipelineStepDef[];
+  run: () => Promise<RunView>;
+}) {
+  const { isTouch } = useViewport();
+  const text = confirmText(input);
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent
+        showCloseButton={!isTouch}
+        className="nx-desk:max-w-[560px] max-h-[min(88vh,860px)] gap-4 overflow-y-auto sm:max-w-[560px]"
+      >
+        <DialogHeader className="text-left">
+          <DialogTitle className="[overflow-wrap:anywhere]">
+            {text.title}
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            What runs, step by step
+          </DialogDescription>
+        </DialogHeader>
+        {open && (
+          <PipelineConfirmBody
+            input={input}
+            steps={steps}
+            run={run}
+            onCancel={onClose}
+            onDone={onClose}
+            onShowNew={null}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

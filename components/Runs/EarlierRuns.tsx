@@ -20,17 +20,23 @@ export function EarlierRuns({
   usual,
   now,
   touch,
+  title = "Earlier runs",
+  onOpened,
 }: {
   earlier: EarlierRun[];
   usual: UsualTime | null;
   now: number;
   touch: boolean;
+  /** Its heading ("Earlier runs of this pipeline") */
+  title?: string;
+  /** After a run's page opened (a sheet closes) */
+  onOpened?: () => void;
 }) {
   if (earlier.length === 0) return null;
   return (
-    <section aria-label="Earlier runs" className="flex min-w-0 flex-col gap-1">
+    <section aria-label={title} className="flex min-w-0 flex-col gap-1">
       <h3 className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-xs)] flex items-baseline gap-2 px-1 text-[13px] font-semibold">
-        <span>Earlier runs</span>
+        <span>{title}</span>
         {usual && <span className="font-normal">{usualShort(usual)}</span>}
       </h3>
       <ul className="flex flex-col">
@@ -45,7 +51,10 @@ export function EarlierRuns({
             <li key={r.runId}>
               <button
                 type="button"
-                onClick={() => openPage({ kind: "runs", runId: r.runId })}
+                onClick={() => {
+                  openPage({ kind: "runs", runId: r.runId });
+                  onOpened?.();
+                }}
                 aria-label={`${runStateWord(r.state)}, ${r.where}, ${meta}`}
                 className={cn(
                   "hover:bg-accent active:bg-accent focus-visible:ring-ring flex w-full min-w-0 items-center gap-2.5 rounded-[8px] px-1.5 text-left focus-visible:ring-2 focus-visible:outline-none",
