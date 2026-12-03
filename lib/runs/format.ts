@@ -194,6 +194,7 @@ export const SOURCE_WORD: Record<RunSource, string> = {
   workflow: "Workflow",
   agent: "Background agent",
   command: "Command",
+  pipeline: "Pipeline",
 };
 
 /** The kind beside a title in the list, short */
@@ -209,6 +210,7 @@ export const SOURCE_PLURAL: Record<RunSource, string> = {
   workflow: "Workflows",
   agent: "Background agents",
   command: "Commands",
+  pipeline: "Pipelines",
 };
 
 /** "2m 14s", "45s", "1h 3m"; "Under a second" */

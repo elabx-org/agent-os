@@ -62,6 +62,7 @@ import {
   type StepSummary,
 } from "./summary";
 import type { RunView } from "./types";
+import type { PipelinePage } from "../pipelines/types";
 import { readWorkflowDetail, WORKFLOW_RUN_ID } from "./workflow-detail";
 
 /** A step's own facts: sentences, text it reported, a workflow agent's ask */
@@ -95,6 +96,10 @@ export interface RunPageData {
   logKind: "command" | "notes" | "script" | null;
   /** A job's own session on its machine, for "Open its chat" */
   jobChat?: { machineId: string; sessionId: string } | null;
+  /** A pipeline run's definition, steps and each started step's own page */
+  pipeline?: PipelinePage | null;
+  /** A command run that is a pipeline's step: that pipeline run */
+  partOf?: { runId: string; title: string } | null;
 }
 
 export const RUN_ID_MAX = 300;
