@@ -62,7 +62,12 @@ function SimChatSignOn({
 
   if (variant === "pill")
     return (
-      <div className={cn("flex min-w-0 px-3 pb-1.5", className)}>
+      <div
+        className={cn(
+          "flex min-w-0 pr-3 pb-1.5 pl-[calc(1rem+env(safe-area-inset-left))]",
+          className
+        )}
+      >
         <button
           type="button"
           data-sim-chat-sign="pill"
@@ -100,15 +105,12 @@ function SimChatSignOn({
             <LiveDot />
             <span className="min-w-0 truncate text-[15px] font-medium">
               {words.line}
-              {words.where && (
-                <span className="text-muted-foreground font-normal">
-                  {words.where}
-                </span>
-              )}
             </span>
           </span>
-          <span className="text-muted-foreground text-[13px]">
-            {CHAT_TEXT.openSimulator}
+          <span className="text-muted-foreground truncate text-[13px]">
+            {words.where
+              ? `${words.open.machineName} · ${CHAT_TEXT.openSimulator}`
+              : CHAT_TEXT.openSimulator}
           </span>
         </span>
         <ChevronRight
@@ -118,7 +120,8 @@ function SimChatSignOn({
       </button>
     );
 
-  // The sidebar's row, in the look of its neighbours
+  // The sidebar's row, in the look of its neighbours: two short lines, so
+  // the chat and the device both show in a narrow sidebar
   return (
     <div className={cn("flex-none", className)}>
       <button
@@ -128,18 +131,23 @@ function SimChatSignOn({
         aria-label={words.aria}
         title={words.line + (words.where ?? "")}
         className={cn(
-          "flex w-full min-w-0 items-center gap-2 text-left",
+          "flex min-h-[44px] w-full min-w-0 items-center gap-2.5 py-1.5 text-left",
           newLook
-            ? "bg-nx-b2 hover:bg-nx-b3 h-[var(--nx-row)] rounded-[var(--nx-row-radius)] px-2.5 text-[length:var(--nx-fs)]"
-            : "bg-card hover:bg-secondary h-9 rounded-[10px] px-2.5 text-sm"
+            ? "bg-nx-b2 hover:bg-nx-b3 rounded-[var(--nx-row-radius)] px-2.5 text-[length:var(--nx-fs)]"
+            : "bg-card hover:bg-secondary rounded-[10px] px-2.5 text-sm"
         )}
       >
         <Smartphone aria-hidden className="h-4 w-4 flex-none" />
-        <span className="min-w-0 flex-1 truncate">
-          {words.line}
-          {words.where && (
-            <span className="text-muted-foreground">{words.where}</span>
-          )}
+        <span className="flex min-w-0 flex-1 flex-col leading-tight">
+          <span className="truncate font-medium">{words.head}</span>
+          <span
+            className={cn(
+              "text-muted-foreground truncate",
+              newLook ? "text-[length:var(--nx-fs-xs)]" : "text-xs"
+            )}
+          >
+            {words.sub}
+          </span>
         </span>
         <LiveDot />
       </button>

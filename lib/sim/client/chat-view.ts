@@ -172,6 +172,9 @@ export function signWords(uses: readonly SimChatUse[]): {
   where: string | null;
   /** The title bar's short form: "Toolbar fix on iPhone Air" */
   short: string;
+  /** Two lines for a narrow sidebar: "Toolbar fix" over "Using iPhone Air on Mac Studio" */
+  head: string;
+  sub: string;
   /** The spoken name of the sign */
   aria: string;
   /** Which one a click opens: the newest */
@@ -184,6 +187,8 @@ export function signWords(uses: readonly SimChatUse[]): {
       line: `${first.title} is using ${first.deviceName}`,
       where: ` on ${first.machineName}`,
       short: `${first.title} on ${first.deviceName}`,
+      head: first.title,
+      sub: `Using ${first.deviceName} on ${first.machineName}`,
       aria: `${first.title} is using ${first.deviceName} on ${first.machineName}. ${CHAT_TEXT.openSimulator}`,
       open: first,
     };
@@ -192,6 +197,8 @@ export function signWords(uses: readonly SimChatUse[]): {
     line,
     where: null,
     short: line,
+    head: `${uses.length} chats`,
+    sub: "Using simulators",
     aria: `${line}. ${first.title} is using ${first.deviceName} on ${first.machineName}. ${CHAT_TEXT.openSimulator}`,
     open: first,
   };

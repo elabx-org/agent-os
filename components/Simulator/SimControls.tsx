@@ -103,10 +103,23 @@ export function DriverBar({
           owner && driver?.you ? "text-nx-ac2" : "text-muted-foreground"
         )}
       />
-      <span className="min-w-0 truncate">
-        <span className="font-semibold">{label}</span>
-        {hint && <span className="text-muted-foreground"> · {hint}</span>}
-      </span>
+      {action ? (
+        // A chat's states: two short lines, so the name and what it means
+        // both show in the dock's narrow column
+        <span className="flex min-w-0 flex-1 flex-col leading-tight">
+          <span className="truncate font-semibold">{label}</span>
+          {hint && (
+            <span className="text-muted-foreground nx-desk:text-[11.5px] truncate text-[12.5px]">
+              {hint}
+            </span>
+          )}
+        </span>
+      ) : (
+        <span className="min-w-0 truncate">
+          <span className="font-semibold">{label}</span>
+          {hint && <span className="text-muted-foreground"> · {hint}</span>}
+        </span>
+      )}
       {action && (
         <button
           type="button"

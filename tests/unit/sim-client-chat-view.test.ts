@@ -191,6 +191,8 @@ test("sign: one use, several, none", () => {
   assert.equal(one.line, "Toolbar fix is using iPhone Air");
   assert.equal(one.where, " on Mac Studio");
   assert.equal(one.short, "Toolbar fix on iPhone Air");
+  assert.equal(one.head, "Toolbar fix");
+  assert.equal(one.sub, "Using iPhone Air on Mac Studio");
   assert.equal(
     one.aria,
     "Toolbar fix is using iPhone Air on Mac Studio. Open the simulator"
@@ -198,6 +200,8 @@ test("sign: one use, several, none", () => {
   const two = signWords([use({ title: "Login screen" }), use()])!;
   assert.equal(two.line, "2 chats are using simulators");
   assert.equal(two.where, null);
+  assert.equal(two.head, "2 chats");
+  assert.equal(two.sub, "Using simulators");
   assert.equal(two.open.title, "Login screen");
 });
 
