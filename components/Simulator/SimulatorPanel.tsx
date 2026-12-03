@@ -9,7 +9,22 @@ import {
 } from "react";
 import { useSnapshot } from "valtio";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft } from "lucide-react";
+import {
+  Camera,
+  ChevronLeft,
+  House,
+  Layers,
+  Lock,
+  Pause,
+  Play,
+  Power,
+  RotateCcw,
+  RotateCw,
+  RotateCwSquare,
+  Scan,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { toast } from "sonner";
 import { ShimmeringLoader } from "@/components/ui/skeleton";
 import { PanelClose } from "@/components/ui/page-panel";
@@ -19,6 +34,7 @@ import {
   simCheck,
   simKeys,
   simScreenshot,
+  simRotate,
   simStart,
   simStop,
   useSimDevices,
@@ -35,6 +51,7 @@ import { reprove } from "@/lib/client/user-fetch";
 import { runNav } from "@/lib/nav-actions";
 import {
   SIM_TURN_KEY,
+  SIM_ZOOMS,
   effectiveTurn,
   parseTurns,
   type Turn,
@@ -49,6 +66,7 @@ import {
 } from "@/lib/sim/client/live";
 import { downloadBlob, screenshotWay } from "@/lib/sim/client/screenshot";
 import {
+  APP_SWITCHER_GAP_MS,
   PAGE_TEXT,
   chipFor,
   clientKind,
@@ -87,6 +105,8 @@ import {
   NoticeLine,
   QualityLine,
   SimButtons,
+  SimIconBar,
+  type SimTool,
   type SimButton as SimButtonSpec,
 } from "./SimControls";
 import { DevicePicker, SimMessage, StartState, StateButton } from "./SimStates";
@@ -212,6 +232,12 @@ export function SimulatorPanel({
       return next;
     });
   const [stopping, setStopping] = useState(false);
+  // Shut down asks first when AgentOS didn't start this simulator
+  const [askOff, setAskOff] = useState(false);
+  const [turning, setTurning] = useState(false);
+  const [zoom, setZoom] = useState(0);
+  // The picture this viewer paused (a new picture starts live)
+  const [heldLive, setHeldLive] = useState<LivePicture | null>(null);
   const [shot, setShot] = useState<{ blob: Blob; name: string } | null>(null);
   const [typingNote, setTypingNote] = useState(false);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -413,20 +439,51 @@ export function SimulatorPanel({
     stoppingHere.add(k);
     setStopping(true);
     try {
-      await simStop(place, device.udid, client);
-      toast(`${device.name} stopped`);
+      await simStop(place, device.udid, client, !device.startedByAgentOS);
+      toast(`${device.name} shut down`);
     } catch (e) {
       stoppingHere.delete(k);
       toast.error(
         e instanceof SimError && e.text
           ? e.text
-          : `Couldn't stop ${device.name}`
+          : `Couldn't shut down ${device.name}`
       );
     }
     setStopping(false);
     void queryClient.invalidateQueries({
       queryKey: simKeys.devices(target.id),
     });
+  };
+
+  const rotate = async (direction: "left" | "right") => {
+    if (!place || !device) return;
+    setTurning(true);
+    try {
+      await simRotate(place, device.udid, direction);
+    } catch (e) {
+      toast.error(
+        e instanceof SimError && e.text
+          ? e.text
+          : `Couldn't turn ${device.name}`
+      );
+    }
+    setTurning(false);
+  };
+
+  // Another simulator: the question about the last one goes
+  const askUdid = device?.udid ?? null;
+  useEffect(() => setAskOff(false), [askUdid]);
+
+  const held = !!live && heldLive === live;
+  const togglePause = () => {
+    if (!live) return;
+    if (held) {
+      setHeldLive(null);
+      live.conn.release();
+    } else {
+      setHeldLive(live);
+      live.conn.hold();
+    }
   };
 
   const onPref = (p: SimPref) => {
@@ -576,6 +633,138 @@ export function SimulatorPanel({
         </div>
       ) : null;
     const turn = effectiveTurn(turns[device.udid], s?.turn);
+    const shutDown = () =>
+      device.startedByAgentOS ? void stop() : setAskOff(true);
+    const pausedBox =
+      held && c.status === "paused" ? (
+        <div
+          role="status"
+          className="bg-popover text-popover-foreground flex max-w-[300px] flex-col items-center gap-2.5 rounded-xl border px-4 py-3 text-center shadow-lg"
+        >
+          <p className="text-[15px] font-semibold [overflow-wrap:anywhere]">
+            {PAGE_TEXT.pausedByYou(device.name)}
+          </p>
+          <StateButton primary onClick={togglePause}>
+            Resume
+          </StateButton>
+        </div>
+      ) : null;
+    const press = (name: "home" | "lock") =>
+      live.conn.send({ t: "button", name });
+    const viewTools: SimTool[][] = [
+      [
+        {
+          id: "smaller",
+          label: "Smaller",
+          icon: ZoomOut,
+          disabled: zoom >= SIM_ZOOMS.length - 1,
+          onClick: () => setZoom((z) => Math.min(SIM_ZOOMS.length - 1, z + 1)),
+        },
+        {
+          id: "fit",
+          label: "Fit the panel",
+          icon: Scan,
+          disabled: zoom === 0,
+          onClick: () => setZoom(0),
+        },
+        {
+          id: "larger",
+          label: "Larger",
+          icon: ZoomIn,
+          disabled: zoom === 0,
+          onClick: () => setZoom((z) => Math.max(0, z - 1)),
+        },
+      ],
+      [
+        {
+          id: "rotate",
+          label: "Turn the picture",
+          icon: RotateCwSquare,
+          onClick: () => turnPicture(device.udid),
+        },
+      ],
+      [
+        {
+          id: held ? "resume" : "pause",
+          label: held ? "Resume" : "Pause the picture",
+          icon: held ? Play : Pause,
+          pressed: held,
+          disabled: c.status === "final" || c.status === "lost",
+          onClick: togglePause,
+        },
+        {
+          id: "stop",
+          label: "Shut down",
+          icon: Power,
+          danger: true,
+          busy: stopping,
+          onClick: shutDown,
+        },
+      ],
+    ];
+    const deviceTools: SimTool[][] = [
+      [
+        ...(deviceButtons.includes("home")
+          ? [
+              {
+                id: "home",
+                label: "Home",
+                icon: House,
+                disabled: !canTouch,
+                onClick: () => press("home"),
+              },
+              {
+                id: "apps",
+                label: "App switcher",
+                icon: Layers,
+                disabled: !canTouch,
+                onClick: () => {
+                  press("home");
+                  setTimeout(() => press("home"), APP_SWITCHER_GAP_MS);
+                },
+              },
+            ]
+          : []),
+        ...(deviceButtons.includes("lock")
+          ? [
+              {
+                id: "lock",
+                label: "Lock",
+                icon: Lock,
+                disabled: !canTouch,
+                onClick: () => press("lock"),
+              },
+            ]
+          : []),
+      ],
+      [
+        {
+          id: "screenshot",
+          label: "Screenshot",
+          icon: Camera,
+          busy: shooting,
+          onClick: () => void takeShot(),
+        },
+      ],
+      [
+        {
+          id: "rotate-left",
+          label: "Rotate left",
+          icon: RotateCcw,
+          busy: turning,
+          disabled: device.state !== "booted",
+          onClick: () => void rotate("left"),
+        },
+        {
+          id: "rotate-right",
+          label: "Rotate right",
+          icon: RotateCw,
+          busy: turning,
+          disabled: device.state !== "booted",
+          onClick: () => void rotate("right"),
+        },
+      ],
+    ];
     const buttons: SimButtonSpec[] = [];
     if (deviceButtons.includes("home"))
       buttons.push({
@@ -609,13 +798,18 @@ export function SimulatorPanel({
         disabled: !canKeys,
         onClick: () => keyboardRef.current?.focus({ preventScroll: true }),
       });
-    if (device.startedByAgentOS)
-      buttons.push({
-        id: "stop",
-        label: "Stop",
-        busy: stopping,
-        onClick: () => void stop(),
-      });
+    buttons.push({
+      id: held ? "resume" : "pause",
+      label: held ? "Resume" : "Pause",
+      disabled: c.status === "final" || c.status === "lost",
+      onClick: togglePause,
+    });
+    buttons.push({
+      id: "stop",
+      label: "Shut down",
+      busy: stopping,
+      onClick: shutDown,
+    });
     // Busy: the notice says it all, no bar under it. Away from the Mac,
     // who was driving is old news: the bar keeps its room, empty
     const driver =
@@ -632,6 +826,13 @@ export function SimulatorPanel({
         {notice && !transient(notice.code) && (
           <NoticeLine notice={notice} action={noticeAction} />
         )}
+        {!touchUi && (
+          <SimIconBar
+            groups={viewTools}
+            label="Simulator view"
+            narrow={compact}
+          />
+        )}
         <SimViewer
           live={live}
           snap={liveSnap}
@@ -644,7 +845,8 @@ export function SimulatorPanel({
           keyboardRef={keyboardRef}
           onUnmappable={onUnmappable}
           turn={turn}
-          overlay={overlay}
+          zoom={SIM_ZOOMS[zoom]}
+          overlay={overlay ?? pausedBox}
           banner={
             typingNote || notice?.code === "typing_unmappable" ? (
               <NoticeLine
@@ -656,7 +858,38 @@ export function SimulatorPanel({
           }
         />
         {!page && driver}
-        <SimButtons buttons={buttons} touch={touchUi} compact={compact} />
+        {askOff ? (
+          <div
+            role="alertdialog"
+            aria-label={`Shut down ${device.name}?`}
+            data-sim-ask-off=""
+            className="flex flex-none flex-wrap items-center justify-center gap-x-3 gap-y-2 text-center"
+          >
+            <p className="text-[13px] [overflow-wrap:anywhere]">
+              {PAGE_TEXT.askShutDown(device.name, target.name)}
+            </p>
+            <span className="flex gap-2">
+              <StateButton onClick={() => setAskOff(false)}>Cancel</StateButton>
+              <StateButton
+                primary
+                onClick={() => {
+                  setAskOff(false);
+                  void stop();
+                }}
+              >
+                Shut down
+              </StateButton>
+            </span>
+          </div>
+        ) : touchUi ? (
+          <SimButtons buttons={buttons} touch={touchUi} compact={compact} />
+        ) : (
+          <SimIconBar
+            groups={deviceTools}
+            label="Simulator buttons"
+            narrow={compact}
+          />
+        )}
         {/* Nothing to measure once it has ended or is lost: the box says so */}
         {c.status !== "final" && c.status !== "lost" && (
           <QualityLine

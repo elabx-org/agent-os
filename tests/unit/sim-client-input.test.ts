@@ -204,3 +204,14 @@ test("parseTurns keeps only real simulators and real turns", async () => {
   assert.deepEqual(parseTurns("[1]"), {});
   assert.deepEqual(parseTurns(null), {});
 });
+
+test("zoomRect: smaller about the middle, never larger than the fit", async () => {
+  const { zoomRect, SIM_ZOOMS } = await import("../../lib/sim/client/input");
+  const r = { x: 10, y: 20, w: 200, h: 400 };
+  assert.equal(zoomRect(r, 1), r);
+  assert.deepEqual(zoomRect(r, 0.5), { x: 60, y: 120, w: 100, h: 200 });
+  assert.deepEqual(zoomRect(r, 3), r);
+  assert.deepEqual(zoomRect(r, NaN), r);
+  assert.equal(zoomRect(r, 0).w, 50);
+  assert.equal(SIM_ZOOMS[0], 1);
+});

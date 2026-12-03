@@ -19,6 +19,9 @@ import { homeHint } from "./keys";
 
 /** The page's own words (the machine's are in protocol.ts SIM_TEXT) */
 export const PAGE_TEXT = {
+  pausedByYou: (device: string) => `Paused. ${device} is still running.`,
+  askShutDown: (device: string, mac: string) =>
+    `Shut down ${device} on ${mac}? AgentOS didn't start it, and anything open in it closes.`,
   labsOff: {
     heading: "The iOS Simulator is off",
     line: "Turn on Linked machines and iOS Simulator in Settings, Labs.",
@@ -269,6 +272,9 @@ export function byRuntime(
 }
 
 export type ChipTone = "ok" | "warn" | "q" | "run";
+
+/** Between the two Home presses that open the app switcher */
+export const APP_SWITCHER_GAP_MS = 160;
 
 /** The chip beside the device: what the picture is now, in a word */
 export function chipFor(
