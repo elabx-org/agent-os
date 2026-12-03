@@ -21,9 +21,6 @@ import {
   RotateCw,
   RotateCwSquare,
   Scan,
-  Smartphone,
-  Tablet,
-  BookOpen,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -104,6 +101,9 @@ import {
   LiveChip,
   NoticeLine,
   QualityLine,
+  PoseBookIcon,
+  PoseClosedIcon,
+  PoseOpenIcon,
   SimButtons,
   SimIconBar,
   type SimTool,
@@ -120,14 +120,19 @@ const stoppingHere = new Set<string>();
 
 /** A foldable's poses, as Xcode's Device Hub orders them */
 const POSES = [
-  { name: "pose-closed", label: "Closed", short: "Closed", icon: Smartphone },
+  {
+    name: "pose-closed",
+    label: "Closed",
+    short: "Closed",
+    icon: PoseClosedIcon,
+  },
   {
     name: "pose-book",
     label: "Book (half open)",
     short: "Book",
-    icon: BookOpen,
+    icon: PoseBookIcon,
   },
-  { name: "pose-open", label: "Open", short: "Open", icon: Tablet },
+  { name: "pose-open", label: "Open", short: "Open", icon: PoseOpenIcon },
 ] as const;
 
 const noSub = () => () => {};
@@ -235,6 +240,9 @@ export function SimulatorPanel({
     } catch {}
   }, []);
   // Rotate adds a quarter turn on top of the screen's own, and is kept
+  // The pose last asked for here, per simulator: it marks the button and
+  // draws the crease. Another viewer or Xcode can change it unseen.
+  const [poses, setPoses] = useState<Record<string, string>>({});
   const turnPicture = (udid: string) =>
     setTurns((was) => {
       const next = { ...was, [udid]: (((was[udid] ?? 0) + 1) % 4) as Turn };
@@ -424,6 +432,11 @@ export function SimulatorPanel({
   const canTouch = live_ && !!s?.input.touch;
   const canKeys = live_ && !!s && (s.input.keys || s.input.text);
   const deviceButtons = s?.input.buttons ?? [];
+  const setPose = (name: (typeof POSES)[number]["name"]) => {
+    if (!device || !live) return;
+    if (live.conn.send({ t: "button", name }))
+      setPoses((was) => ({ ...was, [device.udid]: name }));
+  };
 
   const takeShot = async () => {
     if (!place || !device) return;
@@ -746,7 +759,8 @@ export function SimulatorPanel({
         label: x.label,
         icon: x.icon,
         disabled: !canTouch,
-        onClick: () => live.conn.send({ t: "button", name: x.name }),
+        pressed: poses[device.udid] === x.name,
+        onClick: () => setPose(x.name),
       })),
     ];
     const buttons: SimButtonSpec[] = [];
@@ -781,7 +795,7 @@ export function SimulatorPanel({
           id: x.name,
           label: x.short,
           disabled: !canTouch,
-          onClick: () => live.conn.send({ t: "button", name: x.name }),
+          onClick: () => setPose(x.name),
         });
     if (isTouch && s?.input.text)
       buttons.push({
@@ -837,6 +851,7 @@ export function SimulatorPanel({
           keyboardRef={keyboardRef}
           onUnmappable={onUnmappable}
           turn={turn}
+          fold={poses[device.udid] === "pose-book"}
           zoom={SIM_ZOOMS[zoom]}
           overlay={overlay ?? pausedBox}
           banner={
