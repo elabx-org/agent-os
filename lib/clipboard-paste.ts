@@ -20,6 +20,18 @@ export function pastedImageType(types: readonly string[]): string | null {
   return null;
 }
 
+/**
+ * The pictures among pasted files (a copied screenshot, or picture files
+ * copied in the Finder or Explorer), within the size limit
+ */
+export function pastedPictures<T extends { type: string; size: number }>(
+  files: readonly T[]
+): T[] {
+  return files.filter(
+    (f) => f.type in EXT && f.size > 0 && f.size <= PASTE_IMAGE_MAX_BYTES
+  );
+}
+
 /** The file name a pasted picture is uploaded under */
 export function pastedImageName(type: string, n = 0): string {
   return `Pasted image${n ? ` ${n + 1}` : ""}.${EXT[type] ?? "png"}`;
