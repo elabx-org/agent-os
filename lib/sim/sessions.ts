@@ -144,6 +144,7 @@ function realSessionDeps(udid: string): SessionDeps {
       }),
     listDevices: () => listDevices(),
     screenshot: (u) => simctlStill(u, "jpeg"),
+    shot: (u) => simctlStill(u, "png"),
     shutdown: async (u) => {
       await simctl().shutdown(u);
       forgetDeviceList();
@@ -184,8 +185,20 @@ export function existingSession(udid: string): SimSession | null {
 export function liveCount(except?: string): number {
   let n = 0;
   for (const [udid, s] of registry().sessions)
-    if (udid !== except && s.viewerCount > 0) n++;
+    if (udid !== except && (s.viewerCount > 0 || s.chatHeldNow())) n++;
   return n;
+}
+
+/** The chat holding a device now, for the chat tools' list; null when none */
+export function chatUsing(
+  udid: string
+): { session: string; title: string; last: number } | null {
+  return existingSession(udid)?.chatHolder() ?? null;
+}
+
+/** Every chat stops on every device here at once (the chats switch went off) */
+export function endAllChats(): void {
+  for (const s of [...registry().sessions.values()]) s.endChats();
 }
 
 function forget(udid: string): void {
@@ -236,6 +249,8 @@ export function simWordChanged(
     sweepStarted();
     return;
   }
+  // Chats come only through the hub's word: none goes on without it
+  endAllChats();
   for (const s of [...registry().sessions.values()]) {
     if (s.viewerCount === 0) continue;
     s.end(
@@ -248,6 +263,7 @@ export function simWordChanged(
 
 /** The Mac's own flag went off: its own pages close too */
 export function simFlagOffHere(): void {
+  endAllChats();
   for (const s of [...registry().sessions.values()]) {
     if (s.viewerCount === 0) continue;
     s.end(
