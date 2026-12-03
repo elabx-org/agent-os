@@ -185,7 +185,7 @@ export async function makeSpace(
 }
 
 /** A later step: this run's live copy, checked again, with no other step of it going */
-export async function useSpace(
+export async function enterSpace(
   row: Pick<JobRow, "id">,
   spaceId: string,
   now = Date.now()

@@ -30,7 +30,7 @@ import {
   isSpaceStep,
   makeSpace,
   sweepSpaces,
-  useSpace,
+  enterSpace,
 } from "../pipelines/space";
 import { spaceStepOf } from "../pipelines/space-store";
 import {
@@ -279,7 +279,7 @@ async function setUpInSpace(
     updateJob(row.id, row.role, { step: "Using this run's copy of the code" }, [
       "sending",
     ]);
-    place = await useSpace(row, bound.space_id);
+    place = await enterSpace(row, bound.space_id);
   }
   if (rowOf(row)?.state !== "sending") return;
   updateJob(row.id, row.role, { step: "Starting" }, ["sending"]);
