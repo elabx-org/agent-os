@@ -57,6 +57,12 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
 
 /** One line of text, or null when it isn't a string or is empty */
+/** The machine a file names, when it could be a machine's name */
+function namedMachine(v: unknown): string | null {
+  const clean = line(v, MACHINE_MAX);
+  return clean !== null && machineProblem(clean) === null ? clean : null;
+}
+
 function line(v: unknown, max: number): string | null {
   if (typeof v !== "string") return null;
   const one = v
@@ -158,8 +164,9 @@ function itemOf(v: unknown, machine: MachineOf): PipelineListItem | null {
         : 0,
     last: null,
     // The machine its file names (display and a check on this page only)
-    // Kept only when it passes the rule a parsed file's machine must pass
-    named: machineProblem(v.named) === null ? (v.named as string) : null,
+    // Cleaned, then kept only when it passes the rule a parsed file's
+    // machine must pass
+    named: namedMachine(v.named),
   };
   if (!hash) return base;
   // The steps as a pipeline file must have them, checked again here
