@@ -353,23 +353,25 @@ test("sweepPlan: past the count or the bytes in all, the oldest kept copies go",
   assert.deepEqual(bytes, [{ id: "pl_000000000001", do: "remove" }]);
 });
 
-test("orphanNames: pl- folders no live record holds", () => {
+test("orphanNames: copy folders no live record holds, never a run's <slug>-<hex>", () => {
   assert.deepEqual(
     orphanNames(
       [
-        "pl-0123456789ab",
-        "pl-aaaaaaaaaaaa",
-        "pl-bbbbbbbbbbbb",
+        "pl_0123456789ab",
+        "pl_aaaaaaaaaaaa",
+        "pl_bbbbbbbbbbbb",
         "app-0123456789ab",
-        "pl-0123",
-        "pl-0123456789ab.x",
+        // A command run's folder for a repo named "pl"
+        "pl-cccccccccccc",
+        "pl_0123",
+        "pl_0123456789ab.x",
       ],
       [
         { made_by: "pl_0123456789ab", state: "live" },
         { made_by: "pl_aaaaaaaaaaaa", state: "gone" },
       ]
     ),
-    ["pl-aaaaaaaaaaaa", "pl-bbbbbbbbbbbb"]
+    ["pl_aaaaaaaaaaaa", "pl_bbbbbbbbbbbb"]
   );
 });
 
@@ -414,7 +416,7 @@ before(async () => {
 
 test("spaceDir: only a pl_ id names a folder, inside the work folder", () => {
   const dir = space.spaceDir("pl_0123456789ab");
-  assert.ok(dir.endsWith(`${path.sep}pl-0123456789ab`));
+  assert.ok(dir.endsWith(`${path.sep}pl_0123456789ab`));
   assert.ok(dir.includes(`${path.sep}.jobs${path.sep}work${path.sep}`));
   for (const bad of [
     "pl_0123456789a",

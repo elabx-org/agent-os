@@ -332,8 +332,12 @@ export function sweepPlan(
   return out;
 }
 
-/** A copy's folder name: pl- and the run's 12 hex */
-export const SPACE_DIR_NAME = /^pl-[0-9a-f]{12}$/;
+/**
+ * A copy's folder name: the pl_ id of the run that made it. The underscore
+ * keeps it apart from every command run's and job's <slug>-<hex> folder
+ */
+export const SPACE_DIR_NAME = /^pl_[0-9a-f]{12}$/;
+export const spaceDirName = (madeBy: string) => madeBy;
 
 /**
  * Folders in the work folder that look like copies and have no record that
@@ -347,7 +351,7 @@ export function orphanNames(
   const held = new Set(
     records
       .filter((r) => r.state !== "gone")
-      .map((r) => `pl-${r.made_by.slice(3)}`)
+      .map((r) => spaceDirName(r.made_by))
   );
   return names.filter(
     (n) => SPACE_DIR_NAME.test(n) && !held.has(n) && !busyNames.has(n)

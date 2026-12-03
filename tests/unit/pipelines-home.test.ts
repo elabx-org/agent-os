@@ -116,7 +116,7 @@ const over = (id: string) =>
 const idOf = (runId: string) => runId.replace(/^pipeline:/, "");
 const plDirs = () =>
   fs.existsSync(workDir())
-    ? fs.readdirSync(workDir()).filter((n) => n.startsWith("pl-"))
+    ? fs.readdirSync(workDir()).filter((n) => /^pl_[0-9a-f]{12}$/.test(n))
     : [];
 const refused =
   (status: number, text?: string | RegExp) =>
@@ -282,11 +282,23 @@ test("an expired kept copy: refused as gone, and the run says so", async () => {
 });
 
 test("the sweep removes an orphaned copy folder", async () => {
-  const dir = path.join(workDir(), "pl-0123456789ab");
+  const dir = path.join(workDir(), "pl_0123456789ab");
   fs.mkdirSync(path.join(dir, "x"), { recursive: true });
   const { sweepSpaces } = await import("../../lib/pipelines/space");
   await sweepSpaces();
   assert.ok(!fs.existsSync(dir));
+});
+
+test("the sweep never touches a command run's folder of a project named pl", async () => {
+  // A plain command run's (or a job's) folder is <slug>-<12 hex>; a repo
+  // named "pl" gives exactly pl-<12 hex>
+  const dir = path.join(workDir(), "pl-3301a6f4e03d");
+  fs.mkdirSync(path.join(dir, "x"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "README"), "hi\n");
+  const { sweepSpaces } = await import("../../lib/pipelines/space");
+  await sweepSpaces();
+  assert.ok(fs.existsSync(path.join(dir, "README")));
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("no request or chat binds a command run to a copy without a live claimed step", () => {
@@ -408,7 +420,10 @@ test("a machine project's start: the checks, in order", () => {
   );
   caps.has = true;
   caps.presence = "offline";
-  assert.throws(() => pl.startHome(good, ctx), refused(409, /can't be reached/));
+  assert.throws(
+    () => pl.startHome(good, ctx),
+    refused(409, /can't be reached/)
+  );
   caps.presence = "online";
   setFlags({ runs: false, machines: true, pipelines: true });
   assert.throws(() => pl.startHome(good, ctx), refused(404));

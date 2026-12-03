@@ -25,7 +25,9 @@ import type { JobRow } from "../jobs/store";
 import * as spaces from "./space-store";
 import {
   orphanNames,
+  SPACE_DIR_NAME,
   spaceCheck,
+  spaceDirName,
   spaceKeyText,
   sweepPlan,
   type SpaceRecord,
@@ -50,10 +52,14 @@ export class SpaceRefused extends Error {
   }
 }
 
-/** A run's copy's folder: <work folder>/pl-<its 12 hex>; nothing else names it */
+/**
+ * A run's copy's folder: <work folder>/<its pl_ id>. A command run's or a
+ * job's folder there is <slug>-<hex>, and a slug is only [a-z0-9-], so no
+ * other folder can have this name
+ */
 export function spaceDir(madeBy: string): string {
   if (!PL_ID.test(madeBy)) throw new Error("Not a pipeline run");
-  return path.join(workDir(), `pl-${madeBy.slice(3)}`);
+  return path.join(workDir(), spaceDirName(madeBy));
 }
 
 const GOING = new Set(["queued", "sending", "running"]);
@@ -280,6 +286,19 @@ export function isSpaceStep(cmdId: string): boolean {
   return spaces.spaceStepOf(cmdId) !== null;
 }
 
+/** The folders this server's command runs and jobs still name */
+function foldersInUse(): string[] {
+  try {
+    return (
+      getDb()
+        .prepare(`SELECT folder FROM machine_jobs WHERE folder IS NOT NULL`)
+        .all() as { folder: string }[]
+    ).map((r) => r.folder);
+  } catch {
+    return [];
+  }
+}
+
 async function workNames(): Promise<string[]> {
   return fsp.readdir(workDir()).catch(() => [] as string[]);
 }
@@ -295,7 +314,7 @@ export async function sweepSpaces(
   const any = spaces.anySpaces();
   if (!any && !fs.existsSync(workDir())) return;
   const names = await workNames();
-  const plNames = names.filter((n) => /^pl-[0-9a-f]{12}$/.test(n));
+  const plNames = names.filter((n) => SPACE_DIR_NAME.test(n));
   if (!any && plNames.length === 0) return;
   const records = spaces.allSpaces();
   const items: SweepItem[] = records.map((record) => ({
@@ -336,10 +355,14 @@ export async function sweepSpaces(
     spaces
       .allSpaces()
       .filter((r) => r.state !== "gone")
-      .map((r) => `pl-${r.made_by.slice(3)}`)
+      .map((r) => spaceDirName(r.made_by))
   );
+  const runFolders = foldersInUse();
   for (const name of orphanNames(plNames, spaces.allSpaces(), busyNames)) {
     const dir = path.join(workDir(), name);
+    // Never a folder a command run or a job here still names
+    if (runFolders.some((f) => f === dir || f.startsWith(dir + path.sep)))
+      continue;
     const real = await fsp.realpath(dir).catch(() => null);
     const realWork = await fsp.realpath(workDir()).catch(() => null);
     if (!real || !realWork || !real.startsWith(realWork + path.sep)) continue;
