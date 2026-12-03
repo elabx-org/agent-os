@@ -259,7 +259,11 @@ async function chatOpNow(
     last &&
     last.udid !== device.udid &&
     now - last.at < CHAT_IDLE_MS &&
-    list.some((d) => d.udid === last.udid && isRunning(d))
+    // still starting counts: a second start right after the first is refused
+    list.some(
+      (d) =>
+        d.udid === last.udid && (d.state === "booted" || d.state === "booting")
+    )
   )
     return refuse("one_device", { device: last.name });
   const used = () =>

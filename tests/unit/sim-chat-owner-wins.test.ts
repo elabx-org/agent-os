@@ -260,6 +260,11 @@ test("a chat's calls go one at a time; starts go one after another so Most at on
   assert.equal([a, b].find((r) => r.status === 429)!.body.code, "busy");
   const list = await call("list", "s_a");
   assert.equal(list.body.running, 2, "Most at once is 2");
+  // one after the other, while the first is still starting: one device
+  const first = [a, b].find((r) => r.status === 200)!.body.device.udid;
+  const second = first === OFF ? OFF2 : OFF;
+  const next = await call("start", "s_a", { device: second });
+  assert.equal(next.body.code, "one_device", JSON.stringify(next.body));
   // two chats starting the last one each: at most Most at once run
   const started = [a, b].find((r) => r.status === 200)!.body.device.udid;
   await simctlMod.simctl().shutdown(started);
