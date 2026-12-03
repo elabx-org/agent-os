@@ -170,8 +170,10 @@ export function pullsWriteGuard(request: Request): NextResponse | null {
   if (notOwner) return notOwner;
   // Without AgentOS's own sign-in, the per-boot proof is all there is, and
   // a coding agent on this server can send the same headers a page does
-  // (lib/user-proof.ts). A write to GitHub needs the owner signed in: a
-  // cookie no session has
+  // (lib/user-proof.ts). A write to GitHub needs the owner signed in, which
+  // stops an agent that only calls AgentOS's routes. It is not isolation: an
+  // agent running as this server's user can read the server's own files and
+  // can already run gh itself
   if (!writeSignIn()) {
     return NextResponse.json(
       { error: "user_only", reason: "sign_in_needed" },

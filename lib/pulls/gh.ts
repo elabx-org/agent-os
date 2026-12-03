@@ -194,6 +194,16 @@ export function assertAllowed(args: readonly unknown[]): void {
       refuse("flag");
   }
   const a = args as string[];
+  // gh api sends POST by itself once any field is added. Only the two
+  // GraphQL reads carry fields; every other api call is its path alone
+  if (a[0] === "api" && a[1] !== "graphql") {
+    if (a.length !== 2) refuse("api fields");
+  }
+  if (!(a[0] === "api" && a[1] === "graphql")) {
+    for (const s of a)
+      if (/^(?:-f|-F|--field|--raw-field)(?:$|=)/.test(s) || /^-[fF]./.test(s))
+        refuse("field");
+  }
   const n = NUMBER_ARG.test(a[2] ?? "") ? Number(a[2]) : NaN;
   const shapeOk = (() => {
     if (a[0] === "api" && a[1] === "user") return a.length === 2;
