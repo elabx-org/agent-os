@@ -1,8 +1,9 @@
 /**
- * What the owner did with the simulator on this Mac, for "Recent use" in
- * Settings: ${AGENT_OS_HOME}/sim/usage.jsonl (0600). One line per group of
- * actions; typed text is never stored, only how many characters. The file
- * is trimmed past 1 MB to the last 30 days and then the newest 750 KB.
+ * What the owner (and, from step 4, a chat) did with the simulator on this
+ * Mac, for "Recent use" in Settings: ${AGENT_OS_HOME}/sim/usage.jsonl
+ * (0600). One line per group of actions; typed text is never stored, only
+ * how many characters. The file is trimmed past 1 MB to the last 30 days
+ * and then the newest 750 KB.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -18,7 +19,20 @@ export type UsageKind =
   | "type"
   | "key"
   | "button"
-  | "screenshot";
+  | "screenshot"
+  /** A chat installed an app (run: the command run it came from) */
+  | "install"
+  /** A chat opened an app */
+  | "launch"
+  /** How long a chat held the screen (seconds), when its use ended */
+  | "hold";
+
+/** The chat on a chat's line: its hub session, name and the hub's name */
+export interface UsageChat {
+  session: string;
+  title: string;
+  hub: string;
+}
 
 export interface UsageLine {
   at: number;
@@ -26,7 +40,7 @@ export interface UsageLine {
   device: string;
   /** The device's name, for the words */
   name: string;
-  who: "owner";
+  who: "owner" | "chat";
   client: SimClient | null;
   via: "link" | "local";
   kind: UsageKind;
@@ -34,6 +48,12 @@ export interface UsageLine {
   chars?: number;
   seconds?: number;
   quality?: string;
+  chat?: UsageChat;
+  /** The command run an installed app came from (cmd_…) */
+  run?: string;
+  /** The app's name (≤60) */
+  app?: string;
+  bundle?: string;
 }
 
 export const USAGE_MAX_BYTES = 1024 * 1024;
@@ -135,9 +155,65 @@ const NOUN: Partial<Record<UsageKind, [string, string]>> = {
 const count = (n: number, [one, many]: [string, string]) =>
   `${n} ${n === 1 ? one : many}`;
 
+const CHAT_GROUP_MS = 10 * 60_000;
+
+interface ChatGroup {
+  session: string;
+  title: string;
+  at: number;
+  oldest: number;
+  /** Newest first, as read */
+  events: UsageLine[];
+}
+
+/**
+ * One chat's use in plain words: "Toolbar fix: started iPhone Air,
+ * installed FeatherBuilder from run cmd_1a2b3c4d5e6f, 14 taps,
+ * 3 screenshots, 2 min"
+ */
+export function chatUseText(g: Pick<ChatGroup, "title" | "events">): string {
+  const lines = [...g.events].reverse();
+  const parts: string[] = [];
+  const once = (p: string) => {
+    if (!parts.includes(p)) parts.push(p);
+  };
+  for (const l of lines) if (l.kind === "start") once(`started ${l.name}`);
+  for (const l of lines)
+    if (l.kind === "install")
+      once(`installed ${l.app || l.bundle || "an app"} from run ${l.run}`);
+  for (const l of lines)
+    if (l.kind === "launch") once(`opened ${l.app || l.bundle || "an app"}`);
+  for (const l of lines) if (l.kind === "stop") once(`stopped ${l.name}`);
+  const sum = (kind: UsageKind) =>
+    lines.filter((l) => l.kind === kind).reduce((a, l) => a + l.n, 0);
+  const taps = sum("tap");
+  if (taps) parts.push(count(taps, NOUN.tap!));
+  const swipes = sum("swipe");
+  if (swipes) parts.push(count(swipes, NOUN.swipe!));
+  const chars = lines
+    .filter((l) => l.kind === "type")
+    .reduce((a, l) => a + (l.chars ?? 0), 0);
+  if (sum("type"))
+    parts.push(`${chars} character${chars === 1 ? "" : "s"} typed`);
+  const buttons = sum("button");
+  if (buttons) parts.push(count(buttons, NOUN.button!));
+  const shots = sum("screenshot");
+  if (shots) parts.push(count(shots, NOUN.screenshot!));
+  const held = lines
+    .filter((l) => l.kind === "hold")
+    .reduce((a, l) => a + (l.seconds ?? 0), 0);
+  if (held) parts.push(`${Math.max(1, Math.round(held / 60))} min`);
+  return `${g.title}: ${parts.length ? parts.join(", ") : "used the simulator"}`;
+}
+
 /** Pure: the newest groups first, as Settings shows them (the page adds the time) */
 export function usageViews(lines: UsageLine[], limit = 5): SimUsageView[] {
   const views: SimUsageView[] = [];
+  let chat: ChatGroup | null = null;
+  const flushChat = () => {
+    if (chat) views.push({ text: chatUseText(chat), at: chat.at });
+    chat = null;
+  };
   let group: {
     at: number;
     counts: Map<UsageKind, number>;
@@ -167,6 +243,30 @@ export function usageViews(lines: UsageLine[], limit = 5): SimUsageView[] {
   };
   for (let i = lines.length - 1; i >= 0 && views.length < limit; i--) {
     const l = lines[i];
+    // A chat's lines: one view per chat's run of use
+    if (l.who === "chat") {
+      const session = l.chat?.session ?? "";
+      const g = chat as ChatGroup | null;
+      if (g && (g.session !== session || g.oldest - l.at > CHAT_GROUP_MS))
+        flushChat();
+      if (!chat) {
+        flush();
+        if (views.length >= limit) break;
+        chat = {
+          session,
+          title: l.chat?.title || "A chat",
+          at: l.at,
+          oldest: l.at,
+          events: [],
+        };
+      }
+      const cur = chat as ChatGroup;
+      cur.events.push(l);
+      cur.oldest = l.at;
+      continue;
+    }
+    flushChat();
+    if (views.length >= limit) break;
     if (
       l.kind === "watch" ||
       l.kind === "start" ||
@@ -194,6 +294,7 @@ export function usageViews(lines: UsageLine[], limit = 5): SimUsageView[] {
     group.counts.set(l.kind, (group.counts.get(l.kind) ?? 0) + l.n);
     group.chars += l.chars ?? 0;
   }
+  if (views.length < limit) flushChat();
   if (views.length < limit) flush();
   return views.slice(0, limit);
 }
@@ -206,7 +307,11 @@ export class UsageCounter {
   private counts = new Map<UsageKind, { n: number; chars: number }>();
   constructor(
     private readonly write: (line: UsageLine) => void,
-    private readonly base: Pick<UsageLine, "device" | "name" | "client" | "via">
+    private readonly base: Pick<
+      UsageLine,
+      "device" | "name" | "client" | "via"
+    > &
+      Partial<Pick<UsageLine, "who" | "chat">>
   ) {}
 
   add(kind: UsageKind, n = 1, chars = 0): void {
@@ -226,7 +331,7 @@ export class UsageCounter {
       this.write({
         at,
         ...this.base,
-        who: "owner",
+        who: this.base.who ?? "owner",
         kind,
         n: c.n,
         ...(kind === "type" ? { chars: c.chars } : {}),
