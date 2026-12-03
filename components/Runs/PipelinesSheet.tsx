@@ -97,7 +97,7 @@ export function PipelinesSheet({
       <DialogContent
         showCloseButton={!isTouch}
         style={foldStyle}
-        className="nx-desk:max-w-[600px] max-h-[min(88vh,880px)] gap-4 overflow-x-hidden overflow-y-auto sm:max-w-[600px]"
+        className="nx-desk:max-w-[600px] max-h-[min(88vh,880px)] gap-4 overflow-x-hidden overflow-y-auto after:hidden sm:max-w-[600px]"
       >
         {open && (
           <Sheet onClose={onClose} at={at} defaultSession={defaultSession} />

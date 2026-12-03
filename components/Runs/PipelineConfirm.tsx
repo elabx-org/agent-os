@@ -202,7 +202,7 @@ export function PipelineConfirmDialog({
       <DialogContent
         showCloseButton={!isTouch}
         style={foldStyle}
-        className="nx-desk:max-w-[560px] max-h-[min(88vh,860px)] gap-4 overflow-y-auto sm:max-w-[560px]"
+        className="nx-desk:max-w-[560px] max-h-[min(88vh,860px)] gap-4 overflow-y-auto after:hidden sm:max-w-[560px]"
       >
         <DialogHeader className="text-left">
           <DialogTitle className="[overflow-wrap:anywhere]">
