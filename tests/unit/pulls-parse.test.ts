@@ -430,6 +430,14 @@ describe("a diff's size and hidden characters", () => {
     assert.equal(d.cut, true);
     assert.ok(d.text.split("\n").length < 20);
   });
+  test("one file over the cap on its own shows its first lines", () => {
+    const huge = `diff --git a/h b/h\n--- a/h\n+++ b/h\n@@ -0,0 +1,330000 @@\n${"+x\n".repeat(330_000)}`;
+    const d = trimDiff(huge, false);
+    assert.equal(d.shownFiles, 1);
+    assert.equal(d.cut, true);
+    assert.equal(d.text.split("\n").length - 1, 20_000);
+    assert.ok(d.text.endsWith("+x\n"));
+  });
   test("lines past the cap across many files", () => {
     const block = (i: number) =>
       `diff --git a/f${i} b/f${i}\n--- a/f${i}\n+++ b/f${i}\n@@ -0,0 +1,3000 @@\n${"+y\n".repeat(3000)}`;

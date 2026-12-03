@@ -391,7 +391,7 @@ export function parseThreads(
 
 /**
  * A diff cut to whole files: at most 1,000,000 characters, 20,000 lines and
- * 200 files. Hidden characters (direction marks and the like) are shown as
+ * 200 files (a first file bigger than that on its own shows its first lines). Hidden characters (direction marks and the like) are shown as
  * their codes, because there they change how the code reads; hidden counts
  * them.
  */
@@ -419,6 +419,7 @@ export function trimDiff(
   let shown = 0;
   let lines = 0;
   let end = starts[0];
+  let partial = false;
   for (const [s, e] of blocks) {
     if (shown >= COUNTS.diffFiles || e - starts[0] > COUNTS.diffChars) break;
     let n = 0;
@@ -429,10 +430,24 @@ export function trimDiff(
     shown++;
     end = e;
   }
+  if (shown === 0 && blocks.length) {
+    // One file too big on its own: its first lines, cut at a line
+    let k = starts[0];
+    for (let n = 0; n < COUNTS.diffLines; n++) {
+      const next = clean.indexOf("\n", k);
+      if (next === -1 || next + 1 - starts[0] > COUNTS.diffChars) break;
+      k = next + 1;
+    }
+    if (k > starts[0]) {
+      shown = 1;
+      end = k;
+      partial = true;
+    }
+  }
   const out = clean.slice(starts[0], end);
   return {
     text: out,
-    cut: cut || shown < starts.length,
+    cut: cut || partial || shown < starts.length,
     files: starts.length,
     shownFiles: shown,
     hidden: marked.count && (out.match(/\[U\+[0-9A-F]{4,6}\]/g) ?? []).length,
