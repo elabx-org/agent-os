@@ -7,7 +7,13 @@
  * Every VideoFrame and ImageBitmap is closed.
  */
 import type { VideoConfig } from "../types";
-import { AckBook, ErrorWindow, parsePicture } from "./frames";
+import {
+  AckBook,
+  ErrorWindow,
+  PictureGate,
+  parsePicture,
+  sizeOk,
+} from "./frames";
 
 export interface PictureSize {
   /** The device screen's shape, in its own points */
@@ -56,6 +62,8 @@ export class SimPicture {
   private ready = false;
   private configGen = 0;
   private queue: { seq: number; key: boolean; data: Uint8Array }[] = [];
+  /** What a machine may make this page decode (sizes, and how many at once) */
+  private gate = new PictureGate();
 
   constructor(private readonly opts: SimPictureOptions) {}
 
@@ -92,6 +100,8 @@ export class SimPicture {
     const p = parsePicture(bytes);
     if (!p) return;
     if (p.kind === "config") {
+      // A config past a sane size is ignored: its pictures are dropped
+      if (!this.gate.config(p.config)) return;
       this.setShape(p.config);
       if (p.config.stream === "h264") {
         const same =
@@ -110,12 +120,25 @@ export class SimPicture {
       return;
     }
     if (p.kind === "jpeg") {
+      if (!this.gate.take(p)) {
+        this.opts.ack("j", p.seq, 0);
+        return;
+      }
       this.jpeg(p.seq, p.data);
       return;
     }
     // H.264: nothing decodes before a key frame
     if (!this.h264Config || (this.waitingKey && !p.key)) {
       this.opts.ack("v", p.seq, 0);
+      this.askKey();
+      return;
+    }
+    // Not its config's size, or more than any window at once: dropped, and
+    // the next picture waits for a key so nothing broken is drawn
+    const holding = (this.decoder?.decodeQueueSize ?? 0) + this.queue.length;
+    if (!this.gate.take(p, holding)) {
+      this.opts.ack("v", p.seq, 0);
+      this.waitingKey = true;
       this.askKey();
       return;
     }
@@ -250,8 +273,12 @@ export class SimPicture {
   private output(frame: VideoFrame) {
     const seq = frame.timestamp;
     const ms = this.acks.finish(seq, now());
-    if (this.closed) {
+    if (
+      this.closed ||
+      !this.gate.fits("h264", frame.displayWidth, frame.displayHeight)
+    ) {
       frame.close();
+      if (!this.closed && ms !== null) this.opts.ack("v", seq, ms);
       return;
     }
     this.show(frame);
@@ -264,11 +291,20 @@ export class SimPicture {
     const blob = new Blob([data as BlobPart], { type: "image/jpeg" });
     createImageBitmap(blob).then(
       (bmp) => {
-        if (this.closed || seq < this.jpegNewest) bmp.close();
+        this.gate.done("jpeg");
+        if (
+          this.closed ||
+          seq < this.jpegNewest ||
+          !this.gate.fits("jpeg", bmp.width, bmp.height)
+        )
+          bmp.close();
         else this.show(bmp);
         this.opts.ack("j", seq, Math.min(10000, now() - started));
       },
-      () => this.opts.ack("j", seq, Math.min(10000, now() - started))
+      () => {
+        this.gate.done("jpeg");
+        this.opts.ack("j", seq, Math.min(10000, now() - started));
+      }
     );
   }
 
@@ -289,9 +325,9 @@ export class SimPicture {
     if (!d) return;
     const canvas = this.canvas;
     const ctx = this.ctx;
-    if (canvas && ctx) {
-      const w = "displayWidth" in d ? d.displayWidth : d.width;
-      const h = "displayHeight" in d ? d.displayHeight : d.height;
+    const w = "displayWidth" in d ? d.displayWidth : d.width;
+    const h = "displayHeight" in d ? d.displayHeight : d.height;
+    if (canvas && ctx && sizeOk(w, h)) {
       if (canvas.width !== w) canvas.width = w;
       if (canvas.height !== h) canvas.height = h;
       ctx.drawImage(d, 0, 0, w, h);
