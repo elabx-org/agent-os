@@ -115,6 +115,13 @@ export function namedLine(text: string, tail: string): NamedLine | null {
     : null;
 }
 
+/** The tails the Mac's bar uses after a chat's drive ended (lib/sim/drive.ts) */
+const STOPPED_TAILS = [
+  " stopped driving",
+  " stopped after 10 minutes with nobody watching",
+  " stopped: chats were turned off",
+];
+
 export function driverParts(
   driver: DriverView | null,
   lookOnlyLabel: string | null
@@ -122,6 +129,8 @@ export function driverParts(
   strong: string;
   rest: string | null;
   action: { act: "take" | "give"; label: string } | null;
+  /** Drawn on two short lines: a chat's states, and the note after one */
+  twoLines?: boolean;
   /** The strong line as a name and a tail that is never cut ("take") */
   strongNamed?: NamedLine;
   /** The muted line as a name and a tail that is never cut ("give") */
@@ -151,6 +160,20 @@ export function driverParts(
       ...(strongNamed ? { strongNamed } : {}),
     };
   }
+  // After a chat's drive ended: "No one is driving" over "Toolbar fix
+  // stopped driving", the name cut first
+  if (driver?.kind === "none" && hint)
+    for (const tail of STOPPED_TAILS) {
+      const restNamed = namedLine(hint, tail);
+      if (restNamed)
+        return {
+          strong: label,
+          rest: hint,
+          action: null,
+          twoLines: true,
+          restNamed,
+        };
+    }
   return { strong: label, rest: hint, action: null };
 }
 

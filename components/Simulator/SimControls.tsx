@@ -109,7 +109,7 @@ export function DriverBar({
             : "text-muted-foreground"
         )}
       />
-      {action ? (
+      {action || parts.twoLines ? (
         // A chat's states: two short lines, so the name and what it means
         // both show in the dock's narrow column
         <span className="flex min-w-0 flex-1 flex-col leading-tight">
@@ -140,7 +140,7 @@ export function DriverBar({
           className={cn(
             // 28px drawn in a bar of fixed height; the touch area reaches
             // 40px so the bar never grows under a finger
-            "nx-desk:h-[26px] relative ml-auto h-[30px] flex-none rounded-full px-3 text-[13px] font-medium whitespace-nowrap after:absolute after:inset-x-0 after:-inset-y-[5px] after:content-['']",
+            "nx-desk:h-[26px] nx-desk:px-2.5 relative ml-auto h-[30px] flex-none rounded-full px-3 text-[13px] font-medium whitespace-nowrap after:absolute after:inset-x-0 after:-inset-y-[5px] after:content-['']",
             action.act === "take"
               ? "bg-primary text-primary-foreground"
               : "bg-secondary text-foreground hover:bg-accent"
@@ -149,7 +149,7 @@ export function DriverBar({
           {action.act === "take" && (
             <Hand
               aria-hidden
-              className="mr-1 inline h-3.5 w-3.5 align-[-2px]"
+              className="mr-1 inline h-3.5 w-3.5 align-[-2px] pointer-fine:hidden"
             />
           )}
           {action.label}

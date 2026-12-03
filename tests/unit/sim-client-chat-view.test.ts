@@ -302,3 +302,45 @@ test("sign: a long name never hides what the chat is doing; one Mac leaves its n
   assert.equal(parseAllowedMacs({ v: 1, uses: [] }), null);
   assert.equal(parseAllowedMacs({ allowedMacs: -1 }), null);
 });
+
+test("driver bar: after a chat stopped, two lines with the reason never cut", () => {
+  for (const tail of [
+    " stopped driving",
+    " stopped after 10 minutes with nobody watching",
+    " stopped: chats were turned off",
+  ]) {
+    const p = driverParts(
+      {
+        kind: "none",
+        you: false,
+        label: "No one is driving",
+        hint: `Toolbar fix${tail}`,
+      },
+      null
+    );
+    assert.deepEqual(p, {
+      strong: "No one is driving",
+      rest: `Toolbar fix${tail}`,
+      action: null,
+      twoLines: true,
+      restNamed: { name: "Toolbar fix", tail },
+    });
+  }
+  // main's own states stay on one line
+  assert.deepEqual(
+    driverParts(
+      {
+        kind: "none",
+        you: false,
+        label: "No one is driving",
+        hint: "Touch the picture to drive",
+      },
+      null
+    ),
+    {
+      strong: "No one is driving",
+      rest: "Touch the picture to drive",
+      action: null,
+    }
+  );
+});
