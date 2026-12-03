@@ -1,13 +1,16 @@
 /**
  * The only way the pull request reader talks to GitHub: the gh program
  * already signed in on this server, started with a fixed argument list and
- * no shell, a time limit and a cap on what it prints. Nothing here writes
- * to GitHub: every argument list is checked against the few read shapes
- * below before anything starts. Server only.
+ * no shell, a time limit and a cap on what it prints. runGh only reads:
+ * every argument list is checked against the few read shapes below before
+ * anything starts. runGhWrite, at the end, runs only the two writes of
+ * lib/pulls/gh-write.ts (approve and merge), checked by their own
+ * allowlist, and only lib/pulls/write.ts calls it. Server only.
  *
  * One test seam: AGENTOS_FAKE_GH_DIR (set only by the test rig and the unit
  * tests, never by a request) points the reader at a folder of recorded
- * answers instead of starting gh.
+ * answers instead of starting gh; a write is recorded there and answered
+ * from it, never sent.
  */
 
 import { spawn } from "child_process";
@@ -15,12 +18,15 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { memory } from "./cache";
+import { assertWriteAllowed, classifyWrite } from "./gh-write";
+import { isBranchName } from "./slug";
 import {
   isRepoSlug,
   JOB_ID,
   PR_NUMBER_MAX,
   SHA,
   type GhProblem,
+  type WriteProblem,
 } from "./types";
 
 export const LIST_FIELDS =
@@ -31,6 +37,14 @@ export const VIEW_FIELDS = `${LIST_FIELDS},state,body,mergeable,mergeStateStatus
 /** The one GraphQL call: a read query for review threads that changes nothing */
 export const THREADS_QUERY =
   "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}";
+
+/**
+ * The one more read before a merge: what the signed-in user may do, the
+ * merge methods the repository allows, whether it deletes branches itself
+ * and whether the base has a merge queue. Changes nothing.
+ */
+export const REPO_QUERY =
+  "query($owner:String!,$name:String!,$base:String!){repository(owner:$owner,name:$name){viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge mergeQueue(branch:$base){id}}}";
 
 const validNumber = (n: number) =>
   Number.isInteger(n) && n >= 1 && n <= PR_NUMBER_MAX;
@@ -105,6 +119,22 @@ export const buildArgs = {
   log: (slug: string, jobId: string): string[] => {
     if (!JOB_ID.test(jobId)) throw new Error("pulls: not a job");
     return ["api", `repos/${checkSlug(slug)}/actions/jobs/${jobId}/logs`];
+  },
+  repo: (slug: string, base: string): string[] => {
+    const [owner, name] = checkSlug(slug).split("/");
+    if (!isBranchName(base)) throw new Error("pulls: not a branch");
+    return [
+      "api",
+      "graphql",
+      "-f",
+      `query=${REPO_QUERY}`,
+      "-f",
+      `owner=${owner}`,
+      "-f",
+      `name=${name}`,
+      "-f",
+      `base=${base}`,
+    ];
   },
 };
 
@@ -181,13 +211,19 @@ export function assertAllowed(args: readonly unknown[]): void {
       if (a.length !== 10) return false;
       const owner = a[5]?.startsWith("owner=") ? a[5].slice(6) : "";
       const name = a[7]?.startsWith("name=") ? a[7].slice(5) : "";
-      const num = a[9]?.startsWith("number=") ? a[9].slice(7) : "";
       const slug = `${owner}/${name}`;
-      return (
-        isRepoSlug(slug) &&
-        NUMBER_ARG.test(num) &&
-        same(a, buildArgs.threads(slug, Number(num)))
-      );
+      if (!isRepoSlug(slug)) return false;
+      if (a[3] === `query=${THREADS_QUERY}`) {
+        const num = a[9]?.startsWith("number=") ? a[9].slice(7) : "";
+        return (
+          NUMBER_ARG.test(num) && same(a, buildArgs.threads(slug, Number(num)))
+        );
+      }
+      if (a[3] === `query=${REPO_QUERY}`) {
+        const base = a[9]?.startsWith("base=") ? a[9].slice(5) : "";
+        return isBranchName(base) && same(a, buildArgs.repo(slug, base));
+      }
+      return false;
     }
     if (a[0] === "api") return a.length === 2 && apiPathAllowed(a[1]);
     return false;
@@ -254,7 +290,10 @@ export function classify(f: GhFailure): GhProblem {
 export function callKind(args: string[]): string {
   if (args[0] === "pr") return args[1] === "list" ? "list" : (args[1] ?? "pr");
   if (args[1] === "user") return "viewer";
-  if (args[1] === "graphql") return "threads";
+  if (args[1] === "graphql")
+    return args[3] === `query=${REPO_QUERY}` ? "repo" : "threads";
+  if (args[1] === "--method" && /\/reviews$/.test(args[3] ?? ""))
+    return "approve";
   if (/\/check-runs\?/.test(args[1] ?? "")) return "checkRuns";
   if (/\/logs$/.test(args[1] ?? "")) return "log";
   return "api";
@@ -396,6 +435,8 @@ export interface FakeCall {
   out?: string;
   code?: number;
   stderr?: string;
+  /** A write's failure only: what gh printed (GitHub's REST error lands here) */
+  stdout?: string;
   missing?: true;
   timeout?: true;
 }
@@ -516,4 +557,160 @@ export const GH_LIMITS = {
     keep: "tail",
     failOnOverflow: false,
   },
+  repo: {
+    timeoutMs: 15_000,
+    capBytes: 64 * 1024,
+    keep: "head",
+    failOnOverflow: true,
+  },
 } as const satisfies Record<string, GhOptions>;
+
+// Writes: approve and merge (lib/pulls/gh-write.ts). Only lib/pulls/write.ts
+// calls runGhWrite (tests/unit/pulls-safety.test.ts pins that)
+
+export type GhWriteResult =
+  | { ok: true; out: string }
+  | { ok: false; problem: WriteProblem; http?: number };
+
+const WRITE_KEEP = 4096;
+
+/** One write at a time in this process, whatever the caller does */
+const globalForWrite = globalThis as typeof globalThis & {
+  __agentosPullsWriteRunning?: boolean;
+};
+
+/** Keeps a little of what gh said on failure, for classifyWrite only */
+function spawnGhWrite(args: string[], opts: GhOptions): Promise<GhWriteResult> {
+  return new Promise((resolve) => {
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn("gh", args, {
+        shell: false,
+        cwd: os.homedir(),
+        stdio: ["ignore", "pipe", "pipe"],
+        env: ghEnv(),
+      });
+    } catch (e) {
+      resolve({
+        ok: false,
+        problem: classifyWrite({ spawnError: e as { code?: string } }),
+      });
+      return;
+    }
+    let stdout = "";
+    let size = 0;
+    let stderr = "";
+    let done = false;
+    const finish = (r: GhWriteResult) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(r);
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      finish({ ok: false, problem: "timeout" });
+    }, opts.timeoutMs);
+    child.stdout!.on("data", (chunk: Buffer) => {
+      // Cut at the cap, never killed: the write may already be done
+      if (size >= opts.capBytes) return;
+      const piece = chunk.subarray(0, opts.capBytes - size);
+      size += piece.length;
+      stdout += piece.toString("utf8");
+    });
+    child.stderr!.on("data", (chunk: Buffer) => {
+      if (stderr.length < WRITE_KEEP)
+        stderr += chunk.toString("utf8").slice(0, WRITE_KEEP - stderr.length);
+    });
+    child.on("error", (e) => {
+      finish({
+        ok: false,
+        problem: classifyWrite({ spawnError: e as { code?: string } }),
+      });
+    });
+    child.on("close", (code) => {
+      if (done) return;
+      if (code !== 0) {
+        const http = httpStatus(stderr);
+        return finish({
+          ok: false,
+          problem: classifyWrite({ code, stderr, stdout }),
+          ...http,
+        });
+      }
+      finish({ ok: true, out: stdout });
+    });
+  });
+}
+
+/**
+ * The seam for writes: what would have been sent is recorded, one JSON line
+ * per call, in writes.jsonl beside the recorded answers, and the answer
+ * comes from index.json. A real gh is never started.
+ */
+function fakeGhWrite(dir: string, args: string[]): GhWriteResult {
+  const fail: GhWriteResult = { ok: false, problem: "failed" };
+  if (!path.isAbsolute(dir)) return fail;
+  let root: string;
+  let calls: FakeCall[];
+  try {
+    root = fs.realpathSync(dir);
+    if (!fs.statSync(root).isDirectory()) return fail;
+    fs.appendFileSync(
+      path.join(root, "writes.jsonl"),
+      `${JSON.stringify({ at: new Date().toISOString(), args })}\n`,
+      { flag: "a", mode: 0o600 }
+    );
+    const index = JSON.parse(
+      fs.readFileSync(path.join(root, "index.json"), "utf8")
+    ) as { calls?: unknown };
+    calls = Array.isArray(index.calls) ? (index.calls as FakeCall[]) : [];
+  } catch {
+    return fail;
+  }
+  const entry = calls.find(
+    (c) =>
+      c &&
+      Array.isArray(c.args) &&
+      c.args.length === args.length &&
+      c.args.every((v, i) => v === args[i])
+  );
+  if (!entry) return fail;
+  if (entry.missing) return { ok: false, problem: "gh_missing" };
+  if (entry.timeout) return { ok: false, problem: "timeout" };
+  if (typeof entry.code === "number" && entry.code !== 0) {
+    const stderr = String(entry.stderr ?? "").slice(0, WRITE_KEEP);
+    const stdout = String(entry.stdout ?? "").slice(0, WRITE_KEEP);
+    return {
+      ok: false,
+      problem: classifyWrite({ code: entry.code, stderr, stdout }),
+      ...httpStatus(stderr),
+    };
+  }
+  return { ok: true, out: "" };
+}
+
+/**
+ * Run one allowed write (or record it and read its recorded answer). Checks
+ * the write allowlist only; never the read one, and runGh never takes a
+ * write. One at a time; the caller keeps its own lock too.
+ */
+export async function runGhWrite(
+  args: string[],
+  opts: GhOptions
+): Promise<GhWriteResult> {
+  assertWriteAllowed(args);
+  if (globalForWrite.__agentosPullsWriteRunning)
+    throw new Error("pulls: a write is already running");
+  globalForWrite.__agentosPullsWriteRunning = true;
+  globalForSeam.__agentosPullsGhCalls = ghCallCount() + 1;
+  try {
+    const fake = process.env.AGENTOS_FAKE_GH_DIR;
+    if (fake) return fakeGhWrite(fake, args);
+    return await spawnGhWrite(args, opts);
+  } finally {
+    globalForWrite.__agentosPullsWriteRunning = false;
+  }
+}
