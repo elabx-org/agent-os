@@ -497,14 +497,22 @@ describe("the screens draw GitHub's text as text", () => {
     }
   });
 
-  test("no Approve, Merge or merge settings", () => {
+  // The second slice: Approve and Merge live in exactly two files, the
+  // block beside one pull request and its confirm sheet. Auto-fix nowhere
+  test("Approve and Merge only in PullActions and PullConfirm, no Auto-fix", () => {
+    const writers = new Set(["PullActions.tsx", "PullConfirm.tsx"]);
     for (const [f, s] of files) {
-      assert.ok(
-        !/>\s*(Approve|Merge)\b/.test(s),
-        `${f} draws Approve or Merge`
-      );
-      assert.ok(!/When you merge|Auto-fix/i.test(s), f);
+      if (!writers.has(f)) {
+        assert.ok(
+          !/>\s*(Approve|Merge)\b/.test(s),
+          `${f} draws Approve or Merge`
+        );
+        assert.ok(!/When you merge|WHEN_YOU_MERGE/.test(s), f);
+      }
+      assert.ok(!/Auto-fix/i.test(s), f);
     }
+    assert.ok(files.some(([f]) => f === "PullActions.tsx"));
+    assert.ok(files.some(([f]) => f === "PullConfirm.tsx"));
   });
 
   test("monospace only in the diff, a thread's code and a log", () => {

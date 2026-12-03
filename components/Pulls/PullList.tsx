@@ -20,6 +20,7 @@ import { openSettings } from "@/stores/settingsPage";
 import {
   nothingLine,
   nothingRead,
+  onMachineWords,
   showMachineMenu,
   updatedLine,
   type PullFilter,
@@ -332,6 +333,14 @@ export function PullListBody({
             {g.sub && (
               <span className="min-w-0 flex-shrink truncate font-normal">
                 {g.sub}
+              </span>
+            )}
+            {g.machine && (
+              <span
+                data-pull-group-machine
+                className="bg-foreground/[0.07] nx-desk:text-[length:var(--nx-fs-xs)] max-w-[50%] flex-none self-center truncate rounded-full px-2 py-px text-[12px] font-medium"
+              >
+                {onMachineWords(g.machine)}
               </span>
             )}
             <span className="flex-1" />
