@@ -243,6 +243,18 @@ test("hub: the Mac's own refusals for pose and rotate are written here", async (
       "no_button",
       `"iPhone Air" can't press that button here. Home, tap, swipe and type still work.`,
     ],
+    [
+      "no_pose_here",
+      `"iPhone Air" can only be folded while it is open in Xcode's Device Hub on Mac Studio. A simulator AgentOS started by itself has no fold control.`,
+    ],
+    [
+      "no_rotate_here",
+      `"iPhone Air" can only be turned while it is open in Xcode's Device Hub on Mac Studio, or with an Xcode whose devicectl can turn it. Home, tap, swipe and type still work.`,
+    ],
+    [
+      "rotate_failed",
+      `"iPhone Air" didn't turn on Mac Studio: Xcode's devicectl refused. Home, tap, swipe and type still work.`,
+    ],
   ] as const) {
     const { d } = deps({
       reply: json(409, { code, params: { device: "iPhone Air" } }),

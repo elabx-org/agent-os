@@ -105,6 +105,9 @@ export const CHAT_CODES = [
   "stop_failed",
   "no_button",
   "no_pose",
+  "no_pose_here",
+  "no_rotate_here",
+  "rotate_failed",
 ] as const;
 export type ChatCode = (typeof CHAT_CODES)[number];
 
@@ -288,6 +291,7 @@ export function chatStatus(code: ChatCode): number {
     case "shot_failed":
     case "start_failed":
     case "stop_failed":
+    case "rotate_failed":
       return 502;
     default:
       return 409;

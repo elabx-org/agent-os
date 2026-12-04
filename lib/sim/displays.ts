@@ -203,6 +203,109 @@ export async function readDisplays(
   return realDisplays(udid, developerDir);
 }
 
+/** What `xcrun devicectl device orientation set` takes (Xcode 27.2), the few AgentOS sends */
+export type DevicectlOrientation =
+  | "portrait"
+  | "landscapeLeft"
+  | "landscapeRight";
+
+/**
+ * The way to hold the device (heldAfter) as devicectl names it, for a
+ * simulator whose helper has no turn buttons (one Xcode's Device Hub hasn't
+ * open). NOT checked on a real simulator: which of landscapeLeft and
+ * landscapeRight matches the helper's turn-left and turn-right is a guess
+ * (UIKit's landscapeLeft is the device turned left, home side on the right),
+ * and the two may need swapping here.
+ */
+export const DEVICECTL_ORIENTATION: Readonly<
+  Record<HeldButton, DevicectlOrientation>
+> = {
+  "turn-portrait": "portrait",
+  "turn-left": "landscapeLeft",
+  "turn-right": "landscapeRight",
+};
+
+const ORIENT_TIMEOUT_S = 5;
+const ORIENT_TIMEOUT_MS = 8000;
+
+/** devicectl's arguments to hold a device this way; null for a UDID or way that isn't one */
+export function orientationArgs(
+  udid: string,
+  held: HeldButton
+): string[] | null {
+  if (!UDID_RE.test(udid)) return null;
+  if (!Object.prototype.hasOwnProperty.call(DEVICECTL_ORIENTATION, held))
+    return null;
+  return [
+    "devicectl",
+    "device",
+    "orientation",
+    "set",
+    "--device",
+    udid,
+    DEVICECTL_ORIENTATION[held],
+    "--quiet",
+    "--timeout",
+    String(ORIENT_TIMEOUT_S),
+  ];
+}
+
+/** Runs xcrun with these arguments; true when it exited 0 */
+export type XcrunRun = (
+  args: string[],
+  developerDir: string | null,
+  timeoutMs: number
+) => Promise<boolean>;
+
+const realXcrun: XcrunRun = (args, developerDir, timeoutMs) => {
+  const env: Record<string, string> = {
+    PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+    HOME: os.homedir(),
+  };
+  if (developerDir) env.DEVELOPER_DIR = developerDir;
+  return new Promise<boolean>((resolve) => {
+    execFile(
+      "xcrun",
+      args,
+      {
+        env: env as unknown as NodeJS.ProcessEnv,
+        timeout: timeoutMs,
+        maxBuffer: 64 * 1024,
+        shell: false,
+      },
+      (err) => resolve(!err)
+    );
+  });
+};
+
+/**
+ * Turns a simulator through devicectl: one call, no retry. false when the
+ * UDID or way isn't one, or devicectl is missing, fails or times out.
+ * On the test rig a device's "orientation" ("works" or "fails") answers,
+ * and "works" turns its lit screens the way the helper's button would.
+ */
+export async function setOrientation(
+  udid: string,
+  held: HeldButton,
+  developerDir: string | null = null,
+  run: XcrunRun = realXcrun
+): Promise<boolean> {
+  const args = orientationArgs(udid, held);
+  if (!args) return false;
+  const fake = run === realXcrun ? fakeSim() : null;
+  if (fake) {
+    const d = fake.devices.find((x) => x.udid === udid);
+    if (d?.orientation !== "works") return false;
+    const at = HELD.indexOf(held);
+    for (const x of d.displays ?? []) {
+      if (!isObj(x) || x.active !== true) continue;
+      x.currentOrientation = `rot${((at + (x.primary === true ? 0 : 1)) % 4) * 90}`;
+    }
+    return true;
+  }
+  return run(args, developerDir, ORIENT_TIMEOUT_MS).catch(() => false);
+}
+
 /** Closed, Book and Open: a foldable's poses */
 export const isPoseButton = (b: string): boolean => b.startsWith("pose-");
 

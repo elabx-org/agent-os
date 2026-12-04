@@ -16,6 +16,7 @@ import {
   isPoseButton,
   mayFold,
   pickDisplay,
+  type HeldButton,
   type SimDisplay,
 } from "./displays";
 import {
@@ -175,6 +176,16 @@ export interface SessionDeps {
    * read. Left out, the helper picks the screen itself
    */
   displays?(udid: string, developerDir: string): Promise<SimDisplay[] | null>;
+  /**
+   * Holds the device this way through devicectl (lib/sim/displays.ts
+   * setOrientation): rotate on a helper with no turn buttons. false when it
+   * failed
+   */
+  orient?(
+    udid: string,
+    held: HeldButton,
+    developerDir: string
+  ): Promise<boolean>;
   /** This Mac's simulators (shared for 2 s) */
   listDevices(): Promise<ListedDevice[]>;
   /** simctl io screenshot as JPEG bytes; null when it failed */
@@ -381,6 +392,8 @@ export class SimSession {
   private screen: SimDisplay | null = null;
   /** How many screens devicectl last listed; null until it has answered */
   private screenCount: number | null = null;
+  /** devicectl failed to turn it once: rotate isn't offered through it again */
+  private devicectlTurnFailed = false;
   private developerDir: string | null = null;
   private displaysAt = 0;
   private displaysBusy = false;
@@ -618,13 +631,11 @@ export class SimSession {
         return this.typeText(v, msg.text);
       case "button":
         return this.input(v, "button", () =>
-          this.helper?.button(
-            msg.name === "rotate-left"
-              ? heldAfter(this.screen, "left")
-              : msg.name === "rotate-right"
-                ? heldAfter(this.screen, "right")
-                : msg.name
-          )
+          msg.name === "rotate-left"
+            ? this.turn("left")
+            : msg.name === "rotate-right"
+              ? this.turn("right")
+              : this.helper?.button(msg.name)
         );
       case "retry":
         if (this.lost || this.mode === "stills") {
@@ -776,6 +787,7 @@ export class SimSession {
     if (code === "rate_limited" || code === "busy") return;
     if (
       code === "input_failed" ||
+      code === "rotate_failed" ||
       code === "timeout" ||
       code === "device_not_ready"
     )
@@ -1960,9 +1972,22 @@ export class SimSession {
         return this.refuse("no_button", { device: this.device.name });
       // The owner's pose and rotate buttons, with the panel's own checks
       // (inputView): a pose only on a device with two screens, rotate only
-      // when the helper has all three ways to hold it
+      // when the helper has all three ways to hold it or devicectl turns it
       if (a.kind === "pose" && !mayFold(this.screenCount))
         return this.refuse("no_pose", { device: this.device.name });
+      // A foldable the helper can't fold: only Xcode's Device Hub gives
+      // a simulator its fold control
+      if (
+        a.kind === "pose" &&
+        this.screenCount !== null &&
+        !input.buttons.includes(`pose-${a.pose}`)
+      )
+        return this.refuse("no_pose_here", { device: this.device.name });
+      if (
+        a.kind === "rotate" &&
+        !input.buttons.includes(`rotate-${a.direction}`)
+      )
+        return this.refuse("no_rotate_here", { device: this.device.name });
       const panelButton: SimButton | null =
         a.kind === "pose"
           ? (`pose-${a.pose}` as const)
@@ -2002,8 +2027,7 @@ export class SimSession {
         // What the panel's rotate button sends: the way to hold the device,
         // worked out from the lit screen when it is pressed (onMessage)
         const direction = a.direction;
-        send = () =>
-          this.helper!.button(heldAfter(this.screen, direction), "press");
+        send = () => this.turn(direction);
       } else {
         send = () => this.helper!.text(a.text);
       }
@@ -2041,6 +2065,8 @@ export class SimSession {
       if (failed) this.driveEvent({ t: "chatEnded", sessionId: c.session });
       if (failed === "rate_limited") return this.refuse("rate", { retryS: 1 });
       if (failed === "busy") return this.refuse("busy", { retryS: 1 });
+      if (failed === "rotate_failed")
+        return this.refuse("rotate_failed", { device: this.device.name });
       if (failed) return this.refuse("no_touch", { device: this.device.name });
       // Its drive goes on from when the input ended
       this.applyDrive(driveStep(this.drive, { ...ev, at: after }), after);
@@ -2360,8 +2386,9 @@ export class SimSession {
           !(isPoseButton(b) && !mayFold(this.screenCount))
         )
           buttons.push(b);
-      // Rotate is worked out here from the lit screen, so it needs all three
-      if (HELD_BUTTONS.every((b) => h.input.buttons.includes(b)))
+      // Rotate is worked out here from the lit screen, so it needs all
+      // three, or else devicectl to turn it
+      if (this.helperTurns() || this.devicectlTurns())
         buttons.push("rotate-left", "rotate-right");
     }
     return {
@@ -2370,6 +2397,56 @@ export class SimSession {
       text: on && !!h?.input.text,
       buttons,
     };
+  }
+
+  /** The helper has all three ways to hold the device (a Device Hub simulator) */
+  private helperTurns(): boolean {
+    const h = this.hello;
+    return !!h && HELD_BUTTONS.every((b) => h.input.buttons.includes(b));
+  }
+
+  /**
+   * Rotate can go through devicectl instead: it is wired in and has
+   * answered for this device's screens (so this Mac's Xcode has it)
+   */
+  private devicectlTurns(): boolean {
+    return (
+      !!this.deps.orient &&
+      !!this.developerDir &&
+      this.screenCount !== null &&
+      !this.devicectlTurnFailed
+    );
+  }
+
+  /**
+   * A quarter turn left or right, worked out from the lit screen now: the
+   * helper's turn button where it has them, else one devicectl call with a
+   * fixed way to hold it (no retry). Rejects with code rotate_failed when
+   * devicectl failed
+   */
+  private async turn(direction: "left" | "right"): Promise<void> {
+    if (direction !== "left" && direction !== "right")
+      throw Object.assign(new Error("bad direction"), { code: "bad_request" });
+    const held = heldAfter(this.screen, direction);
+    if (this.helperTurns()) {
+      if (!this.helper)
+        throw Object.assign(new Error("no helper"), { code: "input_failed" });
+      return this.helper.button(held, "press");
+    }
+    const ok =
+      this.deps.orient && this.developerDir && this.devicectlTurns()
+        ? await this.deps
+            .orient(this.udid, held, this.developerDir)
+            .catch(() => false)
+        : false;
+    if (!ok) {
+      // Not tried again: the rotate buttons go until this session ends
+      this.devicectlTurnFailed = true;
+      this.broadcastState();
+      throw Object.assign(new Error("devicectl didn't turn it"), {
+        code: "rotate_failed",
+      });
+    }
   }
 
   /** The buttons this device has, for checking a viewer's message */

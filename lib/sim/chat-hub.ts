@@ -310,6 +310,12 @@ export function chatWords(
       return `${device} can't press that button here. Home, tap, swipe and type still work.`;
     case "no_pose":
       return `${device} has one screen, so it has no poses. Only a foldable such as the iPhone Duo does. Rotate still works.`;
+    case "no_pose_here":
+      return `${device} can only be folded while it is open in Xcode's Device Hub on ${c.mac}. A simulator AgentOS started by itself has no fold control.`;
+    case "no_rotate_here":
+      return `${device} can only be turned while it is open in Xcode's Device Hub on ${c.mac}, or with an Xcode whose devicectl can turn it. Home, tap, swipe and type still work.`;
+    case "rotate_failed":
+      return `${device} didn't turn on ${c.mac}: Xcode's devicectl refused. Home, tap, swipe and type still work.`;
     case "bad_request":
       return "That call isn't one the simulator tools take. Check its fields.";
     default:

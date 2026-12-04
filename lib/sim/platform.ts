@@ -7,6 +7,8 @@
  *   {"name": "Mac Studio",
  *    "devices": [{"udid", "name", "runtime": "iOS 27.1", "state": "Booted",
  *                 "displays"?: [devicectl's display entries, see displays.ts],
+ *                 "orientation"?: "works" | "fails" (devicectl's orientation
+ *                   set; left out, it fails as an old Xcode's would),
  *                 "used"?: false (never started)}],
  *    "helper": ["/abs/path/fake-helper.mjs", "stream"],
  *    "still": "/abs/path/still.jpg",
@@ -30,6 +32,8 @@ export interface FakeDevice {
   state: string;
   /** What devicectl would list for its screens (lib/sim/displays.ts) */
   displays?: unknown[];
+  /** devicectl's orientation set: turns the lit screens, or fails; left out, fails */
+  orientation?: "works" | "fails";
   /** false: never started (no lastUsedAt); left out, it has been */
   used?: boolean;
   /** Made by the fake's simctl create: its device type */
@@ -105,6 +109,9 @@ export function readFakeSim(file: string | undefined): FakeSim | null {
       state: x.state,
       ...(Array.isArray(x.displays)
         ? { displays: x.displays.slice(0, 8) }
+        : {}),
+      ...(x.orientation === "works" || x.orientation === "fails"
+        ? { orientation: x.orientation as "works" | "fails" }
         : {}),
       ...(x.used === false ? { used: false } : {}),
     });
