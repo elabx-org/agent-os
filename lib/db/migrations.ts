@@ -1157,6 +1157,10 @@ const migrations: Migration[] = [
           outcome TEXT NOT NULL CHECK (outcome IN ('allowed', 'refused'))
         );
         CREATE INDEX IF NOT EXISTS idx_approval_log_at ON approval_log(at);
+      `);
+    }),
+  },
+  {
     // 84 is another change's; the runner takes the ids in any order
     id: 85,
     name: "create_automations_and_goals",

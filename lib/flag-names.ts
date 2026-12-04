@@ -213,6 +213,7 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   phoneApprovalLog: {
     label: "Phone approval (preview)",
     hint: "Notes the changes that will ask for your phone once it is set up, and lists them in Settings. Nothing is blocked",
+  },
   automations: {
     label: "Automations and goals",
     hint: "Automations start a fresh chat on a schedule you set, on this server or a linked machine, never in Full access. A goal keeps one chat going turn after turn until it is done or hits your limits on turns, time and usage",
