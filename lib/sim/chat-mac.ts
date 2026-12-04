@@ -275,6 +275,8 @@ async function chatOpNow(
               ? "this chat"
               : "another chat"
             : null,
+          // The picker's own "never used" (simctl's lastUsedAt)
+          ...(d.used ? {} : { neverUsed: true }),
         };
       }),
     };
@@ -422,7 +424,9 @@ async function chatOpNow(
     case "tap":
     case "swipe":
     case "button":
-    case "type": {
+    case "type":
+    case "pose":
+    case "rotate": {
       const r = await s.chatAct(
         caller,
         op === "tap"
@@ -438,11 +442,17 @@ async function chatOpNow(
               }
             : op === "button"
               ? { kind: "button", name: args.button! }
-              : { kind: "type", text: args.text! }
+              : op === "pose"
+                ? { kind: "pose", pose: args.pose! }
+                : op === "rotate"
+                  ? { kind: "rotate", direction: args.direction! }
+                  : { kind: "type", text: args.text! }
       );
       if (!("ok" in r)) return refuse(r.code, r.params);
       used();
-      return done({ device: ref });
+      return done(
+        r.points ? { device: ref, points: r.points } : { device: ref }
+      );
     }
     case "install": {
       if (!(hubCommands() && hubAgents() === true))

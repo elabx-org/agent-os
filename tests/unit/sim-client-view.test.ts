@@ -492,3 +492,10 @@ test("usageWhen: the time of day for today, with the day before that", () => {
     "2 Dec, 22:01"
   );
 });
+
+test("a linked Mac's own Machines page says where its simulator settings are", () => {
+  assert.equal(
+    PAGE_TEXT.settingsOnHub("Unraid", "Mac Studio"),
+    "Simulator settings for this Mac are on Unraid: Settings, Machines, Mac Studio."
+  );
+});

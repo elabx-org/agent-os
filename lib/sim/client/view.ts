@@ -42,6 +42,12 @@ export const PAGE_TEXT = {
     heading: `${mac} needs a newer AgentOS`,
     line: `Update AgentOS on ${mac} to use its simulator from here.`,
   }),
+  /**
+   * A linked Mac's own Settings, Machines: its simulator's settings live on
+   * the server it is linked to, under its row there
+   */
+  settingsOnHub: (hub: string, mac = "this Mac") =>
+    `Simulator settings for this Mac are on ${hub}: Settings, Machines, ${mac}.`,
   simOff: (mac: string) => ({
     heading: `${mac} hasn't heard that the simulator is on`,
     line: `Check that ${mac} shows as linked in Settings, Machines.`,

@@ -8,6 +8,9 @@
 
 export const SIM_CHAT_V = 1;
 
+export const CHAT_POSES = ["closed", "book", "open"] as const;
+export type ChatPose = (typeof CHAT_POSES)[number];
+
 export const CHAT_OPS = [
   "list",
   "start",
@@ -19,6 +22,8 @@ export const CHAT_OPS = [
   "type",
   "install",
   "open",
+  "pose",
+  "rotate",
 ] as const;
 export type ChatOp = (typeof CHAT_OPS)[number];
 
@@ -42,6 +47,10 @@ export interface ChatArgs {
   /** A swipe's length: 50..2000 ms, 300 when left out */
   durationMs?: number;
   button?: "home" | "lock";
+  /** A foldable's pose: only on a device with two screens */
+  pose?: ChatPose;
+  /** A quarter turn of the device, the way the owner's rotate buttons turn it */
+  direction?: "left" | "right";
   /** 1..CHAT_TEXT_MAX characters, US layout */
   text?: string;
   bundleId?: string;
@@ -95,6 +104,7 @@ export const CHAT_CODES = [
   "start_failed",
   "stop_failed",
   "no_button",
+  "no_pose",
 ] as const;
 export type ChatCode = (typeof CHAT_CODES)[number];
 
@@ -132,6 +142,8 @@ export interface ChatListDevice {
   startedByAgentOS: boolean;
   ownerWatching: boolean;
   usedBy: "this chat" | "another chat" | null;
+  /** Never started (simctl's own record): sent only when true */
+  neverUsed?: boolean;
 }
 
 export interface ChatListAnswer {
@@ -146,6 +158,8 @@ export interface ChatDoneAnswer {
   state?: "starting" | "running" | "shutdown";
   app?: { bundleId: string; name: string };
   keepMinutes?: number;
+  /** After a pose or rotate: the screen's size now, upright, in points */
+  points?: { w: number; h: number };
 }
 
 /**
@@ -212,6 +226,11 @@ export const CHAT_UNWATCHED_MAX_MS = 10 * 60_000;
 export const CHAT_UNWATCHED_RESET_MS = 60 * 60_000;
 /** A chat's first action waits this long for the live picture to start */
 export const CHAT_READY_WAIT_MS = 8_000;
+/**
+ * After a pose or rotate, the most a chat's call waits for the lit screen
+ * or its turn to change (the owner's page sees it within a screen check)
+ */
+export const CHAT_TURN_SETTLE_MS = 3_000;
 export const CHAT_SWIPE_MS_DEFAULT = 300;
 export const CHAT_SWIPE_MS_MIN = 50;
 export const CHAT_SWIPE_MS_MAX = 2000;

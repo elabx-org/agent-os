@@ -46,7 +46,9 @@ import {
   CHAT_READY_WAIT_MS,
   CHAT_SHOT_FULL_MAX,
   CHAT_SHOT_MAX,
+  CHAT_TURN_SETTLE_MS,
   type ChatCode,
+  type ChatPose,
   type ChatRefusalParams,
   type ShotUnit,
 } from "./chat-types";
@@ -134,6 +136,11 @@ export interface SessionTiming {
   chatHoldMs?: number;
   /** A chat's first action waits this long for the live picture */
   chatReadyMs?: number;
+  /**
+   * After a chat's pose or rotate, the most it waits for the lit screen or
+   * its turn to change before it says the screen's size
+   */
+  chatSettleMs?: number;
   /** How often a watched simulator's lit screen is checked */
   displaysMs: number;
 }
@@ -215,10 +222,20 @@ export type ChatAction =
       durationMs: number;
     }
   | { kind: "button"; name: "home" | "lock" }
-  | { kind: "type"; text: string };
+  | { kind: "type"; text: string }
+  /** The owner's pose buttons: only on a device with two screens */
+  | { kind: "pose"; pose: ChatPose }
+  /** The owner's rotate buttons, worked out from the lit screen */
+  | { kind: "rotate"; direction: "left" | "right" };
 
 export type ChatRefusal = { code: ChatCode; params?: ChatRefusalParams };
-export type ChatOutcome = { ok: true } | ChatRefusal;
+export type ChatOutcome =
+  | {
+      ok: true;
+      /** After a pose or rotate: the screen's size now, upright, in points */
+      points?: { w: number; h: number };
+    }
+  | ChatRefusal;
 export type ChatShot =
   | {
       ok: true;
@@ -1941,6 +1958,19 @@ export class SimSession {
       // A button this helper doesn't have: the rest still works
       if (a.kind === "button" && !input.buttons.includes(a.name))
         return this.refuse("no_button", { device: this.device.name });
+      // The owner's pose and rotate buttons, with the panel's own checks
+      // (inputView): a pose only on a device with two screens, rotate only
+      // when the helper has all three ways to hold it
+      if (a.kind === "pose" && !mayFold(this.screenCount))
+        return this.refuse("no_pose", { device: this.device.name });
+      const panelButton: SimButton | null =
+        a.kind === "pose"
+          ? (`pose-${a.pose}` as const)
+          : a.kind === "rotate"
+            ? (`rotate-${a.direction}` as const)
+            : null;
+      if (panelButton && !input.buttons.includes(panelButton))
+        return this.refuse("no_button", { device: this.device.name });
       const surface = this.hello?.surface;
       const pts = surface ? pointsOf(surface) : null;
       let send: () => Promise<void>;
@@ -1964,6 +1994,16 @@ export class SimSession {
         send = () => this.helper!.swipe(spec);
       } else if (a.kind === "button") {
         send = () => this.helper!.button(a.name, "press");
+      } else if (a.kind === "pose") {
+        // What the panel's pose button sends: the pose by its fixed name
+        const name = `pose-${a.pose}` as const;
+        send = () => this.helper!.button(name, "press");
+      } else if (a.kind === "rotate") {
+        // What the panel's rotate button sends: the way to hold the device,
+        // worked out from the lit screen when it is pressed (onMessage)
+        const direction = a.direction;
+        send = () =>
+          this.helper!.button(heldAfter(this.screen, direction), "press");
       } else {
         send = () => this.helper!.text(a.text);
       }
@@ -1975,6 +2015,9 @@ export class SimSession {
       this.applyDrive(d, now);
       c.limiter.take(kind, now, chars);
       const gen = this.chatGen;
+      const before = this.screen
+        ? { id: this.screen.id, turn: this.screen.turn }
+        : null;
       let failed: string | null = null;
       try {
         await send();
@@ -2004,12 +2047,78 @@ export class SimSession {
       const counter = this.chatHold?.counter;
       if (counter) {
         if (a.kind === "type") counter.add("type", 1, chars);
+        // Counted as the owner's pose and rotate are: a button press
+        else if (a.kind === "pose" || a.kind === "rotate")
+          counter.add("button");
         else counter.add(a.kind);
+      }
+      if (a.kind === "pose" || a.kind === "rotate") {
+        const points = await this.afterTurn(before);
+        if (this.chatHold?.session === c.session) {
+          const at = this.deps.now();
+          this.chatHold.last = at;
+          this.chatHold.until = at + this.holdMs();
+        }
+        return points ? { ok: true, points } : { ok: true };
       }
       return { ok: true };
     } finally {
       this.chatBusy = false;
     }
+  }
+
+  /**
+   * After a chat's pose or rotate: waits (at most chatSettleMs) for the lit
+   * screen or its turn to change, moves the helper to a newly lit screen the
+   * way the owner's screen check does (checkScreen, switchScreen), and gives
+   * the screen's size now, upright, in points: the size the chat's next
+   * screenshot and taps use. null when it can't be told. Without devicectl
+   * nothing is waited for
+   */
+  private async afterTurn(
+    before: { id: number; turn: number } | null
+  ): Promise<{ w: number; h: number } | null> {
+    if (before && this.deps.displays) {
+      const end =
+        this.deps.now() + (this.t.chatSettleMs ?? CHAT_TURN_SETTLE_MS);
+      const step = Math.min(250, this.t.displaysMs);
+      const pause = () => new Promise((r) => setTimeout(r, step));
+      while (!this.ended && this.deps.now() < end) {
+        // A switch under way (this loop's or the owner's screen check)
+        if (this.starting || !this.helper || this.mode !== "live") {
+          await pause();
+          continue;
+        }
+        if (
+          this.screen &&
+          (this.screen.id !== before.id || this.screen.turn !== before.turn)
+        )
+          break;
+        if (this.displaysBusy) {
+          await pause();
+          continue;
+        }
+        const helper = this.helper;
+        const picked = await this.readScreen();
+        if (picked && this.helper === helper && !this.ended) {
+          if (picked.id !== this.screen?.id) {
+            await this.switchScreen();
+            continue;
+          }
+          if (picked.turn !== this.screen?.turn) {
+            this.screen = picked;
+            this.broadcastState();
+            break;
+          }
+        }
+        await pause();
+      }
+    }
+    if (!this.helper || this.mode !== "live") await this.chatReady();
+    const surface = this.hello?.surface;
+    if (!surface || !this.helper || this.mode !== "live") return null;
+    const up = uprightPoints(pointsOf(surface), this.screen?.turn ?? 0);
+    return { w: up.w, h: up.h };
   }
 
   /**

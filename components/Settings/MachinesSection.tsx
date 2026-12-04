@@ -34,7 +34,11 @@ import { activityLine, activitySummary } from "./machine-activity";
 import { fetchAsUser, refusalText, reprove } from "@/lib/client/user-fetch";
 import { JobModeRow } from "@/components/Jobs/JobModeRow";
 import { AbilitiesRow } from "./AbilitiesRow";
-import { SimulatorSettingsRow } from "@/components/Simulator/SimulatorSettingsRow";
+import {
+  SimSettingsOnHub,
+  SimulatorSettingsRow,
+  useSimSettingsOnHub,
+} from "@/components/Simulator/SimulatorSettingsRow";
 import {
   HereCommandsRow,
   MachineCommandsRow,
@@ -160,8 +164,11 @@ export function MachinesSection() {
     () => queryClient.invalidateQueries({ queryKey: machineKeys.list() }),
     [queryClient]
   );
+  // A linked Mac's own page: its simulator's settings are on the server
+  const simOnHub = useSimSettingsOnHub();
   if (!data) return null;
   if (!data.enabled) {
+    if (simOnHub) return <SimSettingsOnHub where={simOnHub} />;
     return (
       <p className="text-muted-foreground px-[calc(var(--settings-gutter-l,20px)+4px)] text-[14px]">
         Linked machines are off. Turn them on in Labs.
@@ -172,6 +179,7 @@ export function MachinesSection() {
   const pending = data.machines.filter((m) => m.status === "pending");
   return (
     <div className="flex flex-col pb-4">
+      {simOnHub && <SimSettingsOnHub where={simOnHub} />}
       <Heading>Linked</Heading>
       <Card>
         <ServerRow

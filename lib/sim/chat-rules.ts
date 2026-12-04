@@ -15,6 +15,7 @@ import {
   CHAT_INSTALLS_PER_HOUR,
   CHAT_OPS,
   CHAT_POINT_MAX,
+  CHAT_POSES,
   CHAT_SHOTS_PER_MIN,
   CHAT_STARTS_PER_HOUR,
   CHAT_SWIPE_MS_DEFAULT,
@@ -111,6 +112,8 @@ const NEEDS: Record<ChatOp, readonly (keyof ChatArgs)[]> = {
   type: ["device", "text"],
   install: ["device"],
   open: ["device", "bundleId"],
+  pose: ["device", "pose"],
+  rotate: ["device", "direction"],
 };
 
 const MAY: Record<ChatOp, readonly (keyof ChatArgs)[]> = {
@@ -124,6 +127,8 @@ const MAY: Record<ChatOp, readonly (keyof ChatArgs)[]> = {
   type: [],
   install: ["run", "app", "install"],
   open: [],
+  pose: [],
+  rotate: [],
 };
 
 /**
@@ -175,6 +180,14 @@ export function parseChatArgs(
       case "button":
         if (v !== "home" && v !== "lock") return bad;
         out.button = v;
+        break;
+      case "pose":
+        if (!(CHAT_POSES as readonly unknown[]).includes(v)) return bad;
+        out.pose = v as ChatArgs["pose"];
+        break;
+      case "direction":
+        if (v !== "left" && v !== "right") return bad;
+        out.direction = v;
         break;
       case "text": {
         if (typeof v !== "string") return bad;

@@ -41,6 +41,7 @@ import {
   type SimChatsView,
 } from "./chat-types";
 import { CHAT_IDLE_MS } from "./drive";
+import { CAP_SIM_POSE } from "../link/sim-word";
 import { UDID_RE } from "./protocol";
 
 export const NOT_HUB =
@@ -307,6 +308,8 @@ export function chatWords(
       return `${device} didn't stop on ${c.mac}. It is still running. Try again, or tell the owner.`;
     case "no_button":
       return `${device} can't press that button here. Home, tap, swipe and type still work.`;
+    case "no_pose":
+      return `${device} has one screen, so it has no poses. Only a foldable such as the iPhone Duo does. Rotate still works.`;
     case "bad_request":
       return "That call isn't one the simulator tools take. Check its fields.";
     default:
@@ -437,11 +440,12 @@ export interface DoneView {
   state?: "starting" | "running" | "shutdown";
   app?: { bundleId: string; name: string };
   keepMinutes?: number;
+  points?: { w: number; h: number };
 }
 
 export function readDone(v: unknown): DoneView | null {
   if (!isObj(v) || v.ok !== true) return null;
-  const allowed = ["ok", "device", "state", "app", "keepMinutes"];
+  const allowed = ["ok", "device", "state", "app", "keepMinutes", "points"];
   if (Object.keys(v).some((k) => !allowed.includes(k))) return null;
   const d = v.device;
   if (!isObj(d) || typeof d.udid !== "string" || !UDID_RE.test(d.udid))
@@ -468,6 +472,17 @@ export function readDone(v: unknown): DoneView | null {
     if (![0, 2, 10, 30].includes(v.keepMinutes as number)) return null;
     out.keepMinutes = v.keepMinutes as number;
   }
+  if (v.points !== undefined) {
+    const p = v.points;
+    if (
+      !isObj(p) ||
+      Object.keys(p).some((k) => k !== "w" && k !== "h") ||
+      !isNum(p.w, 1, 10000) ||
+      !isNum(p.h, 1, 10000)
+    )
+      return null;
+    out.points = { w: p.w, h: p.h };
+  }
   return out;
 }
 
@@ -482,7 +497,25 @@ export interface ListView {
     started_by_agentos: boolean;
     owner_watching: boolean;
     used_by: "this chat" | "another chat" | null;
+    /** Who has it now, in words; never another chat's id or name */
+    held_by: "you" | "another chat" | "the owner" | null;
+    /** Only on one that was never started */
+    never_used?: true;
   }[];
+}
+
+/**
+ * Who has a simulator now, for a chat's list: a chat holding it first (the
+ * owner watching a chat drive still leaves it the chat's), then the owner
+ * watching it, else nobody
+ */
+export function heldBy(
+  usedBy: "this chat" | "another chat" | null,
+  ownerWatching: boolean
+): ListView["simulators"][number]["held_by"] {
+  if (usedBy === "this chat") return "you";
+  if (usedBy === "another chat") return "another chat";
+  return ownerWatching ? "the owner" : null;
 }
 
 export function readList(v: unknown): ListView | null {
@@ -504,6 +537,10 @@ export function readList(v: unknown): ListView | null {
       s.usedBy !== "another chat"
     )
       return null;
+    // Left out by a Mac from before it was sent
+    if (s.neverUsed !== undefined && typeof s.neverUsed !== "boolean")
+      return null;
+    const usedBy = s.usedBy as ListView["simulators"][number]["used_by"];
     sims.push({
       name,
       id: s.udid,
@@ -511,7 +548,9 @@ export function readList(v: unknown): ListView | null {
       running: s.running as boolean,
       started_by_agentos: s.startedByAgentOS as boolean,
       owner_watching: s.ownerWatching as boolean,
-      used_by: s.usedBy as ListView["simulators"][number]["used_by"],
+      used_by: usedBy,
+      held_by: heldBy(usedBy, s.ownerWatching as boolean),
+      ...(s.neverUsed === true ? { never_used: true as const } : {}),
     });
   }
   return { most: v.most, running: v.running, simulators: sims };
@@ -595,6 +634,29 @@ const ONE_LINE = {
     `Typed ${Array.from(a.text ?? "").length} characters on ${quoted(name)}.`,
 };
 
+const POSE_WORDS = {
+  closed: "closed",
+  book: "half open, like a book",
+  open: "open",
+} as const;
+
+/** A pose or rotate's line: what was done, and the size to tap with now */
+function turnLine(
+  op: "pose" | "rotate",
+  a: ChatArgs,
+  name: string,
+  points: { w: number; h: number } | undefined
+): string {
+  const did =
+    op === "pose"
+      ? `Set ${quoted(name)} ${POSE_WORDS[a.pose ?? "open"]}.`
+      : `Rotated ${quoted(name)} ${a.direction === "left" ? "left" : "right"}.`;
+  const size = points
+    ? ` Its screen is now ${points.w} × ${points.h} points.`
+    : "";
+  return `${did}${size} Take a new screenshot before you tap: the old one's points no longer fit.`;
+}
+
 /**
  * One chat's call, after the route's guards about who is calling (a chat
  * on this server, by its session id). body: the tool's JSON
@@ -675,6 +737,12 @@ export async function hubChatCall(
     dropMachineUses(m.id);
     return refusal("old_mac", {}, ctx);
   }
+  // Pose and rotate came later: a Mac from before refuses them as unknown
+  if (
+    (op === "pose" || op === "rotate") &&
+    deps.hasCap(m.id, CAP_SIM_POSE) !== true
+  )
+    return refusal("old_mac", {}, ctx);
   // Both halves of the switch: the hub's here, the Mac's own there
   if (!deps.chatsAllowed(m.id)) {
     dropUse(session, m.id);
@@ -836,6 +904,11 @@ function readReply(
     case "open":
       text = `Opened ${args.bundleId} on ${quoted(name)}.`;
       extra.bundle_id = args.bundleId;
+      break;
+    case "pose":
+    case "rotate":
+      text = turnLine(op, args, name, d.points);
+      if (d.points) extra.points = d.points;
       break;
     default:
       text = ONE_LINE[op as keyof typeof ONE_LINE](args, name);
