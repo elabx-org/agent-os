@@ -40,6 +40,7 @@ import { backStore, setOrigin, type BackOrigin } from "@/stores/back";
 import { isNative, postToNative } from "@/lib/native-bridge";
 import { WIDE } from "@/lib/column-spec";
 import { layoutStore, type LayoutMode } from "@/hooks/useLayoutMode";
+import { deskShell } from "@/lib/density-class";
 
 /** Every action, for the routes table and its test */
 export const NAV_ACTIONS = [
@@ -401,6 +402,8 @@ function pageName(page: WorkspacePage): string {
       return "Simulator";
     case "pulls":
       return page.number ? "pull request" : "Pull requests";
+    case "projects":
+      return "Projects";
   }
 }
 
@@ -666,6 +669,20 @@ export const NAV_ROUTES: Record<NavAction, (leftPage: boolean) => void> = {
     navStore.openNow();
   },
   projects: () => {
+    // The new look's desktop shell: Projects is a page beside the sidebar
+    if (
+      deskShell({
+        newLook: placesStore.newLook,
+        mode: layoutStore.mode,
+        native: isNative(),
+      })
+    ) {
+      closeNew();
+      mobileNavActions.setInboxOpen(false);
+      if (workspacePageStore.page?.kind !== "projects")
+        openPage({ kind: "projects" });
+      return;
+    }
     leaveForHome("projects");
     navStore.openProjects();
   },

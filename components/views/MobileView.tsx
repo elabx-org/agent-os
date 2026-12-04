@@ -5,6 +5,7 @@ import { useEffect, useMemo, type CSSProperties } from "react";
 import { useSnapshot } from "valtio";
 import { SessionList } from "@/components/SessionList";
 import { ProjectList } from "@/components/Projects";
+import { NextProjectList } from "@/components/Projects/NextProjectList";
 import { MissionControl } from "@/components/MissionControl";
 import { NewSurfaceHost } from "@/components/New/NewSurface";
 import { ProjectSettingsHost } from "@/components/Projects/ProjectSettingsDialog";
@@ -92,7 +93,7 @@ export function MobileView(props: ViewProps) {
   const pageOpen = !!page;
   const { behind } = useSnapshot(surfaceStore);
   const { enabled: running } = useSnapshot(runningStore);
-  const { runs } = useSnapshot(placesStore);
+  const { runs, newLook } = useSnapshot(placesStore);
   // Needs you is a page here, over the home like the others
   useNeedsYouPage(true);
   useRunningFlag();
@@ -127,8 +128,17 @@ export function MobileView(props: ViewProps) {
   );
 
   // The Projects tab: a project opens its page over the home; the old tree
-  // stays one row away for managing sessions
-  const projectList = (
+  // stays one row away for managing sessions. Labs' New look: the new list
+  const projectList = newLook ? (
+    <NextProjectList
+      sessions={sessions}
+      projects={projects}
+      sessionStatuses={sessionStatuses}
+      onNewSession={handleNewSessionInProject}
+      onOpenTerminal={handleOpenTerminal}
+      onStartDevServer={handleStartDevServer}
+    />
+  ) : (
     <ProjectList
       sessions={sessions}
       projects={projects}

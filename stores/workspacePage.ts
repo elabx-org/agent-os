@@ -10,7 +10,7 @@ export type WorkspacePage =
   | { kind: "projectSettings"; projectId: string }
   | { kind: "inbox" }
   | { kind: "running"; sessionId?: string; port?: number }
-  | { kind: "mocks"; sessionId?: string }
+  | { kind: "mocks"; sessionId?: string; projectId?: string }
   | { kind: "runners"; sessionId?: string }
   | { kind: "all" }
   // Labs' New look: Now as a page beside the desktop's sidebar
@@ -21,7 +21,9 @@ export type WorkspacePage =
   // Duo, the desktop without the dock)
   | { kind: "simulator"; target?: string; udid?: string }
   // Labs' Pull requests: the list, or one pull request (repo and number)
-  | { kind: "pulls"; repo?: string; number?: number };
+  | { kind: "pulls"; repo?: string; number?: number }
+  // Labs' New look on the desktop: every project, as a page
+  | { kind: "projects" };
 
 export type WorkspacePageKind = WorkspacePage["kind"];
 

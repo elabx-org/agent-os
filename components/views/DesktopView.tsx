@@ -4,6 +4,7 @@ import { SimulatorAvailability } from "@/components/Simulator/SimulatorAvailabil
 import { useEffect, useMemo, useRef } from "react";
 import { SessionList } from "@/components/SessionList";
 import { ProjectList } from "@/components/Projects";
+import { NextProjectList } from "@/components/Projects/NextProjectList";
 import { MissionControl } from "@/components/MissionControl";
 import { NewSurfaceHost } from "@/components/New/NewSurface";
 import { ProjectSettingsHost } from "@/components/Projects/ProjectSettingsDialog";
@@ -221,8 +222,18 @@ export function DesktopView(props: ViewProps) {
   }, [homeWidth, sidebarOpen]);
 
   // The Projects tab: a project opens its page beside the home; the old
-  // tree stays one row away for managing sessions
-  const projectList = (
+  // tree stays one row away for managing sessions. Labs' New look: the new
+  // list (where it runs, sessions, latest run, pull requests)
+  const projectList = newLook ? (
+    <NextProjectList
+      sessions={sessions}
+      projects={projects}
+      sessionStatuses={sessionStatuses}
+      onNewSession={handleNewSessionInProject}
+      onOpenTerminal={handleOpenTerminal}
+      onStartDevServer={handleStartDevServer}
+    />
+  ) : (
     <ProjectList
       sessions={sessions}
       projects={projects}
@@ -278,7 +289,8 @@ export function DesktopView(props: ViewProps) {
           page?.kind === "runners" ||
           page?.kind === "now" ||
           page?.kind === "runs" ||
-          page?.kind === "pulls"
+          page?.kind === "pulls" ||
+          page?.kind === "projects"
         }
         page={
           pageOpen && (

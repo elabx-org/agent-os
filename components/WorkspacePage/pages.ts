@@ -81,4 +81,11 @@ export const PAGES: { [K in WorkspacePageKind]: ComponentType<PageProps<K>> } =
       () => import("@/components/Pulls/PullsPage").then((m) => m.PullsPage),
       { ssr: false }
     ),
+    projects: dynamic(
+      () =>
+        import("@/components/Projects/NextProjectList").then(
+          (m) => m.ProjectsPage
+        ),
+      { ssr: false }
+    ),
   };

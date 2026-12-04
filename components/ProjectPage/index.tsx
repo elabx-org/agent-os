@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useSnapshot } from "valtio";
 import { Folder, GitBranch, Laptop, MoreHorizontal, Plus } from "lucide-react";
 import { useHereName } from "@/data/machines";
 import { useProjectContinue } from "./useProjectContinue";
@@ -43,6 +44,8 @@ import { openProjectSettings } from "@/stores/projectSettings";
 import { openNew } from "@/stores/newSurface";
 import type { ProjectWithDevServers } from "@/lib/projects";
 import { cn } from "@/lib/utils";
+import { placesStore } from "@/stores/places";
+import { NextProjectPage } from "./NextProjectPage";
 import {
   AgentsSection,
   InstructionsSection,
@@ -78,12 +81,22 @@ export function ProjectPage({
   onOpenSession,
 }: PageProps<"project">) {
   const project = view.projects.find((p) => p.id === page.projectId);
+  // Labs' New look: the page with its tabs (Overview, Sessions, Runs…)
+  const { newLook } = useSnapshot(placesStore);
   if (!project)
     return (
       <>
         <PageHeader title="Project" />
         <PageEmpty>This project is gone.</PageEmpty>
       </>
+    );
+  if (newLook)
+    return (
+      <NextProjectPage
+        project={project}
+        view={view}
+        onOpenSession={onOpenSession}
+      />
     );
   return (
     <ProjectWorkspace
