@@ -152,7 +152,11 @@ export function writeSignIn(): boolean {
  * owner's proof, by POST with JSON. Everything else is refused before any
  * gh or git call, in this order.
  */
-export function pullsWriteGuard(request: Request): NextResponse | null {
+export function pullsWriteGuard(
+  request: Request,
+  /** false: the owner's sign-in isn't asked for (turning auto-fix off) */
+  { signIn = true }: { signIn?: boolean } = {}
+): NextResponse | null {
   if (!getFlag("pullRequests")) {
     resetPulls();
     return NextResponse.json(
@@ -174,7 +178,7 @@ export function pullsWriteGuard(request: Request): NextResponse | null {
   // stops an agent that only calls AgentOS's routes. It is not isolation: an
   // agent running as this server's user can read the server's own files and
   // can already run gh itself
-  if (!writeSignIn()) {
+  if (signIn && !writeSignIn()) {
     return NextResponse.json(
       { error: "user_only", reason: "sign_in_needed" },
       { status: 403, headers: NO_STORE }

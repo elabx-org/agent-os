@@ -45,6 +45,8 @@ const POST_ROUTES = [
   "app/api/pulls/approve/route.ts",
   "app/api/pulls/merge/route.ts",
 ];
+/** The owner's auto-fix switch: a POST that writes nothing to GitHub */
+const SWITCH_ROUTES = ["app/api/pulls/autofix/route.ts"];
 
 describe("Pull requests writes to GitHub in exactly two ways, and runs no markup", () => {
   test("the files are there", () => {
@@ -283,15 +285,19 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
     }
   });
 
-  test("every GET route checks the guard first; exactly two POST routes, with the write guard", () => {
+  test("every GET route checks the guard first; two write POST routes and the auto-fix switch, with the write guard", () => {
     const routes = all.filter((f) => f.startsWith("app/api/pulls/"));
     const posts = routes.filter((f) =>
       /export (async )?function POST/.test(text(f))
     );
-    assert.deepEqual(posts.sort(), [...POST_ROUTES].sort());
+    assert.deepEqual(posts.sort(), [...POST_ROUTES, ...SWITCH_ROUTES].sort());
     // The new routes answer every other method with pullsOnly, which does
     // nothing but 404 (flag off) or 405: exactly that, and nothing else
-    const NEW_ROUTES = [...POST_ROUTES, "app/api/pulls/sheet/route.ts"];
+    const NEW_ROUTES = [
+      ...POST_ROUTES,
+      ...SWITCH_ROUTES,
+      "app/api/pulls/sheet/route.ts",
+    ];
     for (const f of routes) {
       const s = text(f);
       assert.ok(
@@ -304,7 +310,8 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
       if (!NEW_ROUTES.includes(f)) {
         assert.deepEqual(aliases, [], f);
       } else {
-        const own = POST_ROUTES.includes(f) ? "POST" : "GET";
+        const own =
+          POST_ROUTES.includes(f) || SWITCH_ROUTES.includes(f) ? "POST" : "GET";
         const others = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
           .filter((m) => m !== own)
           .sort();
@@ -323,6 +330,15 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
           /export async function POST\(request: Request\) \{\n\s+const refused = pullsWriteGuard\(request\);\n\s+if \(refused\) return refused;/,
           f
         );
+        assert.ok(!/export (async )?function GET/.test(s), `${f} also reads`);
+      } else if (SWITCH_ROUTES.includes(f)) {
+        // The owner's proof as for a write; only the sign-in waits for "on"
+        assert.match(
+          s,
+          /export async function POST\(request: Request\) \{\n\s+const refused = pullsWriteGuard\(request, \{ signIn: false \}\);\n\s+if \(refused\) return refused;/,
+          f
+        );
+        assert.match(s, /if \(body\.on && !writeSignIn\(\)\)/, f);
         assert.ok(!/export (async )?function GET/.test(s), `${f} also reads`);
       } else {
         assert.match(

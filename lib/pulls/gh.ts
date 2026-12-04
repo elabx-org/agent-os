@@ -511,6 +511,20 @@ function fakeGh(dir: string, args: string[], opts: GhOptions): GhResult {
   }
 }
 
+/**
+ * The PR poller's own `gh pr list` (lib/pr-poller.ts), answered from the
+ * recorded answers while AGENTOS_FAKE_GH_DIR is set: a local test server
+ * can run auto-fix's whole loop without GitHub. Null when it isn't set
+ */
+export function fakePollerList(args: string[]): GhResult | null {
+  const fake = process.env.AGENTOS_FAKE_GH_DIR;
+  if (!fake) return null;
+  return fakeGh(fake, args, GH_LIMITS.list);
+}
+
+/** The recorded answers are in use: the poller doesn't ask gh if it is signed in */
+export const fakeGhOn = (): boolean => !!process.env.AGENTOS_FAKE_GH_DIR;
+
 /** Run one allowed gh call (or read its recorded answer), at most 3 at a time */
 export async function runGh(
   args: string[],

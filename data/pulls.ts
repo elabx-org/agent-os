@@ -21,6 +21,10 @@ import type {
   WriteAction,
 } from "@/lib/pulls/types";
 import { MERGE_METHODS } from "@/lib/pulls/types";
+import {
+  AUTOFIX_NOT_OFFERED_LINE,
+  AUTOFIX_SIGN_IN_LINE,
+} from "@/lib/pulls/autofix-rules";
 import { SERVER_ERROR_LINE, SIGN_IN_NEEDED_LINE } from "@/lib/pulls/words";
 import { placesStore } from "@/stores/places";
 
@@ -262,7 +266,7 @@ export type PullWriteAnswer =
 
 async function postPulls(
   path: string,
-  body: ApproveBody | MergeBody
+  body: ApproveBody | MergeBody | AutofixBody
 ): Promise<Response> {
   const init: RequestInit = {
     method: "POST",
@@ -332,6 +336,49 @@ export function usePullWrite() {
               ? SERVER_ERROR_LINE
               : err.error,
       };
+    },
+    [client]
+  );
+}
+
+/** POST /api/pulls/autofix's body */
+export interface AutofixBody {
+  repo: string;
+  number: number;
+  on: boolean;
+}
+
+/**
+ * The owner's "Auto-fix failing checks" switch on one pull request. Null
+ * when it took, else the line saying why not. The pull request and the
+ * list are read again either way
+ */
+export function useAutofixSwitch() {
+  const client = useQueryClient();
+  return useCallback(
+    async (body: AutofixBody): Promise<string | null> => {
+      let res: Response;
+      try {
+        res = await postPulls("/api/pulls/autofix", body);
+      } catch {
+        return SERVER_ERROR_LINE;
+      }
+      await client.invalidateQueries({
+        predicate: (q) =>
+          q.queryKey[0] === "pulls" &&
+          (q.queryKey[1] === "list" || q.queryKey[1] === "view"),
+      });
+      if (res.ok) return null;
+      const err = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        reason?: string;
+      };
+      if (res.status === 403)
+        return err.reason === "sign_in_needed"
+          ? AUTOFIX_SIGN_IN_LINE
+          : refusalText(err);
+      if (res.status === 409) return AUTOFIX_NOT_OFFERED_LINE;
+      return res.status >= 500 || !err.error ? SERVER_ERROR_LINE : err.error;
     },
     [client]
   );

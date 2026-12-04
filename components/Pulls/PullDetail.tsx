@@ -27,6 +27,7 @@ import {
   type MachineChat,
   type PullTab,
 } from "./filters";
+import { AutofixRow } from "./PullAutofix";
 import { ChangesTab } from "./PullChanges";
 import { Blockers, CheckSummary, ChecksTab, LocalRuns } from "./PullChecks";
 import { Middle, NoteButton, PlainLine } from "./PullList";
@@ -388,6 +389,7 @@ export function PullDetail({
             bottom: (
               <div className={cn("flex min-w-0 flex-col gap-5", narrowOnly)}>
                 <CheckSummary view={pv} touch={touch} />
+                <AutofixRow view={pv} hubName={ctx.hubName} />
                 <LocalRuns view={pv} touch={touch} />
                 {actions}
               </div>
@@ -432,6 +434,7 @@ export function PullDetail({
           >
             <Blockers view={pv} />
             {tab !== "checks" && <CheckSummary view={pv} touch={touch} />}
+            {tab !== "checks" && <AutofixRow view={pv} hubName={ctx.hubName} />}
             {tab !== "checks" && <LocalRuns view={pv} touch={touch} />}
             {actions}
           </aside>

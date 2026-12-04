@@ -5,6 +5,7 @@
  */
 
 import type { ParsedDiff } from "@/lib/diff-parser";
+import { AUTOFIX_CHIP, AUTOFIX_SPOKEN } from "@/lib/pulls/autofix-rules";
 import { HUB_TARGET } from "@/lib/machine-marker";
 import { checkDraft, threadsDraft } from "@/lib/pulls/draft";
 import { HIDDEN_TOKEN } from "@/lib/pulls/text";
@@ -259,7 +260,8 @@ export function phoneMeta(row: PullRow, now: number): string {
     : tag === "Needs your review"
       ? "needs your review"
       : row.item.branch;
-  return `#${row.item.number} · ${middle} · ${ageText(row.item.updatedAt, now)}`;
+  const fix = row.item.autofix ? ` · ${AUTOFIX_CHIP.toLowerCase()}` : "";
+  return `#${row.item.number} · ${middle}${fix} · ${ageText(row.item.updatedAt, now)}`;
 }
 
 /** What the row's round mark shows */
@@ -280,6 +282,7 @@ export function rowLabel(row: PullRow, now: number): string {
     `number ${row.item.number}`,
     rowTag(row),
     statusWord(row.item),
+    row.item.autofix ? AUTOFIX_SPOKEN : null,
     `updated ${ageWords(row.item.updatedAt, now)}`,
   ]
     .filter(Boolean)

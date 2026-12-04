@@ -1073,6 +1073,31 @@ const migrations: Migration[] = [
       `);
     }),
   },
+  {
+    id: 82,
+    name: "pr-autofix",
+    up: atomic((db) => {
+      // Auto-fix failing checks (lib/pulls/autofix*.ts): one row per pull
+      // request the owner turned it on for. tried: the head commits already
+      // sent (JSON), so a commit is never sent twice, restarts included
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS pr_autofix (
+          repo TEXT NOT NULL,
+          number INTEGER NOT NULL,
+          session_id TEXT NOT NULL,
+          on_at INTEGER,
+          state TEXT NOT NULL,
+          tries INTEGER NOT NULL DEFAULT 0,
+          tried TEXT NOT NULL DEFAULT '[]',
+          last_at INTEGER,
+          why TEXT,
+          stop_kind TEXT,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (repo, number)
+        );
+      `);
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

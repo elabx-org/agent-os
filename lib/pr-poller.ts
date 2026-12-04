@@ -16,13 +16,20 @@ import { foldChecks, isGhReady, pickPR, type GhPR } from "./pr";
 import { autoSettlePass } from "./auto-settle";
 import { wantWatch } from "./session-watch";
 import { isEnded, PR_POLL_MS } from "./settle-types";
+import {
+  rollupFacts,
+  slugOfPrUrl,
+  type RollupEntry,
+} from "./pulls/autofix-rules";
+import type { PolledPull } from "./pulls/autofix";
+import { fakeGhOn, fakePollerList } from "./pulls/gh";
 
 const execFileAsync = promisify(execFile);
 
 const GH_TIMEOUT_MS = 20_000;
 const GH_LIMIT = 100;
 const GH_FIELDS =
-  "number,url,state,title,statusCheckRollup,headRefName,mergedAt,createdAt,isCrossRepository";
+  "number,url,state,title,statusCheckRollup,headRefName,headRefOid,mergedAt,createdAt,isCrossRepository";
 
 /** What one pass did */
 export interface PrPollReport {
@@ -36,6 +43,8 @@ export interface PrPollReport {
 export interface PolledPR extends GhPR {
   mergedAt?: string | null;
   isCrossRepository?: boolean;
+  /** The head commit (auto-fix tries each failing one once) */
+  headRefOid?: string | null;
 }
 
 /** What the pass needs from the world; tests swap in fakes */
@@ -49,24 +58,39 @@ export interface PrPollDeps {
   /** gh's PRs for the repo at `dir`; null when gh can't answer */
   listPrs(dir: string): Promise<PolledPR[] | null>;
   autoSettle(): Promise<number>;
+  /**
+   * Auto-fix failing checks (lib/pulls/autofix.ts), given what this pass
+   * read. Absent: nothing is done
+   */
+  autofix?(seen: PolledPull[]): Promise<unknown>;
 }
+
+const LIST_ARGS = [
+  "pr",
+  "list",
+  "--state",
+  "all",
+  "--json",
+  GH_FIELDS,
+  "--limit",
+  String(GH_LIMIT),
+];
 
 async function ghListPrs(dir: string): Promise<PolledPR[] | null> {
   try {
-    const { stdout } = await execFileAsync(
-      "gh",
-      [
-        "pr",
-        "list",
-        "--state",
-        "all",
-        "--json",
-        GH_FIELDS,
-        "--limit",
-        String(GH_LIMIT),
-      ],
-      { cwd: dir, timeout: GH_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024 }
-    );
+    // A local test server's recorded answers (lib/pulls/gh.ts's seam)
+    const fake = fakePollerList(LIST_ARGS);
+    const stdout = fake
+      ? fake.ok
+        ? fake.out
+        : ""
+      : (
+          await execFileAsync("gh", LIST_ARGS, {
+            cwd: dir,
+            timeout: GH_TIMEOUT_MS,
+            maxBuffer: 8 * 1024 * 1024,
+          })
+        ).stdout;
     const data: unknown = JSON.parse(stdout);
     return Array.isArray(data) ? (data as PolledPR[]) : null;
   } catch {
@@ -79,10 +103,12 @@ export function defaultPrPollDeps(): PrPollDeps {
     db: getDb(),
     prPollerOn: () => getFlags().prPoller,
     autoSettleOn: () => getFlags().autoSettle,
-    ghReady: isGhReady,
+    ghReady: () => (fakeGhOn() ? Promise.resolve(true) : isGhReady()),
     repoKey: gitCommonDir,
     listPrs: ghListPrs,
     autoSettle: () => autoSettlePass(),
+    autofix: async (seen) =>
+      (await import("./pulls/autofix-live")).runAutofix(seen),
   };
 }
 
@@ -129,6 +155,15 @@ export function matchPr(
   prs: readonly PolledPR[],
   session: Pick<Session, "branch_name" | "created_at">
 ): PrColumns | null {
+  const pr = matchPolled(prs, session);
+  return pr ? prColumns(pr) : null;
+}
+
+/** The branch's PR as gh listed it, by matchPr's rule. Pure */
+export function matchPolled(
+  prs: readonly PolledPR[],
+  session: Pick<Session, "branch_name" | "created_at">
+): PolledPR | null {
   const branch = session.branch_name;
   if (!branch) return null;
   const mine = prs.filter(
@@ -148,6 +183,14 @@ export function matchPr(
     if (Number.isFinite(born) && Number.isFinite(ended) && ended < born)
       return null;
   }
+  return pr;
+}
+
+function prColumns(pr: PolledPR): PrColumns {
+  const state = (pr.state || "").toLowerCase();
+  const status =
+    state === "merged" ? "merged" : state === "closed" ? "closed" : "open";
+  const mergedAt = pr.mergedAt ? Date.parse(pr.mergedAt) : NaN;
   return {
     pr_url: pr.url || null,
     pr_number: pr.number,
@@ -181,6 +224,46 @@ export async function pollPrsOnce(
 ): Promise<PrPollReport> {
   const report: PrPollReport = { repos: 0, updated: 0, merged: [] };
   if (!deps.prPollerOn()) return report;
+  const seen: PolledPull[] = [];
+  await pollRepos(deps, report, seen);
+  // Auto-fix after the rows are written, on every pass (an empty `seen`
+  // still lets it see a chat that stopped)
+  if (deps.autofix) {
+    try {
+      await deps.autofix(seen);
+    } catch (error) {
+      console.error("[pr-poller] auto-fix:", error);
+    }
+  }
+  return report;
+}
+
+/** What auto-fix reads of a polled PR */
+function polledPull(session: Session, pr: PolledPR): PolledPull | null {
+  const slug = slugOfPrUrl(pr.url);
+  if (!slug) return null;
+  const state = (pr.state || "").toLowerCase();
+  const sha = (pr.headRefOid || "").toLowerCase();
+  return {
+    sessionId: session.id,
+    slug,
+    number: pr.number,
+    title: pr.title || "",
+    branch: pr.headRefName || "",
+    facts: {
+      status:
+        state === "merged" ? "merged" : state === "closed" ? "closed" : "open",
+      headSha: /^[0-9a-f]{40}$/.test(sha) ? sha : null,
+      ...rollupFacts(pr.statusCheckRollup as RollupEntry[] | null | undefined),
+    },
+  };
+}
+
+async function pollRepos(
+  deps: PrPollDeps,
+  report: PrPollReport,
+  seen: PolledPull[]
+): Promise<void> {
   const { db } = deps;
   const sessions = (
     db
@@ -191,8 +274,8 @@ export async function pollPrsOnce(
       )
       .all() as Session[]
   ).filter((s) => !isEnded(s));
-  if (!sessions.length) return report;
-  if (!(await deps.ghReady())) return report;
+  if (!sessions.length) return;
+  if (!(await deps.ghReady())) return;
 
   const projects = new Map<string, Project | undefined>();
   const project = (id: string | null) => {
@@ -226,7 +309,10 @@ export async function pollPrsOnce(
     if (!prs) continue;
     report.repos++;
     for (const session of repo.sessions) {
-      const next = matchPr(prs, session);
+      const pr = matchPolled(prs, session);
+      const next = pr ? prColumns(pr) : null;
+      const pulled = pr ? polledPull(session, pr) : null;
+      if (pulled) seen.push(pulled);
       // No PR in gh's latest 100 isn't "no PR": keep what the row has
       if (!next || samePr(session, next)) continue;
       update.run(
@@ -251,7 +337,6 @@ export async function pollPrsOnce(
       console.error("[pr-poller] auto-settle:", error);
     }
   }
-  return report;
 }
 
 const shared = globalThis as typeof globalThis & {

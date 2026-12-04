@@ -17,6 +17,8 @@ import { commandToRun } from "../runs/sources/commands";
 import { jobToRun } from "../runs/sources/jobs";
 import type { RunView } from "../runs/types";
 import { serverNameOr } from "../server-name";
+import { commandsHere } from "../commands/switch";
+import { onKeys, viewFor } from "./autofix";
 import { memory, TTL, writeRecords, type PullsMemory } from "./cache";
 import { buildArgs, GH_LIMITS, runGh, type GhResult } from "./gh";
 import {
@@ -223,10 +225,11 @@ export async function listPulls(opts: {
   const repos: PullRepo[] = [];
   const pulls: PullItem[] = [];
   let pullsLeftOut = 0;
+  const autofixOn = autofixKeys();
   known.repos.forEach((r, i) => {
     const list = lists[i];
     const items = list.pulls
-      .map((p) => toItem(p, me.login, candidates, h))
+      .map((p) => withChip(toItem(p, me.login, candidates, h), autofixOn))
       .sort((a, b) => b.updatedAt - a.updatedAt);
     const room = Math.max(0, COUNTS.total - pulls.length);
     pulls.push(...items.slice(0, room));
@@ -261,6 +264,32 @@ export async function listPulls(opts: {
       pullsLeftOut,
     },
     machines: machineNotes(words),
+  };
+}
+
+/** Pull requests auto-fix is on for; none when its table can't be read */
+function autofixKeys(): Set<string> {
+  try {
+    return onKeys();
+  } catch (error) {
+    console.error("[pulls] auto-fix:", error);
+    return new Set();
+  }
+}
+
+function withChip(item: PullItem, on: Set<string>): PullItem {
+  return on.has(`${slugKey(item.repo)}#${item.number}`)
+    ? { ...item, autofix: true }
+    : item;
+}
+
+/** The auto-fix part of one pull request's page */
+export function autofixFacts(pull: PullItem, prState: PullView["prState"]) {
+  return {
+    pull,
+    open: prState === undefined || prState === "open",
+    allowed: commandsHere(),
+    pollerOn: getFlag("prPoller"),
   };
 }
 
@@ -371,7 +400,10 @@ export async function pullView(
   if (!read.ok) return { state: read.problem };
   const candidates = await chatCandidates([read.view.pull], words);
   const v = read.view;
-  const pull = toItem(v.pull, me.login, candidates, hub());
+  const pull = withChip(
+    toItem(v.pull, me.login, candidates, hub()),
+    autofixKeys()
+  );
   const threadCounts =
     threads.state === "ok"
       ? { open: threads.open, total: threads.total }
@@ -396,6 +428,7 @@ export async function pullView(
     local: localRuns(pull.headSha, pull.chat?.sessionId ?? null),
     ...prStateOf(v.state),
     fromAgentOS: writeRecords(slug, n),
+    autofix: viewFor(autofixFacts(pull, prStateOf(v.state).prState)),
   };
 }
 

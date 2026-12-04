@@ -101,6 +101,30 @@ export function readApproveBody(v: unknown): ApproveBody | ParamError {
   };
 }
 
+const AUTOFIX_KEYS = ["repo", "number", "on"] as const;
+
+/** POST /api/pulls/autofix: exactly repo, number and on */
+export function readAutofixBody(
+  v: unknown
+): { repo: string; number: number; on: boolean } | ParamError {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return bad("Not JSON");
+  const o = v as Record<string, unknown>;
+  for (const k of Object.keys(o))
+    if (!(AUTOFIX_KEYS as readonly string[]).includes(k))
+      return bad("Unexpected field");
+  for (const k of AUTOFIX_KEYS) if (!(k in o)) return bad("Missing field");
+  if (!isRepoSlug(o.repo)) return bad("Not a repository");
+  if (
+    typeof o.number !== "number" ||
+    !Number.isInteger(o.number) ||
+    o.number < 1 ||
+    o.number > PR_NUMBER_MAX
+  )
+    return bad("Not a pull request number");
+  if (typeof o.on !== "boolean") return bad("Not a choice");
+  return { repo: o.repo, number: o.number, on: o.on };
+}
+
 /** A merge body, strictly; anything else is a 400 */
 export function readMergeBody(v: unknown): MergeBody | ParamError {
   const o = readCommon(v, MERGE_KEYS);
