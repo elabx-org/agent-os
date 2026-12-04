@@ -1980,7 +1980,7 @@ server.registerTool(
   "simulator_pose",
   {
     description:
-      "Fold or unfold a foldable simulator such as the iPhone Duo: closed (its outer screen), book (half open) or open (its inner screen). Only on a simulator with two screens. A pose change changes the screen's size: the answer says the new size in points, and you take a new screenshot before tapping. " +
+      "Fold or unfold a foldable simulator such as the iPhone Duo: closed (its outer screen), book (half open) or open (its inner screen). Only on a simulator with two screens, and only while it is open in Xcode's Device Hub on the Mac: a simulator AgentOS started by itself can't be folded. A pose change changes the screen's size: the answer says the new size in points, and you take a new screenshot before tapping. " +
       SIM_RULE,
     inputSchema: {
       machine: simMachine,
@@ -1997,7 +1997,7 @@ server.registerTool(
   "simulator_rotate",
   {
     description:
-      "Turn a running simulator a quarter turn left or right, as the owner's rotate buttons do (an iPhone skips upside down). The screen's width and height swap: the answer says the new size in points, and you take a new screenshot before tapping. " +
+      "Turn a running simulator a quarter turn left or right, as the owner's rotate buttons do (an iPhone skips upside down). It works on a simulator open in Xcode's Device Hub, or through Xcode's devicectl on one AgentOS started by itself; when neither can, the answer says so. The screen's width and height swap: the answer says the new size in points, and you take a new screenshot before tapping. " +
       SIM_RULE,
     inputSchema: {
       machine: simMachine,

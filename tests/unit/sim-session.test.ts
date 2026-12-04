@@ -91,6 +91,7 @@ function makeSession(
     still?: Uint8Array | null;
     udid?: string;
     displays?: () => Promise<SimDisplay[] | null>;
+    orient?: SessionDeps["orient"];
   } = {}
 ) {
   const helpers: SimHelper[] = [];
@@ -123,6 +124,7 @@ function makeSession(
       return h;
     },
     ...(o.displays ? { displays: o.displays } : {}),
+    ...(o.orient ? { orient: o.orient } : {}),
     listDevices: async () => [],
     screenshot: async () => o.still ?? null,
     shutdown: async (u) => {
@@ -704,6 +706,81 @@ test("pose buttons only reach the page for a device with two screens", async () 
     assert.equal(s.buttons().includes("pose-closed"), poses);
     // Rotate still works out from the lit screen on any device
     assert.ok(got.includes("rotate-left") && got.includes("rotate-right"));
+    s.dispose();
+  }
+});
+
+test("owner's rotate on a helper with no turn buttons goes through devicectl; a failure flashes once and the buttons go", async () => {
+  const sent: string[] = [];
+  let works = true;
+  let turn: 0 | 1 | 3 = 0;
+  const { s, helpers } = makeSession({
+    mode: ["stream"],
+    displays: async () => [
+      { id: 1, active: true, primary: true, turn, width: 100, height: 200 },
+    ],
+    orient: async (udid, held) => {
+      assert.equal(udid, UDID);
+      sent.push(held);
+      if (works)
+        turn = held === "turn-right" ? 1 : held === "turn-left" ? 3 : 0;
+      return works;
+    },
+  });
+  const a = new FakeWs();
+  s.addViewer(a, hello("a"), "local");
+  await until(() => a.state?.input.touch === true, "live input");
+  const A = hello("a").viewer;
+  assert.ok(a.state!.input.buttons.includes("rotate-left"));
+  assert.ok(s.buttons().includes("rotate-right"));
+  s.onMessage(A, { t: "button", name: "rotate-right" });
+  await until(() => sent.length === 1, "devicectl called");
+  assert.deepEqual(sent, ["turn-right"]);
+  assert.ok(!helpers[0].stderrTail.includes("in button"), "no helper button");
+  works = false;
+  // Its screen check picks up the turn; left from there is upright
+  await until(() => a.state?.turn === 1, "turned right");
+  s.onMessage(A, { t: "button", name: "rotate-left" });
+  await until(
+    () => !a.state!.input.buttons.includes("rotate-left"),
+    "rotate buttons gone"
+  );
+  assert.deepEqual(sent, ["turn-right", "turn-portrait"]);
+  assert.ok(
+    a.texts.some((t) => t.t === "state" && t.notice?.code === "input_failed"),
+    "the owner is told"
+  );
+  // Never tried again
+  s.onMessage(A, { t: "button", name: "rotate-left" });
+  await sleep(150);
+  assert.equal(sent.length, 2);
+  s.dispose();
+});
+
+test("no devicectl and no turn buttons: no rotate buttons", async () => {
+  for (const o of [
+    // devicectl failing for its screens: not offered even when wired in
+    { displays: async () => null, orient: async () => true },
+    // Not wired in
+    {
+      displays: async () => [
+        {
+          id: 1,
+          active: true,
+          primary: true,
+          turn: 0 as const,
+          width: 100,
+          height: 200,
+        },
+      ],
+    },
+  ]) {
+    const { s } = makeSession({ mode: ["stream"], ...o });
+    const a = new FakeWs();
+    s.addViewer(a, hello("a"), "local");
+    await until(() => a.state?.input.touch === true, "live input");
+    assert.ok(!a.state!.input.buttons.includes("rotate-left"));
+    assert.ok(!s.buttons().includes("rotate-right"));
     s.dispose();
   }
 });

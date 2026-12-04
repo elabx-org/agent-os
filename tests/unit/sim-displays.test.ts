@@ -4,8 +4,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  DEVICECTL_ORIENTATION,
   heldAfter,
   isPoseButton,
+  orientationArgs,
+  setOrientation,
+  type XcrunRun,
   mayFold,
   parseDisplays,
   pickDisplay,
@@ -209,4 +213,133 @@ test("poses only for a device with two screens; unknown leaves it to the helper"
   assert.ok(isPoseButton("pose-book"));
   assert.ok(!isPoseButton("turn-portrait"));
   assert.ok(!isPoseButton("home"));
+});
+
+test("devicectl's orientation: one fixed table, fixed arguments, nothing from a client", async () => {
+  assert.deepEqual(DEVICECTL_ORIENTATION, {
+    "turn-portrait": "portrait",
+    "turn-left": "landscapeLeft",
+    "turn-right": "landscapeRight",
+  });
+  const calls: { args: string[]; dir: string | null; ms: number }[] = [];
+  let answer = true;
+  const run: XcrunRun = async (args, dir, ms) => {
+    calls.push({ args, dir, ms });
+    return answer;
+  };
+  for (const [held, way] of [
+    ["turn-portrait", "portrait"],
+    ["turn-left", "landscapeLeft"],
+    ["turn-right", "landscapeRight"],
+  ] as const) {
+    assert.equal(await setOrientation(UDID, held, "/Xcode.app", run), true);
+    assert.deepEqual(calls.at(-1), {
+      args: [
+        "devicectl",
+        "device",
+        "orientation",
+        "set",
+        "--device",
+        UDID,
+        way,
+        "--quiet",
+        "--timeout",
+        "5",
+      ],
+      dir: "/Xcode.app",
+      ms: 8000,
+    });
+  }
+  // A failure is false, once: no retry
+  answer = false;
+  const n = calls.length;
+  assert.equal(await setOrientation(UDID, "turn-left", null, run), false);
+  assert.equal(calls.length, n + 1);
+  const throws: XcrunRun = async () => {
+    throw new Error("spawn xcrun ENOENT");
+  };
+  assert.equal(await setOrientation(UDID, "turn-left", null, throws), false);
+  // Never a way or UDID that isn't one
+  for (const bad of [
+    "portrait",
+    "faceUp",
+    "turn-up",
+    "__proto__",
+    "toString",
+    "landscapeLeft; rm -rf /",
+  ])
+    assert.equal(
+      await setOrientation(UDID, bad as "turn-left", null, run),
+      false
+    );
+  assert.equal(
+    await setOrientation("not-a-udid", "turn-left", null, run),
+    false
+  );
+  assert.equal(
+    await setOrientation(`${UDID} --evil`, "turn-left", null, run),
+    false
+  );
+  assert.equal(calls.length, n + 1, "none of those reached xcrun");
+  assert.equal(orientationArgs(UDID, "turn-up" as "turn-left"), null);
+});
+
+test("each way to rotate from each way it is held: the way devicectl is told", () => {
+  const way = (
+    turn: 0 | 1 | 2 | 3,
+    direction: "left" | "right",
+    inner = false
+  ) =>
+    orientationArgs(UDID, heldAfter({ turn, primary: !inner }, direction))!.at(
+      6
+    );
+  assert.equal(way(0, "right"), "landscapeRight");
+  assert.equal(way(0, "left"), "landscapeLeft");
+  assert.equal(way(1, "right"), "landscapeLeft", "skips upside down");
+  assert.equal(way(1, "left"), "portrait");
+  assert.equal(way(3, "right"), "portrait");
+  assert.equal(way(3, "left"), "landscapeRight", "skips upside down");
+  // A foldable's inner screen reads a quarter turn on
+  assert.equal(way(1, "right", true), "landscapeRight");
+  assert.equal(way(1, "left", true), "landscapeLeft");
+});
+
+test("on the rig the fake's orientation answers, and never xcrun", async () => {
+  const other = UDID.replace("B", "C");
+  const third = UDID.replace("B", "D");
+  resetFakeSim({
+    name: "Mac Studio",
+    devices: [
+      {
+        udid: UDID,
+        name: "iPhone Duo",
+        runtime: "iOS 27.2",
+        state: "Booted",
+        displays: [structuredClone(OUTER), structuredClone(INNER)],
+        orientation: "works",
+      },
+      {
+        udid: other,
+        name: "iPhone 17 Pro",
+        runtime: "iOS 27.1",
+        state: "Booted",
+        orientation: "fails",
+      },
+      { udid: third, name: "iPhone Air", runtime: "iOS 27.1", state: "Booted" },
+    ],
+    helper: ["/fake/helper.mjs"],
+    still: "/fake/still.jpg",
+  });
+  try {
+    assert.equal(await setOrientation(UDID, "turn-right"), true);
+    const lit = (await readDisplays(UDID))!.find((d) => d.active)!;
+    assert.equal(lit.turn, 1, "the lit screen turned as the helper would");
+    assert.equal(await setOrientation(UDID, "turn-portrait"), true);
+    assert.equal((await readDisplays(UDID))!.find((d) => d.active)!.turn, 0);
+    assert.equal(await setOrientation(other, "turn-right"), false);
+    // Left out: fails as an old Xcode's would
+    assert.equal(await setOrientation(third, "turn-right"), false);
+  } finally {
+    resetFakeSim(undefined);
+  }
 });

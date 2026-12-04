@@ -47,6 +47,7 @@ const screen = (
 function makeSession(o: {
   mode: string[];
   displays?: (helpers: SimHelper[]) => SimDisplay[] | null;
+  orient?: SessionDeps["orient"];
 }) {
   const helpers: SimHelper[] = [];
   const screens: (number | undefined)[] = [];
@@ -70,6 +71,7 @@ function makeSession(o: {
       return h;
     },
     ...(o.displays ? { displays: async () => o.displays!(helpers) } : {}),
+    ...(o.orient ? { orient: o.orient } : {}),
     listDevices: async () => [],
     screenshot: async () => null,
     shutdown: async () => {},
@@ -233,9 +235,10 @@ test("rotate left from upright presses turn-left; a helper without turn buttons 
   {
     const { s, helpers } = makeSession({ mode: ["stream"] });
     const c = caller();
+    // No devicectl either: rotate can't be done here, and it says why
     assert.deepEqual(
       await s.chatAct(c, { kind: "rotate", direction: "right" }),
-      { code: "no_button", params: { device: "iPhone Duo" } }
+      { code: "no_rotate_here", params: { device: "iPhone Duo" } }
     );
     // devicectl unknown: a pose is left to what the helper offers, and this
     // one offers none
@@ -246,4 +249,107 @@ test("rotate left from upright presses turn-left; a helper without turn buttons 
     assert.ok(!helpers[0].stderrTail.includes("in button"));
     s.dispose();
   }
+});
+
+test("rotate on a helper with no turn buttons: devicectl gets the fixed way to hold it, and the size turns", async () => {
+  const sent: string[] = [];
+  let turn: 0 | 1 | 3 = 0;
+  const { s, helpers } = makeSession({
+    mode: ["stream"],
+    displays: () => [screen(1, true, turn)],
+    orient: async (udid, held, dev) => {
+      assert.equal(udid, UDID);
+      assert.equal(dev, "/Applications/Xcode.app/Contents/Developer");
+      sent.push(held);
+      turn = held === "turn-right" ? 1 : held === "turn-left" ? 3 : 0;
+      return true;
+    },
+  });
+  const c = caller();
+  assert.deepEqual(await s.chatAct(c, { kind: "tap", x: 1, y: 1 }), {
+    ok: true,
+  });
+  assert.ok(s.buttons().includes("rotate-left"));
+  let r = await s.chatAct(c, { kind: "rotate", direction: "right" });
+  assert.deepEqual(r, { ok: true, points: { w: 912, h: 420 } });
+  r = await s.chatAct(c, { kind: "rotate", direction: "left" });
+  assert.deepEqual(r, { ok: true, points: { w: 420, h: 912 } });
+  r = await s.chatAct(c, { kind: "rotate", direction: "left" });
+  assert.deepEqual(r, { ok: true, points: { w: 912, h: 420 } });
+  assert.deepEqual(sent, ["turn-right", "turn-portrait", "turn-left"]);
+  assert.ok(!helpers[0].stderrTail.includes("in button"), "no helper button");
+  // A direction that isn't left or right never reaches devicectl
+  for (const direction of ["up", "down", "left; rm -rf /", ""])
+    assert.deepEqual(
+      await s.chatAct(caller(), {
+        kind: "rotate",
+        direction: direction as "left",
+      }),
+      { code: "no_rotate_here", params: { device: "iPhone Duo" } }
+    );
+  assert.equal(sent.length, 3);
+  s.dispose();
+});
+
+test("rotate through devicectl that fails: rotate_failed once, then no_rotate_here, never retried", async () => {
+  let calls = 0;
+  const { s } = makeSession({
+    mode: ["stream"],
+    displays: () => [screen(1, true)],
+    orient: async () => {
+      calls++;
+      return false;
+    },
+  });
+  const c = caller();
+  assert.deepEqual(await s.chatAct(c, { kind: "rotate", direction: "left" }), {
+    code: "rotate_failed",
+    params: { device: "iPhone Duo" },
+  });
+  assert.equal(calls, 1);
+  assert.ok(!s.buttons().includes("rotate-left"), "the buttons go");
+  assert.deepEqual(await s.chatAct(c, { kind: "rotate", direction: "left" }), {
+    code: "no_rotate_here",
+    params: { device: "iPhone Duo" },
+  });
+  assert.equal(calls, 1);
+  // A devicectl that throws is the same refusal
+  const t = makeSession({
+    mode: ["stream"],
+    displays: () => [screen(1, true)],
+    orient: async () => {
+      throw new Error("spawn xcrun ENOENT");
+    },
+  });
+  assert.deepEqual(
+    await t.s.chatAct(caller(), { kind: "rotate", direction: "right" }),
+    { code: "rotate_failed", params: { device: "iPhone Duo" } }
+  );
+  s.dispose();
+  t.s.dispose();
+});
+
+test("pose on a foldable the helper can't fold: no_pose_here; on one screen still no_pose", async () => {
+  const { s, helpers } = makeSession({
+    mode: ["stream"],
+    displays: () => [screen(1, true), screen(3, false)],
+  });
+  const c = caller();
+  for (const pose of ["closed", "book", "open"] as const)
+    assert.deepEqual(await s.chatAct(c, { kind: "pose", pose }), {
+      code: "no_pose_here",
+      params: { device: "iPhone Duo" },
+    });
+  assert.ok(!s.buttons().some((b) => b.startsWith("pose-")), "no dead buttons");
+  assert.ok(!helpers[0].stderrTail.includes("in button"));
+  s.dispose();
+  const one = makeSession({
+    mode: ["stream"],
+    displays: () => [screen(1, true)],
+  });
+  assert.deepEqual(
+    await one.s.chatAct(caller(), { kind: "pose", pose: "open" }),
+    { code: "no_pose", params: { device: "iPhone Duo" } }
+  );
+  one.s.dispose();
 });

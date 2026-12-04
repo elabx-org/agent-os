@@ -244,6 +244,22 @@ test("AGENTOS_FAKE_SIM: only a valid description of safe files counts", () => {
     ),
     null
   );
+  // devicectl's orientation set: "works" or "fails"; anything else is left out
+  for (const [orientation, kept] of [
+    ["works", "works"],
+    ["fails", "fails"],
+    ["sometimes", undefined],
+    [1, undefined],
+  ] as const)
+    assert.equal(
+      readFakeSim(
+        fakeFile(dir, {
+          ...good,
+          devices: [{ ...good.devices[0], orientation }],
+        })
+      )?.devices[0].orientation,
+      kept
+    );
   // A description anyone could write is ignored
   assert.equal(readFakeSim(fakeFile(dir, good, 0o666)), null);
   fs.chmodSync(helper, 0o666);
