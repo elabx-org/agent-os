@@ -6,6 +6,7 @@
  */
 
 import type { RunState } from "../runs/types";
+import type { AutofixView } from "./autofix-rules";
 
 /** Why a call to GitHub gave nothing */
 export type GhProblem =
@@ -75,6 +76,8 @@ export interface PullItem {
   mineWhy: "author" | "chat" | null;
   checks: PullChecks;
   chat: PullChat | null;
+  /** Auto-fix failing checks is on for it (the list's chip) */
+  autofix?: true;
 }
 
 export interface PullRepo {
@@ -171,6 +174,8 @@ export interface PullView {
   prState?: "open" | "closed" | "merged";
   /** What the owner did to it from AgentOS (memory only), newest first */
   fromAgentOS?: WriteRecord[];
+  /** Auto-fix failing checks: its switch and where it is */
+  autofix?: AutofixView;
 }
 
 export type PullViewResponse = PullView | { state: GhProblem };

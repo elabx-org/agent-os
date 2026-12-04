@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, GitPullRequest, X } from "lucide-react";
+import { AUTOFIX_CHIP } from "@/lib/pulls/autofix-rules";
 import { statusWord } from "@/lib/pulls/words";
 import { cn } from "@/lib/utils";
 import {
@@ -191,10 +192,11 @@ export function PullRow({
                 {item.branch}
               </span>
             </span>
-            {(tag || word) && (
+            {(tag || word || item.autofix) && (
               <span className="flex min-w-0 flex-wrap items-center gap-1.5 pt-0.5">
                 {tag && <Chip tone={tagTone(tag)}>{tag}</Chip>}
                 {word && <Chip tone={statusTone(word)}>{word}</Chip>}
+                {item.autofix && <Chip tone="plain">{AUTOFIX_CHIP}</Chip>}
               </span>
             )}
           </>

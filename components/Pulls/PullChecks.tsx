@@ -34,6 +34,7 @@ import { durationText, runStateWord } from "@/lib/runs/format";
 import { cn } from "@/lib/utils";
 import { openPage } from "@/stores/workspacePage";
 import { checkDraftFor, checkTook, sha7, sortChecks } from "./filters";
+import { AutofixRow } from "./PullAutofix";
 import { PlainLine, Retry } from "./PullList";
 import { choiceFor, DraftPreview, SendBar, type SendCtx } from "./SendBar";
 
@@ -481,6 +482,7 @@ export function ChecksTab({
           })}
         </ul>
       </section>
+      <AutofixRow view={view} hubName={send.hubName} />
       <LocalRuns view={view} touch={touch} />
     </div>
   );

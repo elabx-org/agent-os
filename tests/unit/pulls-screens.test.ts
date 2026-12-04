@@ -10,6 +10,7 @@ import {
   machineChatsByUrl,
   machineChoices,
   phoneMeta,
+  rowLabel,
   pullMark,
   rowCounts,
   sendChoice,
@@ -269,6 +270,23 @@ describe("the words a row says", () => {
     assert.equal(meta(201), "#201 · needs your review · 14m");
   });
 
+  test("auto-fix on: the phone's meta line and the spoken row say so", () => {
+    const rows = toRows(
+      pulls.map((p) =>
+        p.number === 212 ? { ...p, autofix: true as const } : p
+      ),
+      new Map()
+    );
+    const row = rows.find((r) => r.item.number === 212)!;
+    assert.equal(
+      phoneMeta(row, NOW),
+      "#212 · 1 check failing · auto-fix · 14m"
+    );
+    assert.match(rowLabel(row, NOW), /, auto-fix on, updated /);
+    const plain = rows.find((r) => r.item.number === 210)!;
+    assert.ok(!/auto-fix/.test(phoneMeta(plain, NOW) + rowLabel(plain, NOW)));
+  });
+
   test("the mark: failing, running, draft, passing, open", () => {
     assert.deepEqual(
       pulls.map((p) => pullMark(p)),
@@ -498,8 +516,9 @@ describe("the screens draw GitHub's text as text", () => {
   });
 
   // The second slice: Approve and Merge live in exactly two files, the
-  // block beside one pull request and its confirm sheet. Auto-fix nowhere
-  test("Approve and Merge only in PullActions and PullConfirm, no Auto-fix", () => {
+  // block beside one pull request and its confirm sheet. Auto-fix only in
+  // its own row (the owner's switch)
+  test("Approve and Merge only in PullActions and PullConfirm, Auto-fix only in its row", () => {
     const writers = new Set(["PullActions.tsx", "PullConfirm.tsx"]);
     for (const [f, s] of files) {
       if (!writers.has(f)) {
@@ -509,7 +528,7 @@ describe("the screens draw GitHub's text as text", () => {
         );
         assert.ok(!/When you merge|WHEN_YOU_MERGE/i.test(s), f);
       }
-      assert.ok(!/Auto-fix/i.test(s), f);
+      if (f !== "PullAutofix.tsx") assert.ok(!/Auto-fix/i.test(s), f);
     }
     assert.ok(files.some(([f]) => f === "PullActions.tsx"));
     assert.ok(files.some(([f]) => f === "PullConfirm.tsx"));
