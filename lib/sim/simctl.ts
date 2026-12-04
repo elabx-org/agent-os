@@ -69,6 +69,19 @@ export interface Simctl {
   openUrl?(udid: string, url: string): Promise<RunResult>;
 }
 
+/**
+ * The main screen's id from simctl's "Cannot choose between 2 displays" answer
+ * (its lines read "--display=1  LCD (primary) 1398x2034"); null when it said
+ * something else.
+ */
+export function primaryDisplay(said: string): string | null {
+  if (!/Cannot choose between \d+ displays/.test(said)) return null;
+  const lines = [...said.matchAll(/--display=(\d{1,4})\s+([^\n]*)/g)];
+  if (lines.length === 0) return null;
+  const main = lines.find((m) => /\(primary\)/.test(m[2]));
+  return (main ?? lines[0])[1];
+}
+
 /** An installed iOS runtime and the device types it can make */
 export interface SimRuntime {
   /** "com.apple.CoreSimulator.SimRuntime.iOS-27-1" */
@@ -414,8 +427,15 @@ export function realSimctl(
     boot: (udid) => exec(["boot", checked(udid)], 30_000),
     bootstatus: (udid) => exec(["bootstatus", checked(udid)], 120_000),
     shutdown: (udid) => exec(["shutdown", checked(udid)], 30_000),
-    screenshot: (udid, type, file) =>
-      exec(["io", checked(udid), "screenshot", `--type=${type}`, file], 10_000),
+    screenshot: async (udid, type, file) => {
+      const args = ["io", checked(udid), "screenshot", `--type=${type}`];
+      const first = await exec([...args, file], 10_000);
+      if (first.code === 0) return first;
+      // A device with two screens (an iPhone Duo): simctl wants to be told which
+      const display = primaryDisplay(first.stderr);
+      if (display === null) return first;
+      return exec([...args, `--display=${display}`, file], 10_000);
+    },
     install: async (udid, appPath) =>
       exec(["install", checked(udid), checkedApp(appPath)], INSTALL_MS),
     launch: async (udid, bundleId) =>
