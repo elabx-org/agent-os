@@ -150,7 +150,7 @@ export function SessionDock({ session }: { session: Session }) {
         <div
           role="tablist"
           aria-label="Side panel"
-          className="flex min-w-0 items-center gap-0.5"
+          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           onKeyDown={onKeyDown}
         >
           {tabs.map((t) => {
@@ -176,7 +176,13 @@ export function SessionDock({ session }: { session: Session }) {
                 tabIndex={selected ? 0 : -1}
                 data-nx="dock-tab"
                 style={crowded ? { padding: tabPad, gap: 4 } : undefined}
-                onClick={() => setDockTab(t.id)}
+                onClick={(e) => {
+                  setDockTab(t.id);
+                  e.currentTarget.scrollIntoView({
+                    block: "nearest",
+                    inline: "nearest",
+                  });
+                }}
               >
                 {t.label}
                 {count !== null && <span data-nx="count">{count}</span>}
@@ -184,7 +190,6 @@ export function SessionDock({ session }: { session: Session }) {
             );
           })}
         </div>
-        <span className="flex-1" />
         <button
           type="button"
           data-nx="dock-hide"
