@@ -58,7 +58,12 @@ export const WRITES_KEPT = 50;
 /** The newest ended runs kept per pipeline */
 export const RUNS_KEPT = 500;
 
-/** Step kinds that arrive with the live simulator: valid, never run */
+/**
+ * The simulator steps ("uses"): installing the run's own build in a
+ * temporary simulator, and taking screenshots of it (lib/pipelines/sim-steps.ts).
+ * A step that names only its kind, with none of its fields (a file written
+ * before these steps ran), stays valid and runs nothing
+ */
 export const RESERVED = ["install-in-simulator", "screenshots"] as const;
 export type ReservedKind = (typeof RESERVED)[number];
 export type StepKind = "command" | ReservedKind;
@@ -66,18 +71,28 @@ export type StepKind = "command" | ReservedKind;
 export const isReserved = (v: unknown): v is ReservedKind =>
   RESERVED.includes(v as ReservedKind);
 
-/** A reserved step's words */
+/** A simulator step's words */
 export const RESERVED_NAMES: Record<ReservedKind, string> = {
   "install-in-simulator": "Install in simulator",
   screenshots: "Screenshots",
 };
+
+/** One screenshot of a screenshots step */
+export interface ShotDef {
+  /** Its name; the PNG is named from it */
+  name: string;
+  /** Seconds to wait before it is taken; 2 when left out */
+  wait_seconds?: number;
+  /** A link opened in the simulator first: http, https or the app's own scheme */
+  open_url?: string;
+}
 
 /** One step as the file holds it */
 export interface PipelineStepDef {
   name: string;
   /** A command step's command */
   run?: string;
-  /** A reserved step's kind */
+  /** A simulator step's kind */
   uses?: ReservedKind;
   /** Its time limit; 30 when left out */
   minutes?: number;
@@ -85,7 +100,24 @@ export interface PipelineStepDef {
   keepGoing?: boolean;
   /** Files to keep when it ends, as paths inside the code */
   keep?: string[];
+  /** install-in-simulator: the built .app, as a path inside the code */
+  app?: string;
+  /** install-in-simulator: a simulator device type's name ("iPhone Duo") */
+  device?: string;
+  /** install-in-simulator: the app's bundle id; read from its Info.plist when left out */
+  bundle_id?: string;
+  /** screenshots: 1 to 10 */
+  shots?: ShotDef[];
 }
+
+/** Simulator steps' limits */
+export const SHOTS_MAX = 10;
+export const SHOT_NAME_MAX = 40;
+export const SHOT_WAIT_DEFAULT = 2;
+export const SHOT_WAIT_MAX = 30;
+export const OPEN_URL_MAX = 500;
+export const DEVICE_NAME_MAX = 60;
+export const APP_PATH_MAX = 300;
 
 export interface PipelineDef {
   version: 1;
@@ -186,6 +218,8 @@ export interface PipelineFull {
 export interface PipelineStepFacts {
   name: string;
   kind: StepKind;
+  /** A simulator step: what it does, in words ("Takes 3 screenshots: …") */
+  about?: string | null;
   state: StepState;
   /** Its command run's id (cmd_…) once it started */
   commandRun: string | null;
@@ -259,7 +293,25 @@ export const PIPELINE_REFUSALS = {
   neither: 'A step needs a command ("run").',
   uses_unknown: 'A reserved step "uses" install-in-simulator or screenshots.',
   reserved_extra:
-    "A step that arrives with the simulator has no time limit, keep going or files to keep.",
+    "A simulator step has no time limit, keep going or files to keep.",
+  // ---- the simulator steps ----
+  sim_key: (key: string, kind: string) =>
+    `"${key}" isn't something a ${kind} step holds.`,
+  app_missing:
+    'An install-in-simulator step needs "app": the built .app, as a path inside the code, such as build/App.app.',
+  app_path:
+    '"app" is a path inside the code that ends in .app, such as build/App.app.',
+  device_missing:
+    'An install-in-simulator step needs "device": a simulator device type, such as iPhone Air.',
+  device_name: `"device" is a simulator device type's name, at most ${DEVICE_NAME_MAX} letters, digits, spaces and ( ) . , - +.`,
+  bundle_id: '"bundle_id" is an app\'s bundle id, such as com.example.App.',
+  shots_missing: `A screenshots step needs "shots": 1 to ${SHOTS_MAX} screenshots, each with a name.`,
+  shot_object: 'Each screenshot is an object with a "name".',
+  shot_key: (key: string) => `"${key}" isn't something a screenshot holds.`,
+  shot_name: `A screenshot's name is 1 to ${SHOT_NAME_MAX} letters, digits, spaces and . , - _ ( ).`,
+  shot_names: "Two screenshots can't have the same name.",
+  shot_wait: `"wait_seconds" is a whole number of seconds from 0 to ${SHOT_WAIT_MAX}.`,
+  open_url: `"open_url" is an http or https link, or a link in the app's own scheme (such as myapp://settings), at most ${OPEN_URL_MAX} characters.`,
   minutes: `A time limit is a whole number of minutes from ${MINUTES_MIN} to ${MINUTES_MAX}.`,
   keep_going: '"keepGoing" is true or false.',
   command_blank:

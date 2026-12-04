@@ -23,6 +23,7 @@ import {
 } from "../jobs/runner";
 import type { JobRow } from "../jobs/store";
 import * as spaces from "./space-store";
+import { endPipelineSims, sweepPipelineSims } from "./sim-exec";
 import {
   orphanNames,
   SPACE_DIR_NAME,
@@ -248,6 +249,11 @@ export async function endSpace(
   keep: boolean,
   now = Date.now()
 ): Promise<SpaceAnswer> {
+  // The run is over: its temporary simulator goes, whatever happens to its copy
+  if (PL_ID.test(id))
+    void endPipelineSims(id).catch((error) =>
+      console.error("[pipelines] temporary simulator", id, error)
+    );
   const r = PL_ID.test(id) ? spaces.spaceRecord(id) : null;
   if (!r || r.state === "gone") return { v: 1, state: "gone", until: null };
   if (r.state === "kept" && keep) return spaceState(id, now);
@@ -329,6 +335,15 @@ export async function sweepSpaces(
   now = Date.now(),
   caps?: SweepCaps
 ): Promise<void> {
+  await sweepSpaceFolders(now, caps);
+  // Temporary simulators whose run is over here (after the copies' records
+  // moved on, so a copy that just went counts as over)
+  await sweepPipelineSims().catch((error) =>
+    console.error("[pipelines] temporary simulators", error)
+  );
+}
+
+async function sweepSpaceFolders(now: number, caps?: SweepCaps): Promise<void> {
   const any = spaces.anySpaces();
   if (!any && !fs.existsSync(workDir())) return;
   const names = await workNames();

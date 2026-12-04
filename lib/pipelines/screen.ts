@@ -11,7 +11,7 @@ import { HERE, limitWords } from "../commands/types";
 import { durationText, fullWhenText } from "../runs/format";
 import type { RunState } from "../runs/types";
 import { nameProblem, stepProblem } from "./format";
-import { RESERVED_LINE } from "./rules";
+import { serializeSimFields, simStepWords } from "./sim-steps";
 import {
   MINUTES_DEFAULT,
   PIPELINE_REFUSALS as R,
@@ -180,7 +180,7 @@ export interface StepFacts {
   limit: string | null;
   keepGoing: boolean;
   keep: string[];
-  /** A reserved step's line */
+  /** A simulator step: what it does, in words ("Installs build/App.app in a temporary iPhone Duo and opens it.") */
   note: string | null;
 }
 
@@ -194,7 +194,7 @@ export function stepFacts(step: PipelineStepDef): StepFacts {
       limit: null,
       keepGoing: false,
       keep: [],
-      note: RESERVED_LINE,
+      note: simStepWords(step),
     };
   return {
     name: step.name,
@@ -480,6 +480,8 @@ export interface StepForm {
   keepGoing: boolean;
   /** One path per line */
   keepText: string;
+  /** A simulator step's own fields, kept as the file has them (not edited here) */
+  sim?: Record<string, unknown>;
 }
 
 export interface PipelineForm {
@@ -518,6 +520,7 @@ export function toForm(def: PipelineDef | null): PipelineForm {
       minutes: s.minutes ?? MINUTES_DEFAULT,
       keepGoing: !!s.keepGoing,
       keepText: (s.keep ?? []).join("\n"),
+      ...(s.uses !== undefined ? { sim: serializeSimFields(s) } : {}),
     })),
   };
 }
@@ -538,7 +541,8 @@ export function fromForm(form: PipelineForm): PipelineDef {
     name: form.name.trim(),
     steps: form.steps.map((s) => {
       const name = s.name.trim();
-      if (s.kind !== "command") return { name, uses: s.kind };
+      if (s.kind !== "command")
+        return { name, uses: s.kind, ...(s.sim ?? {}) } as PipelineStepDef;
       const step: PipelineStepDef = { name, run: trimCommand(s.run) };
       if (s.minutes !== MINUTES_DEFAULT) step.minutes = s.minutes;
       if (s.keepGoing) step.keepGoing = true;
@@ -617,3 +621,9 @@ export function limitShortText(minutes: number): string {
 }
 
 export const reservedTitle = (kind: ReservedKind) => RESERVED_NAMES[kind];
+
+/** A simulator step in the editor: what it does, in words */
+export const simFormWords = (s: StepForm) =>
+  s.kind === "command"
+    ? ""
+    : simStepWords({ name: s.name, uses: s.kind, ...(s.sim ?? {}) });

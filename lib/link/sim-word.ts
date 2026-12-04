@@ -14,6 +14,13 @@ export const CAP_SIM = "sim1";
  */
 export const CAP_SIM_CHATS = "simchat1";
 
+/**
+ * The Mac runs a pipeline's simulator steps itself (lib/pipelines/sim-run.ts):
+ * the hub sends one only to a Mac that named it, and never runs its command
+ * in a shell anywhere
+ */
+export const CAP_PIPE_SIM = "pipesim1";
+
 export interface SimWord {
   on: boolean;
   keepMinutes: 0 | 2 | 10 | 30;

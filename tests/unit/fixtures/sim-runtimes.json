@@ -1,0 +1,75 @@
+{
+  "runtimes": [
+    {
+      "bundlePath": "/Library/Developer/CoreSimulator/Volumes/iOS_23A343/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.0.simruntime",
+      "buildversion": "23A343",
+      "platform": "iOS",
+      "runtimeRoot": "/Library/Developer/CoreSimulator/Volumes/iOS_23A343/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.0.simruntime/Contents/Resources/RuntimeRoot",
+      "identifier": "com.apple.CoreSimulator.SimRuntime.iOS-26-0",
+      "version": "26.0",
+      "isInternal": false,
+      "isAvailable": true,
+      "name": "iOS 26.0",
+      "supportedDeviceTypes": [
+        {
+          "bundlePath": "/Library/Developer/CoreSimulator/Profiles/DeviceTypes/iPhone 17.simdevicetype",
+          "name": "iPhone 17",
+          "identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
+          "productFamily": "iPhone"
+        },
+        {
+          "bundlePath": "/Library/Developer/CoreSimulator/Profiles/DeviceTypes/iPhone Air.simdevicetype",
+          "name": "iPhone Air",
+          "identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-Air",
+          "productFamily": "iPhone"
+        }
+      ]
+    },
+    {
+      "bundlePath": "/Library/Developer/CoreSimulator/Volumes/iOS_25A100/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.1.simruntime",
+      "buildversion": "25A100",
+      "platform": "iOS",
+      "identifier": "com.apple.CoreSimulator.SimRuntime.iOS-27-1",
+      "version": "27.1",
+      "isInternal": false,
+      "isAvailable": true,
+      "name": "iOS 27.1",
+      "supportedDeviceTypes": [
+        {
+          "name": "iPhone 17",
+          "identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
+          "productFamily": "iPhone"
+        },
+        {
+          "name": "iPhone Duo",
+          "identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo",
+          "productFamily": "iPhone"
+        },
+        {
+          "name": "Bad\u0001Type",
+          "identifier": "-not-a-type",
+          "productFamily": "iPhone"
+        }
+      ]
+    },
+    {
+      "identifier": "com.apple.CoreSimulator.SimRuntime.iOS-28-0",
+      "version": "28.0",
+      "isAvailable": false,
+      "name": "iOS 28.0",
+      "availabilityError": "The runtime's disk image is not mounted",
+      "supportedDeviceTypes": [
+        {
+          "name": "iPhone Duo",
+          "identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo"
+        }
+      ]
+    },
+    {
+      "identifier": "com.apple.CoreSimulator.SimRuntime.watchOS-12-0",
+      "isAvailable": true,
+      "name": "watchOS 12.0",
+      "supportedDeviceTypes": []
+    }
+  ]
+}

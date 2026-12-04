@@ -27,8 +27,10 @@ import {
 } from "./keep";
 import { readKeptRange, removeKept } from "./kept-store";
 import { CMD_ID, HERE, type CommandRun } from "./types";
+import { SHOTS_DIR } from "../pipelines/sim-steps";
 
-export const KEPT_N = /^[0-4]$/;
+/** A kept item's number: 0 to 9 (lib/commands/keep.ts KEPT_ITEMS_MAX) */
+export const KEPT_N = /^[0-9]$/;
 export const TICKET = /^[A-Za-z0-9_-]{43}$/;
 const TICKET_MS = 60_000;
 const TICKETS_MAX = 20;
@@ -45,6 +47,7 @@ const shared = globalThis as typeof globalThis & {
   __agentosKept?: { tickets: Map<string, Ticket>; going: number };
 };
 const state = () => (shared.__agentosKept ??= { tickets: new Map(), going: 0 });
+const imaging = globalThis as { __agentosKeptImages?: number };
 
 export const KEPT_WORDS = {
   noRun: "No such run",
@@ -62,7 +65,22 @@ export const KEPT_WORDS = {
   changed: (m: string) => `That file changed on ${m} after it was kept.`,
   nothing: "Nothing was kept from this run.",
   ticket: "This download link has expired. Start it again from the run page.",
+  notPicture: "That kept file isn't a screenshot.",
+  pictures: "A few pictures are loading already. Try again in a moment.",
 } as const;
+
+/** A screenshot shown on the page: at most this big, and this many read at once */
+export const IMAGE_MAX = 16 * 1024 * 1024;
+const IMAGES_AT_ONCE = 4;
+const PNG_HEAD = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/** A kept file that is a pipeline's screenshot: a PNG where a screenshots step writes them */
+export const isShotItem = (item: Pick<KeptFile, "kind" | "path" | "size">) =>
+  item.kind === "file" &&
+  item.path.startsWith(`${SHOTS_DIR}/`) &&
+  item.path.endsWith(".png") &&
+  item.size > 0 &&
+  item.size <= IMAGE_MAX;
 
 const online = (machineId: string) =>
   machineId === HERE ||
@@ -276,6 +294,51 @@ export function keptStream(
     name: keptName(item.path, item.kind === "folder", n),
     size: item.size,
   };
+}
+
+/**
+ * One kept screenshot, whole, for the user's page to show: read from its
+ * machine range by range, checked against the size and hash its machine
+ * reported, and a PNG. Only a screenshots step's own kept PNGs
+ */
+export async function keptImage(id: string, nText: string): Promise<Buffer> {
+  if (!CMD_ID.test(id) || !KEPT_N.test(nText))
+    throw new CommandRefused("Not that", 400);
+  const n = Number(nText);
+  const run = runOf(id);
+  const item = keptItem(run, n);
+  if (!isShotItem(item)) throw new CommandRefused(KEPT_WORDS.notPicture, 409);
+  if (!online(run.machineId))
+    throw new CommandRefused(KEPT_WORDS.offline(run.machineName), 409);
+  const now = imaging.__agentosKeptImages ?? 0;
+  if (now >= IMAGES_AT_ONCE) throw new CommandRefused(KEPT_WORDS.pictures, 429);
+  imaging.__agentosKeptImages = now + 1;
+  try {
+    const parts: Buffer[] = [];
+    const hash = createHash("sha256");
+    let at = 0;
+    while (at < item.size) {
+      const want = Math.min(KEEP_CHUNK, item.size - at);
+      const answer = await readRange(run, n, at, want);
+      if (answer.status !== 200) throw refusal(run, answer);
+      if (answer.body.length === 0 || answer.body.length > want)
+        throw new CommandRefused(KEPT_WORDS.noAnswer(run.machineName), 502);
+      hash.update(answer.body);
+      parts.push(answer.body);
+      at += answer.body.length;
+    }
+    const bytes = Buffer.concat(parts);
+    if (hash.digest("hex") !== item.sha256)
+      throw new CommandRefused(KEPT_WORDS.changed(run.machineName), 409);
+    if (!bytes.subarray(0, 8).equals(PNG_HEAD))
+      throw new CommandRefused(KEPT_WORDS.notPicture, 409);
+    return bytes;
+  } finally {
+    imaging.__agentosKeptImages = Math.max(
+      0,
+      (imaging.__agentosKeptImages ?? 1) - 1
+    );
+  }
 }
 
 /** Removes a run's kept files now, where they are */

@@ -12,6 +12,12 @@ const MiB = 1024 * KiB;
 const GiB = 1024 * MiB;
 
 export const KEEP_MAX_PATHS = 5;
+/**
+ * Kept items one run may have: what a run asks to keep is at most
+ * KEEP_MAX_PATHS; only a pipeline's screenshots step, which AgentOS itself
+ * names, keeps more (one PNG per shot, lib/pipelines/sim-steps.ts)
+ */
+export const KEPT_ITEMS_MAX = 10;
 export const KEEP_PATH_MAX = 300;
 /** One file, or one folder packed */
 export const KEEP_ITEM_MAX = 2 * GiB;
@@ -88,11 +94,17 @@ function cleanOne(value: unknown): string | null | "git" {
   return parts.join("/");
 }
 
-/** The keep list as asked: at most 5 paths inside the code, each checked */
-export function cleanKeepList(value: unknown): KeepCheck {
+/**
+ * The keep list as asked: at most 5 paths inside the code, each checked.
+ * `max`: KEPT_ITEMS_MAX for a screenshots step's own list
+ */
+export function cleanKeepList(
+  value: unknown,
+  max: number = KEEP_MAX_PATHS
+): KeepCheck {
   if (value === undefined || value === null) return { ok: true, paths: [] };
   if (!Array.isArray(value)) return { ok: false, error: KEEP_ERRORS.path };
-  if (value.length > KEEP_MAX_PATHS) {
+  if (value.length > Math.min(max, KEPT_ITEMS_MAX)) {
     return { ok: false, error: KEEP_ERRORS.count };
   }
   const paths: string[] = [];
@@ -118,7 +130,7 @@ export function keepFromText(text: string): KeepCheck {
 export function parseKeep(raw: string | null | undefined): string[] {
   if (!raw) return [];
   try {
-    const check = cleanKeepList(JSON.parse(raw));
+    const check = cleanKeepList(JSON.parse(raw), KEPT_ITEMS_MAX);
     return check.ok ? check.paths : [];
   } catch {
     return [];
@@ -202,7 +214,7 @@ export function cleanKeptReport(
   const items: KeptItem[] = [];
   const seenN = new Set<number>();
   const seenPath = new Set<string>();
-  const list = Array.isArray(v.items) ? v.items.slice(0, KEEP_MAX_PATHS) : [];
+  const list = Array.isArray(v.items) ? v.items.slice(0, KEPT_ITEMS_MAX) : [];
   for (const raw of list) {
     const item = raw as Partial<KeptFile & KeptMiss> | null;
     if (!item || typeof item !== "object") continue;
@@ -214,7 +226,8 @@ export function cleanKeptReport(
         typeof n !== "number" ||
         !Number.isInteger(n) ||
         n < 0 ||
-        n >= KEEP_MAX_PATHS ||
+        // Its place in what was asked
+        n >= Math.min(asked.length, KEPT_ITEMS_MAX) ||
         seenN.has(n)
       )
         continue;

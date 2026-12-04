@@ -1,6 +1,7 @@
 /**
  * The few `xcrun simctl` calls AgentOS makes: list, boot, wait for boot,
- * shut down, and a screenshot. Every one is execFile with fixed arguments
+ * shut down, and a screenshot; for a pipeline's temporary simulator
+ * (lib/sim/run-sims.ts) also the runtimes, create, delete and openurl. Every one is execFile with fixed arguments
  * and a timeout, never a shell, and every UDID it is given was checked
  * against UDID_RE (the routes also check it is on this Mac's own list).
  * What simctl prints is read as data: capped and validated.
@@ -58,6 +59,108 @@ export interface Simctl {
   readAppInfo(appPath: string): Promise<Record<string, unknown> | null>;
   /** Where an installed app's folder is (an absolute .app path); null when not installed */
   appContainer?(udid: string, bundleId: string): Promise<string | null>;
+  /** The installed iOS runtimes and the device types each has (pipelines' simulators) */
+  runtimes?(): Promise<SimRuntime[]>;
+  /** Makes a simulator (a pipeline run's own); its UDID on stdout */
+  create?(name: string, typeId: string, runtimeId: string): Promise<RunResult>;
+  /** Deletes a simulator (only ever a pipeline run's own) */
+  remove?(udid: string): Promise<RunResult>;
+  /** Opens a link in a booted simulator */
+  openUrl?(udid: string, url: string): Promise<RunResult>;
+}
+
+/** An installed iOS runtime and the device types it can make */
+export interface SimRuntime {
+  /** "com.apple.CoreSimulator.SimRuntime.iOS-27-1" */
+  id: string;
+  /** "iOS 27.1" */
+  label: string;
+  deviceTypes: { id: string; name: string }[];
+}
+
+const DEVICE_TYPE_ID =
+  /^com\.apple\.CoreSimulator\.SimDeviceType\.[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+
+/**
+ * A pipeline run's temporary simulator's name: "AgentOS run 1a2b3c 9f8e".
+ * It never starts with "-", so simctl never reads it as an option
+ */
+export const TEMP_SIM_NAME = /^AgentOS run [0-9a-f]{6,12} [0-9a-f]{4}$/;
+
+/**
+ * `xcrun simctl list runtimes --json` as data: available iOS runtimes, each
+ * id checked, with the device types each supports, newest first
+ */
+export function parseRuntimes(json: unknown): SimRuntime[] {
+  if (!json || typeof json !== "object") return [];
+  const list = (json as { runtimes?: unknown }).runtimes;
+  if (!Array.isArray(list)) return [];
+  const out: SimRuntime[] = [];
+  for (const r of list.slice(0, 100)) {
+    if (!r || typeof r !== "object") continue;
+    const o = r as Record<string, unknown>;
+    if (typeof o.identifier !== "string" || o.isAvailable === false) continue;
+    const label = runtimeLabel(o.identifier);
+    if (!label || out.some((x) => x.id === o.identifier)) continue;
+    const types: SimRuntime["deviceTypes"] = [];
+    if (Array.isArray(o.supportedDeviceTypes)) {
+      for (const t of o.supportedDeviceTypes.slice(0, 200)) {
+        if (!t || typeof t !== "object") continue;
+        const x = t as Record<string, unknown>;
+        if (
+          typeof x.identifier !== "string" ||
+          !DEVICE_TYPE_ID.test(x.identifier) ||
+          typeof x.name !== "string" ||
+          !x.name.trim() ||
+          x.name.length > 120
+        )
+          continue;
+        types.push({
+          id: x.identifier,
+          name: x.name.replace(/[\u0000-\u001f\u007f]/g, ""),
+        });
+      }
+    }
+    out.push({ id: o.identifier, label, deviceTypes: types });
+  }
+  return out.sort((a, b) => {
+    const va = versionKey(a.label);
+    const vb = versionKey(b.label);
+    for (let i = 0; i < Math.max(va.length, vb.length); i++)
+      if ((va[i] ?? 0) !== (vb[i] ?? 0)) return (vb[i] ?? 0) - (va[i] ?? 0);
+    return 0;
+  });
+}
+
+/**
+ * The newest installed runtime that has a device type of this name (any
+ * case), and that type; null when none has
+ */
+export function pickRuntime(
+  runtimes: readonly SimRuntime[],
+  deviceName: string
+): { runtime: SimRuntime; type: { id: string; name: string } } | null {
+  const want = deviceName.trim().toLowerCase();
+  for (const runtime of runtimes) {
+    const type = runtime.deviceTypes.find((t) => t.name.toLowerCase() === want);
+    if (type) return { runtime, type };
+  }
+  return null;
+}
+
+/** The UDID simctl create printed; null when it isn't one */
+export function createdUdid(stdout: Buffer): string | null {
+  if (stdout.length > 200) return null;
+  const id = stdout.toString("utf8").trim();
+  return UDID_RE.test(id) ? id : null;
+}
+
+/** A link for openurl: never read as an option */
+function checkedUrl(url: string): string {
+  if (!/^[A-Za-z][A-Za-z0-9+.-]{0,31}:/.test(url) || url.length > 2000)
+    throw new RangeError("not a link");
+  if (/[\s\u0000-\u001f\u007f]/.test(url)) throw new RangeError("not a link");
+  return url;
 }
 
 /** simctl's answer as an app folder's path, or null when it isn't one */
@@ -348,6 +451,27 @@ export function realSimctl(
       );
       return r.code === 0 ? appFolderOf(r.stdout) : null;
     },
+    async runtimes() {
+      const r = await exec(["list", "runtimes", "available", "--json"], 15_000);
+      if (r.code !== 0) return [];
+      try {
+        return parseRuntimes(JSON.parse(r.stdout.toString("utf8")));
+      } catch {
+        return [];
+      }
+    },
+    create: async (name, typeId, runtimeId) => {
+      if (
+        !TEMP_SIM_NAME.test(name) ||
+        !DEVICE_TYPE_ID.test(typeId) ||
+        !runtimeLabel(runtimeId)
+      )
+        throw new RangeError("not a temporary simulator");
+      return exec(["create", name, typeId, runtimeId], 60_000);
+    },
+    remove: (udid) => exec(["delete", checked(udid)], 60_000),
+    openUrl: (udid, url) =>
+      exec(["openurl", checked(udid), checkedUrl(url)], LAUNCH_MS),
   };
 }
 
@@ -359,8 +483,13 @@ const fail = (text: string): RunResult => ({
 });
 
 /** The rig's in-memory simulators (AGENTOS_FAKE_SIM) */
+/** The rig's device types when its description names none */
+const FAKE_TYPES = ["iPhone Air", "iPhone Duo", "iPhone 17", "iPad Air"];
+
 export function fakeSimctl(fake: FakeSim, bootMs = 300): Simctl {
   const devices = fake.devices;
+  /** Links opened, by device, for the tests */
+  const opened = new Map<string, string[]>();
   const find = (udid: string) => devices.find((d) => d.udid === udid);
   /** lastBootedAt: booted when the fake was made, or by its own boot */
   const bootedAt = new Map<string, number>();
@@ -453,6 +582,70 @@ export function fakeSimctl(fake: FakeSim, bootMs = 300): Simctl {
       const id = checkedBundle(bundleId);
       if (!installed.get(checked(udid))?.has(id)) return null;
       return folders.get(`${udid} ${id}`) ?? null;
+    },
+    async runtimes() {
+      const labels = [
+        ...new Set([
+          ...devices.map((d) => d.runtime),
+          ...(fake.runtimes ?? []),
+        ]),
+      ].filter((l) => /^iOS \d{1,3}\.\d{1,3}$/.test(l));
+      const types = fake.deviceTypes ?? FAKE_TYPES;
+      return parseRuntimes({
+        runtimes: labels.map((l) => ({
+          identifier: `com.apple.CoreSimulator.SimRuntime.${l.replace(/^iOS /, "iOS-").replace(".", "-")}`,
+          isAvailable: true,
+          supportedDeviceTypes: types.map((name) => ({
+            identifier: `com.apple.CoreSimulator.SimDeviceType.${name.replace(/[^A-Za-z0-9]+/g, "-")}`,
+            name,
+          })),
+        })),
+      });
+    },
+    async create(name, typeId, runtimeId) {
+      if (!TEMP_SIM_NAME.test(name) || !DEVICE_TYPE_ID.test(typeId))
+        return fail("Invalid device type");
+      const label = runtimeLabel(runtimeId);
+      if (!label) return fail("Invalid runtime");
+      const types = fake.deviceTypes ?? FAKE_TYPES;
+      const type = types.find(
+        (t) =>
+          `com.apple.CoreSimulator.SimDeviceType.${t.replace(/[^A-Za-z0-9]+/g, "-")}` ===
+          typeId
+      );
+      if (!type) return fail("Invalid device type");
+      const hex = (n: number) =>
+        Array.from({ length: n }, () =>
+          "0123456789ABCDEF".charAt(Math.floor(Math.random() * 16))
+        ).join("");
+      const udid = `${hex(8)}-${hex(4)}-${hex(4)}-${hex(4)}-${hex(12)}`;
+      devices.push({
+        udid,
+        name,
+        runtime: label,
+        state: "Shutdown",
+        used: false,
+        type,
+      });
+      return { code: 0, stdout: Buffer.from(`${udid}\n`), stderr: "" };
+    },
+    async remove(udid) {
+      const at = devices.findIndex((d) => d.udid === checked(udid));
+      if (at < 0) return fail("Invalid device");
+      if (devices[at].state !== "Shutdown")
+        return fail("Unable to delete a device in the current state: Booted");
+      devices.splice(at, 1);
+      installed.delete(udid);
+      return ok();
+    },
+    async openUrl(udid, url) {
+      const d = find(checked(udid));
+      if (!d || d.state !== "Booted") return fail("Device not booted");
+      const list = opened.get(d.udid) ?? [];
+      list.push(checkedUrl(url));
+      opened.set(d.udid, list);
+      console.log(`[sim] fake openurl on ${d.name}`);
+      return ok();
     },
     async readAppInfo(appPath) {
       const copy = infos.get(appPath);

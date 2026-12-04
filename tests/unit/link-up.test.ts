@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { CAP_SIM } from "../../lib/link/sim-word";
-import { CAP_SIM_CHATS } from "../../lib/link/sim-word";
+import { CAP_PIPE_SIM, CAP_SIM_CHATS } from "../../lib/link/sim-word";
 import { CAP_PULLS } from "../../lib/link/pulls-word";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -392,6 +392,7 @@ test("up: the machine hears what it may ask, at welcome and when it changes", as
       CAP_MARKS,
       CAP_SIM,
       CAP_SIM_CHATS,
+      CAP_PIPE_SIM,
       CAP_PULLS,
     ])
   );

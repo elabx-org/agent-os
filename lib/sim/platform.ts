@@ -9,7 +9,8 @@
  *                 "displays"?: [devicectl's display entries, see displays.ts],
  *                 "used"?: false (never started)}],
  *    "helper": ["/abs/path/fake-helper.mjs", "stream"],
- *    "still": "/abs/path/still.jpg"}
+ *    "still": "/abs/path/still.jpg",
+ *    "deviceTypes"?: ["iPhone Duo", …], "runtimes"?: ["iOS 27.2"]}
  * It replaces only what would run on the Mac (xcrun simctl, the helper
  * build and the helper process); it changes no access check. Only whoever
  * starts the service sets its environment, and it runs nothing that person
@@ -31,6 +32,8 @@ export interface FakeDevice {
   displays?: unknown[];
   /** false: never started (no lastUsedAt); left out, it has been */
   used?: boolean;
+  /** Made by the fake's simctl create: its device type */
+  type?: string;
 }
 
 export interface FakeSim {
@@ -38,6 +41,10 @@ export interface FakeSim {
   devices: FakeDevice[];
   helper: string[];
   still: string;
+  /** Device types every runtime has (a pipeline's simulator); a few iPhones when left out */
+  deviceTypes?: string[];
+  /** Runtimes installed beyond the devices' own ("iOS 27.2") */
+  runtimes?: string[];
 }
 
 const shared = globalThis as typeof globalThis & {
@@ -102,11 +109,24 @@ export function readFakeSim(file: string | undefined): FakeSim | null {
       ...(x.used === false ? { used: false } : {}),
     });
   }
+  const names = (v: unknown, re: RegExp) =>
+    Array.isArray(v)
+      ? v
+          .filter((x): x is string => typeof x === "string" && re.test(x))
+          .slice(0, 40)
+      : undefined;
+  const deviceTypes = names(
+    o.deviceTypes,
+    /^[A-Za-z0-9][A-Za-z0-9 ().-]{0,59}$/
+  );
+  const runtimes = names(o.runtimes, /^iOS \d{1,3}\.\d{1,3}$/);
   return {
     name: o.name.slice(0, 120),
     devices,
     helper: o.helper as string[],
     still: o.still as string,
+    ...(deviceTypes ? { deviceTypes } : {}),
+    ...(runtimes ? { runtimes } : {}),
   };
 }
 
