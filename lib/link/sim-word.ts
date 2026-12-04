@@ -15,6 +15,12 @@ export const CAP_SIM = "sim1";
 export const CAP_SIM_CHATS = "simchat1";
 
 /**
+ * The Mac takes a chat's pose and rotate calls (lib/sim/chat-mac.ts): the
+ * hub sends them only to a Mac that named it
+ */
+export const CAP_SIM_POSE = "simpose1";
+
+/**
  * The Mac runs a pipeline's simulator steps itself (lib/pipelines/sim-run.ts):
  * the hub sends one only to a Mac that named it, and never runs its command
  * in a shell anywhere

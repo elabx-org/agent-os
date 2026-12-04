@@ -26,19 +26,15 @@ const ACTION_LABEL: Record<Exclude<PanelAction, null | "start">, string> = {
 };
 
 /**
- * A touch menu's sheet clear of the closed Duo's control column. In the
- * app, globals.css stops sheets at the column (right: the safe area) and in
- * Book at the fold (left), but the sheet's full width would win over both;
- * the web column gives its width (as SwitchSheet).
+ * A touch menu's sheet clear of the closed Duo's web control column, which
+ * gives its width (as SwitchSheet). In the app and in Book, globals.css
+ * already stops every bottom sheet at the system column and the fold
  */
 export function useSheetInset(): {
-  sheetClassName: string;
   sheetStyle?: CSSProperties;
 } {
   const { railWidth } = useSnapshot(mobileNavStore);
   return {
-    sheetClassName:
-      "[html[data-native]_&]:w-auto [html[data-fold=vertical]_&]:w-auto",
     sheetStyle:
       railWidth > 0
         ? { right: railWidth, width: "auto", maxWidth: "none" }

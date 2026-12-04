@@ -69,6 +69,7 @@ import { UploadsSection } from "./UploadsSection";
 import { LabsSection } from "./LabsSection";
 import { MachinesSection, machinesSummary } from "./MachinesSection";
 import { useMachines } from "@/data/machines";
+import { useSimSettingsOnHub } from "@/components/Simulator/SimulatorSettingsRow";
 import { useDevices } from "@/data/devices";
 import { DevicesSection, devicesSummary } from "./DevicesSection";
 import { Chevron, SettingGroup } from "./SettingGroup";
@@ -235,6 +236,7 @@ function SettingsLayer(props: NotificationsSectionProps) {
   }, [detail, section, split]);
 
   const { data: machines } = useMachines();
+  const simOnHub = useSimSettingsOnHub();
   const { data: devices } = useDevices();
 
   // The list. Usage is the card above it; iPhone Duo and Server are the iOS
@@ -251,8 +253,9 @@ function SettingsLayer(props: NotificationsSectionProps) {
     ...(native && !serverInColumn ? (["server"] as const) : []),
     // Who is signed in; says so in a line when sign-in isn't set up
     "devices",
-    // Linked machines: only while the Labs flag is on
-    ...(machines?.enabled ? (["machines"] as const) : []),
+    // Linked machines: only while the Labs flag is on; on a linked Mac's
+    // own page also to say where its simulator's settings are
+    ...(machines?.enabled || simOnHub ? (["machines"] as const) : []),
     ...(labs ? (["labs"] as const) : []),
   ];
   const sections: SettingsSection[] = [...rows, "usage"];

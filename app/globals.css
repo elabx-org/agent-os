@@ -254,12 +254,18 @@ html[data-native] [data-slot="dialog-content"] {
 }
 
 /* Bottom sheets stop at the system column; in the book pose they sit on the
-   right page */
+   right page. Every sheet-content is a bottom sheet (vaul's, ui/sheet and a
+   dialog on touch). Its own w-full would win over right and left (a narrow
+   screen's sheet ran under the column), so the width comes from the two
+   edges; max-w-lg and mx-auto still centre it between them when there is
+   room. An inline width (a sheet beside the web column) still wins */
 html[data-native] [data-slot="sheet-content"] {
   right: env(safe-area-inset-right);
+  width: auto;
 }
 html[data-fold="vertical"] [data-slot="sheet-content"] {
   left: var(--fold-end);
+  width: auto;
 }
 /* A sheet that stops at the closed Duo's web column (E-Live): the column
    stays over its dimmed page and takes taps */

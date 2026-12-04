@@ -28,6 +28,8 @@
 //              A swipe answers after its own duration and typed text after
 //              2 ms a character; an input cancel answers every one still
 //              going with the helper's "cancelled" error and logs "cancel".
+//              "stream pose": a foldable's pose and turn buttons too;
+//              "stream pose duo": also a wider surface on --screen 3.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -217,6 +219,16 @@ function stream() {
       "turn-right",
       "turn-left"
     );
+  // A fourth word "duo": started on screen 3 (an iPhone Duo's inner screen,
+  // as devicectl names it) its surface is the inner one's, 820 × 1180 points
+  const screenAt = args.indexOf("--screen");
+  if (
+    process.argv[4] === "duo" &&
+    screenAt >= 0 &&
+    args[screenAt + 1] === "3" &&
+    helloJson.surface
+  )
+    helloJson.surface = { ...helloJson.surface, width: 2460, height: 3540 };
   if (udid && helloJson.device) helloJson.device.udid = udid;
   frameOut(0x80, 0, json(helloJson));
 

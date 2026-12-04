@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { MachineView } from "@/data/machines";
+import { useHubPeer, type MachineView } from "@/data/machines";
 import {
   simChatsOffHub,
   simCheck,
@@ -65,6 +65,40 @@ function statusLine(h: SimHere, mac: string): string {
         `Live picture isn't available with this Xcode yet. It shows a still every 2 seconds instead.`
       );
   }
+}
+
+/**
+ * On a linked Mac's own AgentOS (not the server it is linked to) with its
+ * simulator here: the server's name and this Mac's, for the line that says
+ * where the simulator's settings are. null anywhere else. The Mac's own
+ * page doesn't know the server's address, so it names it only
+ */
+export function useSimSettingsOnHub(): { hub: string; mac: string } | null {
+  const { data: peer } = useHubPeer();
+  const { data } = useSimTargets();
+  if (!peer?.machine) return null;
+  const here = data?.targets.find((t) => t.kind === "here");
+  if (!here) return null;
+  return {
+    hub: peer.hubName?.trim() || "the server it is linked to",
+    mac: peer.name?.trim() || here.name,
+  };
+}
+
+/** The line itself, for the Mac's own Settings, Machines */
+export function SimSettingsOnHub({
+  where,
+}: {
+  where: { hub: string; mac: string };
+}) {
+  return (
+    <p
+      data-sim-settings-on-hub=""
+      className="text-muted-foreground px-[calc(var(--settings-gutter-l,20px)+4px)] pb-3 text-[14px]"
+    >
+      {PAGE_TEXT.settingsOnHub(where.hub, where.mac)}
+    </p>
+  );
 }
 
 /**

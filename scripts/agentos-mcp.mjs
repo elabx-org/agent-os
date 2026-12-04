@@ -1856,7 +1856,7 @@ server.registerTool(
   "list_simulators",
   {
     description:
-      "List the iOS simulators on a linked Mac: which are running, which AgentOS started, whether the owner is watching one, and which one this chat uses. " +
+      "List the iOS simulators on a linked Mac: which are running, which AgentOS started, whether the owner is watching one, and which one this chat uses. held_by says who has one now: you (this chat), another chat, the owner, or nobody (null). never_used: true marks one that was never started, which takes longer to start the first time. " +
       SIM_RULE,
     inputSchema: { machine: simMachine },
   },
@@ -1973,6 +1973,40 @@ server.registerTool(
   },
   simTool(({ machine, device, button }) =>
     simCall("button", { machine, device, button })
+  )
+);
+
+server.registerTool(
+  "simulator_pose",
+  {
+    description:
+      "Fold or unfold a foldable simulator such as the iPhone Duo: closed (its outer screen), book (half open) or open (its inner screen). Only on a simulator with two screens. A pose change changes the screen's size: the answer says the new size in points, and you take a new screenshot before tapping. " +
+      SIM_RULE,
+    inputSchema: {
+      machine: simMachine,
+      device: simDevice,
+      pose: z.enum(["closed", "book", "open"]),
+    },
+  },
+  simTool(({ machine, device, pose }) =>
+    simCall("pose", { machine, device, pose })
+  )
+);
+
+server.registerTool(
+  "simulator_rotate",
+  {
+    description:
+      "Turn a running simulator a quarter turn left or right, as the owner's rotate buttons do (an iPhone skips upside down). The screen's width and height swap: the answer says the new size in points, and you take a new screenshot before tapping. " +
+      SIM_RULE,
+    inputSchema: {
+      machine: simMachine,
+      device: simDevice,
+      direction: z.enum(["left", "right"]),
+    },
+  },
+  simTool(({ machine, device, direction }) =>
+    simCall("rotate", { machine, device, direction })
   )
 );
 
