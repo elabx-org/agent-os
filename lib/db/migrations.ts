@@ -1098,6 +1098,45 @@ const migrations: Migration[] = [
       `);
     }),
   },
+  {
+    id: 83,
+    name: "create_todos",
+    up: atomic((db) => {
+      // Labs' To-dos (lib/todos): one record per thing the owner wants
+      // done. state is what is stored (todo, started, done); Working, Needs
+      // you and Review are read off the linked chat, never stored.
+      // created_by: 'you' or 'chat' (then the chat's id and name at the
+      // time). session_target: 'hub' or the linked machine it started on
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS todos (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          notes TEXT NOT NULL DEFAULT '',
+          project_id TEXT,
+          project_name TEXT,
+          machine TEXT,
+          state TEXT NOT NULL DEFAULT 'todo',
+          created_by TEXT NOT NULL DEFAULT 'you',
+          created_by_session TEXT,
+          created_by_name TEXT,
+          edited_by_session TEXT,
+          edited_by_name TEXT,
+          edited_at INTEGER,
+          session_id TEXT,
+          session_target TEXT,
+          session_name TEXT,
+          started_at INTEGER,
+          done_at INTEGER,
+          close_asked_at INTEGER,
+          close_asked_by TEXT,
+          position REAL NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_todos_state ON todos(state, position);
+      `);
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

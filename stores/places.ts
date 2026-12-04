@@ -12,9 +12,12 @@ export const placesStore = proxy<{
   flagsKnown: boolean;
   /** Labs' Pull requests */
   pullRequests: boolean;
+  /** Labs' To-dos */
+  todos: boolean;
 }>({
   newLook: false,
   runs: false,
   flagsKnown: false,
   pullRequests: false,
+  todos: false,
 });

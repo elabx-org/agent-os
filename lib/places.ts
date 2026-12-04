@@ -20,7 +20,8 @@ export type PlaceId =
   | "running"
   | "mocks"
   | "runners"
-  | "pullRequests";
+  | "pullRequests"
+  | "todos";
 
 /** What decides whether a place shows */
 export interface PlaceFlags {
@@ -32,6 +33,8 @@ export interface PlaceFlags {
   runners: boolean;
   /** Labs' Pull requests */
   pullRequests?: boolean;
+  /** Labs' To-dos */
+  todos?: boolean;
 }
 
 export interface Place {
@@ -69,6 +72,20 @@ export const PLACES: readonly Place[] = [
     more: false,
     palette: true,
     keywords: ["home", "needs you", "working"],
+  },
+  // Labs' To-dos: after Now, as the plan draws it
+  {
+    id: "todos",
+    label: "To-dos",
+    icon: "ListTodo",
+    symbol: "checklist",
+    nav: "todos",
+    page: "todos",
+    needs: "todos",
+    sidebar: true,
+    more: true,
+    palette: true,
+    keywords: ["todo", "to do", "tasks", "board", "backlog"],
   },
   {
     id: "runs",
@@ -197,6 +214,7 @@ export function morePlaces(src: {
   runners?: boolean;
   runs?: boolean;
   pullRequests?: boolean;
+  todos?: boolean;
 }): PlaceItem[] {
   const from = MOCKS_FROM.includes(src.surface);
   const out: PlaceItem[] = [];
@@ -210,6 +228,9 @@ export function morePlaces(src: {
   // Labs' Pull requests, wherever its page isn't the one showing
   if (src.pullRequests && src.surface !== "pulls")
     out.push(placeItem(placeById("pullRequests")));
+  // Labs' To-dos, wherever its page isn't the one showing
+  if (src.todos && src.surface !== "todos")
+    out.push(placeItem(placeById("todos")));
   return out;
 }
 

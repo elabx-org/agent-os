@@ -768,6 +768,8 @@ export interface MoreSources {
   simulator?: boolean;
   /** Labs' Pull requests is on */
   pullRequests?: boolean;
+  /** Labs' To-dos is on */
+  todos?: boolean;
   /** The focused session started a web server: its page can be previewed */
   preview?: boolean;
   /** Two pages (the open Duo, desktop): a session shows beside Now */
@@ -1194,6 +1196,7 @@ export function columnFor(
     case "all":
     case "runs":
     case "pulls":
+    case "todos":
       // Its own page, not the session's: back (to the session it was
       // opened from) | More (the list has Show all itself)
       return [back(ctx), item(BASE.more, sep)];

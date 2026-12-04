@@ -88,4 +88,8 @@ export const PAGES: { [K in WorkspacePageKind]: ComponentType<PageProps<K>> } =
         ),
       { ssr: false }
     ),
+    todos: dynamic(
+      () => import("@/components/Todos/TodosPage").then((m) => m.TodosPage),
+      { ssr: false }
+    ),
   };
