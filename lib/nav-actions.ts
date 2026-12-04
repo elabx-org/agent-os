@@ -107,6 +107,8 @@ export const NAV_ACTIONS = [
   "simulator",
   // Labs' Pull requests
   "pulls",
+  // Labs' To-dos
+  "todos",
 ] as const;
 
 /** The owner's actions on the focused session (the new look only) */
@@ -404,6 +406,8 @@ function pageName(page: WorkspacePage): string {
       return page.number ? "pull request" : "Pull requests";
     case "projects":
       return "Projects";
+    case "todos":
+      return page.todoId ? "to-do" : "To-dos";
   }
 }
 
@@ -440,6 +444,8 @@ function surfaceName(surface: Surface): string {
       return "Now";
     case "pulls":
       return "Pull requests";
+    case "todos":
+      return "To-dos";
   }
 }
 
@@ -766,6 +772,13 @@ export const NAV_ROUTES: Record<NavAction, (leftPage: boolean) => void> = {
   pulls: () => {
     if (!placesStore.pullRequests) return;
     openPage({ kind: "pulls" });
+  },
+  // Labs' To-dos: nothing while the flag is off
+  todos: () => {
+    if (!placesStore.todos) return;
+    const page = workspacePageStore.page;
+    if (page?.kind === "todos" && !page.todoId) return;
+    openPage({ kind: "todos" });
   },
   // The page the focused session's web server serves: in place of its
   // views on the desktop, the Running page's own preview elsewhere

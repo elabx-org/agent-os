@@ -23,7 +23,9 @@ export type WorkspacePage =
   // Labs' Pull requests: the list, or one pull request (repo and number)
   | { kind: "pulls"; repo?: string; number?: number }
   // Labs' New look on the desktop: every project, as a page
-  | { kind: "projects" };
+  | { kind: "projects" }
+  // Labs' To-dos: the list or the board, or one to-do
+  | { kind: "todos"; todoId?: string };
 
 export type WorkspacePageKind = WorkspacePage["kind"];
 

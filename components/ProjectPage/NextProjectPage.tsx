@@ -94,6 +94,7 @@ import { runStateWord, whenText } from "@/lib/runs/format";
 import { cn } from "@/lib/utils";
 import { mobileNavActions } from "@/stores/mobileNav";
 import { openNew } from "@/stores/newSurface";
+import { ProjectTodosCard } from "@/components/Todos/ProjectTodosCard";
 import { placesStore } from "@/stores/places";
 import { openProjectSettings } from "@/stores/projectSettings";
 import { backPage, openPage } from "@/stores/workspacePage";
@@ -251,7 +252,11 @@ export function NextProjectPage({
   const scrollRef = useRef<HTMLDivElement>(null);
   const spread = useSpreadPages(scrollRef, useSpreadFold());
   const uncategorized = project.is_uncategorized;
-  const { runs: runsOn, pullRequests: pullsOn } = useSnapshot(placesStore);
+  const {
+    runs: runsOn,
+    pullRequests: pullsOn,
+    todos: todosOn,
+  } = useSnapshot(placesStore);
   const pipelinesOn = useFlag("pipelines") && runsOn && !uncategorized;
   const hereName = useHereLabel();
   const tabMachine = useTabMachineId();
@@ -932,8 +937,19 @@ export function NextProjectPage({
     </Card>
   );
 
+  // Labs' To-dos: this project's, as a count; the page has the rest
+  const todoCard = todosOn && !uncategorized && (
+    <ProjectTodosCard
+      project={project}
+      target={tabMachine}
+      Card={Card}
+      CardButton={CardButton}
+    />
+  );
+
   const overviewRight = (
     <div className="flex min-w-0 flex-col gap-3">
+      {todoCard}
       {runCard}
       {pullCard}
       {pipelineCard}

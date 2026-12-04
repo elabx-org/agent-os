@@ -48,6 +48,7 @@ import {
   useTabMachineId,
 } from "@/data/machines";
 import { useRunsPlaceCount } from "@/data/runs";
+import { useTodoCount } from "@/data/todos";
 import { usePullCount } from "@/data/pulls";
 import { useNeedsYou } from "@/hooks/useNeedsYou";
 import { displayTitle, useListTitles } from "@/hooks/useSessionTitles";
@@ -455,8 +456,10 @@ export function NextSidebar({
   // Asks only while Runs is on (data/runs.ts)
   const runsCount = useRunsPlaceCount();
   // Labs' Pull requests: the server's last count, nothing while it's off
-  const { pullRequests } = useSnapshot(placesStore);
+  const { pullRequests, todos } = useSnapshot(placesStore);
   const pullCount = usePullCount();
+  // Labs' To-dos: how many aren't done, nothing while it's off
+  const todoCount = useTodoCount();
   const mac = useMacApp();
   // The server renders the Mac's; others see their own once mounted
   const [findKey, setFindKey] = useState("⌘K");
@@ -577,7 +580,12 @@ export function NextSidebar({
       )}
     </button>
   );
-  const places = placesFor({ runs, running, runners, pullRequests }, "sidebar");
+  const places = placesFor(
+    { runs, running, runners, pullRequests, todos },
+    "sidebar"
+  );
+  // Projects follows Now, or To-dos when it shows (it sits after Now)
+  const beforeProjects = places.some((p) => p.id === "todos") ? "todos" : "now";
   const placeCount = (place: Place): ReactNode => {
     if (place.id === "now")
       return needsCount > 0 ? (
@@ -589,6 +597,15 @@ export function NextSidebar({
       return pullCount && pullCount.needYou > 0 ? (
         <span className="nx-count" aria-label={countLabel(pullCount.needYou)}>
           {pullCount.needYou}
+        </span>
+      ) : null;
+    if (place.id === "todos")
+      return todoCount > 0 ? (
+        <span
+          className="nx-count"
+          aria-label={`${todoCount} open to-do${todoCount === 1 ? "" : "s"}`}
+        >
+          {todoCount}
         </span>
       ) : null;
     const count =
@@ -789,7 +806,7 @@ export function NextSidebar({
                 {placeCount(place)}
               </button>
             );
-            return place.id === "now" ? [item, projectsItem] : [item];
+            return place.id === beforeProjects ? [item, projectsItem] : [item];
           })}
 
         {(pinnedHere.length > 0 || pinnedThere.length > 0) && (

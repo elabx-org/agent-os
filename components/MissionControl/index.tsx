@@ -28,6 +28,7 @@ import { SettleToasts, useSettleToastsRoom } from "./SettleToasts";
 import { useAutoSettleToasts } from "./useAutoSettleToasts";
 import { useNowItems } from "./useNowItems";
 import { MachineChip } from "@/components/Machines/MachineChip";
+import { TodosEntry } from "@/components/Todos/TodosEntry";
 import { PullsEntry } from "@/components/Pulls/PullsEntry";
 import { placesStore } from "@/stores/places";
 import { useOtherMachinesNow } from "@/components/Machines/useOtherMachinesNow";
@@ -119,6 +120,8 @@ export function MissionControl({
   const { homeTab } = useSnapshot(mobileNavStore);
   // Labs' Pull requests: the phone's way there from Now
   const pullsHere = useSnapshot(placesStore).pullRequests && mode === "phone";
+  // Labs' To-dos: the phone's way there from Now, too
+  const todosHere = useSnapshot(placesStore).todos && mode === "phone";
   const wide = isWide(mode);
   const now = useNowItems(sessions, sessionStatuses);
   // The other linked machines' rows, tagged with where they live
@@ -178,7 +181,7 @@ export function MissionControl({
       }
     >
       <div className="flex flex-col gap-3.5">
-        {!bar && (onClose || onRunning || onRuns || pullsHere) && (
+        {!bar && (onClose || onRunning || onRuns || pullsHere || todosHere) && (
           <div className="-mb-2 flex min-w-0 items-center gap-2">
             {onClose && (
               <button
@@ -218,6 +221,12 @@ export function MissionControl({
               </button>
             )}
             {pullsHere && <PullsEntry after={!!(onRunning || onRuns)} />}
+            {todosHere && (
+              <TodosEntry
+                after={!!(onRunning || onRuns || pullsHere)}
+                iconOnly={!!(onRunning || onRuns || pullsHere)}
+              />
+            )}
           </div>
         )}
         {!bar && (

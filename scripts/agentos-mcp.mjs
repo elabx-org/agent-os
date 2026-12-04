@@ -2071,4 +2071,194 @@ server.registerTool(
   )
 );
 
+// Labs' To-dos (app/api/todos): the user's list of things to get done.
+// Chats may read, add and change them; only the user starts, finishes or
+// deletes one, so there is no tool for that
+const TODO_RULE =
+  "Only the user starts a to-do (it becomes a chat on the machine they pick), marks it done or deletes it, in AgentOS; no tool can. A to-do you add or change is marked as yours for the user to read first.";
+
+/** To-dos live on the user's server, never on a linked machine */
+async function todosHere() {
+  if (await hubInfo())
+    throw new Error(
+      "To-dos live on the user's server. Use them from a chat on the server, or ask the user."
+    );
+}
+
+/** A to-do route on this server; Labs' To-dos off says so in words */
+async function todoApi(path, options) {
+  try {
+    return await here(() => api(path, options));
+  } catch (error) {
+    if (error.message === "not_found")
+      throw new Error(
+        "To-dos are off in AgentOS (Settings, Labs). Tell the user instead of retrying."
+      );
+    throw error;
+  }
+}
+
+/** A to-do as the tools show it */
+function todoOut(t) {
+  return {
+    id: t.id,
+    title: t.title,
+    notes: t.notes || undefined,
+    project: t.projectName || undefined,
+    machine: t.machine || undefined,
+    state: t.state,
+    added_by: t.createdBy.kind === "you" ? "the user" : t.createdBy.name,
+    edited_by: t.editedBy?.name,
+    chat: t.chat
+      ? { session_id: t.chat.sessionId, name: t.chat.name, on: t.chat.target }
+      : undefined,
+    asked_to_close: t.closeAsked ? true : undefined,
+  };
+}
+
+/** project and machine as the to-do routes take them */
+async function todoWhere({ project, machine }) {
+  const out = {};
+  let target = null;
+  if (machine !== undefined) {
+    if (!machine) out.machine = null;
+    else {
+      const found = await findMachine(machine);
+      if (!found) out.machine = "hub";
+      else {
+        target = found;
+        out.machine = found.id;
+      }
+    }
+  }
+  if (project !== undefined) {
+    if (!project) {
+      out.projectId = null;
+      out.projectName = null;
+    } else if (target) {
+      // A linked machine's project is kept by its name
+      out.projectName = project;
+    } else {
+      const p = findProject(await projects(), project);
+      out.projectId = p.id;
+    }
+  }
+  return out;
+}
+
+server.registerTool(
+  "list_todos",
+  {
+    description:
+      "List the user's to-dos in AgentOS: title, notes, project, the machine it should run on, its state (todo, started, done), who added it and the chat it was started as. " +
+      TODO_RULE,
+    inputSchema: {
+      project: z.string().optional().describe("Only this project (name or id)"),
+      state: z.enum(["todo", "started", "done"]).optional(),
+    },
+  },
+  tool(async ({ project, state }) => {
+    await todosHere();
+    const projectId = project
+      ? findProject(await projects(), project).id
+      : null;
+    // An empty project is every project
+    const { todos } = await todoApi(
+      `/api/todos?project=${encodeURIComponent(projectId ?? "")}`
+    );
+    return todos.filter((t) => !state || t.state === state).map(todoOut);
+  })
+);
+
+server.registerTool(
+  "add_todo",
+  {
+    description:
+      "Add a to-do to the user's list in AgentOS: something they may want done later. It goes to the end of To do and nothing runs: the user reads it and decides whether to start it. " +
+      TODO_RULE,
+    inputSchema: {
+      title: z.string().min(1).max(200).describe("What to do, in one line"),
+      notes: z
+        .string()
+        .max(4000)
+        .optional()
+        .describe("Details the chat that does it will need (plain text)"),
+      project: z.string().optional().describe("A project (name or id)"),
+      machine: z
+        .string()
+        .optional()
+        .describe(
+          "Where it should run (a linked machine's name), if it matters"
+        ),
+    },
+  },
+  tool(async ({ title, notes, project, machine }) => {
+    await todosHere();
+    const body = {
+      title,
+      ...(notes === undefined ? {} : { notes }),
+      ...(await here(() => todoWhere({ project, machine }))),
+    };
+    const { todo } = await todoApi("/api/todos", { method: "POST", body });
+    return todoOut(todo);
+  })
+);
+
+server.registerTool(
+  "update_todo",
+  {
+    description:
+      "Change one of the user's to-dos in AgentOS. Before it starts you may change its title, notes, project and machine; once started you can only add a note (append_note), and the chat it was started as may ask the user to close it (ask_to_close). You can't change its state, its order or its chat. " +
+      TODO_RULE,
+    inputSchema: {
+      id: z.string().describe("The to-do's id (todo_…) from list_todos"),
+      title: z.string().min(1).max(200).optional(),
+      notes: z
+        .string()
+        .max(4000)
+        .optional()
+        .describe("Replaces the notes (only before it starts)"),
+      append_note: z
+        .string()
+        .max(1000)
+        .optional()
+        .describe("Added under the notes, marked as yours"),
+      project: z.string().optional().describe("A project (name or id)"),
+      machine: z.string().optional().describe("A linked machine's name"),
+      ask_to_close: z
+        .boolean()
+        .optional()
+        .describe(
+          "Only from the chat the to-do was started as, when its work is done: the user is asked to mark it done"
+        ),
+    },
+  },
+  tool(
+    async ({
+      id,
+      title,
+      notes,
+      append_note,
+      project,
+      machine,
+      ask_to_close,
+    }) => {
+      await todosHere();
+      if (!/^todo_[0-9a-f]{12}$/.test(id)) throw new Error(`No to-do "${id}"`);
+      const body = {
+        ...(title === undefined ? {} : { title }),
+        ...(notes === undefined ? {} : { notes }),
+        ...(append_note === undefined ? {} : { appendNote: append_note }),
+        ...(ask_to_close ? { askToClose: true } : {}),
+        ...(await here(() => todoWhere({ project, machine }))),
+      };
+      const { todo } = await todoApi(`/api/todos/${id}`, {
+        method: "PATCH",
+        body,
+      });
+      return todoOut(todo);
+    }
+  )
+);
+
 await server.connect(new StdioServerTransport());

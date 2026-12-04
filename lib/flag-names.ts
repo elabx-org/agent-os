@@ -24,6 +24,7 @@ export const FLAG_NAMES = [
   "pipelines",
   "simulator",
   "pullRequests",
+  "todos",
 ] as const;
 
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -79,6 +80,8 @@ export const FLAG_DEFAULTS: Flags = {
   simulator: false,
   // AgentOS Next phase 4: open pull requests of every project, read-only
   pullRequests: false,
+  // AgentOS Next phase 5: to-dos and the board, each one started as a chat
+  todos: false,
 };
 
 export const FLAGS_PREFERENCE_KEY = "flags";
@@ -194,6 +197,10 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   pullRequests: {
     label: "Pull requests",
     hint: "One page for your projects' open pull requests, with their changes, review threads and checks. Reads GitHub with this server's GitHub sign-in",
+  },
+  todos: {
+    label: "To-dos",
+    hint: "A list of things you want done, shown as a list or a board. You start each one as a chat on the machine you pick; chats can add and update them but never start them",
   },
 };
 

@@ -252,7 +252,7 @@ export function DesktopSidebar({
   const { homeTab } = useSnapshot(mobileNavStore);
   const { enabled: running, runners } = useSnapshot(runningStore);
   const { runs } = useSnapshot(placesStore);
-  const { pullRequests } = useSnapshot(placesStore);
+  const { pullRequests, todos } = useSnapshot(placesStore);
   const mac = useMacApp();
   // The server renders the Mac's; others see their own once mounted
   const [findKey, setFindKey] = useState("⌘K");
@@ -527,7 +527,7 @@ export function DesktopSidebar({
             session as tiles, Labs' Running, Mocks, the linked machines and
             their jobs; Labs' Runs first */}
         {!newOpen &&
-          placesFor({ runs, running, runners, pullRequests }, "sidebar")
+          placesFor({ runs, running, runners, pullRequests, todos }, "sidebar")
             .filter((place) => place.id !== "now" && place.page)
             .map((place, i) => {
               const Icon = columnIcon(place.icon);
