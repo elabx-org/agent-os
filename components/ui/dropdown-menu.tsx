@@ -26,10 +26,15 @@ import {
 // On touch every part below renders its bottom-sheet version (touch-menu.tsx)
 
 function DropdownMenu({
+  anchored,
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Root> & {
+  /** On touch too, a menu by its button rather than a bottom sheet (a
+   * panel on one page of the open Duo, where a sheet would cross the fold) */
+  anchored?: boolean;
+}) {
   const { isTouch } = useViewport();
-  if (isTouch) return <TouchMenu {...props} />;
+  if (isTouch && !anchored) return <TouchMenu {...props} />;
   return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
 }
 
@@ -57,10 +62,20 @@ function DropdownMenuTrigger({
 function DropdownMenuContent({
   className,
   sideOffset = 4,
+  sheetClassName,
+  sheetStyle,
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Content> & {
+  /** On touch: the bottom sheet's own class and style (an inset) */
+  sheetClassName?: string;
+  sheetStyle?: React.CSSProperties;
+}) {
   if (useTouchMenu())
-    return <TouchMenuContent>{props.children}</TouchMenuContent>;
+    return (
+      <TouchMenuContent className={sheetClassName} style={sheetStyle}>
+        {props.children}
+      </TouchMenuContent>
+    );
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content

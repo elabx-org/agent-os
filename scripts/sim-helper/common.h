@@ -83,6 +83,8 @@ int dev_find(NSString *udid, const char **reason, NSString **state);
 int dev_find_screen(long want, const char **reason, NSString **missing);
 id dev_device(void);
 id dev_screen(void);
+// How many screens the last dev_find_screen saw (2 on the iPhone Duo)
+int dev_screen_count(void);
 NSString *dev_developer_dir(void);
 // The screen's current surface (+1 reference) or NULL while there is none.
 IOSurfaceRef dev_copy_surface(void);

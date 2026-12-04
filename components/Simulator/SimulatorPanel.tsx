@@ -888,6 +888,18 @@ export function SimulatorPanel({
     body = (
       <>
         {page && driver}
+        {/* Touch: a slim line above the picture, never on it (the device's
+            status bar stays in view) */}
+        {touchUi && notice?.code !== "busy" && (
+          <div className="flex min-w-0 flex-none justify-center">
+            <DriverChip
+              driver={s?.driver ?? null}
+              lookOnly={lookOnly(s)}
+              hidden={c.status !== "open"}
+              onDrive={(action) => live.conn.send({ t: "drive", action })}
+            />
+          </div>
+        )}
         {notice && !transient(notice.code) && (
           <NoticeLine notice={notice} action={noticeAction} />
         )}
@@ -913,16 +925,6 @@ export function SimulatorPanel({
           fold={poses[device.udid] === "pose-book"}
           zoom={SIM_ZOOMS[zoom]}
           overlay={overlay ?? pausedBox}
-          chip={
-            touchUi && notice?.code !== "busy" ? (
-              <DriverChip
-                driver={s?.driver ?? null}
-                lookOnly={lookOnly(s)}
-                hidden={c.status !== "open"}
-                onDrive={(action) => live.conn.send({ t: "drive", action })}
-              />
-            ) : null
-          }
           banner={
             typingNote || notice?.code === "typing_unmappable" ? (
               <NoticeLine
@@ -963,6 +965,7 @@ export function SimulatorPanel({
             keyboard={isTouch && !!s?.input.text}
             tools={rowTools}
             more={moreTools}
+            anchored={variant === "beside"}
             slow={measured && !!quality?.slow}
             quality={
               measured ? (
@@ -971,6 +974,7 @@ export function SimulatorPanel({
                   pref={snap.pref}
                   onPref={onPref}
                   jpeg={liveSnap.jpeg}
+                  inline={variant === "beside"}
                 />
               ) : null
             }
@@ -1005,7 +1009,11 @@ export function SimulatorPanel({
         "flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden",
         page
           ? cn(
-              "gap-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]",
+              // On touch the page's layer already keeps clear of the home
+              // indicator: the picture takes the rest
+              touchUi
+                ? "gap-2 pb-2"
+                : "gap-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]",
               pagePad(mode)
             )
           : variant === "beside"

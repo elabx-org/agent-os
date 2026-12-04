@@ -5,6 +5,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   heldAfter,
+  isPoseButton,
+  mayFold,
   parseDisplays,
   pickDisplay,
   readDisplays,
@@ -197,4 +199,14 @@ test("a quarter turn is worked out from the lit screen, and never lands upside d
   assert.equal(heldAfter(at(0, 1), "right"), "turn-portrait");
   // Nothing known about the screen: as if upright
   assert.equal(heldAfter(null, "right"), "turn-right");
+});
+
+test("poses only for a device with two screens; unknown leaves it to the helper", () => {
+  assert.equal(mayFold(1), false, "an iPhone 17e has one screen");
+  assert.equal(mayFold(0), false);
+  assert.equal(mayFold(2), true, "the iPhone Duo has two");
+  assert.equal(mayFold(null), true);
+  assert.ok(isPoseButton("pose-book"));
+  assert.ok(!isPoseButton("turn-portrait"));
+  assert.ok(!isPoseButton("home"));
 });

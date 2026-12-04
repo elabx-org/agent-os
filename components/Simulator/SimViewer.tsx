@@ -52,7 +52,6 @@ export function SimViewer({
   overlay,
   fold = false,
   banner,
-  chip,
   turn = 0,
 }: {
   /** Quarter turns clockwise the picture is shown at */
@@ -76,8 +75,6 @@ export function SimViewer({
   fold?: boolean;
   /** A short note over the top of the picture, without moving it */
   banner?: React.ReactNode;
-  /** Who is driving, on touch: a chip at the top centre, the banner under it */
-  chip?: React.ReactNode;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -430,19 +427,10 @@ export function SimViewer({
           {overlay}
         </div>
       )}
-      {chip ? (
-        <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-col items-center gap-1.5">
-          {chip}
-          {banner && (
-            <div className="flex w-full justify-center shadow-sm">{banner}</div>
-          )}
+      {banner && (
+        <div className="pointer-events-none absolute inset-x-2 top-2 flex justify-center shadow-sm">
+          {banner}
         </div>
-      ) : (
-        banner && (
-          <div className="pointer-events-none absolute inset-x-2 top-2 flex justify-center shadow-sm">
-            {banner}
-          </div>
-        )
       )}
       <input
         ref={keyboardRef}

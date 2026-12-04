@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { PAGE_TEXT, qualityLine, type ChipTone } from "@/lib/sim/client/view";
 import { driverParts } from "@/lib/sim/client/chat-view";
+import { useSheetInset } from "./SimStates";
 import {
   touchRow,
   type TouchMoreId,
@@ -168,9 +169,9 @@ export function DriverBar({
 }
 
 /**
- * Who is driving, on touch: a small chip over the top of the picture. A
- * state with an action (Take over, Hand back) is a pill with its button,
- * 44px tall; without one, touches go through the chip to the picture.
+ * Who is driving, on touch: a slim chip on its own line over the picture,
+ * 28px tall. A state with an action (Take over, Hand back) is a 44px pill
+ * with its button.
  */
 export function DriverChip({
   driver,
@@ -180,7 +181,7 @@ export function DriverChip({
 }: {
   driver: DriverView | null;
   lookOnly: boolean;
-  /** Keeps its place while the picture isn't open */
+  /** Keeps its room while the picture isn't open */
   hidden?: boolean;
   onDrive?: (act: "take" | "give") => void;
 }) {
@@ -196,16 +197,10 @@ export function DriverChip({
       data-sim-driver={driver?.kind ?? "none"}
       aria-live="polite"
       title={hint ? `${label} · ${hint}` : label}
-      // The picture under it must not take the button's touch
-      onPointerDown={action ? (e) => e.stopPropagation() : undefined}
       className={cn(
-        "flex max-w-full min-w-0 items-center gap-1.5 rounded-full border text-[13px] shadow-sm",
-        action
-          ? "pointer-events-auto h-[44px] pr-1 pl-3"
-          : "pointer-events-none h-[30px] px-3",
-        chatDrives
-          ? "bg-nx-acbg border-primary/40"
-          : "bg-card/95 border-border",
+        "flex max-w-full min-w-0 items-center gap-1.5 rounded-full border text-[13px]",
+        action ? "h-[44px] pr-1 pl-3" : "h-[28px] px-3",
+        chatDrives ? "bg-nx-acbg border-primary/40" : "bg-card border-border",
         hidden && "invisible"
       )}
     >
@@ -409,6 +404,7 @@ export function SimTouchRow({
   more,
   quality,
   slow,
+  anchored = false,
 }: {
   /** The device's own buttons */
   buttons: readonly DeviceButton[];
@@ -420,12 +416,22 @@ export function SimTouchRow({
   quality?: ReactNode;
   /** A slow connection: More carries a dot */
   slow?: boolean;
+  /**
+   * More opens upward by its button, inside the panel, not as a bottom
+   * sheet (the open Duo's page: a sheet would cross the fold)
+   */
+  anchored?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
+  const [panel, setPanel] = useState<Element | null>(null);
+  const inset = useSheetInset();
+  // Touch-sized rows when the menu isn't the sheet
+  const rowClass = anchored ? "min-h-[44px] text-[15px]" : undefined;
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    setPanel(el.closest("[data-sim-panel]"));
     const read = () => setWidth(Math.floor(el.clientWidth));
     read();
     const ro = new ResizeObserver(read);
@@ -451,7 +457,7 @@ export function SimTouchRow({
           {g.map((id) => {
             if (id === "more")
               return (
-                <DropdownMenu key={id} modal={false}>
+                <DropdownMenu key={id} modal={false} anchored={anchored}>
                   <DropdownMenuTrigger asChild>
                     <button
                       type="button"
@@ -471,9 +477,12 @@ export function SimTouchRow({
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent
+                    side="top"
                     align="end"
                     collisionPadding={8}
+                    collisionBoundary={panel}
                     className="min-w-[240px]"
+                    {...inset}
                   >
                     {row.more.map((m) => {
                       const t = more[m];
@@ -487,6 +496,7 @@ export function SimTouchRow({
                       return t.pressed !== undefined ? (
                         <DropdownMenuCheckboxItem
                           key={m}
+                          className={rowClass}
                           checked={t.pressed}
                           disabled={t.disabled || t.busy}
                           onSelect={t.onClick}
@@ -496,6 +506,7 @@ export function SimTouchRow({
                       ) : (
                         <DropdownMenuItem
                           key={m}
+                          className={rowClass}
                           variant={t.danger ? "destructive" : "default"}
                           disabled={t.disabled || t.busy}
                           onSelect={t.onClick}
@@ -552,34 +563,60 @@ export function QualityMenuRow({
   pref,
   onPref,
   jpeg,
+  inline = false,
 }: {
   quality: QualityView | null;
   pref: SimPref;
   onPref: (p: SimPref) => void;
   jpeg: boolean;
+  /**
+   * The choices in the menu itself, under a quiet line (an anchored menu:
+   * a submenu would open sideways, across the fold)
+   */
+  inline?: boolean;
 }) {
   const q = qualityLine(quality, { keyboard: false, mac: false, home: false });
+  const line = (
+    <span
+      data-sim-quality={q.slow ? "slow" : q.note ? "lowered" : "ok"}
+      className={cn(
+        "flex min-w-0 flex-1 items-center gap-2 text-[13px] tabular-nums",
+        q.slow ? "text-nx-warn" : "text-muted-foreground"
+      )}
+    >
+      {q.slow && <TriangleAlert aria-hidden className="text-nx-warn h-4 w-4" />}
+      <span className="flex min-w-0 flex-col leading-tight">
+        <span className="truncate">{q.text}</span>
+        {q.note && <span className="truncate font-medium">{q.note}</span>}
+      </span>
+    </span>
+  );
+  if (inline)
+    return (
+      <>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="font-normal">{line}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={pref}
+          onValueChange={(v) => onPref(v as SimPref)}
+        >
+          {PREFS.map((p) => (
+            <DropdownMenuRadioItem
+              key={p.value}
+              value={p.value}
+              className="min-h-[44px] text-[15px]"
+            >
+              {p.label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </>
+    );
   return (
     <>
       <DropdownMenuSeparator />
       <DropdownMenuSub>
-        <DropdownMenuSubTrigger>
-          <span
-            data-sim-quality={q.slow ? "slow" : q.note ? "lowered" : "ok"}
-            className={cn(
-              "flex min-w-0 flex-1 items-center gap-2 text-[13px] tabular-nums",
-              q.slow ? "text-nx-warn" : "text-muted-foreground"
-            )}
-          >
-            {q.slow && (
-              <TriangleAlert aria-hidden className="text-nx-warn h-4 w-4" />
-            )}
-            <span className="flex min-w-0 flex-col leading-tight">
-              <span className="truncate">{q.text}</span>
-              {q.note && <span className="truncate font-medium">{q.note}</span>}
-            </span>
-          </span>
-        </DropdownMenuSubTrigger>
+        <DropdownMenuSubTrigger>{line}</DropdownMenuSubTrigger>
         <DropdownMenuSubContent className="min-w-[260px]">
           <PictureChoices pref={pref} onPref={onPref} jpeg={jpeg} />
         </DropdownMenuSubContent>

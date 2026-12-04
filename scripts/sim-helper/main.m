@@ -496,7 +496,9 @@ int main(int argc, char **argv) {
         start_failed("unsupported", @[ @"the touch connection" ], &xcode,
                      @"This Xcode has changed what the live picture needs: the touch connection.", SIM_EXIT_UNSUPPORTED);
       }
-      buttons = [buttons arrayByAddingObjectsFromArray:input_extra_buttons()];
+      // Poses only for a device with two screens (a foldable)
+      for (NSString *b in input_extra_buttons())
+        if (dev_screen_count() > 1 || ![b hasPrefix:@"pose-"]) buttons = [buttons arrayByAddingObject:b];
       deviceInfo = dev_hello_device();
       IOSurfaceRef s = dev_copy_surface();
       if (s) {

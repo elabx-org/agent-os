@@ -111,12 +111,20 @@ export function TouchMenuTrigger({
 const ROWS =
   "bg-secondary/70 divide-border/60 divide-y overflow-hidden rounded-2xl";
 
-export function TouchMenuContent({ children }: { children?: React.ReactNode }) {
+export function TouchMenuContent({
+  children,
+  className,
+  style,
+}: {
+  children?: React.ReactNode;
+  className?: string;
+  style?: React.CSSProperties;
+}) {
   const menu = React.useContext(Menu)!;
   const setPageEl = React.useContext(PageTarget);
   return (
     <Sheet open={menu.open} onOpenChange={menu.setOpen}>
-      <SheetContent>
+      <SheetContent className={className} style={style}>
         {/* The sheet is portalled, but React clicks still bubble to the
             menu's parents (a row that opens on click) */}
         <div

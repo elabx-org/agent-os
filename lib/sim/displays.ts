@@ -202,3 +202,15 @@ export async function readDisplays(
   }
   return realDisplays(udid, developerDir);
 }
+
+/** Closed, Book and Open: a foldable's poses */
+export const isPoseButton = (b: string): boolean => b.startsWith("pose-");
+
+/**
+ * Whether a device with this many screens (as devicectl last listed them)
+ * can take a pose: only one with two or more, the iPhone Duo. Unknown
+ * (devicectl missing or failing) leaves it to what the helper offers.
+ */
+export function mayFold(screens: number | null): boolean {
+  return screens === null || screens >= 2;
+}
