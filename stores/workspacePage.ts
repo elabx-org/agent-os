@@ -27,7 +27,10 @@ export type WorkspacePage =
   // Labs' To-dos: the list or the board, or one to-do
   | { kind: "todos"; todoId?: string }
   // Labs' Automations and goals: the list, or one automation
-  | { kind: "automations"; automationId?: string };
+  | { kind: "automations"; automationId?: string }
+  // Labs' Browser for chats: one chat's browser (the phone, the closed Duo,
+  // the desktop without the dock)
+  | { kind: "browser"; sessionId: string };
 
 export type WorkspacePageKind = WorkspacePage["kind"];
 

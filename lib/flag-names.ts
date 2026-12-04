@@ -27,6 +27,7 @@ export const FLAG_NAMES = [
   "todos",
   "phoneApprovalLog",
   "automations",
+  "chatBrowser",
 ] as const;
 
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -90,6 +91,9 @@ export const FLAG_DEFAULTS: Flags = {
   // AgentOS Next phase 5: saved automations that start a chat on a
   // schedule, and goals that keep one chat going within hard limits
   automations: false,
+  // AgentOS Next phase 6: a browser on this server a chat can drive, with
+  // the owner watching, holding the switch and the list of allowed sites
+  chatBrowser: false,
 };
 
 export const FLAGS_PREFERENCE_KEY = "flags";
@@ -217,6 +221,10 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   automations: {
     label: "Automations and goals",
     hint: "Automations start a fresh chat on a schedule you set, on this server or a linked machine, never in Full access. A goal keeps one chat going turn after turn until it is done or hits your limits on turns, time and usage",
+  },
+  chatBrowser: {
+    label: "Browser for chats",
+    hint: "A browser on this server a chat can open its own previews in, click through and screenshot, while you watch beside the chat. It asks you before any new site. You turn it on for chats in Settings, Browser",
   },
 };
 

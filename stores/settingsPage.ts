@@ -14,6 +14,7 @@ export type SettingsSection =
   | "devices"
   | "machines"
   | "approvals"
+  | "browser"
   | "labs";
 
 /** Settings as its own layer over the app: the gear, ⌘, or the iOS app's nav */

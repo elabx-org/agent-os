@@ -416,6 +416,8 @@ function pageName(page: WorkspacePage): string {
       return page.todoId ? "to-do" : "To-dos";
     case "automations":
       return page.automationId ? "automation" : "Automations";
+    case "browser":
+      return "Browser";
   }
 }
 

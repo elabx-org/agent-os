@@ -106,6 +106,7 @@ import {
 } from "@/components/Session/PermissionChip";
 import { PermissionSheetHost } from "@/components/Session/PermissionSheet";
 import { SimulatorMenuItem } from "@/components/Simulator/SimulatorMenuItem";
+import { BrowserMenuItem } from "@/components/Browser/BrowserMenuItem";
 import { bgSendStore } from "@/stores/bgSend";
 import { isAutoSessionName } from "@/lib/session-names";
 import { useCanOfferMove } from "@/hooks/useWorktreeMove";
@@ -425,6 +426,7 @@ export function SessionTitleBar({
           <PermissionMenuItem session={session} separator />
         )}
         {session && <SimulatorMenuItem session={session} />}
+        {session && <BrowserMenuItem session={session} />}
         {newHeader && session && (
           <>
             {variant !== "desktop" && hasFolder && (

@@ -12,8 +12,8 @@ import {
 
 const ids = (tabs: { id: string }[]) => tabs.map((t) => t.id).join(" ");
 
-test("DOCK_TABS: Activity, Changes, Notes, then Simulator, sentence case, unique", () => {
-  assert.equal(ids([...DOCK_TABS]), "activity changes notes simulator");
+test("DOCK_TABS: Activity, Changes, Notes, then Simulator and Browser, sentence case, unique", () => {
+  assert.equal(ids([...DOCK_TABS]), "activity changes notes simulator browser");
   assert.equal(new Set(DOCK_TABS.map((t) => t.id)).size, DOCK_TABS.length);
   for (const t of DOCK_TABS) {
     assert.equal(t.label[0], t.label[0].toUpperCase());
@@ -44,6 +44,30 @@ test("dockTabs: Notes only while the owner's marks are available", () => {
   assert.equal(
     pickDockTab("notes", dockTabs({ folder: true, attention: true })),
     "notes"
+  );
+});
+
+test("dockTabs: Browser only while Labs' Browser for chats is on", () => {
+  assert.equal(
+    ids(
+      dockTabs({
+        folder: true,
+        attention: true,
+        simulator: true,
+        browser: true,
+      })
+    ),
+    "activity changes notes simulator browser"
+  );
+  assert.equal(
+    ids(dockTabs({ folder: false, browser: true })),
+    "activity browser"
+  );
+  assert.equal(ids(dockTabs({ folder: false, browser: false })), "activity");
+  assert.equal(pickDockTab("browser", dockTabs({ folder: true })), "activity");
+  assert.equal(
+    pickDockTab("browser", dockTabs({ folder: true, browser: true })),
+    "browser"
   );
 });
 
@@ -93,7 +117,7 @@ test("parseDock: tolerant", () => {
     tab: "changes",
     width: null,
   });
-  assert.deepEqual(parseDock('{"open":1,"tab":"browser"}'), {
+  assert.deepEqual(parseDock('{"open":1,"tab":"files"}'), {
     open: true,
     tab: null,
     width: null,

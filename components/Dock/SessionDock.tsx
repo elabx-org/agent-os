@@ -86,10 +86,14 @@ export function SessionDock({ session }: { session: Session }) {
   const { available } = useAttention();
   // Simulator while Labs' iOS Simulator is on (with no Mac, it says why)
   const simOn = useFlag("simulator");
+  // Browser while Labs' Browser for chats is on (a chat on a linked
+  // machine has none yet: the panel says so)
+  const browserOn = useFlag("chatBrowser");
   const tabs = dockTabs({
     folder: !!folder,
     attention: available,
     simulator: simOn,
+    browser: browserOn,
   });
   const tab = pickDockTab(saved, tabs);
   const { data } = useGitStatus(folder);
@@ -107,8 +111,10 @@ export function SessionDock({ session }: { session: Session }) {
     tabRefs.current.get(next.id)?.focus();
   };
 
-  // Four tabs (with Labs' Simulator) still fit the bar beside its button
+  // Four tabs (with Labs' Simulator) still fit the bar beside its button;
+  // five (with the Browser too) closer still
   const crowded = tabs.length >= 4;
+  const tabPad = tabs.length >= 5 ? "0 5px" : "0 7px";
 
   return (
     <aside
@@ -169,7 +175,7 @@ export function SessionDock({ session }: { session: Session }) {
                 }
                 tabIndex={selected ? 0 : -1}
                 data-nx="dock-tab"
-                style={crowded ? { padding: "0 7px", gap: 4 } : undefined}
+                style={crowded ? { padding: tabPad, gap: 4 } : undefined}
                 onClick={() => setDockTab(t.id)}
               >
                 {t.label}
