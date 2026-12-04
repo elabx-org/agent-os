@@ -1,0 +1,749 @@
+/**
+ * Phone approval, Tier A: the owner-only changes that will need a
+ * signature from the owner's phone over what exactly is being changed.
+ * A closed table of kinds, the plain words the owner will be shown for
+ * each, and the pure mapping from a request (method, path, parsed body) to
+ * one of them, or null when the request is not Tier A.
+ *
+ * Turning something off or lowering a permission is never Tier A: only the
+ * direction that hands out more. Pure: no server imports, so it can be
+ * tested alone and shared with the page.
+ */
+
+import { FLAG_LABELS, FLAG_NAMES } from "../flag-names";
+
+export const ACTION_KINDS = [
+  "labs.flagOn",
+  "machine.approve",
+  "machine.pair",
+  "machine.agents",
+  "machine.agentsRaw",
+  "machine.commands",
+  "machine.usesHub",
+  "machine.backup",
+  "machine.several",
+  "link.allowHub",
+  "commands.here",
+  "jobs.mode",
+  "sim.chats",
+  "pull.approve",
+  "pull.merge",
+  "pull.autofix",
+  "pipeline.approve",
+  "pipeline.new",
+  "project.trust",
+  "project.fullAccess",
+  "session.fullAccess",
+  "session.raise",
+  "push.destination",
+  "sessions.killAll",
+  "session.delete",
+  "file.delete",
+  "agent.delete",
+  "devices.signOut",
+  "devices.signOutOthers",
+  "todo.start",
+] as const;
+
+export type ActionKind = (typeof ACTION_KINDS)[number];
+
+/** What the owner will be shown, with {param} filled from the action */
+export const ACTION_TEMPLATES: Record<ActionKind, string> = {
+  "labs.flagOn": "Turn on “{flags}” in Labs",
+  "machine.approve": "Let {machine} link to this server",
+  "machine.pair": "Make a code to link a new machine",
+  "machine.agents": "Let chats here use {machine}",
+  "machine.agentsRaw": "Let chats open a terminal and files on {machine}",
+  "machine.commands": "Let chats run commands on {machine}",
+  "machine.usesHub": "Let chats on {machine} use this server",
+  "machine.backup": "Keep copies of the sessions on {machine} here",
+  "machine.several": "Turn on {what} for {machine}",
+  "link.allowHub": "Let chats on the server use this machine",
+  "commands.here": "Let chats run commands on this server",
+  "jobs.mode": "Let jobs on this machine run with “{mode}”",
+  "sim.chats": "Let chats use the simulator on {machine}",
+  "pull.approve": "Approve pull request #{number} in {repo}",
+  "pull.merge": "Merge pull request #{number} in {repo}",
+  "pull.autofix": "Turn on auto-fix for pull request #{number} in {repo}",
+  "pipeline.approve": "Approve pipeline “{file}” in {project}",
+  "pipeline.new": "Save and approve a new pipeline in {project}",
+  "project.trust": "Trust the setup steps and scripts of {project}",
+  "project.fullAccess": "Let new chats in {project} start with full access",
+  "session.fullAccess": "Give {session} full access",
+  "session.raise": "Raise {session} to “{mode}”",
+  "push.destination": "Change where phone notifications go: {what}",
+  "sessions.killAll": "Kill all sessions",
+  "session.delete": "Delete session {session}",
+  "file.delete": "Delete file {file}",
+  "agent.delete": "Delete background agent {agent}",
+  "devices.signOut": "Sign out a device",
+  "devices.signOutOthers": "Sign out every other device",
+  "todo.start": "Start to-do “{title}”",
+};
+
+/** A short name for each kind, for the counts in Settings */
+export const ACTION_NAMES: Record<ActionKind, string> = {
+  "labs.flagOn": "Labs switches turned on",
+  "machine.approve": "Machines let in",
+  "machine.pair": "Codes to link a machine",
+  "machine.agents": "Chats allowed on a machine",
+  "machine.agentsRaw": "Terminal and files on a machine",
+  "machine.commands": "Commands on a machine",
+  "machine.usesHub": "Machines using this server",
+  "machine.backup": "Copies of a machine's sessions",
+  "machine.several": "Several machine switches",
+  "link.allowHub": "Server chats allowed here",
+  "commands.here": "Commands on this server",
+  "jobs.mode": "Jobs given more freedom",
+  "sim.chats": "Chats using the simulator",
+  "pull.approve": "Pull requests approved",
+  "pull.merge": "Pull requests merged",
+  "pull.autofix": "Auto-fix turned on",
+  "pipeline.approve": "Pipelines approved",
+  "pipeline.new": "New pipelines",
+  "project.trust": "Projects trusted",
+  "project.fullAccess": "Projects given full access",
+  "session.fullAccess": "Full access given",
+  "session.raise": "Permissions raised",
+  "push.destination": "Notification destinations",
+  "sessions.killAll": "All sessions killed",
+  "session.delete": "Sessions deleted",
+  "file.delete": "Files deleted",
+  "agent.delete": "Background agents deleted",
+  "devices.signOut": "Devices signed out",
+  "devices.signOutOthers": "Other devices signed out",
+  "todo.start": "To-dos started",
+};
+
+export type ActionParams = Record<string, string | number>;
+
+export interface TierAAction {
+  kind: ActionKind;
+  /** Only what the template needs, each value bounded (PARAM_MAX) */
+  params: ActionParams;
+}
+
+export type NameKind = "machine" | "session" | "project" | "todo";
+
+/** What a push settings change is compared with: never a secret */
+export interface PushBefore {
+  publicUrl: string;
+  ntfy: { enabled: boolean; server: string; topic: string };
+  apns: { enabled: boolean; teamId: string; keyId: string; bundleId: string };
+}
+
+/**
+ * What the server knew just before the change, so a raise can be told from
+ * a lowering. Every part is optional: without it, any "on" counts
+ */
+export interface ActionContext {
+  flagsBefore?: Partial<Record<string, boolean>> | null;
+  jobModeBefore?: string | null;
+  sessionModeBefore?: (sessionId: string) => string | null;
+  pushBefore?: PushBefore | null;
+  /** A thing's name as the owner knows it, or null */
+  name?: (what: NameKind, id: string) => string | null;
+}
+
+/** The longest any one parameter may be, in characters */
+export const PARAM_MAX = 80;
+
+// Control characters, zero-width and bidirectional overrides: a name
+// can't hide or reorder what the owner reads
+const UNSEEN =
+  /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+
+/** A string as a parameter: visible characters only, one line, bounded */
+export function cleanParam(value: string, max = PARAM_MAX): string {
+  const flat = value.replace(UNSEEN, " ").replace(/\s+/g, " ").trim();
+  const chars = Array.from(flat);
+  return chars.length > max
+    ? chars.slice(0, max - 1).join("") + "…"
+    : chars.join("");
+}
+
+/** The template with its parameters, as the owner will read it */
+export function renderAction(action: TierAAction): string {
+  return ACTION_TEMPLATES[action.kind].replace(
+    /\{(\w+)\}/g,
+    (_, key: string) => {
+      const value = Object.prototype.hasOwnProperty.call(action.params, key)
+        ? action.params[key]
+        : "";
+      return String(value);
+    }
+  );
+}
+
+export const isActionKind = (value: unknown): value is ActionKind =>
+  (ACTION_KINDS as readonly unknown[]).includes(value);
+
+// ---------------------------------------------------------------------------
+// Reading bodies that may be anything
+
+type Obj = Record<string, unknown>;
+
+const isObj = (v: unknown): v is Obj =>
+  !!v && typeof v === "object" && !Array.isArray(v);
+
+/** An own field only: never one from the prototype ("__proto__", "toString") */
+function field(o: unknown, key: string): unknown {
+  return isObj(o) && Object.prototype.hasOwnProperty.call(o, key)
+    ? o[key]
+    : undefined;
+}
+
+const isOn = (o: unknown, key: string) => field(o, key) === true;
+
+const text = (v: unknown): string | null =>
+  typeof v === "string" && v.trim() ? v : null;
+
+/** A path segment as the route reads it, or null when it can't be one */
+function segment(raw: string): string | null {
+  let value: string;
+  try {
+    value = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  return value && value.length <= 256 && !/[/\\]/.test(value) ? value : null;
+}
+
+function nameOf(ctx: ActionContext, what: NameKind, id: string): string {
+  let found: string | null = null;
+  try {
+    found = ctx.name?.(what, id) ?? null;
+  } catch {
+    found = null;
+  }
+  return cleanParam(found && found.trim() ? found : id);
+}
+
+const REPO_SLUG = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+
+function pullParams(
+  repo: unknown,
+  number: unknown
+): { repo: string; number: number } | null {
+  if (typeof repo !== "string" || !REPO_SLUG.test(repo)) return null;
+  if (
+    typeof number !== "number" ||
+    !Number.isInteger(number) ||
+    number < 1 ||
+    number > 10_000_000
+  )
+    return null;
+  return { repo: cleanParam(repo), number };
+}
+
+/** The last part of a path, as the owner would name the folder or file */
+function baseName(value: string): string | null {
+  const parts = value.replace(/[/\\]+$/, "").split(/[/\\]/);
+  const last = parts[parts.length - 1];
+  return last ? cleanParam(last) : null;
+}
+
+// ---------------------------------------------------------------------------
+// Permission levels, lowest first
+
+const SESSION_MODES = [
+  "manual",
+  "acceptEdits",
+  "auto",
+  "bypassPermissions",
+] as const;
+const SESSION_MODE_LABELS: Record<string, string> = {
+  manual: "Ask first",
+  acceptEdits: "Accept edits",
+  auto: "Auto",
+  bypassPermissions: "Full access",
+};
+
+const sessionMode = (v: unknown): string | null => {
+  if (v === "default") return "manual";
+  return (SESSION_MODES as readonly unknown[]).includes(v)
+    ? (v as string)
+    : null;
+};
+
+const JOB_MODES = ["manual", "acceptEdits", "auto"] as const;
+const JOB_MODE_LABELS: Record<string, string> = {
+  manual: "Ask first",
+  acceptEdits: "Accept edits",
+  auto: "Auto",
+};
+
+// ---------------------------------------------------------------------------
+// The routes
+
+/** What the hook must snapshot before the route changes it */
+export type Snapshot = "flags" | "jobMode" | "push" | "sessionMode";
+
+interface Route {
+  method: string;
+  path: RegExp;
+  /** The kind is in the body: the hook needs the parsed body */
+  body: boolean;
+  snapshot?: Snapshot;
+  derive: (
+    m: string[],
+    body: unknown,
+    ctx: ActionContext,
+    query: URLSearchParams
+  ) => TierAAction | null;
+}
+
+const MACHINE_SWITCHES = [
+  ["approve", "machine.approve", "linking"],
+  ["agents", "machine.agents", "chats here using it"],
+  ["agentsRaw", "machine.agentsRaw", "terminal and files"],
+  ["commands", "machine.commands", "commands"],
+  ["usesHub", "machine.usesHub", "its chats using this server"],
+  ["backup", "machine.backup", "copies of its sessions"],
+] as const;
+
+function flagsOn(body: unknown, ctx: ActionContext): TierAAction | null {
+  if (field(body, "key") !== "flags") return null;
+  const value = field(body, "value");
+  if (!isObj(value)) return null;
+  const before = ctx.flagsBefore ?? null;
+  const on = FLAG_NAMES.filter(
+    (name) => isOn(value, name) && !(before && before[name] === true)
+  );
+  if (!on.length) return null;
+  return {
+    kind: "labs.flagOn",
+    params: {
+      flags: cleanParam(
+        on.map((name) => FLAG_LABELS[name].label).join(", "),
+        PARAM_MAX * 3
+      ),
+      count: on.length,
+    },
+  };
+}
+
+function pushChanges(body: unknown, before: PushBefore | null): string[] {
+  const what: string[] = [];
+  const publicUrl = field(body, "publicUrl");
+  if (typeof publicUrl === "string" && publicUrl.trim()) {
+    if (!before || publicUrl !== before.publicUrl) what.push("link address");
+  }
+  const ntfy = field(body, "ntfy");
+  if (isObj(ntfy) && field(ntfy, "enabled") !== false) {
+    const changed =
+      (field(ntfy, "enabled") === true && !before?.ntfy.enabled) ||
+      (["server", "topic"] as const).some((key) => {
+        const v = field(ntfy, key);
+        return typeof v === "string" && (!before || v !== before.ntfy[key]);
+      }) ||
+      !!text(field(ntfy, "token"));
+    if (changed) what.push("ntfy");
+  }
+  const apns = field(body, "apns");
+  if (isObj(apns) && field(apns, "enabled") !== false) {
+    const changed =
+      (field(apns, "enabled") === true && !before?.apns.enabled) ||
+      (["teamId", "keyId", "bundleId"] as const).some((key) => {
+        const v = field(apns, key);
+        return typeof v === "string" && (!before || v !== before.apns[key]);
+      }) ||
+      !!text(field(apns, "key"));
+    if (changed) what.push("Apple push");
+  }
+  return what;
+}
+
+const ROUTES: Route[] = [
+  {
+    method: "PUT",
+    path: /^\/api\/preferences$/,
+    body: true,
+    snapshot: "flags",
+    derive: (_m, body, ctx) => flagsOn(body, ctx),
+  },
+  {
+    method: "PATCH",
+    path: /^\/api\/preferences$/,
+    body: true,
+    snapshot: "flags",
+    derive: (_m, body, ctx) => flagsOn(body, ctx),
+  },
+  {
+    method: "PATCH",
+    path: /^\/api\/machines\/([^/]+)$/,
+    body: true,
+    derive: ([raw], body, ctx): TierAAction | null => {
+      const id = segment(raw);
+      if (!id) return null;
+      const on = MACHINE_SWITCHES.filter(([key]) => isOn(body, key));
+      if (!on.length) return null;
+      const machine = nameOf(ctx, "machine", id);
+      if (on.length === 1) return { kind: on[0][1], params: { machine } };
+      return {
+        kind: "machine.several",
+        params: {
+          machine,
+          what: cleanParam(on.map(([, , words]) => words).join(", "), 200),
+        },
+      };
+    },
+  },
+  {
+    method: "POST",
+    path: /^\/api\/machines\/pair$/,
+    body: false,
+    derive: () => ({ kind: "machine.pair", params: {} }),
+  },
+  {
+    method: "PUT",
+    path: /^\/api\/link\/agents$/,
+    body: true,
+    derive: (_m, body) =>
+      isOn(body, "allowed") ? { kind: "link.allowHub", params: {} } : null,
+  },
+  {
+    method: "PUT",
+    path: /^\/api\/commands\/settings$/,
+    body: true,
+    derive: (_m, body) =>
+      isOn(body, "here") ? { kind: "commands.here", params: {} } : null,
+  },
+  {
+    method: "PUT",
+    path: /^\/api\/jobs\/settings$/,
+    body: true,
+    snapshot: "jobMode",
+    derive: (_m, body, ctx) => {
+      const mode = field(body, "mode");
+      const to = (JOB_MODES as readonly unknown[]).indexOf(mode);
+      if (to < 0) return null;
+      const from = Math.max(
+        0,
+        (JOB_MODES as readonly unknown[]).indexOf(ctx.jobModeBefore ?? "manual")
+      );
+      if (to <= from) return null;
+      return {
+        kind: "jobs.mode",
+        params: { mode: JOB_MODE_LABELS[mode as string] },
+      };
+    },
+  },
+  {
+    method: "POST",
+    path: /^\/api\/sim\/settings$/,
+    body: true,
+    derive: (_m, body, ctx) => {
+      const machineId = field(body, "machineId");
+      if (!isOn(body, "chats") || typeof machineId !== "string") return null;
+      if (!/^m_[0-9a-f]{12}$/.test(machineId)) return null;
+      return {
+        kind: "sim.chats",
+        params: { machine: nameOf(ctx, "machine", machineId) },
+      };
+    },
+  },
+  {
+    method: "POST",
+    path: /^\/api\/pulls\/approve$/,
+    body: true,
+    derive: (_m, body) => {
+      const pull = pullParams(field(body, "repo"), field(body, "number"));
+      return pull ? { kind: "pull.approve", params: pull } : null;
+    },
+  },
+  {
+    method: "POST",
+    path: /^\/api\/pulls\/merge$/,
+    body: true,
+    derive: (_m, body) => {
+      const pull = pullParams(field(body, "repo"), field(body, "number"));
+      return pull ? { kind: "pull.merge", params: pull } : null;
+    },
+  },
+  {
+    method: "POST",
+    path: /^\/api\/pulls\/autofix$/,
+    body: true,
+    derive: (_m, body) => {
+      if (!isOn(body, "on")) return null;
+      const pull = pullParams(field(body, "repo"), field(body, "number"));
+      return pull ? { kind: "pull.autofix", params: pull } : null;
+    },
+  },
+  {
+    method: "POST",
+    path: /^\/api\/git\/pr\/(\d{1,8})\/merge$/,
+    body: true,
+    derive: ([n], body) => {
+      const folder = text(field(body, "path"));
+      const repo = folder ? baseName(folder) : null;
+      const number = Number(n);
+      if (!repo || !Number.isInteger(number) || number < 1) return null;
+      return { kind: "pull.merge", params: { repo, number } };
+    },
+  },
+  {
+    method: "POST",
+    path: /^\/api\/pipelines\/([^/]+)$/,
+    body: true,
+    derive: ([raw], body, ctx) => {
+      const file = segment(raw);
+      const project = text(field(body, "project"));
+      if (!file || !project || field(body, "op") !== "approve") return null;
+      return {
+        kind: "pipeline.approve",
+        params: {
+          file: cleanParam(file),
+          project: nameOf(ctx, "project", project),
+        },
+      };
+    },
+  },
+  {
+    // The owner's save approves the version saved (a chat's never reaches
+    // the owner's guard)
+    method: "PUT",
+    path: /^\/api\/pipelines\/([^/]+)$/,
+    body: true,
+    derive: ([raw], body, ctx) => {
+      const file = segment(raw);
+      const project = text(field(body, "project"));
+      if (!file || !project) return null;
+      return {
+        kind: "pipeline.approve",
+        params: {
+          file: cleanParam(file),
+          project: nameOf(ctx, "project", project),
+        },
+      };
+    },
+  },
+  {
+    method: "POST",
+    path: /^\/api\/pipelines$/,
+    body: true,
+    derive: (_m, body, ctx) => {
+      const project = text(field(body, "project"));
+      if (!project) return null;
+      return {
+        kind: "pipeline.new",
+        params: { project: nameOf(ctx, "project", project) },
+      };
+    },
+  },
+  {
+    method: "POST",
+    path: /^\/api\/projects\/([^/]+)\/trust$/,
+    body: false,
+    derive: ([raw], _body, ctx) => {
+      const id = segment(raw);
+      return id
+        ? {
+            kind: "project.trust",
+            params: { project: nameOf(ctx, "project", id) },
+          }
+        : null;
+    },
+  },
+  {
+    method: "PUT",
+    path: /^\/api\/projects\/([^/]+)\/config$/,
+    body: true,
+    derive: ([raw], body, ctx) => {
+      const id = segment(raw);
+      const mode = field(
+        field(field(body, "config"), "defaults"),
+        "permissionMode"
+      );
+      if (!id || !isOn(body, "allowFullAccess") || mode !== "bypassPermissions")
+        return null;
+      return {
+        kind: "project.fullAccess",
+        params: { project: nameOf(ctx, "project", id) },
+      };
+    },
+  },
+  {
+    method: "POST",
+    path: /^\/api\/sessions\/([^/]+)\/permission-mode$/,
+    body: true,
+    snapshot: "sessionMode",
+    derive: ([raw], body, ctx): TierAAction | null => {
+      const id = segment(raw);
+      const mode = sessionMode(field(body, "mode"));
+      if (!id || !mode) return null;
+      const session = nameOf(ctx, "session", id);
+      if (mode === "bypassPermissions")
+        return { kind: "session.fullAccess", params: { session } };
+      let before: string | null = null;
+      try {
+        before = sessionMode(ctx.sessionModeBefore?.(id) ?? null);
+      } catch {
+        before = null;
+      }
+      const from = SESSION_MODES.indexOf(
+        (before ?? "manual") as (typeof SESSION_MODES)[number]
+      );
+      const to = SESSION_MODES.indexOf(mode as (typeof SESSION_MODES)[number]);
+      if (to <= from) return null;
+      return {
+        kind: "session.raise",
+        params: { session, mode: SESSION_MODE_LABELS[mode] },
+      };
+    },
+  },
+  {
+    method: "PUT",
+    path: /^\/api\/push$/,
+    body: true,
+    snapshot: "push",
+    derive: (_m, body, ctx) => {
+      if (!isObj(body)) return null;
+      const what = pushChanges(body, ctx.pushBefore ?? null);
+      return what.length
+        ? { kind: "push.destination", params: { what: what.join(", ") } }
+        : null;
+    },
+  },
+  {
+    method: "POST",
+    path: /^\/api\/tmux\/kill-all$/,
+    body: false,
+    derive: () => ({ kind: "sessions.killAll", params: {} }),
+  },
+  {
+    method: "DELETE",
+    path: /^\/api\/sessions\/([^/]+)$/,
+    body: false,
+    derive: ([raw], _body, ctx) => {
+      const id = segment(raw);
+      return id
+        ? {
+            kind: "session.delete",
+            params: { session: nameOf(ctx, "session", id) },
+          }
+        : null;
+    },
+  },
+  {
+    method: "DELETE",
+    path: /^\/api\/files\/content$/,
+    body: false,
+    derive: (_m, _body, _ctx, query) => {
+      const path = text(query.get("path"));
+      const file = path ? baseName(path) : null;
+      return file ? { kind: "file.delete", params: { file } } : null;
+    },
+  },
+  {
+    // Stopping one keeps its conversation; ?remove=1 deletes it
+    method: "DELETE",
+    path: /^\/api\/background-agents\/([^/]+)$/,
+    body: false,
+    derive: ([raw], _body, _ctx, query) => {
+      const id = segment(raw);
+      if (!id || query.get("remove") !== "1") return null;
+      return { kind: "agent.delete", params: { agent: cleanParam(id) } };
+    },
+  },
+  {
+    method: "POST",
+    path: /^\/api\/devices$/,
+    body: true,
+    derive: (_m, body) => {
+      if (text(field(body, "end")))
+        return { kind: "devices.signOut", params: {} };
+      if (isOn(body, "endOthers"))
+        return { kind: "devices.signOutOthers", params: {} };
+      return null;
+    },
+  },
+  {
+    method: "POST",
+    path: /^\/api\/todos\/([^/]+)\/start$/,
+    body: false,
+    derive: ([raw], _body, ctx) => {
+      const id = segment(raw);
+      return id
+        ? { kind: "todo.start", params: { title: nameOf(ctx, "todo", id) } }
+        : null;
+    },
+  },
+];
+
+function findRoute(
+  method: string,
+  pathname: string
+): { route: Route; m: string[] } | null {
+  const verb = method.toUpperCase();
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  for (const route of ROUTES) {
+    if (route.method !== verb) continue;
+    const match = route.path.exec(path);
+    if (match) return { route, m: match.slice(1) };
+  }
+  return null;
+}
+
+/**
+ * Whether this method and path can be Tier A at all, and what the hook
+ * needs to decide: the body, and what to snapshot before the route runs
+ */
+export function matchTierARoute(
+  method: string,
+  pathname: string
+): { body: boolean; snapshot: Snapshot | null } | null {
+  const found = findRoute(method, pathname);
+  return found
+    ? { body: found.route.body, snapshot: found.route.snapshot ?? null }
+    : null;
+}
+
+/**
+ * The Tier A action this request asks for, or null. `target` is the path
+ * with its query (a full URL works too); `body` the route's parsed body,
+ * or null where the route takes none
+ */
+export function deriveAction(
+  method: string,
+  target: string,
+  body: unknown,
+  ctx: ActionContext = {}
+): TierAAction | null {
+  let url: URL;
+  try {
+    url = new URL(target, "http://agentos.invalid");
+  } catch {
+    return null;
+  }
+  const found = findRoute(method, url.pathname);
+  if (!found) return null;
+  try {
+    return found.route.derive(found.m, body, ctx, url.searchParams);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Full access asked for by a route of lib/permission-guard.ts (a new
+ * session, a fork, a summary's fork, a launch or restart with it)
+ */
+export function fullAccessAction(
+  sessionId: string,
+  ctx: ActionContext = {}
+): TierAAction {
+  let found: string | null = null;
+  try {
+    found = ctx.name?.("session", sessionId) ?? null;
+  } catch {
+    found = null;
+  }
+  return {
+    kind: "session.fullAccess",
+    params: {
+      session: cleanParam(found && found.trim() ? found : "a new session"),
+    },
+  };
+}

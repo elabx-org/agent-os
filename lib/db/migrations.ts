@@ -1137,6 +1137,29 @@ const migrations: Migration[] = [
       `);
     }),
   },
+  {
+    id: 84,
+    name: "create_approval_log",
+    up: atomic((db) => {
+      // Phone approval, slice 0 (lib/owner-approval/log.ts): owner-only
+      // changes that will ask for the owner's phone, recorded only while
+      // Labs' phoneApprovalLog is on. at: ms since the epoch; summary: the
+      // plain words of the action's template; device: the asking device's
+      // label; outcome: what the existing guard decided (allowed, refused).
+      // Never a body or a secret. The newest 2,000 rows are kept
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS approval_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          at INTEGER NOT NULL,
+          kind TEXT NOT NULL,
+          summary TEXT NOT NULL,
+          device TEXT,
+          outcome TEXT NOT NULL CHECK (outcome IN ('allowed', 'refused'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_approval_log_at ON approval_log(at);
+      `);
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

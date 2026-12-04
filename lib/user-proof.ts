@@ -16,6 +16,7 @@ import { randomBytes, timingSafeEqual } from "crypto";
 import type { IncomingMessage, ServerResponse } from "http";
 import { authConfig, currentSession } from "./auth";
 import { edgeTrustOf } from "./edge-trust";
+import { noteOwnerProof } from "./owner-approval/note";
 
 export const USER_PROOF_COOKIE = "agentos_u";
 
@@ -101,9 +102,15 @@ function insecureBrowser(site: string | null, proto: HeaderValue): boolean {
   return site === null && first(proto) !== "https";
 }
 
-/** For route handlers (Web Request / NextRequest); fails closed */
+/**
+ * For route handlers (Web Request / NextRequest); fails closed. Phone
+ * approval's log (lib/owner-approval/note.ts) notes the answer: it never
+ * changes it
+ */
 export function requireUser(req: Request): UserProof {
-  return checkUser(req, true);
+  const proof = checkUser(req, true);
+  noteOwnerProof(req, proof.ok);
+  return proof;
 }
 
 /**

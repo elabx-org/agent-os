@@ -25,6 +25,7 @@ export const FLAG_NAMES = [
   "simulator",
   "pullRequests",
   "todos",
+  "phoneApprovalLog",
 ] as const;
 
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -82,6 +83,9 @@ export const FLAG_DEFAULTS: Flags = {
   pullRequests: false,
   // AgentOS Next phase 5: to-dos and the board, each one started as a chat
   todos: false,
+  // Phone approval, slice 0: only notes which owner-only changes will ask
+  // for the owner's phone (lib/owner-approval). Nothing is blocked
+  phoneApprovalLog: false,
 };
 
 export const FLAGS_PREFERENCE_KEY = "flags";
@@ -201,6 +205,10 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   todos: {
     label: "To-dos",
     hint: "A list of things you want done, shown as a list or a board. You start each one as a chat on the machine you pick; chats can add and update them but never start them",
+  },
+  phoneApprovalLog: {
+    label: "Phone approval (preview)",
+    hint: "Notes the changes that will ask for your phone once it is set up, and lists them in Settings. Nothing is blocked",
   },
 };
 

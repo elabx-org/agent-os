@@ -17,6 +17,9 @@ import {
 } from "@/lib/agent-actions";
 import { requireUser, type UserProofFailure } from "@/lib/user-proof";
 import type { UserOnlyError } from "@/lib/permission-mode";
+import { fullAccessAction } from "@/lib/owner-approval/actions";
+import { actionContext } from "@/lib/owner-approval/context";
+import { noteOwnerAction } from "@/lib/owner-approval/note";
 import { recordNotification, setDelivered } from "@/lib/push/history";
 import { sendPush } from "@/lib/push/send";
 
@@ -54,6 +57,10 @@ export function grantFullAccess(
   who: Requester,
   audit: { targetSessionId: string; action: AgentActionKind; detail: string }
 ): { grant: boolean; refuse: NextResponse | null } {
+  // Phone approval's log only: records the ask, decides nothing
+  noteOwnerAction(request, null, {
+    action: () => fullAccessAction(audit.targetSessionId, actionContext(null)),
+  });
   if (who.by === "user") {
     forgetRetried(audit.targetSessionId, audit.action);
     return { grant: true, refuse: null };
