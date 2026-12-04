@@ -226,7 +226,10 @@ export function SimulatorPanel({
   const mode = useLayoutMode();
   const mac = useMacApp();
   const native = useIsNative();
-  const { isTouch } = useViewport();
+  const { isTouch, isMobile } = useViewport();
+  // A wide touch screen (the open Duo): menus stay by their button, since a
+  // bottom sheet would open across the fold
+  const anchorMenus = variant === "beside" || !isMobile;
   // Touch-sized controls on a touch screen and in the iOS app
   const touchUi = isTouch || native;
   const layout = useRunsLayout();
@@ -965,7 +968,7 @@ export function SimulatorPanel({
             keyboard={isTouch && !!s?.input.text}
             tools={rowTools}
             more={moreTools}
-            anchored={variant === "beside"}
+            anchored={anchorMenus}
             slow={measured && !!quality?.slow}
             quality={
               measured ? (
@@ -974,7 +977,7 @@ export function SimulatorPanel({
                   pref={snap.pref}
                   onPref={onPref}
                   jpeg={liveSnap.jpeg}
-                  inline={variant === "beside"}
+                  inline={anchorMenus}
                 />
               ) : null
             }
