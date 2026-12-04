@@ -51,6 +51,12 @@ export async function goalTranscript(
 
 /** The five-hour window's percent; null when unread, stale or missing */
 export async function usageNow(): Promise<number | null> {
+  // Test seam, set only by the test rig (which has no Claude account)
+  const fake = process.env.AGENTOS_FAKE_USAGE_PCT;
+  if (fake !== undefined) {
+    const n = Number(fake);
+    return Number.isFinite(n) ? n : null;
+  }
   const result = await getClaudeUsage();
   if (!("data" in result)) return null;
   if (result.data.stale || result.data.signIn) return null;
