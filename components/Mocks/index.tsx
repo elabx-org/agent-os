@@ -118,9 +118,16 @@ export function MocksPage({ page, view, onOpenSession }: PageProps<"mocks">) {
   const sessionName = only
     ? (view.sessions.find((s) => s.id === only)?.name ?? "this session")
     : null;
+  // A project's page opens its own mocks (Labs' New look)
+  const inProject = page.projectId;
   const scoped = useMemo(
-    () => (mocks ?? []).filter((m) => !only || m.sessionId === only),
-    [mocks, only]
+    () =>
+      (mocks ?? []).filter(
+        (m) =>
+          (!only || m.sessionId === only) &&
+          (!inProject || m.projectId === inProject)
+      ),
+    [mocks, only, inProject]
   );
   const list = scoped.filter((m) => inFilter(m, filter));
   const current =

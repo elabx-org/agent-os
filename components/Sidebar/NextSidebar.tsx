@@ -4,7 +4,10 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSnapshot } from "valtio";
 import {
   ChevronDown,
+  Folder,
+  FolderOpen,
   Laptop,
+  Pin,
   Plus,
   Search,
   Server,
@@ -55,6 +58,7 @@ import { runNav } from "@/lib/nav-actions";
 import { isLimitShown } from "@/lib/limits/types";
 import { withoutPaused } from "@/lib/paused";
 import { placesFor, type Place } from "@/lib/places";
+import { sessionCounts, sidebarProjectSection } from "@/lib/projects-view";
 import { countLabel } from "@/lib/pulls/words";
 import { openPlace } from "@/lib/places-open";
 import { serverNameOr } from "@/lib/server-name";
@@ -65,14 +69,7 @@ import { placesStore } from "@/stores/places";
 import { runningStore } from "@/stores/running";
 import { openPage, workspacePageStore } from "@/stores/workspacePage";
 import { PinnedNeedsYou, type DesktopSidebarProps } from "./DesktopSidebar";
-import {
-  SIDEBAR_LOOSE,
-  groupSessions,
-  looseSessions,
-  nextSidebarProjects,
-  shortAge,
-  sidebarProjects,
-} from "./model";
+import { SIDEBAR_LOOSE, groupSessions, looseSessions, shortAge } from "./model";
 import { SimChatSign } from "@/components/Simulator/SimChatSign";
 
 /** The new look's sidebar width (the kit's 224px) */
@@ -497,36 +494,17 @@ export function NextSidebar({
   const needsCount =
     waiting.length + others.needs.length + others.blocked.length;
 
-  const listed = useMemo(
-    () => sidebarProjects(projects, grouped, sessionStatuses),
-    [projects, grouped, sessionStatuses]
+  // Under the places: the owner's pinned projects, else the three most
+  // recently used; Projects itself lists every one
+  const section = useMemo(
+    () => sidebarProjectSection(projects, active),
+    [projects, active]
   );
-  const groups = useMemo(() => {
-    const busy = new Set(
-      grouped
-        .filter(
-          (s) =>
-            s.project_id &&
-            (waitingIds.has(s.id) ||
-              sessionStatuses[s.id]?.status === "running")
-        )
-        .map((s) => s.project_id!)
-    );
-    const { shown, more } = nextSidebarProjects(listed, busy);
-    return {
-      more,
-      shown: shown.map(({ project }) => ({
-        project,
-        all: grouped.filter(
-          (s) => s.project_id === project.id && !s.conductor_session_id
-        ),
-        ...groupSessions(
-          grouped.filter((s) => s.project_id === project.id),
-          sessionStatuses
-        ),
-      })),
-    };
-  }, [listed, grouped, sessionStatuses, waitingIds]);
+  const projectSessions = useMemo(
+    () => sessionCounts(active, sessionStatuses, waitingIds),
+    [active, sessionStatuses, waitingIds]
+  );
+  const projectCount = projects.filter((p) => !p.is_uncategorized).length;
   const loose = useMemo(() => {
     const all = looseSessions(grouped, projects, sessionStatuses, new Set());
     return { all, ...groupSessions(all, sessionStatuses, SIDEBAR_LOOSE) };
@@ -534,12 +512,8 @@ export function NextSidebar({
   const noProjectId = projects.find((p) => p.is_uncategorized)?.id;
 
   const rowSessions = useMemo(
-    () => [
-      ...pinnedHere,
-      ...groups.shown.flatMap((g) => g.shown),
-      ...loose.shown,
-    ],
-    [pinnedHere, groups, loose]
+    () => [...pinnedHere, ...loose.shown],
+    [pinnedHere, loose]
   );
   const titles = useListTitles(rowSessions);
 
@@ -582,6 +556,27 @@ export function NextSidebar({
     page?.kind === "project" || page?.kind === "projectSettings"
       ? page.projectId
       : undefined;
+  // Projects, its own place after Now (Now carries the needs-you count)
+  const projectsItem = (
+    <button
+      key="projects"
+      type="button"
+      onClick={() => runNav("projects")}
+      aria-current={page?.kind === "projects" ? "page" : undefined}
+      className="nx-row flex-none"
+    >
+      <FolderOpen aria-hidden className="h-4 w-4 flex-none" />
+      <span className="min-w-0 flex-1 truncate">Projects</span>
+      {projectCount > 0 && (
+        <span
+          className="nx-count"
+          aria-label={`${projectCount} project${projectCount === 1 ? "" : "s"}`}
+        >
+          {projectCount}
+        </span>
+      )}
+    </button>
+  );
   const places = placesFor({ runs, running, runners, pullRequests }, "sidebar");
   const placeCount = (place: Place): ReactNode => {
     if (place.id === "now")
@@ -778,10 +773,10 @@ export function NextSidebar({
         className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2 pb-3"
       >
         {!newOpen &&
-          places.map((place) => {
+          places.flatMap((place) => {
             const Icon = columnIcon(place.icon);
             const current = page?.kind === place.page;
-            return (
+            const item = (
               <button
                 key={place.id}
                 type="button"
@@ -794,6 +789,7 @@ export function NextSidebar({
                 {placeCount(place)}
               </button>
             );
+            return place.id === "now" ? [item, projectsItem] : [item];
           })}
 
         {(pinnedHere.length > 0 || pinnedThere.length > 0) && (
@@ -827,45 +823,51 @@ export function NextSidebar({
           </div>
         )}
 
-        {groups.shown.map(({ project, shown, more, all }) => (
-          <div key={project.id} className="flex flex-none flex-col gap-px">
-            <GroupLabel
-              name={project.name}
-              current={project.id === openProjectId}
-              onOpen={() =>
-                openPage({ kind: "project", projectId: project.id })
-              }
-              onNew={
-                newOpen
-                  ? undefined
-                  : () => view.handleNewSessionInProject(project.id)
-              }
-            />
-            {shown.map(row)}
-            {/* An empty project says so, so the next row isn't read as its own */}
-            {shown.length === 0 && (
-              <div className="nx-row text-nx-t3 pointer-events-none flex-none">
-                <span className="w-4 flex-none" />
-                <span className="min-w-0 flex-1 truncate">No sessions</span>
-              </div>
-            )}
-            {more > 0 && (
-              <MoreRow
-                onClick={() =>
-                  openPage({ kind: "project", projectId: project.id })
-                }
-              >
-                {moreText(more, hiddenUnread(all, shown))}
-              </MoreRow>
-            )}
+        {section && (
+          <div
+            role="group"
+            aria-label={section.title}
+            className="flex flex-none flex-col gap-px"
+          >
+            <GroupLabel name={section.title} />
+            {section.projects.map((project) => {
+              const c = projectSessions[project.id];
+              const Glyph = section.pinned ? Pin : Folder;
+              const spoken = [
+                project.name,
+                c?.open
+                  ? `${c.open} open session${c.open === 1 ? "" : "s"}`
+                  : "no open sessions",
+                ...(c?.needs
+                  ? [`${c.needs} need${c.needs === 1 ? "s" : ""} you`]
+                  : []),
+              ].join(", ");
+              return (
+                <button
+                  key={project.id}
+                  type="button"
+                  onClick={() =>
+                    openPage({ kind: "project", projectId: project.id })
+                  }
+                  aria-current={
+                    project.id === openProjectId ? "page" : undefined
+                  }
+                  aria-label={spoken}
+                  className="nx-row flex-none"
+                >
+                  <Glyph aria-hidden className="h-4 w-4 flex-none" />
+                  <span className="min-w-0 flex-1 truncate">
+                    {project.name}
+                  </span>
+                  {c?.open ? (
+                    <span className={cn("nx-count", c.needs > 0 && "hot")}>
+                      {c.open}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
           </div>
-        ))}
-        {!newOpen && groups.more > 0 && (
-          <MoreRow onClick={() => runNav("projects")}>
-            {groups.more === 1
-              ? "1 more project"
-              : `${groups.more} more projects`}
-          </MoreRow>
         )}
 
         {loose.shown.length > 0 && (
