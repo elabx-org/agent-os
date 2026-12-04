@@ -99,4 +99,9 @@ export const PAGES: { [K in WorkspacePageKind]: ComponentType<PageProps<K>> } =
         ),
       { ssr: false }
     ),
+    browser: dynamic(
+      () =>
+        import("@/components/Browser/BrowserPage").then((m) => m.BrowserPage),
+      { ssr: false }
+    ),
   };

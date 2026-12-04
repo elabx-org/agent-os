@@ -68,8 +68,15 @@ import { dockStore, setDockOpen, setDockTab } from "@/stores/dock";
 import { dockShown } from "@/lib/dock";
 import { useFlag } from "@/hooks/useFlags";
 import { closeSimBeside, simStore } from "@/stores/simulator";
+import { browserStore, closeBrowserBeside } from "@/stores/browser";
 
 // Labs' iOS Simulator on the open Duo's right page: loaded when first shown
+// Labs' Browser for chats on the open Duo's right page, the same place
+const BrowserBeside = dynamic(
+  () =>
+    import("@/components/Browser/BrowserBeside").then((m) => m.BrowserBeside),
+  { ssr: false }
+);
 const SimulatorBeside = dynamic(
   () =>
     import("@/components/Simulator/SimulatorBeside").then(
@@ -301,6 +308,11 @@ export function SessionSpread({
   const { open: dockOpen } = useSnapshot(dockStore);
   const simFlag = useFlag("simulator");
   const { besideOpen: simWanted } = useSnapshot(simStore);
+  const browserFlag = useFlag("chatBrowser");
+  const { besideOpen: browserWanted } = useSnapshot(browserStore);
+  // The browser shows on the right page while it is open; the simulator
+  // opening puts it away
+  const browserBeside = browserFlag && browserWanted;
 
   // Two pages either side of the fold: the left one's width, then the gap
   const pages = duo && (book || hingeX !== null);
@@ -370,7 +382,7 @@ export function SessionSpread({
         paused: !!session && isEnded(session),
         viewMode,
       }),
-    simOpen: simFlag && simWanted,
+    simOpen: (simFlag && simWanted) || browserBeside,
   });
   // The Mac window's inspector button puts the rail away by itself. In a
   // browser the review of changes takes the rail's room: the header's Live
@@ -770,7 +782,13 @@ export function SessionSpread({
       )}
 
       {/* Labs' iOS Simulator: the right page beside the session */}
-      {simBeside && session && <SimulatorBeside onClose={closeSimBeside} />}
+      {simBeside &&
+        session &&
+        (browserBeside ? (
+          <BrowserBeside session={session} onClose={closeBrowserBeside} />
+        ) : (
+          <SimulatorBeside onClose={closeSimBeside} />
+        ))}
 
       {/* New look on the desktop: the dock, in the rail's place */}
       {dockSlot && dockOn && session && <SessionDock session={session} />}

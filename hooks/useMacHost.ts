@@ -76,6 +76,7 @@ const PAGE_TITLE: Record<WorkspacePageKind, string> = {
   projects: "Projects",
   todos: "To-dos",
   automations: "Automations",
+  browser: "Browser",
 };
 
 const VIEW_MODE = {

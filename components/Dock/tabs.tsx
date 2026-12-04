@@ -21,6 +21,13 @@ const SimulatorDockTab = dynamic(
   { ssr: false }
 );
 
+// Labs' Browser for chats: loaded when the tab is first opened
+const BrowserDockTab = dynamic(
+  () =>
+    import("@/components/Browser/BrowserDockTab").then((m) => m.BrowserDockTab),
+  { ssr: false }
+);
+
 /** What the Activity tab shows: Live activity without its heading */
 function ActivityTab({ session }: { session: Session }) {
   return (
@@ -87,7 +94,7 @@ function NotesTab({ session }: { session: Session }) {
 
 /**
  * Each dock tab's body. Exhaustive over DockTabId, so a tab added to
- * lib/dock.ts needs its body here (Run, Simulator, Browser, Files come later)
+ * lib/dock.ts needs its body here (Run and Files come later)
  */
 export const DOCK_BODIES: Record<
   DockTabId,
@@ -97,4 +104,5 @@ export const DOCK_BODIES: Record<
   changes: ChangesTab,
   notes: NotesTab,
   simulator: SimulatorDockTab,
+  browser: BrowserDockTab,
 };

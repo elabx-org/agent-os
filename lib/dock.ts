@@ -3,12 +3,17 @@
  * tabs it can show, in the spirit of lib/places.ts. Pure, so tests and the
  * store share it.
  *
- * Adding a tab (Run, Simulator, Browser, Files): add its id to DockTabId,
+ * Adding a tab (Run, Files): add its id to DockTabId,
  * one entry to DOCK_TABS, and its body to components/Dock/tabs.tsx
  * DOCK_BODIES (the typecheck asks for it). Nothing else.
  */
 
-export type DockTabId = "activity" | "changes" | "notes" | "simulator";
+export type DockTabId =
+  | "activity"
+  | "changes"
+  | "notes"
+  | "simulator"
+  | "browser";
 
 export interface DockTab {
   id: DockTabId;
@@ -17,10 +22,10 @@ export interface DockTab {
   /** A lucide icon name */
   icon: string;
   /**
-   * Shown only when the session has a folder, the owner's marks are on, or
-   * Labs' iOS Simulator is on
+   * Shown only when the session has a folder, the owner's marks are on,
+   * Labs' iOS Simulator is on, or Labs' Browser for chats is on
    */
-  needs?: "folder" | "attention" | "simulator";
+  needs?: "folder" | "attention" | "simulator" | "browser";
 }
 
 export const DOCK_TABS: readonly DockTab[] = [
@@ -35,6 +40,8 @@ export const DOCK_TABS: readonly DockTab[] = [
     icon: "Smartphone",
     needs: "simulator",
   },
+  // The chat's own browser on this server (Labs' Browser for chats)
+  { id: "browser", label: "Browser", icon: "Globe", needs: "browser" },
 ];
 
 export interface DockContext {
@@ -43,6 +50,8 @@ export interface DockContext {
   attention?: boolean;
   /** Labs' iOS Simulator is on */
   simulator?: boolean;
+  /** Labs' Browser for chats is on (and the chat runs on this server) */
+  browser?: boolean;
 }
 
 /** The tabs this session offers, in registry order */
@@ -51,7 +60,8 @@ export function dockTabs(ctx: DockContext): DockTab[] {
     (t) =>
       (t.needs !== "folder" || ctx.folder) &&
       (t.needs !== "attention" || !!ctx.attention) &&
-      (t.needs !== "simulator" || !!ctx.simulator)
+      (t.needs !== "simulator" || !!ctx.simulator) &&
+      (t.needs !== "browser" || !!ctx.browser)
   );
 }
 

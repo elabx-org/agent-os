@@ -74,6 +74,7 @@ import { useSimSettingsOnHub } from "@/components/Simulator/SimulatorSettingsRow
 import { useDevices } from "@/data/devices";
 import { DevicesSection, devicesSummary } from "./DevicesSection";
 import { ApprovalsSection } from "./ApprovalsSection";
+import { BrowserSection } from "@/components/Browser/BrowserSection";
 import { useFlag } from "@/hooks/useFlags";
 import { Chevron, SettingGroup } from "./SettingGroup";
 import { PageEdge } from "@/components/ui/page-edge";
@@ -96,6 +97,7 @@ const SECTION_TILE = {
   devices: { icon: Smartphone, color: "#BE185D" },
   machines: { icon: Laptop, color: "#475569" },
   approvals: { icon: ShieldCheck, color: "#15803D" },
+  browser: { icon: Globe, color: "#0E7490" },
   labs: { icon: FlaskConical, color: "#A16207" },
 } satisfies Record<
   SettingsSection,
@@ -243,6 +245,7 @@ function SettingsLayer(props: NotificationsSectionProps) {
   const simOnHub = useSimSettingsOnHub();
   const { data: devices } = useDevices();
   const approvalLog = useFlag("phoneApprovalLog");
+  const chatBrowser = useFlag("chatBrowser");
 
   // The list. Usage is the card above it; iPhone Duo and Server are the iOS
   // app's (Server in its column once it has one); Keys are touch keys
@@ -263,6 +266,8 @@ function SettingsLayer(props: NotificationsSectionProps) {
     ...(machines?.enabled || simOnHub ? (["machines"] as const) : []),
     // Phone approval's log: only while its Labs flag is on
     ...(approvalLog ? (["approvals"] as const) : []),
+    // Chats' browser on this server: only while its Labs flag is on
+    ...(chatBrowser ? (["browser"] as const) : []),
     ...(labs ? (["labs"] as const) : []),
   ];
   const sections: SettingsSection[] = [...rows, "usage"];
@@ -288,6 +293,7 @@ function SettingsLayer(props: NotificationsSectionProps) {
     machines: <MachinesSection />,
     devices: <DevicesSection />,
     approvals: <ApprovalsSection />,
+    browser: <BrowserSection />,
     server: (
       <SettingGroup className="divide-y-0 p-1">
         <ServerRow />

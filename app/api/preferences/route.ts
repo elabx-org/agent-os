@@ -11,6 +11,7 @@ import { SERVER_NAME_PREFERENCE_KEY, normalizeServerName } from "@/lib/server-na
 import { linkHub, machinesOn, tellAllSnoozes } from "@/lib/link/server";
 import { DEFAULT_REPOS_DIR, REPOS_DIR_PREFERENCE_KEY, normalizeReposDir } from "@/lib/repos-dir";
 import { SIM_CHATS_PREFERENCE_KEY, SIM_PREFERENCE_KEY } from "@/lib/sim/hub-word";
+import { BROWSER_PREFERENCE_KEY } from "@/lib/browser/types";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -111,6 +112,12 @@ export async function PUT(request: Request) {
     // set only through POST /api/sim/settings, by the owner's page
     if (key === SIM_PREFERENCE_KEY || key === SIM_CHATS_PREFERENCE_KEY) {
       return NextResponse.json({ error: "Change the simulator in Settings, Machines" }, { status: 400 });
+    }
+
+    // Chats' browser (the switch, the allowed sites) is set only through
+    // POST /api/browser/settings, by the owner's page
+    if (key === BROWSER_PREFERENCE_KEY) {
+      return NextResponse.json({ error: "Change the browser in Settings, Browser" }, { status: 400 });
     }
 
     queries.upsertPreference(db).run(key, JSON.stringify(value));
