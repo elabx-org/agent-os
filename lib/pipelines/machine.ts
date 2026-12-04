@@ -28,6 +28,7 @@ import { approvalState } from "./rules";
 import { save, type SaveInput } from "./hub";
 import * as spaces from "./space-store";
 import { homeCheck, type Check } from "./space-wire";
+import { simOfTask, type SimWire } from "./sim-steps";
 import * as store from "./store";
 import {
   FILE_MAX,
@@ -67,7 +68,12 @@ function keyOfRecord(text: string): { home: boolean; key: SpaceKey } | null {
 export function homeStepCheck(
   key: SpaceKey,
   idx: number,
-  run: { command: string; limitMs: number; keep: readonly string[] }
+  run: {
+    command: string;
+    limitMs: number;
+    keep: readonly string[];
+    sim?: SimWire | null;
+  }
 ): Check {
   const project = PROJECT_ID.test(key.project) ? getProject(key.project) : null;
   return homeCheck({
@@ -118,6 +124,7 @@ export function homeStartOptions(row: JobRow):
     command: row.command ?? "",
     limitMs: row.limit_ms ?? 0,
     keep: keepOf(row),
+    sim: simOfTask(row.task),
   });
   if (!check.ok) throw new PipelineRefused(check.error, check.status);
   if (bound.mode !== "make") return {};

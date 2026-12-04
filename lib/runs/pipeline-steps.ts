@@ -8,6 +8,7 @@
 import { isOver } from "../jobs/types";
 import { commandResultText, type CommandRun } from "../commands/types";
 import { parsePipeline, stepKind } from "../pipelines/format";
+import { isSimStep, simStepLine, simStepWords } from "../pipelines/sim-steps";
 import {
   againFromIndex,
   carriedLine,
@@ -118,7 +119,9 @@ export function pipelineStepFacts(
       line = carriedLine(input.carriedNumber ?? 0);
     } else if (s.state === "started") {
       line = cmd
-        ? (progress?.doing ?? commandResultText(cmd, now))
+        ? def && isSimStep(def)
+          ? (progress?.doing ?? simStepLine(def, cmd))
+          : (progress?.doing ?? commandResultText(cmd, now))
         : "AgentOS lost track of it. Its command run is gone.";
     } else {
       line = stepLine({
@@ -133,6 +136,7 @@ export function pipelineStepFacts(
     return {
       name: all[i],
       kind: def ? stepKind(def) : "command",
+      about: def && def.uses !== undefined ? simStepWords(def) : null,
       state: stateOf(s, cmd),
       commandRun: s.cmd_id,
       line: line ? clipTo(line, LINE_MAX) : null,
@@ -350,7 +354,9 @@ export function spaceFacts(
     until !== null &&
     until > now
   ) {
-    const reserved = input.steps.map((s) => s.state === "reserved");
+    // Never in a run with simulator steps: its simulator went with the run
+    const sims = !!input.def?.steps.some((d) => isSimStep(d));
+    const reserved = input.steps.map((s) => sims || s.state === "reserved");
     const index = againFromIndex({
       state: row.state,
       failedStep: row.failed_step,

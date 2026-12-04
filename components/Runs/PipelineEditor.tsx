@@ -21,6 +21,7 @@ import {
   ownerProblem,
   removeStep,
   reservedTitle,
+  simFormWords,
   toForm,
   type PipelineForm,
   type StepForm,
@@ -34,7 +35,6 @@ import {
   type PipelineDef,
   type PipelineListItem,
 } from "@/lib/pipelines/types";
-import { RESERVED_LINE } from "@/lib/pipelines/rules";
 import { cn } from "@/lib/utils";
 import { isChanged, PILL, useTouchSizes } from "./PipelineConfirm";
 import { FileText, Disclosure } from "./PipelineText";
@@ -442,8 +442,8 @@ function StepCard({
           <p className={HINT}>
             {step.name &&
             step.name !== reservedTitle(step.kind as "screenshots")
-              ? `${reservedTitle(step.kind as "screenshots")}. ${RESERVED_LINE}`
-              : RESERVED_LINE}
+              ? `${reservedTitle(step.kind as "screenshots")}. ${simFormWords(step)}`
+              : simFormWords(step)}
           </p>
         </div>
       ) : (

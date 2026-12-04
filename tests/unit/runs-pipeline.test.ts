@@ -224,7 +224,7 @@ test("a live run: running its second step on the machine", () => {
   assert.equal(g.columns[2].steps[0].line, "Runs after Unit tests.");
   assert.equal(
     g.columns[3].steps[0].line,
-    "Arrives with the live simulator. Nothing runs for this step."
+    "It names only its kind, so nothing runs for it. Add its fields to run it."
   );
   assert.equal(g.done, 1);
   assert.equal(g.total, 4);

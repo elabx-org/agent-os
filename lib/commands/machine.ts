@@ -33,12 +33,24 @@ import {
 } from "../jobs/store";
 import { isOver } from "../jobs/types";
 import { readState, readTailSnapshot, runPaths, runsRoot } from "./exec";
-import { cleanKeepList, parseKept, type KeptReport } from "./keep";
+import {
+  KEPT_ITEMS_MAX,
+  cleanKeepList,
+  parseKept,
+  type KeptReport,
+} from "./keep";
 import { removeKept } from "./kept-store";
 import { homeStartOptions, homeStepCheck } from "../pipelines/machine";
 import { PipelineRefused } from "../pipelines/on";
 import { prepareSpace, SpaceRefused } from "../pipelines/space";
 import { cleanSpaceWire } from "../pipelines/space-wire";
+import {
+  SIM_COMMAND,
+  cleanSimWire,
+  simKeep,
+  simTask,
+  type SimWire,
+} from "../pipelines/sim-steps";
 import type { SpaceWire } from "../pipelines/types";
 import {
   ensureSupervisor,
@@ -74,6 +86,11 @@ export interface CommandPrepareBody extends Pick<
   run: { command: string; limitMs: number; keep: string[] };
   /** A pipeline step in its run's one copy of the code (lib/pipelines/space.ts) */
   space?: SpaceWire;
+  /**
+   * A pipeline's simulator step (lib/pipelines/sim-steps.ts): AgentOS does
+   * it here itself, in the run's copy; no shell runs its command
+   */
+  sim?: SimWire;
 }
 
 /** The hub's prepare body for a command run, field by field; null when wrong */
@@ -84,8 +101,27 @@ export function cleanCommandPrepare(value: unknown): CommandPrepareBody | null {
   if (!command.ok) return null;
   const code = cleanCode(v);
   if (!code) return null;
+  // A simulator step: only inside a pipeline run's copy, its command the
+  // fixed one for its kind, and what it keeps exactly its own screenshots
+  let sim: SimWire | undefined;
+  if (v.sim !== undefined) {
+    const clean = cleanSimWire(v.sim);
+    if (!clean || v.space === undefined) return null;
+    if (command.text !== SIM_COMMAND[clean.kind]) return null;
+    const own = simKeep(clean);
+    const asked = cleanKeepList(v.run?.keep, KEPT_ITEMS_MAX);
+    if (
+      !asked.ok ||
+      asked.paths.length !== own.length ||
+      asked.paths.some((p, i) => p !== own[i])
+    )
+      return null;
+    sim = clean;
+  }
   // Checked here again: the hub's word on what to keep is a path inside the code
-  const keep = cleanKeepList(v.run?.keep);
+  const keep = sim
+    ? cleanKeepList(v.run?.keep, KEPT_ITEMS_MAX)
+    : cleanKeepList(v.run?.keep);
   if (!keep.ok) return null;
   // A pipeline step's copy: asked for and wrong, it is refused, never run
   // without it. A step that doesn't make the copy, or a machine project's,
@@ -109,6 +145,7 @@ export function cleanCommandPrepare(value: unknown): CommandPrepareBody | null {
       keep: keep.paths,
     },
     ...(space ? { space } : {}),
+    ...(sim ? { sim } : {}),
   };
 }
 
@@ -144,7 +181,10 @@ export async function prepareCommand(
   // the approved version, the step word for word), then its copy
   if (body.space) {
     if (body.space.home) {
-      const check = homeStepCheck(body.space.key, body.space.idx, body.run);
+      const check = homeStepCheck(body.space.key, body.space.idx, {
+        ...body.run,
+        sim: body.sim ?? null,
+      });
       if (!check.ok) throw new JobRefused(check.error, check.status);
     }
     try {
@@ -170,7 +210,7 @@ export async function prepareCommand(
     origin_session: body.origin.session,
     origin_name: body.origin.name,
     title: body.title,
-    task: "",
+    task: body.sim ? simTask(body.sim) : "",
     command: body.run.command,
     limit_ms: body.run.limitMs,
     keep: body.run.keep.length ? JSON.stringify(body.run.keep) : null,

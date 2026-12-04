@@ -33,6 +33,12 @@ import {
   enterSpace,
 } from "../pipelines/space";
 import { spaceStepOf } from "../pipelines/space-store";
+import { simOfTask } from "../pipelines/sim-steps";
+import {
+  abortSimStep,
+  simStepGoing,
+  startSimStep,
+} from "../pipelines/sim-exec";
 import {
   CMD_ID,
   HERE,
@@ -217,6 +223,8 @@ async function setUp(row: JobRow, options: StartOptions): Promise<void> {
   // A step of a pipeline run that shares one copy of the code
   const bound = spaceStepOf(row.id);
   if (bound) return setUpInSpace(row, bound, options);
+  // A simulator step runs only in its pipeline run's copy
+  if (simOfTask(row.task)) throw new Error("The run arrived incomplete");
   const kept = options.kept ? await options.kept() : parseJson<Kept>(row.code);
   if (!kept) throw new Error("The run arrived incomplete");
   // On this server: its code is ready, its copy is set up next
@@ -283,14 +291,21 @@ async function setUpInSpace(
   }
   if (rowOf(row)?.state !== "sending") return;
   updateJob(row.id, row.role, { step: "Starting" }, ["sending"]);
-  await startWrapper({
-    id: row.id,
-    command: row.command!,
-    cwd: place.cwd,
-    cache: place.cache,
-    limitMs: row.limit_ms ?? 30 * 60_000,
-    logPath: options.logPath,
-  });
+  // A simulator step: AgentOS does it in this process, in the copy; no
+  // shell runs its command
+  const sim = simOfTask(row.task);
+  if (sim) {
+    await startSimStep(row, sim, place.cwd, options.logPath);
+  } else {
+    await startWrapper({
+      id: row.id,
+      command: row.command!,
+      cwd: place.cwd,
+      cache: place.cache,
+      limitMs: row.limit_ms ?? 30 * 60_000,
+      logPath: options.logPath,
+    });
+  }
   const began = updateJob(
     row.id,
     row.role,
@@ -355,6 +370,12 @@ export function supervise(row: JobRow, now = Date.now()): void {
   const st = readState(row.id);
   if (st?.final) return finishFrom(row, st);
   const limit = (row.limit_ms ?? 0) + (row.started_at ?? now);
+  // A simulator step going in this process keeps its own limit
+  if (simStepGoing(row.id)) {
+    if (row.state === "running" && now > limit + BACKSTOP_MS)
+      abortSimStep(row.id, "timeout");
+    return;
+  }
   if (st && wrapperAlive(row.id, st)) {
     // The wrapper keeps its own limit; this only if it somehow didn't
     if (row.state === "running" && now > limit + BACKSTOP_MS) {
@@ -474,7 +495,10 @@ export async function stopRun(
       },
       ["queued", "sending", "running"]
     );
-    if (row.started_at) await cancelRun(row.id, reason);
+    if (row.started_at) {
+      abortSimStep(row.id, reason);
+      await cancelRun(row.id, reason);
+    }
   }
   const now = rowOf(row);
   // Never started: nothing of it runs, so what it left goes at once

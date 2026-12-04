@@ -180,7 +180,7 @@ test("a step's facts", () => {
   assert.equal(reserved.command, null);
   assert.equal(
     reserved.note,
-    "Arrives with the live simulator. Nothing runs for this step."
+    "It names only its kind, so nothing runs for it. Add its fields to run it."
   );
 });
 

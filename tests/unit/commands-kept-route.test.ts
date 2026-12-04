@@ -191,7 +191,17 @@ test("only the user's page gets a ticket; a ticket works once; the bytes match",
   );
   // Used: never again
   assert.equal((await get()).status, 403);
-  // A bad n or id
+  // A bad n or id (a screenshots step keeps up to 10: 0 to 9)
+  assert.equal(
+    (
+      await one.POST(
+        req(`/api/commands/${id}/kept/10`, awaitedOwner, "POST"),
+        ctx({ id, n: "10" })
+      )
+    ).status,
+    400
+  );
+  // In range but nothing kept there
   assert.equal(
     (
       await one.POST(
@@ -199,7 +209,7 @@ test("only the user's page gets a ticket; a ticket works once; the bytes match",
         ctx({ id, n: "9" })
       )
     ).status,
-    400
+    404
   );
 });
 

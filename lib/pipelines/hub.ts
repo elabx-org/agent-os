@@ -76,6 +76,19 @@ import {
 import { readRange, readTail } from "../commands/log-store";
 import { liveTailOf } from "../commands/hub";
 import { CAP_PIPELINES } from "../link/protocol";
+import { CAP_PIPE_SIM } from "../link/sim-word";
+import { hubChatsOn, hubSimOn } from "../sim/hub-word";
+import {
+  SIM_COMMAND,
+  SIM_MINUTES,
+  SIM_WORDS,
+  hasSimSteps,
+  hubSimWhyNot,
+  isPlaceholder,
+  isSimStep,
+  simDoingWords,
+  simWireOf,
+} from "./sim-steps";
 import { linkHub } from "../link/server";
 import { createHash } from "crypto";
 import * as store from "./store";
@@ -183,6 +196,22 @@ function targetOf(def: Pick<PipelineDef, "machine">): CommandTarget | null {
   return findCommandTarget(def.machine ?? HERE);
 }
 
+/**
+ * Why a pipeline's simulator steps can't run on this target now; null when
+ * they can. `chat`: a chat starts (or started) the run
+ */
+export function simWhyNot(target: CommandTarget, chat: boolean): string | null {
+  const m = target.machine;
+  return hubSimWhyNot({
+    linked: !!m,
+    machineName: target.name,
+    simOn: hubSimOn(),
+    canRun: !!m && linkHub().hasCap(m.id, CAP_PIPE_SIM) === true,
+    chat,
+    chatsAllowed: !!m && hubChatsOn(m.id),
+  });
+}
+
 const machineNameOf = (id: string) =>
   id === HERE
     ? here().name
@@ -226,7 +255,8 @@ function itemOf(
       id: target?.id ?? null,
       why: def
         ? target
-          ? whyNotCommand(target, user)
+          ? (whyNotCommand(target, user) ??
+            (hasSimSteps(def) ? simWhyNot(target, !user) : null))
           : R.no_machine(machineName)
         : null,
       ...(target ? { copy: spaceOfTarget(target) } : {}),
@@ -541,9 +571,10 @@ function insertRunOf(
       from_step: from,
     },
     b.def.steps.map((s, i) => ({
-      reserved: s.uses !== undefined,
+      // A step that names only its simulator kind runs nothing
+      reserved: isPlaceholder(s),
       name: s.name,
-      ...(from !== null && i < from && s.uses === undefined
+      ...(from !== null && i < from && !isPlaceholder(s)
         ? { carried: b.carried?.[i] ?? null }
         : {}),
     })),
@@ -579,7 +610,19 @@ function machineFor(def: PipelineDef, user: boolean): CommandTarget {
     throw new PipelineRefused(R.no_machine(def.machine ?? HERE), 409);
   const no = whyNotCommand(target, user);
   if (no) throw new PipelineRefused(no, 409);
+  simCheck(def, target, !user);
   return target;
+}
+
+/** A pipeline with simulator steps: refused now, in words, when they couldn't run there */
+function simCheck(
+  def: PipelineDef,
+  target: CommandTarget,
+  chat: boolean
+): void {
+  if (!hasSimSteps(def)) return;
+  const no = simWhyNot(target, chat);
+  if (no) throw new PipelineRefused(no, 409);
 }
 
 /**
@@ -644,6 +687,7 @@ export function startAgain(
     throw new PipelineRefused(R.no_machine(machineNameOf(row.machine_id)), 409);
   const no = whyNotCommand(target, true);
   if (no) throw new PipelineRefused(no, 409);
+  simCheck(def, target, false);
   if (row.home && linkHub().hasCap(target.id, CAP_PIPELINES) !== true)
     throw new PipelineRefused(R.home_old(target.name), 409);
   const codeFrom = JSON.parse(row.code_from) as CodeFrom;
@@ -699,7 +743,9 @@ export async function startAgainFrom(
   const index = againFromIndex({
     state: row.state,
     failedStep: row.failed_step,
-    steps: def.steps.map((s) => ({ reserved: s.uses !== undefined })),
+    // A run with simulator steps never starts again part way: its
+    // temporary simulator went with it
+    steps: def.steps.map(() => ({ reserved: hasSimSteps(def) })),
     outcomes: steps.map((s) =>
       outcomeOf(s, s.cmd_id ? commandView(s.cmd_id) : null)
     ),
@@ -729,6 +775,7 @@ export async function startAgainFrom(
     throw new PipelineRefused(R.no_machine(machineNameOf(row.machine_id)), 409);
   const no = whyNotCommand(target, true);
   if (no) throw new PipelineRefused(no, 409);
+  simCheck(def, target, false);
   if (target.machine && linkHub().hasCap(target.id, CAP_PIPELINES) !== true)
     throw new PipelineRefused(R.space_old(target.name), 409);
   const until = await keptUntil(row, now);
@@ -835,6 +882,7 @@ export function startHome(
     throw new PipelineRefused(R.home_machine(def.machine, machine.name), 409);
   const no = whyNotCommand(target, true);
   if (no) throw new PipelineRefused(no, 409);
+  simCheck(def, target, false);
   if (linkHub().hasCap(machine.id, CAP_PIPELINES) !== true)
     throw new PipelineRefused(R.home_old(machine.name), 409);
   if (liveTotal() >= LIVE_MAX) throw new PipelineRefused(R.all_live, 429);
@@ -1111,8 +1159,9 @@ function moveOf(
     return outcome;
   });
   return nextMove({
-    steps: def.steps.map((s) => ({
-      reserved: s.uses !== undefined,
+    steps: def.steps.map((s, i) => ({
+      // A run made before simulator steps ran: its rows say which ran nothing
+      reserved: isPlaceholder(s) || steps[i].state === "reserved",
       keepGoing: s.keepGoing === true,
     })),
     outcomes,
@@ -1132,7 +1181,9 @@ const KEEP_WAIT_MS = 120_000;
 function startStep(row: PipelineRunRow, index: number, now: number): void {
   const def = runDefinition(row.text);
   const step = def?.steps[index];
-  if (!def || !step || step.run === undefined) return;
+  if (!def || !step) return;
+  if (isSimStep(step)) return startSimStep(row, def, index, now);
+  if (step.run === undefined) return;
   if (!store.claimStep(row.id, index, now)) return;
   let codeFrom: CodeFrom | null = null;
   try {
@@ -1174,6 +1225,80 @@ function startStep(row: PipelineRunRow, index: number, now: number): void {
   }
 }
 
+/**
+ * Starts a simulator step: one command run in the run's one copy of the
+ * code, which the Mac does itself (lib/pipelines/sim-run.ts). Checked again
+ * here first: the switches may have changed since the run started
+ */
+function startSimStep(
+  row: PipelineRunRow,
+  def: PipelineDef,
+  index: number,
+  now: number
+): void {
+  const step = def.steps[index];
+  if (!store.claimStep(row.id, index, now)) return;
+  const target = findCommandTarget(row.machine_id);
+  const chat = row.via === "chat";
+  const why = !target
+    ? R.no_machine(machineNameOf(row.machine_id))
+    : row.space !== "shared"
+      ? SIM_WORDS.no_sim(target.name)
+      : simWhyNot(target, chat);
+  const wire = simWireOf(step, {
+    id: row.id,
+    idx: index,
+    chat,
+    title: `${def.name} #${row.number}`,
+  });
+  if (why || !wire || !step.uses) {
+    store.refuseStep(row.id, index, why ?? R.couldnt_start, now);
+    return;
+  }
+  try {
+    const run = createCommand({
+      chat: chat ? (row.origin_session ?? "") : undefined,
+      machine: row.machine_id,
+      command: SIM_COMMAND[step.uses],
+      title: cleanTitle(`${def.name} · ${step.name}`),
+      limitMinutes: SIM_MINUTES[step.uses],
+      code: chat ? null : codeOf(row),
+      via: row.via,
+      space: spaceAskOf(row, def, index),
+      sim: wire,
+    });
+    store.setStepCmd(row.id, index, run.id);
+  } catch (error) {
+    store.refuseStep(
+      row.id,
+      index,
+      error instanceof CommandRefused
+        ? error.message === "not_found"
+          ? "Runs is off."
+          : error.message
+        : "It couldn't start.",
+      now
+    );
+    if (!(error instanceof CommandRefused))
+      console.error("[pipelines] simulator step:", error);
+  }
+}
+
+/** Whose code a step of an owner's run gets */
+function codeOf(
+  row: PipelineRunRow
+): { project: string } | { session: unknown } {
+  let codeFrom: CodeFrom | null = null;
+  try {
+    codeFrom = JSON.parse(row.code_from) as CodeFrom;
+  } catch {
+    codeFrom = null;
+  }
+  return codeFrom?.kind === "project"
+    ? { project: codeFrom.id }
+    : { session: codeFrom?.id };
+}
+
 /** A step's copy of the code: made by the first command step, used by the rest */
 function spaceAskOf(
   row: PipelineRunRow,
@@ -1184,7 +1309,7 @@ function spaceAskOf(
     idx: index,
     fromStep: row.from_step ?? null,
     againOf: row.again_of,
-    reserved: def.steps.map((s) => s.uses !== undefined),
+    reserved: def.steps.map((s) => isPlaceholder(s)),
   });
   return {
     run: row.id,
@@ -1332,7 +1457,9 @@ async function refreshProgress(): Promise<void> {
   const progress = progressOf();
   const live = new Set<string>();
   for (const row of store.liveRuns()) {
+    const def = runDefinition(row.text);
     for (const step of store.stepRows(row.id)) {
+      const sim = !!def?.steps[step.idx] && isSimStep(def.steps[step.idx]);
       if (step.state !== "started" || !step.cmd_id) continue;
       const cmd = commandView(step.cmd_id);
       if (!cmd || isOver(cmd.state) || !cmd.startedAt) continue;
@@ -1362,7 +1489,8 @@ async function refreshProgress(): Promise<void> {
       const lines = tailText.split("\n").map(cleanLogLine);
       progress.set(cmd.id, {
         counts,
-        doing: doingWords(lines, counts),
+        // A simulator step's output is AgentOS's own progress lines
+        doing: sim ? simDoingWords(lines) : doingWords(lines, counts),
         seen: cmd.log.size,
       });
     }
@@ -1385,7 +1513,7 @@ function progressFor(
   if (!def) return out;
   const names = def.steps.map((s) => ({
     name: s.name,
-    reserved: s.uses !== undefined,
+    reserved: isPlaceholder(s),
   }));
   for (const s of steps) {
     if (s.state !== "started" || !s.cmd_id) continue;

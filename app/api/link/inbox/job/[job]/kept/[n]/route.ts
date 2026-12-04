@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ job: string; n: string }> };
 
 const OFFSET = /^\d{1,13}$/;
-const N = /^[0-4]$/;
+const N = /^[0-9]$/;
 
 const ERRORS = {
   404: "No such file",

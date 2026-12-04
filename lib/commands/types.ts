@@ -193,6 +193,8 @@ export const COMMAND_REFUSALS = {
   no_code: "That chat or project is gone.",
   no_session: "Only a chat can run a command.",
   from_job: "A job can't run commands.",
+  sim_step:
+    "This is a pipeline's simulator step. It runs only as part of its pipeline: run the pipeline again.",
   from_started:
     "A session that another machine's session started can't run commands.",
   not_here:

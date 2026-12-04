@@ -9,7 +9,7 @@
 
 import { limitWords } from "../commands/types";
 import { parsePipeline } from "./format";
-import { RESERVED_LINE } from "./rules";
+import { simStepWords } from "./sim-steps";
 import {
   MINUTES_DEFAULT,
   type PipelineDef,
@@ -59,14 +59,25 @@ function stepChanges(
     if (now.uses !== undefined)
       out.push(
         change(
-          `${name} no longer runs a command. ${RESERVED_LINE}`,
+          was.uses !== undefined
+            ? `${name} is now another simulator step. ${simStepWords(now)}`
+            : `${name} no longer runs a command. ${simStepWords(now)}`,
           was.run ?? null
         )
       );
     else out.push(change(`${name} now runs a command.`, null, now.run ?? null));
     return out;
   }
-  if (now.uses !== undefined) return out;
+  if (now.uses !== undefined) {
+    // A simulator step: what it does, as it will run
+    if (simStepWords(was) !== simStepWords(now))
+      out.push(
+        change(
+          `${name} changed. It was: ${simStepWords(was)} Now: ${simStepWords(now)}`
+        )
+      );
+    return out;
+  }
   if (was.run !== now.run)
     out.push(
       change(`${name}: the command changed.`, was.run ?? null, now.run ?? null)
@@ -135,7 +146,7 @@ export function pipelineChanges(
       changes.push(
         change(
           s.uses !== undefined
-            ? `Added step ${j + 1}, ${s.name}. ${RESERVED_LINE}`
+            ? `Added step ${j + 1}, ${s.name}. ${simStepWords(s)}`
             : `Added step ${j + 1}, ${s.name}.`,
           null,
           s.run ?? null

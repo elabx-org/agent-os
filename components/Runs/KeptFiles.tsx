@@ -14,6 +14,7 @@ import {
   type KeptView,
 } from "@/lib/commands/keep";
 import { cn } from "@/lib/utils";
+import { KeptShots, isShotFile } from "./KeptShots";
 
 const untilText = (at: number) =>
   new Date(at).toLocaleDateString("en-GB", {
@@ -133,6 +134,9 @@ export function KeptFiles({
         </p>
       )}
       {asked}
+      {kept.state === "done" && !offline && (
+        <KeptShots runId={runId} items={files.filter(isShotFile)} />
+      )}
       {native && kept.state === "done" && files.length > 0 && (
         // Said once for the list: the iOS app can't save a download
         <p className="text-muted-foreground text-[13px]">

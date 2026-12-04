@@ -9,6 +9,7 @@
 
 import { cleanKeepList } from "../commands/keep";
 import { cleanCommandText } from "../commands/types";
+import { cleanSimFields, serializeSimFields } from "./sim-steps";
 import {
   COMMAND_BLANK_LINES_MAX,
   COMMAND_SPACES_MAX,
@@ -31,7 +32,19 @@ import {
 } from "./types";
 
 const TOP_KEYS = ["version", "name", "machine", "steps"];
-const STEP_KEYS = ["name", "run", "uses", "minutes", "keepGoing", "keep"];
+const STEP_KEYS = [
+  "name",
+  "run",
+  "uses",
+  "minutes",
+  "keepGoing",
+  "keep",
+  "app",
+  "device",
+  "bundle_id",
+  "shots",
+];
+const SIM_KEYS = ["app", "device", "bundle_id", "shots"];
 /** A letter or digit first, then letters, digits, spaces and a few marks */
 const NAME_CHARS = /^[\p{L}\p{N}][\p{L}\p{N} .,\-_:()+&'/#]*$/u;
 /**
@@ -73,14 +86,28 @@ export function nameProblem(value: unknown, max = NAME_MAX): string | null {
   return null;
 }
 
-/** Why a machine's name can't be used; null when it can */
+/**
+ * Characters no machine's name holds: control characters, the marks that
+ * turn text around or join it, line breaks, and the few that only read as
+ * a command or markup (a file's machine is shown on the page and named to
+ * chats)
+ */
+const NOT_IN_A_NAME = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp};|`$<>\\{}]/u;
+
+/**
+ * Why a machine's name can't be used; null when it can. Machines are named
+ * by their owners ("Elmer’s Mac Studio"), so there is no list of allowed
+ * characters: the name is matched against the linked machines (by name or
+ * id) where the pipeline runs. Only what can't be drawn plainly, or reads
+ * as a command, is refused
+ */
 export function machineProblem(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return R.machine_chars;
   if (value.length > MACHINE_MAX) return R.machine_long;
   if (
     value.trim() !== value ||
     /\s\s/.test(value) ||
-    !NAME_CHARS.test(value) ||
+    NOT_IN_A_NAME.test(value) ||
     BLANK_LETTERS.test(value)
   )
     return R.machine_chars;
@@ -138,7 +165,14 @@ export function stepProblem(value: unknown, i: number): StepCheck {
         return { ok: false, error: R.reserved_extra, field: at(key) };
     }
     step.uses = value.uses;
+    const sim = cleanSimFields(value, value.uses);
+    if (!sim.ok) return { ok: false, error: sim.error, field: at(sim.key) };
+    Object.assign(step, sim.fields);
     return { ok: true, step };
+  }
+  for (const key of SIM_KEYS) {
+    if (value[key] !== undefined)
+      return { ok: false, error: R.sim_key(key, "command"), field: at(key) };
   }
   const command = cleanCommandText(value.run);
   if (!command.ok) return { ok: false, error: command.error, field: at("run") };
@@ -228,7 +262,7 @@ export function serializePipeline(def: PipelineDef): string {
     const step: Record<string, unknown> = { name: s.name };
     if (s.uses !== undefined) {
       step.uses = s.uses;
-      return step;
+      return Object.assign(step, serializeSimFields(s));
     }
     step.run = s.run;
     if (s.minutes !== undefined && s.minutes !== MINUTES_DEFAULT)
@@ -246,7 +280,7 @@ export const stepKind = (s: PipelineStepDef): StepKind => s.uses ?? "command";
 export const stepMinutes = (s: PipelineStepDef): number =>
   s.minutes ?? MINUTES_DEFAULT;
 
-/** At least one step runs something */
+/** At least one step runs a command */
 export const hasCommandSteps = (def: Pick<PipelineDef, "steps">) =>
   def.steps.some((s) => s.uses === undefined);
 

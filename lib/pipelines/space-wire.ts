@@ -10,6 +10,13 @@
 import { createHash } from "crypto";
 import { parsePipeline, stepMinutes } from "./format";
 import {
+  SIM_COMMAND,
+  SIM_MINUTES,
+  sameSimStep,
+  simKeep,
+  type SimWire,
+} from "./sim-steps";
+import {
   KEEP_FOR_AGAIN_MS,
   PIPELINE_REFUSALS as R,
   PL_ID,
@@ -204,7 +211,13 @@ export function homeCheck({
   approvedText: string | null;
   hash: string;
   idx: number;
-  run: { command: string; limitMs: number; keep: readonly string[] };
+  run: {
+    command: string;
+    limitMs: number;
+    keep: readonly string[];
+    /** A simulator step: it must be that version's step, field for field */
+    sim?: SimWire | null;
+  };
 }): Check {
   if (!flagsOn) return no(403, R.home_off);
   if (!project || project.uncategorized || !project.folder)
@@ -214,6 +227,18 @@ export function homeCheck({
   const parsed = parsePipeline(approvedText);
   if (!parsed.ok) return no(403, R.home_unapproved);
   const step = parsed.def.steps[idx];
+  if (run.sim) {
+    const w = run.sim;
+    if (
+      !sameSimStep(w, step) ||
+      w.idx !== idx ||
+      run.command !== SIM_COMMAND[w.kind] ||
+      run.limitMs !== SIM_MINUTES[w.kind] * 60_000 ||
+      !sameList(simKeep(w), run.keep)
+    )
+      return no(403, R.home_mismatch);
+    return { ok: true };
+  }
   if (
     !step ||
     step.run === undefined ||

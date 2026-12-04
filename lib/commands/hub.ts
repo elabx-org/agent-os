@@ -63,6 +63,15 @@ import { CAP_PIPELINES } from "../link/protocol";
 import { prepareSpace, SpaceRefused } from "../pipelines/space";
 import { bindStep, spaceStepOf } from "../pipelines/space-store";
 import { holderWords } from "../pipelines/space-wire";
+import {
+  SIM_COMMAND,
+  simKeep,
+  simOfTask,
+  simTask,
+  SIM_WORDS,
+  type SimWire,
+} from "../pipelines/sim-steps";
+import { CAP_PIPE_SIM } from "../link/sim-word";
 import { liveRunFor, runRow as pipelineRunRow } from "../pipelines/store";
 import {
   PIPELINE_REFUSALS,
@@ -335,6 +344,12 @@ export interface NewCommand {
    * pipelines runner (lib/pipelines/hub.ts startStep), never from a request
    */
   space?: SpaceAsk;
+  /**
+   * A pipeline's simulator step, in that copy: set only by the pipelines
+   * runner. Its command is the fixed one for its kind, and what it keeps
+   * its own screenshots
+   */
+  sim?: SimWire;
 }
 
 /** Whose code a run gets */
@@ -383,7 +398,12 @@ export function createCommand(input: NewCommand): CommandRun {
   }
   const text = cleanCommandText(input.command);
   if (!text.ok) throw new CommandRefused(text.error, 400);
-  const keep = cleanKeepList(input.keep);
+  const sim = input.sim;
+  if (sim && (!input.space || text.text !== SIM_COMMAND[sim.kind]))
+    throw new CommandRefused(PIPELINE_REFUSALS.couldnt_start, 409);
+  const keep = sim
+    ? { ok: true as const, paths: simKeep(sim) }
+    : cleanKeepList(input.keep);
   if (!keep.ok) throw new CommandRefused(keep.error, 400);
   const target =
     typeof input.machine === "string" ? findCommandTarget(input.machine) : null;
@@ -514,7 +534,7 @@ function newCommandRow(
     origin_name: chat?.name ?? null,
     project_id: project,
     title: cleanTitle(input.title) || defaultTitle(command),
-    task: "",
+    task: input.sim ? simTask(input.sim) : "",
     command,
     code_from: JSON.stringify(from),
     limit_ms: clampLimitMinutes(input.limitMinutes),
@@ -528,6 +548,9 @@ function newCommandRow(
 export function runCommandAgain(id: string): CommandRun {
   const row = commandRow(id);
   if (!row) throw new CommandRefused(COMMAND_REFUSALS.gone, 404);
+  // A simulator step runs only as a step of its pipeline run
+  if (simOfTask(row.task))
+    throw new CommandRefused(COMMAND_REFUSALS.sim_step, 409);
   const from = parseJson<CodeFrom>(row.code_from);
   return createCommand({
     machine: row.machine_id,
@@ -852,6 +875,11 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
     if (space && linkHub().hasCap(machine.id, CAP_PIPELINES) !== true) {
       throw new Error(PIPELINE_REFUSALS.space_old(machine.name));
     }
+    // A simulator step: never to a machine that can't do it (an older one
+    // would run its command in a shell instead)
+    const sim = simOfTask(row.task);
+    if (sim && (!space || linkHub().hasCap(machine.id, CAP_PIPE_SIM) !== true))
+      throw new Error(SIM_WORDS.no_sim(machine.name));
     const noCode = !!space && (space.mode !== "make" || space.home === true);
     const cwd = noCode ? null : codeFolder(parseJson<CodeFrom>(row.code_from));
     if (!noCode && (!cwd || !fs.existsSync(cwd))) {
@@ -884,6 +912,7 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
           ...(row.keep ? { keep: parseKeep(row.keep) } : {}),
         },
         ...(space ? { space } : {}),
+        ...(sim ? { sim } : {}),
       }
     );
     wanted();

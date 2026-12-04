@@ -187,7 +187,7 @@ test("an owner's run: steps in order, keep going, a reserved step, failed at the
   assert.equal(v.pipeline?.steps[3].state, "skipped");
   assert.equal(
     v.pipeline?.steps[3].line,
-    "Arrives with the live simulator. Nothing runs for this step."
+    "It names only its kind, so nothing runs for it. Add its fields to run it."
   );
   assert.ok(v.actions.again && !v.actions.cancel);
   // The step commands belong to the pipeline

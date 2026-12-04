@@ -27,7 +27,7 @@ import {
   KEEP_FILES_MAX,
   KEEP_ITEM_MAX,
   KEEP_MACHINE_MAX,
-  KEEP_MAX_PATHS,
+  KEPT_ITEMS_MAX,
   KEEP_MS,
   KEEP_PACK_MS,
   KEEP_RUN_MAX,
@@ -455,7 +455,7 @@ export async function keepAfterEnd(
   row: JobRow,
   now = Date.now()
 ): Promise<KeptRecord> {
-  const asked = parseKeep(row.keep).slice(0, KEEP_MAX_PATHS);
+  const asked = parseKeep(row.keep).slice(0, KEPT_ITEMS_MAX);
   const endedAt = row.ended_at ?? now;
   if (!asked.length) {
     const none: KeptRecord = { state: "none", items: [], expiresAt: null };
@@ -605,7 +605,7 @@ export async function readKeptRange(
     !CMD_ID.test(id) ||
     !Number.isInteger(n) ||
     n < 0 ||
-    n >= KEEP_MAX_PATHS
+    n >= KEPT_ITEMS_MAX
   ) {
     return { ok: false, status: 404 };
   }

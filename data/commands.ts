@@ -229,7 +229,7 @@ export async function keptDownload(
     { method: "POST" }
   );
   // Only ever our own download route
-  if (!/^\/api\/commands\/cmd_[0-9a-f]{12}\/kept\/[0-4]\?/.test(t.url)) {
+  if (!/^\/api\/commands\/cmd_[0-9a-f]{12}\/kept\/[0-9]\?/.test(t.url)) {
     throw new CommandError("Something went wrong", 500);
   }
   const a = document.createElement("a");
@@ -241,6 +241,27 @@ export async function keptDownload(
   a.click();
   a.remove();
   return { name: t.name, size: t.size };
+}
+
+/**
+ * A kept screenshot of a pipeline's simulator step, as a picture to show
+ * (fetched with the user's proof, never a navigation). Throws CommandError
+ */
+export async function keptImage(id: string, n: number): Promise<Blob> {
+  const res = await hubCall(
+    `/api/commands/${encodeURIComponent(id)}/kept/${n}/image`,
+    { method: "POST" }
+  );
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      reason?: string;
+    };
+    throw new CommandError(refusalText(body), res.status);
+  }
+  const blob = await res.blob();
+  if (blob.type !== "image/png") throw new CommandError("Not a picture", 500);
+  return blob;
 }
 
 /** Removes a run's kept files from the machine that kept them, now */

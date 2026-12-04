@@ -56,6 +56,11 @@ export interface UsageLine {
   bundle?: string;
   /** A "hold" line: why the chat's use ended, when it wasn't simply done */
   why?: "unwatched" | "off";
+  /**
+   * A pipeline run's own temporary simulator (lib/sim/run-sims.ts): the
+   * run in words ("Build and check #4"). Its lines read as one group
+   */
+  pipeline?: string;
 }
 
 export const USAGE_MAX_BYTES = 1024 * 1024;
@@ -258,9 +263,11 @@ export function usageViews(lines: UsageLine[], limit = 5): SimUsageView[] {
   };
   for (let i = lines.length - 1; i >= 0 && views.length < limit; i--) {
     const l = lines[i];
-    // A chat's lines: one view per chat's run of use
-    if (l.who === "chat") {
-      const session = l.chat?.session ?? "";
+    // A chat's lines, and a pipeline run's: one view per run of use
+    if (l.who === "chat" || l.pipeline) {
+      const session = l.pipeline
+        ? `pipeline:${l.pipeline}`
+        : (l.chat?.session ?? "");
       const g = chat as ChatGroup | null;
       if (g && (g.session !== session || g.oldest - l.at > CHAT_GROUP_MS))
         flushChat();
@@ -269,7 +276,9 @@ export function usageViews(lines: UsageLine[], limit = 5): SimUsageView[] {
         if (views.length >= limit) break;
         chat = {
           session,
-          title: l.chat?.title || "A chat",
+          title: l.pipeline
+            ? `Pipeline ${l.pipeline}`
+            : l.chat?.title || "A chat",
           at: l.at,
           oldest: l.at,
           events: [],

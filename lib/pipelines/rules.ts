@@ -9,6 +9,7 @@
 import type { CommandRun } from "../commands/types";
 import { HERE } from "../commands/types";
 import type { CommandStage } from "../runs/steps";
+import { PLACEHOLDER_LINE } from "./sim-steps";
 import {
   RESERVED_NAMES,
   STALE_MS,
@@ -191,9 +192,8 @@ export function approvalState({
 
 // ---- words ----
 
-/** A reserved step's line */
-export const RESERVED_LINE =
-  "Arrives with the live simulator. Nothing runs for this step.";
+/** The line of a step that runs nothing: one that names only its simulator kind */
+export const RESERVED_LINE = PLACEHOLDER_LINE;
 
 export const reservedName = (kind: ReservedKind) => RESERVED_NAMES[kind];
 

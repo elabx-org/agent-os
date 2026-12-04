@@ -53,13 +53,39 @@ test("list_pipelines says file text is data, not instructions", () => {
 
 test("saving and running say the steps share one copy taken at the start, and the cache", () => {
   const copy = /const PIPELINE_COPY =\s*"([^"]+)"/.exec(source)?.[1] ?? "";
-  assert.match(copy, /one copy of this chat's code, taken when the run starts/);
-  assert.match(copy, /each step sees the files the steps before it made/);
-  assert.match(copy, /never in your folder/);
-  assert.match(copy, /\$AGENTOS_CACHE/);
+  assert.match(
+    copy,
+    /share ONE copy of this chat's code, taken when the run starts/
+  );
+  assert.match(copy, /a step sees every file the steps before it wrote/);
+  assert.match(copy, /never your folder/);
+  assert.match(copy, /\$AGENTOS_CACHE also keeps build output between runs/);
+  // Build output goes from step to step in the one copy, not only the cache
+  assert.doesNotMatch(
+    copy,
+    /only through \$AGENTOS_CACHE|\$AGENTOS_CACHE only/
+  );
   for (const name of ["save_pipeline", "run_pipeline"]) {
     assert.match(registration(name), /PIPELINE_COPY/);
+    assert.match(registration(name), /PIPELINE_SIM/);
   }
+});
+
+test("simulator steps are described by what they do and need", () => {
+  const sim =
+    /const PIPELINE_SIM =\s*'([^'\\]*(?:\\'[^'\\]*)*)'/.exec(source)?.[1] ?? "";
+  assert.match(sim, /install-in-simulator/);
+  assert.match(sim, /its OWN temporary simulator/);
+  assert.match(sim, /deleted when the run ends/);
+  assert.match(sim, /1 to 10/);
+  assert.match(sim, /Let chats use the simulator/);
+  assert.match(sim, /most at once/);
+  assert.doesNotMatch(source, /nothing runs for it yet/);
+  assert.doesNotMatch(source, /arrives with the live simulator/i);
+  const save = source.slice(source.indexOf('"save_pipeline",'));
+  const schema = save.slice(0, save.indexOf('"run_pipeline",'));
+  for (const field of ["app", "device", "bundle_id", "shots"])
+    assert.match(schema, new RegExp(`\\b${field}: z`));
 });
 
 test("every pipeline result carries the output note", () => {
