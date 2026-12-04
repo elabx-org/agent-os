@@ -22,6 +22,7 @@ import {
   Keyboard,
   Laptop,
   PanelRight,
+  ShieldCheck,
   Smartphone,
   Terminal,
   Video,
@@ -72,6 +73,8 @@ import { useMachines } from "@/data/machines";
 import { useSimSettingsOnHub } from "@/components/Simulator/SimulatorSettingsRow";
 import { useDevices } from "@/data/devices";
 import { DevicesSection, devicesSummary } from "./DevicesSection";
+import { ApprovalsSection } from "./ApprovalsSection";
+import { useFlag } from "@/hooks/useFlags";
 import { Chevron, SettingGroup } from "./SettingGroup";
 import { PageEdge } from "@/components/ui/page-edge";
 import { SETTINGS_LABEL } from "@/lib/palette-actions";
@@ -92,6 +95,7 @@ const SECTION_TILE = {
   server: { icon: Globe, color: "#0284C7" },
   devices: { icon: Smartphone, color: "#BE185D" },
   machines: { icon: Laptop, color: "#475569" },
+  approvals: { icon: ShieldCheck, color: "#15803D" },
   labs: { icon: FlaskConical, color: "#A16207" },
 } satisfies Record<
   SettingsSection,
@@ -238,6 +242,7 @@ function SettingsLayer(props: NotificationsSectionProps) {
   const { data: machines } = useMachines();
   const simOnHub = useSimSettingsOnHub();
   const { data: devices } = useDevices();
+  const approvalLog = useFlag("phoneApprovalLog");
 
   // The list. Usage is the card above it; iPhone Duo and Server are the iOS
   // app's (Server in its column once it has one); Keys are touch keys
@@ -256,6 +261,8 @@ function SettingsLayer(props: NotificationsSectionProps) {
     // Linked machines: only while the Labs flag is on; on a linked Mac's
     // own page also to say where its simulator's settings are
     ...(machines?.enabled || simOnHub ? (["machines"] as const) : []),
+    // Phone approval's log: only while its Labs flag is on
+    ...(approvalLog ? (["approvals"] as const) : []),
     ...(labs ? (["labs"] as const) : []),
   ];
   const sections: SettingsSection[] = [...rows, "usage"];
@@ -280,6 +287,7 @@ function SettingsLayer(props: NotificationsSectionProps) {
     labs: <LabsSection />,
     machines: <MachinesSection />,
     devices: <DevicesSection />,
+    approvals: <ApprovalsSection />,
     server: (
       <SettingGroup className="divide-y-0 p-1">
         <ServerRow />

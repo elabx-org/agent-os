@@ -76,6 +76,7 @@ export const SETTINGS_LABEL: Record<SettingsSection, string> = {
   server: "Server",
   devices: "Devices",
   machines: "Machines",
+  approvals: "Phone approval (preview)",
   labs: "Labs",
 };
 
@@ -93,6 +94,7 @@ const SETTINGS_ICON: Record<SettingsSection, string> = {
   server: "Globe",
   devices: "Smartphone",
   machines: "Laptop",
+  approvals: "ShieldCheck",
   labs: "FlaskConical",
 };
 
@@ -110,6 +112,7 @@ const SETTINGS_WORDS: Record<SettingsSection, string[]> = {
   server: ["address"],
   devices: ["sign in", "phone"],
   machines: ["mac", "linked"],
+  approvals: ["phone", "approve", "security"],
   labs: ["flags", "experiments"],
 };
 

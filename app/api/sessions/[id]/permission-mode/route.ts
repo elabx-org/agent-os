@@ -8,6 +8,7 @@ import {
   userOnly,
 } from "@/lib/permission-guard";
 import { getFlag } from "@/lib/flags";
+import { noteOwnerAction } from "@/lib/owner-approval/note";
 import {
   confirmReady,
   decideApply,
@@ -115,6 +116,8 @@ export async function POST(
     detail: allowPending ? `${mode} + allow` : mode,
   };
   const who = requester(request);
+  // Phone approval's log only (nothing is refused): a raise or full access
+  noteOwnerAction(request, body);
   const userOnlyChange =
     mode === "bypassPermissions" || allowPending || isEscalation(mode, current);
   if (who.by !== "user" && (userOnlyChange || who.by === null)) {

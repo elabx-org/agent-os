@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { queries } from "@/lib/db/queries";
 import { FLAG_SESSIONS_PREFERENCE_KEY, FLAGS_PREFERENCE_KEY, getFlag, setFlagSessions, setFlags, type FlagSessions, type Flags } from "@/lib/flags";
 import { requireUser } from "@/lib/user-proof";
+import { noteOwnerAction } from "@/lib/owner-approval/note";
 import { SNOOZE_TIMES_KEY } from "@/lib/attention/types";
 import { CLAUDE_MODELS_PREFERENCE_KEY } from "@/lib/claude-models";
 import { writeClaudeModels } from "@/lib/claude-models-store";
@@ -40,6 +41,8 @@ export async function PUT(request: Request) {
     // Flags gate instant full access: the user's call, never an agent's
     if (key === FLAGS_PREFERENCE_KEY) {
       const proof = requireUser(request);
+      // Phone approval's log only (nothing is refused): flags turned on
+      noteOwnerAction(request, body);
       if (!proof.ok) {
         return NextResponse.json({ error: "user_only", reason: proof.reason }, { status: 403 });
       }

@@ -1,0 +1,696 @@
+/**
+ * Phone approval's Tier A table (lib/owner-approval/actions.ts): every
+ * kind from its real route and body, turning off or lowering never Tier A,
+ * unknown routes and hostile bodies null, parameters bounded.
+ */
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  ACTION_KINDS,
+  ACTION_NAMES,
+  ACTION_TEMPLATES,
+  PARAM_MAX,
+  cleanParam,
+  deriveAction,
+  fullAccessAction,
+  matchTierARoute,
+  renderAction,
+  type ActionContext,
+  type ActionKind,
+  type PushBefore,
+} from "../../lib/owner-approval/actions";
+import { FLAG_DEFAULTS, FLAG_NAMES } from "../../lib/flag-names";
+
+const NAMES: Record<string, string> = {
+  "machine:m_0123456789ab": "Mac Studio",
+  "session:s1": "Fix the login",
+  "project:p1": "AgentOS",
+  "todo:todo_0123456789ab": "Write the docs",
+};
+const names: ActionContext["name"] = (what, id) =>
+  NAMES[`${what}:${id}`] ?? null;
+
+const ctx: ActionContext = { name: names };
+
+function words(
+  method: string,
+  path: string,
+  body: unknown = null,
+  c: ActionContext = ctx
+): string | null {
+  const action = deriveAction(method, path, body, c);
+  return action ? renderAction(action) : null;
+}
+
+function kind(
+  method: string,
+  path: string,
+  body: unknown = null,
+  c: ActionContext = ctx
+): ActionKind | null {
+  return deriveAction(method, path, body, c)?.kind ?? null;
+}
+
+const seen = new Set<ActionKind>();
+function expect(
+  k: ActionKind,
+  text: string,
+  method: string,
+  path: string,
+  body: unknown = null,
+  c: ActionContext = ctx
+) {
+  const action = deriveAction(method, path, body, c);
+  assert.ok(action, `${method} ${path} should be ${k}`);
+  assert.equal(action.kind, k);
+  assert.equal(renderAction(action), text);
+  seen.add(k);
+}
+
+test("the table: every kind has words, a name and no stray placeholder", () => {
+  assert.equal(new Set(ACTION_KINDS).size, ACTION_KINDS.length);
+  for (const k of ACTION_KINDS) {
+    assert.ok(ACTION_TEMPLATES[k], k);
+    assert.ok(ACTION_NAMES[k], k);
+    // Sentence case: a capital first letter, no full stop
+    assert.match(ACTION_TEMPLATES[k], /^[A-Z]/);
+    assert.doesNotMatch(ACTION_TEMPLATES[k], /\.$/);
+  }
+});
+
+test("Labs: each flag turned on, several in one request become one", () => {
+  const before = { ...FLAG_DEFAULTS };
+  expect(
+    "labs.flagOn",
+    "Turn on “Instant full access” in Labs",
+    "PUT",
+    "/api/preferences",
+    { key: "flags", value: { ...before, liveFullAccess: true } },
+    { ...ctx, flagsBefore: before }
+  );
+  const two = deriveAction(
+    "PUT",
+    "/api/preferences",
+    {
+      key: "flags",
+      value: { ...before, machines: true, pullRequests: true },
+    },
+    { flagsBefore: before }
+  );
+  assert.deepEqual(two, {
+    kind: "labs.flagOn",
+    params: { flags: "Linked machines, Pull requests", count: 2 },
+  });
+  // PATCH takes the same
+  assert.equal(
+    kind("PATCH", "/api/preferences", {
+      key: "flags",
+      value: { queue: true },
+    }),
+    "labs.flagOn"
+  );
+});
+
+test("Labs: turning flags off, or saving what was on, is never Tier A", () => {
+  const on = Object.fromEntries(FLAG_NAMES.map((n) => [n, true]));
+  // true -> false for every flag
+  for (const name of FLAG_NAMES) {
+    assert.equal(
+      kind(
+        "PUT",
+        "/api/preferences",
+        { key: "flags", value: { ...on, [name]: false } },
+        { flagsBefore: on }
+      ),
+      null,
+      name
+    );
+  }
+  // The page sends every flag: only the one that changed to on counts
+  const before = { ...FLAG_DEFAULTS, newLook: true, runs: true };
+  assert.deepEqual(
+    deriveAction(
+      "PUT",
+      "/api/preferences",
+      { key: "flags", value: { ...before, todos: true } },
+      { flagsBefore: before }
+    )?.params,
+    { flags: "To-dos", count: 1 }
+  );
+  assert.equal(
+    kind(
+      "PUT",
+      "/api/preferences",
+      { key: "flags", value: { ...before } },
+      { flagsBefore: before }
+    ),
+    null
+  );
+  // Other keys, unknown flags, non-boolean "on"
+  assert.equal(
+    kind("PUT", "/api/preferences", { key: "flagSessions", value: {} }),
+    null
+  );
+  assert.equal(
+    kind("PUT", "/api/preferences", { key: "serverName", value: "x" }),
+    null
+  );
+  assert.equal(
+    kind("PUT", "/api/preferences", {
+      key: "flags",
+      value: { notAFlag: true, queue: "true", snapshots: 1 },
+    }),
+    null
+  );
+});
+
+test("machines: each switch on, approve and pair; off is not Tier A", () => {
+  const p = "/api/machines/m_0123456789ab";
+  expect("machine.approve", "Let Mac Studio link to this server", "PATCH", p, {
+    approve: true,
+  });
+  expect("machine.agents", "Let chats here use Mac Studio", "PATCH", p, {
+    agents: true,
+  });
+  expect(
+    "machine.agentsRaw",
+    "Let chats open a terminal and files on Mac Studio",
+    "PATCH",
+    p,
+    { agentsRaw: true }
+  );
+  expect(
+    "machine.commands",
+    "Let chats run commands on Mac Studio",
+    "PATCH",
+    p,
+    { commands: true }
+  );
+  expect(
+    "machine.usesHub",
+    "Let chats on Mac Studio use this server",
+    "PATCH",
+    p,
+    { usesHub: true }
+  );
+  expect(
+    "machine.backup",
+    "Keep copies of the sessions on Mac Studio here",
+    "PATCH",
+    p,
+    { backup: true }
+  );
+  expect(
+    "machine.several",
+    "Turn on chats here using it, commands for Mac Studio",
+    "PATCH",
+    p,
+    { agents: true, commands: true, name: "x" }
+  );
+  expect(
+    "machine.pair",
+    "Make a code to link a new machine",
+    "POST",
+    "/api/machines/pair"
+  );
+  for (const key of ["agents", "agentsRaw", "commands", "usesHub", "backup"])
+    assert.equal(kind("PATCH", p, { [key]: false }), null, key);
+  assert.equal(kind("PATCH", p, { approve: false }), null);
+  assert.equal(kind("PATCH", p, { name: "Renamed" }), null);
+  // Forgetting a machine cuts it off
+  assert.equal(kind("DELETE", p), null);
+  // An unknown machine is named by its id
+  assert.equal(
+    words("PATCH", "/api/machines/m_ffffffffffff", { agents: true }),
+    "Let chats here use m_ffffffffffff"
+  );
+  // On a linked machine, its owner lets the server's chats use it
+  expect(
+    "link.allowHub",
+    "Let chats on the server use this machine",
+    "PUT",
+    "/api/link/agents",
+    { allowed: true }
+  );
+  assert.equal(kind("PUT", "/api/link/agents", { allowed: false }), null);
+});
+
+test("commands here, jobs and the simulator: raises only", () => {
+  expect(
+    "commands.here",
+    "Let chats run commands on this server",
+    "PUT",
+    "/api/commands/settings",
+    { here: true }
+  );
+  assert.equal(kind("PUT", "/api/commands/settings", { here: false }), null);
+
+  expect(
+    "jobs.mode",
+    "Let jobs on this machine run with “Auto”",
+    "PUT",
+    "/api/jobs/settings",
+    { mode: "auto" },
+    { jobModeBefore: "acceptEdits" }
+  );
+  assert.equal(
+    kind(
+      "PUT",
+      "/api/jobs/settings",
+      { mode: "acceptEdits" },
+      { jobModeBefore: "auto" }
+    ),
+    null
+  );
+  assert.equal(
+    kind(
+      "PUT",
+      "/api/jobs/settings",
+      { mode: "manual" },
+      { jobModeBefore: "manual" }
+    ),
+    null
+  );
+  assert.equal(
+    kind(
+      "PUT",
+      "/api/jobs/settings",
+      { mode: "auto" },
+      { jobModeBefore: "auto" }
+    ),
+    null
+  );
+  // Unknown before: any step above Ask first counts
+  assert.equal(
+    kind("PUT", "/api/jobs/settings", { mode: "acceptEdits" }, {}),
+    "jobs.mode"
+  );
+  assert.equal(kind("PUT", "/api/jobs/settings", { mode: "bypass" }), null);
+
+  expect(
+    "sim.chats",
+    "Let chats use the simulator on Mac Studio",
+    "POST",
+    "/api/sim/settings",
+    { machineId: "m_0123456789ab", chats: true }
+  );
+  assert.equal(
+    kind("POST", "/api/sim/settings", {
+      machineId: "m_0123456789ab",
+      chats: false,
+    }),
+    null
+  );
+  // How long it stays and how many at once are limits, not permissions
+  assert.equal(
+    kind("POST", "/api/sim/settings", {
+      machineId: "m_0123456789ab",
+      keepMinutes: 0,
+      most: 3,
+    }),
+    null
+  );
+  assert.equal(
+    kind("POST", "/api/sim/settings", { machineId: "../etc", chats: true }),
+    null
+  );
+});
+
+test("pull requests: approve, merge (both routes), auto-fix on only", () => {
+  const pr = { repo: "elabx-org/agent-os", number: 286 };
+  expect(
+    "pull.approve",
+    "Approve pull request #286 in elabx-org/agent-os",
+    "POST",
+    "/api/pulls/approve",
+    { ...pr, head: "a", base: "main" }
+  );
+  expect(
+    "pull.merge",
+    "Merge pull request #286 in elabx-org/agent-os",
+    "POST",
+    "/api/pulls/merge",
+    { ...pr, method: "squash" }
+  );
+  expect(
+    "pull.merge",
+    "Merge pull request #7 in agent-os",
+    "POST",
+    "/api/git/pr/7/merge",
+    { path: "/home/me/code/agent-os/", method: "squash" }
+  );
+  expect(
+    "pull.autofix",
+    "Turn on auto-fix for pull request #286 in elabx-org/agent-os",
+    "POST",
+    "/api/pulls/autofix",
+    { ...pr, on: true }
+  );
+  assert.equal(kind("POST", "/api/pulls/autofix", { ...pr, on: false }), null);
+  // Malformed: the route refuses it, so nothing would be asked
+  assert.equal(
+    kind("POST", "/api/pulls/merge", { repo: "no slash", number: 1 }),
+    null
+  );
+  assert.equal(
+    kind("POST", "/api/pulls/merge", { repo: "a/b", number: 1.5 }),
+    null
+  );
+  assert.equal(
+    kind("POST", "/api/pulls/approve", { repo: "a/b", number: "3" }),
+    null
+  );
+  assert.equal(kind("POST", "/api/git/pr/7/merge", {}), null);
+});
+
+test("pipelines and projects", () => {
+  expect(
+    "pipeline.approve",
+    "Approve pipeline “release.yml” in AgentOS",
+    "POST",
+    "/api/pipelines/release.yml",
+    { op: "approve", project: "p1", hash: "x" }
+  );
+  expect(
+    "pipeline.approve",
+    "Approve pipeline “release.yml” in AgentOS",
+    "PUT",
+    "/api/pipelines/release.yml",
+    { project: "p1", def: {}, baseHash: "x" }
+  );
+  expect(
+    "pipeline.new",
+    "Save and approve a new pipeline in AgentOS",
+    "POST",
+    "/api/pipelines",
+    { project: "p1", def: {} }
+  );
+  assert.equal(
+    kind("POST", "/api/pipelines/release.yml", { op: "save", project: "p1" }),
+    null
+  );
+  // A chat's save names no project (and never reaches the owner's guard)
+  assert.equal(kind("PUT", "/api/pipelines/release.yml", { def: {} }), null);
+
+  expect(
+    "project.trust",
+    "Trust the setup steps and scripts of AgentOS",
+    "POST",
+    "/api/projects/p1/trust"
+  );
+  expect(
+    "project.fullAccess",
+    "Let new chats in AgentOS start with full access",
+    "PUT",
+    "/api/projects/p1/config",
+    {
+      config: { defaults: { permissionMode: "bypassPermissions" } },
+      baseHash: "x",
+      allowFullAccess: true,
+    }
+  );
+  assert.equal(
+    kind("PUT", "/api/projects/p1/config", {
+      config: { defaults: { permissionMode: "auto" } },
+      allowFullAccess: false,
+    }),
+    null
+  );
+  assert.equal(
+    kind("PUT", "/api/projects/p1/config", {
+      config: { defaults: { permissionMode: "bypassPermissions" } },
+      allowFullAccess: false,
+    }),
+    null
+  );
+  assert.equal(
+    kind("PUT", "/api/projects/p1/config", {
+      config: { defaults: {} },
+      allowFullAccess: true,
+    }),
+    null
+  );
+});
+
+test("session permission: full access and raises; lowering never", () => {
+  const p = "/api/sessions/s1/permission-mode";
+  expect("session.fullAccess", "Give Fix the login full access", "POST", p, {
+    mode: "bypassPermissions",
+  });
+  expect(
+    "session.raise",
+    "Raise Fix the login to “Auto”",
+    "POST",
+    p,
+    { mode: "auto" },
+    { ...ctx, sessionModeBefore: () => "acceptEdits" }
+  );
+  const from = (before: string) => ({
+    ...ctx,
+    sessionModeBefore: () => before,
+  });
+  assert.equal(kind("POST", p, { mode: "manual" }, from("auto")), null);
+  assert.equal(kind("POST", p, { mode: "acceptEdits" }, from("auto")), null);
+  assert.equal(kind("POST", p, { mode: "default" }, from("acceptEdits")), null);
+  assert.equal(kind("POST", p, { mode: "auto" }, from("auto")), null);
+  assert.equal(
+    kind("POST", p, { mode: "auto" }, from("bypassPermissions")),
+    null
+  );
+  assert.equal(kind("POST", p, { mode: "nonsense" }), null);
+  // Full access from the spawning routes (lib/permission-guard.ts)
+  assert.equal(
+    renderAction(fullAccessAction("s1", ctx)),
+    "Give Fix the login full access"
+  );
+  assert.equal(
+    renderAction(fullAccessAction("not-there", ctx)),
+    "Give a new session full access"
+  );
+});
+
+test("push: where notifications go; events and turning off are not", () => {
+  const before: PushBefore = {
+    publicUrl: "https://agent.example.com",
+    ntfy: { enabled: true, server: "https://ntfy.sh", topic: "abc" },
+    apns: { enabled: false, teamId: "", keyId: "", bundleId: "x" },
+  };
+  const c = { pushBefore: before };
+  // The page sends its own address with every save
+  assert.equal(
+    kind(
+      "PUT",
+      "/api/push",
+      {
+        publicUrl: "https://agent.example.com",
+        events: { finished: false },
+      },
+      c
+    ),
+    null
+  );
+  expect(
+    "push.destination",
+    "Change where phone notifications go: link address",
+    "PUT",
+    "/api/push",
+    { publicUrl: "https://evil.example.net" },
+    c
+  );
+  expect(
+    "push.destination",
+    "Change where phone notifications go: ntfy",
+    "PUT",
+    "/api/push",
+    {
+      publicUrl: "https://agent.example.com",
+      ntfy: { topic: "elsewhere" },
+    },
+    c
+  );
+  expect(
+    "push.destination",
+    "Change where phone notifications go: Apple push",
+    "PUT",
+    "/api/push",
+    { apns: { enabled: true } },
+    c
+  );
+  // A new token or key counts; its value never reaches the parameters
+  const keyed = deriveAction(
+    "PUT",
+    "/api/push",
+    {
+      ntfy: { token: "tk_secret" },
+      apns: { key: "-----BEGIN PRIVATE KEY-----secret" },
+    },
+    c
+  );
+  assert.deepEqual(keyed?.params, { what: "ntfy, Apple push" });
+  assert.doesNotMatch(JSON.stringify(keyed), /secret/);
+  // Turning a channel off, clearing the token, same values
+  for (const body of [
+    { ntfy: { enabled: false, topic: "other" } },
+    { apns: { enabled: false } },
+    { ntfy: { clearToken: true } },
+    { ntfy: { server: "https://ntfy.sh", topic: "abc" } },
+    { titleOnly: true },
+    { publicUrl: "" },
+  ])
+    assert.equal(kind("PUT", "/api/push", body, c), null, JSON.stringify(body));
+});
+
+test("deletes, kill all, devices and to-dos", () => {
+  expect("sessions.killAll", "Kill all sessions", "POST", "/api/tmux/kill-all");
+  expect(
+    "session.delete",
+    "Delete session Fix the login",
+    "DELETE",
+    "/api/sessions/s1"
+  );
+  expect(
+    "file.delete",
+    "Delete file notes.md",
+    "DELETE",
+    "/api/files/content?path=%2Fhome%2Fme%2Fnotes.md"
+  );
+  assert.equal(kind("DELETE", "/api/files/content"), null);
+  expect(
+    "agent.delete",
+    "Delete background agent bg_1",
+    "DELETE",
+    "/api/background-agents/bg_1?remove=1"
+  );
+  // Stopping keeps its conversation
+  assert.equal(kind("DELETE", "/api/background-agents/bg_1"), null);
+  expect("devices.signOut", "Sign out a device", "POST", "/api/devices", {
+    end: "d_1",
+  });
+  expect(
+    "devices.signOutOthers",
+    "Sign out every other device",
+    "POST",
+    "/api/devices",
+    { endOthers: true }
+  );
+  assert.equal(kind("POST", "/api/devices", { endOthers: false }), null);
+  assert.equal(kind("POST", "/api/devices", {}), null);
+  expect(
+    "todo.start",
+    "Start to-do “Write the docs”",
+    "POST",
+    "/api/todos/todo_0123456789ab/start"
+  );
+});
+
+test("every kind is reached by a test above or the full-access hook", () => {
+  seen.add("session.fullAccess");
+  assert.deepEqual(
+    ACTION_KINDS.filter((k) => !seen.has(k)),
+    []
+  );
+});
+
+test("unknown routes, other methods and reads are null", () => {
+  for (const [method, path] of [
+    ["GET", "/api/preferences"],
+    ["GET", "/api/machines/m_0123456789ab"],
+    ["POST", "/api/sessions/s1/prompt"],
+    ["POST", "/api/sessions"],
+    ["DELETE", "/api/projects/p1"],
+    ["POST", "/api/tmux/kill-all/extra"],
+    ["POST", "/api/tmux"],
+    ["PUT", "/api/nothing"],
+    ["POST", "/apix/tmux/kill-all"],
+    ["DELETE", "/api/sessions/s1/extra"],
+  ]) {
+    assert.equal(kind(method, path, { here: true }), null, `${method} ${path}`);
+  }
+  assert.equal(matchTierARoute("GET", "/api/tmux/kill-all"), null);
+  assert.deepEqual(matchTierARoute("post", "/api/tmux/kill-all/"), {
+    body: false,
+    snapshot: null,
+  });
+  assert.deepEqual(matchTierARoute("PUT", "/api/preferences"), {
+    body: true,
+    snapshot: "flags",
+  });
+  // A full URL works as the target too
+  assert.equal(
+    kind("POST", "https://agent.example.com/api/tmux/kill-all"),
+    "sessions.killAll"
+  );
+});
+
+test("hostile bodies: never a throw, never a prototype field", () => {
+  const hostile: unknown[] = [
+    null,
+    undefined,
+    "flags",
+    42,
+    true,
+    [],
+    [{ key: "flags" }],
+    { key: "flags", value: null },
+    { key: "flags", value: [true, true] },
+    { key: "flags", value: "queue" },
+    JSON.parse('{"__proto__": {"agents": true, "here": true}}'),
+    Object.create({ agents: true, here: true, on: true }),
+    { key: { toString: () => "flags" }, value: { queue: true } },
+  ];
+  const paths: [string, string][] = [
+    ["PUT", "/api/preferences"],
+    ["PATCH", "/api/machines/m_0123456789ab"],
+    ["PUT", "/api/commands/settings"],
+    ["PUT", "/api/jobs/settings"],
+    ["POST", "/api/sim/settings"],
+    ["POST", "/api/pulls/autofix"],
+    ["PUT", "/api/push"],
+    ["POST", "/api/sessions/s1/permission-mode"],
+    ["PUT", "/api/projects/p1/config"],
+    ["POST", "/api/devices"],
+  ];
+  for (const [method, path] of paths)
+    for (const body of hostile)
+      assert.equal(kind(method, path, body), null, `${path} ${String(body)}`);
+  // A name lookup that throws falls back to the id
+  assert.equal(
+    words(
+      "PATCH",
+      "/api/machines/m_0123456789ab",
+      { agents: true },
+      {
+        name: () => {
+          throw new Error("db gone");
+        },
+      }
+    ),
+    "Let chats here use m_0123456789ab"
+  );
+  // Path segments that can't be decoded, or hold a slash
+  assert.equal(kind("DELETE", "/api/sessions/%E0%A4%A"), null);
+  assert.equal(kind("DELETE", "/api/sessions/a%2Fb"), null);
+});
+
+test("parameters are bounded and can't hide or reorder words", () => {
+  const long = "x".repeat(1000);
+  const action = deriveAction("DELETE", `/api/sessions/s1`, null, {
+    name: () => `${long}\n‮evil​`,
+  });
+  assert.ok(action);
+  const session = String(action.params.session);
+  assert.equal(Array.from(session).length, PARAM_MAX);
+  assert.ok(session.endsWith("…"));
+  assert.equal(cleanParam("a‮b\u0000c\nd​e"), "a b c d e");
+  assert.equal(cleanParam("  many   spaces  "), "many spaces");
+  // Emoji count as one character each, never split
+  assert.equal(Array.from(cleanParam("😀".repeat(100))).length, PARAM_MAX);
+  const pipe = deriveAction(
+    "POST",
+    `/api/pipelines/${encodeURIComponent(long)}`,
+    { op: "approve", project: "p1" },
+    ctx
+  );
+  assert.equal(pipe, null, "a 1000-character file name isn't one");
+});
