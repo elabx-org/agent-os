@@ -422,3 +422,65 @@ test("an installed app's folder: simctl's answer is checked, and the fake keeps 
   assert.ok(folder);
   assert.equal((await s.readAppInfo(folder!))?.CFBundleName, "Feather");
 });
+
+test("used: simctl's lastUsedAt, or running; never started ones are not", () => {
+  const list = parseDevices({
+    devices: {
+      "com.apple.CoreSimulator.SimRuntime.iOS-27-2": [
+        {
+          udid: U1,
+          name: "iPhone Duo",
+          state: "Shutdown",
+          lastUsedAt: "2026-12-03T03:51:35Z",
+        },
+        { udid: U2, name: "iPad Pro", state: "Shutdown" },
+        { udid: U3, name: "iPhone Air", state: "Booted" },
+        {
+          udid: "D27E077A-EB5C-4588-99A7-0567DA63FCEB",
+          name: "iPad Air",
+          state: "Shutdown",
+          lastUsedAt: 12,
+        },
+      ],
+    },
+  });
+  const of = (u: string) => list.find((d) => d.udid === u)!.used;
+  assert.equal(of(U1), true, "lastUsedAt");
+  assert.equal(of(U2), false, "no lastUsedAt, shut down");
+  assert.equal(of(U3), true, "running");
+  assert.equal(
+    of("D27E077A-EB5C-4588-99A7-0567DA63FCEB"),
+    false,
+    "not a string"
+  );
+});
+
+test("the rig's fake: used unless it says used: false while shut down", async () => {
+  const s = fakeSimctl({
+    name: "Mac Studio",
+    devices: [
+      { udid: U1, name: "A", runtime: "iOS 27.2", state: "Shutdown" },
+      {
+        udid: U2,
+        name: "B",
+        runtime: "iOS 27.2",
+        state: "Shutdown",
+        used: false,
+      },
+      {
+        udid: U3,
+        name: "C",
+        runtime: "iOS 27.2",
+        state: "Booted",
+        used: false,
+      },
+    ],
+    helper: [],
+    still: "",
+  });
+  const list = await s.list();
+  assert.deepEqual(
+    list.map((d) => d.used),
+    [true, false, true]
+  );
+});

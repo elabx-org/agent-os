@@ -345,6 +345,7 @@ test("the owner's start answers are as before: already running, most at once", a
         name: "iPad",
         runtime: "iOS 27.1",
         state: "booted" as const,
+        used: true,
       },
     ],
   };

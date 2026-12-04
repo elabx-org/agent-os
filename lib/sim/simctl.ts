@@ -23,6 +23,12 @@ export interface ListedDevice {
   state: SimDeviceState;
   /** When it was last started (ms): simctl's lastBootedAt, or its start file */
   bootedAt?: number;
+  /**
+   * Ever started: simctl's lastUsedAt is there, or it runs now. The
+   * simulators Xcode installs and nobody started have no lastUsedAt
+   * (Xcode 27.2), and Xcode's Device Hub leaves them out
+   */
+  used: boolean;
 }
 
 export interface RunResult {
@@ -166,6 +172,7 @@ export function parseDevices(
         name: o.name.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 120),
         runtime,
         state,
+        used: typeof o.lastUsedAt === "string" || state !== "shutdown",
         ...(bootedAt !== undefined && Number.isFinite(bootedAt)
           ? { bootedAt }
           : {}),
@@ -375,6 +382,7 @@ export function fakeSimctl(fake: FakeSim, bootMs = 300): Simctl {
         name: d.name,
         runtime: d.runtime,
         state: deviceState(d.state),
+        used: d.used !== false || d.state !== "Shutdown",
         ...(bootedAt.has(d.udid) ? { bootedAt: bootedAt.get(d.udid) } : {}),
       }));
     },
