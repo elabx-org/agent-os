@@ -771,6 +771,12 @@ export interface SimDevice {
   runtime: string;
   state: SimDeviceState;
   startedByAgentOS: boolean;
+  /**
+   * Ever started (simctl's lastUsedAt, or running). false: never used, and
+   * the picker keeps it under Other devices. An older Mac leaves it out:
+   * used
+   */
+  used?: boolean;
   live: { viewers: number } | null;
   /** The chat holding it now (chats using the simulator), when one does */
   chat?: string;

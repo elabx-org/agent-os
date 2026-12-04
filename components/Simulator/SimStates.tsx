@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties, ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { useSnapshot } from "valtio";
 import { ChevronDown, LoaderCircle, Smartphone } from "lucide-react";
 import {
@@ -11,6 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { pickerGroups } from "@/lib/sim/client/picker";
 import { byRuntime, type PanelAction } from "@/lib/sim/client/view";
 import type { SimDevice, SimTarget } from "@/lib/sim/protocol";
 import { cn } from "@/lib/utils";
@@ -128,39 +129,78 @@ export function SimMessage({
   );
 }
 
-/** The device's menu rows: by runtime, running ones to watch, others to start */
+/**
+ * The device's menu rows: by runtime, running ones to watch, others to
+ * start. Simulators never used (Xcode's own, never started) wait under
+ * Other devices, closed until tapped; the one shown now stays in the list.
+ */
 function DeviceItems({
   devices,
+  selected,
   onPick,
 }: {
   devices: readonly SimDevice[];
+  /** The one shown now */
+  selected: string | null;
   onPick: (d: SimDevice) => void;
 }) {
+  const [showOther, setShowOther] = useState(false);
+  const { main, other } = pickerGroups(devices, selected);
+  const runtimes = new Set(devices.map((d) => d.runtime)).size;
+  const row = (d: SimDevice, withRuntime: boolean) => {
+    const running = d.state === "booted" || d.state === "booting";
+    const what = running ? "Running · Watch" : "Start";
+    return (
+      <DropdownMenuItem
+        key={d.udid}
+        data-sim-device={d.udid}
+        onSelect={() => onPick(d)}
+      >
+        <span className="min-w-0 flex-1 truncate">{d.name}</span>
+        <span className="text-muted-foreground ml-3 flex-none text-[12px]">
+          {withRuntime ? `${d.runtime} · ${what}` : what}
+        </span>
+      </DropdownMenuItem>
+    );
+  };
   return (
     <>
-      {byRuntime(devices).map((g, i) => (
+      {byRuntime(main).map((g, i) => (
         <div key={g.runtime}>
           {i > 0 && <DropdownMenuSeparator />}
           <DropdownMenuLabel className="text-muted-foreground text-[12px] font-semibold">
             {g.runtime}
           </DropdownMenuLabel>
-          {g.devices.map((d) => {
-            const running = d.state === "booted" || d.state === "booting";
-            return (
-              <DropdownMenuItem
-                key={d.udid}
-                data-sim-device={d.udid}
-                onSelect={() => onPick(d)}
-              >
-                <span className="min-w-0 flex-1 truncate">{d.name}</span>
-                <span className="text-muted-foreground ml-3 flex-none text-[12px]">
-                  {running ? "Running · Watch" : "Start"}
-                </span>
-              </DropdownMenuItem>
-            );
-          })}
+          {g.devices.map((d) => row(d, false))}
         </div>
       ))}
+      {other.length > 0 && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            data-sim-other-devices={showOther ? "open" : "closed"}
+            aria-expanded={showOther}
+            // Opens in place: the menu stays
+            onSelect={(e) => {
+              e.preventDefault();
+              setShowOther((v) => !v);
+            }}
+          >
+            <span className="min-w-0 flex-1 truncate">Other devices</span>
+            <span className="text-muted-foreground ml-3 flex flex-none items-center gap-1 text-[12px]">
+              {other.length}
+              <ChevronDown
+                aria-hidden
+                className={cn(
+                  "h-4 w-4 transition-transform",
+                  showOther && "rotate-180"
+                )}
+              />
+            </span>
+          </DropdownMenuItem>
+          {showOther && other.map((d) => row(d, runtimes > 1))}
+        </>
+      )}
     </>
   );
 }
@@ -210,7 +250,11 @@ export function StartState({
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-[240px]">
-              <DeviceItems devices={devices} onPick={onPick} />
+              <DeviceItems
+                devices={devices}
+                selected={choice.udid}
+                onPick={onPick}
+              />
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -238,9 +282,12 @@ export function DevicePicker({
   className,
   touch = false,
   wrap = false,
+  selected = null,
 }: {
   text: string;
   devices: readonly SimDevice[];
+  /** The simulator shown now: listed even if never used */
+  selected?: string | null;
   targets: readonly SimTarget[];
   targetId: string | null;
   onPick: (d: SimDevice) => void;
@@ -306,7 +353,7 @@ export function DevicePicker({
             {devices.length > 0 && <DropdownMenuSeparator />}
           </>
         )}
-        <DeviceItems devices={devices} onPick={onPick} />
+        <DeviceItems devices={devices} selected={selected} onPick={onPick} />
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -530,6 +530,7 @@ export function SimulatorPanel({
     <DevicePicker
       text={deviceText}
       devices={place ? devices : []}
+      selected={device?.udid ?? null}
       targets={targets}
       targetId={target?.id ?? null}
       onPick={(d) => void pick(d)}

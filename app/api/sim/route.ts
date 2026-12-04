@@ -73,6 +73,7 @@ export async function POST(request: Request): Promise<NextResponse> {
             runtime: d.runtime,
             state: d.state,
             startedByAgentOS: d.udid in started,
+            used: d.used,
             live: watching(d.udid),
             ...(chat ? { chat } : {}),
           };
