@@ -14,10 +14,13 @@ export const placesStore = proxy<{
   pullRequests: boolean;
   /** Labs' To-dos */
   todos: boolean;
+  /** Labs' Automations and goals */
+  automations: boolean;
 }>({
   newLook: false,
   runs: false,
   flagsKnown: false,
   pullRequests: false,
   todos: false,
+  automations: false,
 });

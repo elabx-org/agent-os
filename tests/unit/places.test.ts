@@ -23,7 +23,7 @@ const ids = (places: { id: string }[]) => places.map((p) => p.id).join(" ");
 test("PLACES: the order, every nav an action, every page a page kind", () => {
   assert.equal(
     ids([...PLACES]),
-    "now todos runs all running mocks runners pullRequests"
+    "now todos runs all running mocks runners pullRequests automations"
   );
   for (const p of PLACES) {
     assert.ok((NAV_ACTIONS as readonly string[]).includes(p.nav), p.id);

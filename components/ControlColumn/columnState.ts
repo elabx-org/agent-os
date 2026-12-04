@@ -255,12 +255,14 @@ export function nativeColumn(): {
         simulator: simStore.available,
         pullRequests: placesStore.pullRequests,
         todos: placesStore.todos,
+        automations: placesStore.automations,
         preview: runningStore.previewPort !== null,
         wide: WIDE.includes(mode),
         session: {
           model: sessionActionsStore.model,
           scripts: sessionActionsStore.scripts,
           settle: sessionActionsStore.settle,
+          goal: sessionActionsStore.goal,
           // Not from the app's menu: a nav message isn't a tap, so WebKit
           // won't let the page write the clipboard (the web's More can)
           copyId: false,

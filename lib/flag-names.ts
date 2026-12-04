@@ -26,6 +26,7 @@ export const FLAG_NAMES = [
   "pullRequests",
   "todos",
   "phoneApprovalLog",
+  "automations",
 ] as const;
 
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -86,6 +87,9 @@ export const FLAG_DEFAULTS: Flags = {
   // Phone approval, slice 0: only notes which owner-only changes will ask
   // for the owner's phone (lib/owner-approval). Nothing is blocked
   phoneApprovalLog: false,
+  // AgentOS Next phase 5: saved automations that start a chat on a
+  // schedule, and goals that keep one chat going within hard limits
+  automations: false,
 };
 
 export const FLAGS_PREFERENCE_KEY = "flags";
@@ -209,6 +213,9 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   phoneApprovalLog: {
     label: "Phone approval (preview)",
     hint: "Notes the changes that will ask for your phone once it is set up, and lists them in Settings. Nothing is blocked",
+  automations: {
+    label: "Automations and goals",
+    hint: "Automations start a fresh chat on a schedule you set, on this server or a linked machine, never in Full access. A goal keeps one chat going turn after turn until it is done or hits your limits on turns, time and usage",
   },
 };
 

@@ -15,6 +15,8 @@ export const sessionActionsStore = proxy<{
   scripts: boolean;
   /** It can be settled (N-Settle) */
   settle: boolean;
+  /** A goal can be set on it (Labs' Automations and goals) */
+  goal: boolean;
   /**
    * The owner's marks on it (the new look, components/Attention): what
    * More offers to read, snooze, pin, note, find and export; null while off
@@ -31,5 +33,6 @@ export const sessionActionsStore = proxy<{
   model: false,
   scripts: false,
   settle: false,
+  goal: false,
   attention: null,
 });
