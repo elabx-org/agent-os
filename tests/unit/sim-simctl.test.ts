@@ -484,3 +484,20 @@ test("the rig's fake: used unless it says used: false while shut down", async ()
     [true, false, true]
   );
 });
+
+test("a two-screen device's screenshot picks the main screen", async () => {
+  const { primaryDisplay } = await import("../../lib/sim/simctl");
+  const said =
+    "An error was encountered processing the command (domain=NSPOSIXErrorDomain, code=22):\n" +
+    "Cannot choose between 2 displays. Specify one with --display:\n" +
+    "    --display=3  LCD-1 (primary-1) 2007x2853\n" +
+    "    --display=1  LCD (primary) 1398x2034\nInvalid argument\n";
+  assert.equal(primaryDisplay(said), "1");
+  assert.equal(primaryDisplay("Device not booted"), null);
+  assert.equal(
+    primaryDisplay(
+      "Cannot choose between 2 displays.\n --display=7 A 1x1\n --display=9 B 1x1"
+    ),
+    "7"
+  );
+});
