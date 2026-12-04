@@ -45,6 +45,10 @@ const now = () => performance.now();
 
 export class SimPicture {
   private canvas: HTMLCanvasElement | null = null;
+  /** The canvas let go of while no other is attached */
+  private kept: HTMLCanvasElement | null = null;
+  /** A picture of this connection is on the canvas (or the kept one) */
+  private hasPicture = false;
   private ctx: CanvasRenderingContext2D | null = null;
   private decoder: VideoDecoder | null = null;
   private h264Config: VideoConfig | null = null;
@@ -68,9 +72,28 @@ export class SimPicture {
   constructor(private readonly opts: SimPictureOptions) {}
 
   attach(canvas: HTMLCanvasElement | null) {
+    // The picture last shown, for a canvas that replaces this one (the page
+    // changing shape, as on a Duo unfolding): a still screen sends nothing
+    // new, so without it the new canvas would stay black
+    const before = this.canvas ?? this.kept;
+    this.kept = canvas ? null : before;
     this.canvas = canvas;
     this.ctx = canvas?.getContext("2d", { alpha: false }) ?? null;
     this.drawnOnce = false;
+    if (
+      canvas &&
+      this.ctx &&
+      before &&
+      before !== canvas &&
+      this.hasPicture &&
+      sizeOk(before.width, before.height)
+    ) {
+      canvas.width = before.width;
+      canvas.height = before.height;
+      this.ctx.drawImage(before, 0, 0);
+      this.drawnOnce = true;
+      this.opts.onDrawn();
+    }
   }
 
   get shape(): PictureSize | null {
@@ -82,6 +105,7 @@ export class SimPicture {
     this.waitingKey = true;
     this.syncSent = false;
     this.drawnOnce = false;
+    this.hasPicture = false;
     this.jpegNewest = 0;
     // Pictures from the old socket are never acked on the new one
     this.acks.drain(now());
@@ -331,6 +355,7 @@ export class SimPicture {
       if (canvas.width !== w) canvas.width = w;
       if (canvas.height !== h) canvas.height = h;
       ctx.drawImage(d, 0, 0, w, h);
+      this.hasPicture = true;
       if (!this.drawnOnce) {
         this.drawnOnce = true;
         this.opts.onDrawn();

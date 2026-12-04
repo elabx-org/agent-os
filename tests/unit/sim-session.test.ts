@@ -673,3 +673,37 @@ test("devicectl failing changes nothing: the helper picks as before", async () =
   assert.ok(a.state && !("turn" in a.state));
   s.dispose();
 });
+
+test("pose buttons only reach the page for a device with two screens", async () => {
+  const screen = (id: number, active: boolean) => ({
+    id,
+    active,
+    primary: id === 1,
+    turn: 0 as const,
+    width: 100,
+    height: 200,
+  });
+  for (const [list, poses] of [
+    [[screen(1, true)], false],
+    [[screen(1, true), screen(3, false)], true],
+    [null, true],
+  ] as const) {
+    const { s } = makeSession({
+      mode: ["stream", "pose"],
+      displays: async () => (list ? [...list] : null),
+    });
+    const a = new FakeWs();
+    s.addViewer(a, hello("a"), "local");
+    await until(() => a.state?.input.touch === true, "live input");
+    const got = a.state!.input.buttons;
+    assert.equal(
+      got.includes("pose-book"),
+      poses,
+      `${list ? list.length : "unknown"} screens`
+    );
+    assert.equal(s.buttons().includes("pose-closed"), poses);
+    // Rotate still works out from the lit screen on any device
+    assert.ok(got.includes("rotate-left") && got.includes("rotate-right"));
+    s.dispose();
+  }
+});

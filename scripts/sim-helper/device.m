@@ -17,6 +17,7 @@
 static NSString *gDevDir;
 static id gDevice;
 static id gScreen;
+static int gScreenCount;  // screens with a picture, from the last lookup
 
 #define SEL_(s) sel_registerName(s)
 static inline id msg0(id o, const char *s) { return ((id(*)(id, SEL))objc_msgSend)(o, SEL_(s)); }
@@ -249,6 +250,7 @@ int dev_find(NSString *udid, const char **reason, NSString **state) {
 
 id dev_device(void) { return gDevice; }
 id dev_screen(void) { return gScreen; }
+int dev_screen_count(void) { return gScreenCount; }
 NSString *dev_developer_dir(void) { return gDevDir; }
 
 NSString *dev_state(void) {
@@ -324,6 +326,7 @@ int dev_find_screen(long want, const char **reason, NSString **missing) {
     id best = nil, wanted = nil;
     size_t bestArea = 0;
     bool bestMain = false;
+    gScreenCount = 0;
     id io = msg0(gDevice, "io");
     id ports = msg0(io, IO_PORTS);
     if (ports && ![ports conformsToProtocol:@protocol(NSFastEnumeration)]) {
@@ -355,6 +358,7 @@ int dev_find_screen(long want, const char **reason, NSString **missing) {
       long sid = [desc respondsToSelector:SEL_("screenProperties")] ? screen_id_of(msg0(desc, "screenProperties")) : -1;
       if (sid < 0) sid = screen_id_of(st);
       if (sid < 0) sid = screen_id_of(desc);
+      gScreenCount++;
       LOGI("screen %ld: %zux%zu%s", sid, IOSurfaceGetWidth(s), IOSurfaceGetHeight(s), isMain ? " main" : "");
       if (want >= 0 && sid == want && !wanted) wanted = desc;
       if (!best || (isMain && !bestMain) || (isMain == bestMain && area > bestArea)) {

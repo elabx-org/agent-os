@@ -1,6 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import { useSnapshot } from "valtio";
 import { ChevronDown, LoaderCircle, Smartphone } from "lucide-react";
 import {
   DropdownMenu,
@@ -13,6 +14,7 @@ import {
 import { byRuntime, type PanelAction } from "@/lib/sim/client/view";
 import type { SimDevice, SimTarget } from "@/lib/sim/protocol";
 import { cn } from "@/lib/utils";
+import { mobileNavStore } from "@/stores/mobileNav";
 
 const ACTION_LABEL: Record<Exclude<PanelAction, null | "start">, string> = {
   settings: "Open Settings",
@@ -21,6 +23,27 @@ const ACTION_LABEL: Record<Exclude<PanelAction, null | "start">, string> = {
   retry: "Try again",
   reprove: "Check",
 };
+
+/**
+ * A touch menu's sheet clear of the closed Duo's control column. In the
+ * app, globals.css stops sheets at the column (right: the safe area) and in
+ * Book at the fold (left), but the sheet's full width would win over both;
+ * the web column gives its width (as SwitchSheet).
+ */
+export function useSheetInset(): {
+  sheetClassName: string;
+  sheetStyle?: CSSProperties;
+} {
+  const { railWidth } = useSnapshot(mobileNavStore);
+  return {
+    sheetClassName:
+      "[html[data-native]_&]:w-auto [html[data-fold=vertical]_&]:w-auto",
+    sheetStyle:
+      railWidth > 0
+        ? { right: railWidth, width: "auto", maxWidth: "none" }
+        : undefined,
+  };
+}
 
 /** A plain button for the panel's states (Runs' NoteButton) */
 export function StateButton({
@@ -229,6 +252,7 @@ export function DevicePicker({
   wrap?: boolean;
 }) {
   const macs = targets.length > 1;
+  const inset = useSheetInset();
   const words = wrap ? "line-clamp-2 [overflow-wrap:anywhere]" : "truncate";
   if (!devices.length && !macs)
     return (
@@ -259,7 +283,7 @@ export function DevicePicker({
           />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-[240px]">
+      <DropdownMenuContent align="start" className="min-w-[240px]" {...inset}>
         {macs && (
           <>
             <DropdownMenuLabel className="text-muted-foreground text-[12px] font-semibold">

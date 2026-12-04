@@ -13,6 +13,8 @@ import type { HelperBuild } from "./build";
 import {
   HELD_BUTTONS,
   heldAfter,
+  isPoseButton,
+  mayFold,
   pickDisplay,
   type SimDisplay,
 } from "./displays";
@@ -360,6 +362,8 @@ export class SimSession {
   private chatBusy = false;
   /** The screen the helper was started on, when devicectl said */
   private screen: SimDisplay | null = null;
+  /** How many screens devicectl last listed; null until it has answered */
+  private screenCount: number | null = null;
   private developerDir: string | null = null;
   private displaysAt = 0;
   private displaysBusy = false;
@@ -1096,6 +1100,7 @@ export class SimSession {
         .displays(this.udid, this.developerDir)
         .catch(() => null);
       this.displaysFails = list ? 0 : this.displaysFails + 1;
+      if (list) this.screenCount = list.length;
       return pickDisplay(list);
     } finally {
       this.displaysBusy = false;
@@ -2240,7 +2245,12 @@ export class SimSession {
     const buttons: SimButton[] = [];
     if (on && h) {
       for (const b of h.input.buttons)
-        if (isSimButton(b) && !buttons.includes(b)) buttons.push(b);
+        if (
+          isSimButton(b) &&
+          !buttons.includes(b) &&
+          !(isPoseButton(b) && !mayFold(this.screenCount))
+        )
+          buttons.push(b);
       // Rotate is worked out here from the lit screen, so it needs all three
       if (HELD_BUTTONS.every((b) => h.input.buttons.includes(b)))
         buttons.push("rotate-left", "rotate-right");
