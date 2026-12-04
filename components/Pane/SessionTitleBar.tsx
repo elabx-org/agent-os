@@ -37,6 +37,7 @@ import {
   LayoutGrid,
   AppWindow,
   RotateCcw,
+  Flag,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -118,6 +119,8 @@ import {
   IN_BACKGROUND_CLASS,
 } from "@/components/Session/InBackground";
 import { SimChatSign } from "@/components/Simulator/SimChatSign";
+import { useGoalOffer } from "@/components/Goals/useGoalOffer";
+import { openGoalSheet } from "@/stores/goalSheet";
 
 interface SessionTitleBarProps {
   session: Session | null | undefined;
@@ -226,6 +229,7 @@ export function SessionTitleBar({
   // N-Worktree: git folders, not paused, shell or already in a worktree
   const movable = useCanOfferMove(session);
   const portable = useCanContinueElsewhere(session);
+  const goalOffer = useGoalOffer(session);
   const switcher = useMemo(
     () => ({ open: switchOpen, onOpen: () => setSwitchOpen(true) }),
     [switchOpen]
@@ -611,6 +615,13 @@ export function SessionTitleBar({
               Agent and model
             </DropdownMenuItem>
           )}
+        {/* Labs' Automations and goals: keep this chat going within limits */}
+        {session && goalOffer && (
+          <DropdownMenuItem onSelect={() => openGoalSheet(session.id)}>
+            <Flag className="h-4 w-4" />
+            Set a goal
+          </DropdownMenuItem>
+        )}
         {session && canSettle(session) && (
           <DropdownMenuItem onSelect={() => void settle(session, title)}>
             <CircleCheck className="h-4 w-4" />

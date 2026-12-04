@@ -21,6 +21,8 @@ import { canSwitch } from "@/components/Session/ModelChip";
 import { displayTitle, useListTitles } from "@/hooks/useSessionTitles";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
 import { sessionActionsStore } from "@/stores/sessionActions";
+import { openGoalSheet } from "@/stores/goalSheet";
+import { useGoalOffer } from "@/components/Goals/useGoalOffer";
 
 /**
  * What the pane's session chrome needs from the pane: the column learns
@@ -107,6 +109,20 @@ export function usePaneChrome({
         });
     };
   }, [isFocused, sessionId, scripts, settleable, switchable]);
+
+  // And Set a goal (Labs' Automations and goals), for a chat that may have one
+  const goalOffer = useGoalOffer(session);
+  useEffect(() => {
+    if (!isFocused || !goalOffer || !sessionId) return;
+    sessionActionsStore.goal = true;
+    const unregister = registerNavHandlers({
+      openGoal: () => openGoalSheet(sessionId),
+    });
+    return () => {
+      unregister();
+      sessionActionsStore.goal = false;
+    };
+  }, [isFocused, goalOffer, sessionId]);
 
   // The column's ⋯ offers "Move to a worktree" for the focused session
   useEffect(() => {

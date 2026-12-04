@@ -62,6 +62,7 @@ import { takePaneLaunch } from "@/stores/beside";
 import { runDraftRecent } from "@/stores/runDraft";
 import { isEnded } from "@/lib/settle-types";
 import { ActivityStrip } from "@/components/Session/ActivityStrip";
+import { GoalStrip } from "@/components/Goals/GoalStrip";
 import { isNative } from "@/lib/native-bridge";
 import { useSharedFiles } from "@/hooks/useSharedFiles";
 import { useGitStatus } from "@/data/git/queries";
@@ -860,6 +861,8 @@ export const Pane = memo(function Pane({
       {/* Here, not in the header: Changes and Files on the Duo have none */}
       {session && <MoveToWorktreeSheetHost session={session} />}
       {showStrip && session && <ActivityStrip session={session} />}
+      {/* Labs' Automations and goals: the chat's goal, and its sheet */}
+      {session && <GoalStrip session={session} />}
       {session && parkedAgent && (
         <InBackgroundBanner session={session} agent={parkedAgent} />
       )}

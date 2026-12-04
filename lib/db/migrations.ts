@@ -1160,6 +1160,79 @@ const migrations: Migration[] = [
       `);
     }),
   },
+  {
+    // 84 is another change's; the runner takes the ids in any order
+    id: 85,
+    name: "create_automations_and_goals",
+    up: atomic((db) => {
+      // Labs' Automations and goals (lib/automations, lib/goals).
+      // automations: a saved recipe the owner made. schedule is JSON
+      // (lib/automations/rules.ts Schedule); target 'hub' or a linked
+      // machine's id; permission 'manual' or 'acceptEdits', never Full
+      // access. next_run_at: the slot it waits for; running_at: a start in
+      // flight (one at a time); wait_why: why a due run is waiting
+      // automation_runs: one row per run, scheduled or run now
+      // goals: one chat's goal and its hard limits; turns_sent is written
+      // before a turn is typed, so a restart never sends one twice
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS automations (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          prompt TEXT NOT NULL,
+          target TEXT NOT NULL DEFAULT 'hub',
+          project_id TEXT,
+          project_name TEXT,
+          schedule TEXT NOT NULL,
+          permission TEXT NOT NULL DEFAULT 'manual',
+          enabled INTEGER NOT NULL DEFAULT 0,
+          next_run_at INTEGER,
+          running_at INTEGER,
+          wait_why TEXT,
+          failures INTEGER NOT NULL DEFAULT 0,
+          paused_why TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS automation_runs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          automation_id TEXT NOT NULL,
+          via TEXT NOT NULL,
+          due_at INTEGER,
+          started_at INTEGER NOT NULL,
+          ended_at INTEGER,
+          state TEXT NOT NULL,
+          target TEXT NOT NULL,
+          session_id TEXT,
+          session_name TEXT,
+          line TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_automation_runs_auto
+          ON automation_runs(automation_id, started_at);
+        CREATE INDEX IF NOT EXISTS idx_automation_runs_started
+          ON automation_runs(started_at);
+        CREATE TABLE IF NOT EXISTS goals (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          text TEXT NOT NULL,
+          max_turns INTEGER NOT NULL,
+          max_ms INTEGER NOT NULL,
+          usage_ceiling INTEGER NOT NULL,
+          state TEXT NOT NULL DEFAULT 'active',
+          turns_sent INTEGER NOT NULL DEFAULT 0,
+          last_sent_at INTEGER,
+          resumed_at INTEGER,
+          started_at INTEGER NOT NULL,
+          ended_at INTEGER,
+          stop_kind TEXT,
+          why TEXT,
+          dismissed INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_goals_session ON goals(session_id, started_at);
+        CREATE INDEX IF NOT EXISTS idx_goals_state ON goals(state);
+      `);
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

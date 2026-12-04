@@ -291,7 +291,8 @@ export function DesktopView(props: ViewProps) {
           page?.kind === "runs" ||
           page?.kind === "pulls" ||
           page?.kind === "projects" ||
-          page?.kind === "todos"
+          page?.kind === "todos" ||
+          page?.kind === "automations"
         }
         page={
           pageOpen && (

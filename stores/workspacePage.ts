@@ -25,7 +25,9 @@ export type WorkspacePage =
   // Labs' New look on the desktop: every project, as a page
   | { kind: "projects" }
   // Labs' To-dos: the list or the board, or one to-do
-  | { kind: "todos"; todoId?: string };
+  | { kind: "todos"; todoId?: string }
+  // Labs' Automations and goals: the list, or one automation
+  | { kind: "automations"; automationId?: string };
 
 export type WorkspacePageKind = WorkspacePage["kind"];
 

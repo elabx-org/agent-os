@@ -109,6 +109,9 @@ export const NAV_ACTIONS = [
   "pulls",
   // Labs' To-dos
   "todos",
+  // Labs' Automations and goals: the page, and a goal for the focused chat
+  "automations",
+  "goal",
 ] as const;
 
 /** The owner's actions on the focused session (the new look only) */
@@ -215,6 +218,8 @@ interface NavHandlers {
   copySessionId: () => void;
   /** More's Agent and model: the focused session's title bar opens its sheet */
   openModel: () => void;
+  /** More's Set a goal (Labs' Automations and goals): the focused pane's */
+  openGoal: () => void;
 }
 
 /**
@@ -297,6 +302,7 @@ export const navStore: NavHandlers = {
   settleSession: () => {},
   copySessionId: () => {},
   openModel: () => {},
+  openGoal: () => {},
 };
 
 /**
@@ -408,6 +414,8 @@ function pageName(page: WorkspacePage): string {
       return "Projects";
     case "todos":
       return page.todoId ? "to-do" : "To-dos";
+    case "automations":
+      return page.automationId ? "automation" : "Automations";
   }
 }
 
@@ -446,6 +454,8 @@ function surfaceName(surface: Surface): string {
       return "Pull requests";
     case "todos":
       return "To-dos";
+    case "automations":
+      return "Automations";
   }
 }
 
@@ -780,6 +790,15 @@ export const NAV_ROUTES: Record<NavAction, (leftPage: boolean) => void> = {
     if (page?.kind === "todos" && !page.todoId) return;
     openPage({ kind: "todos" });
   },
+  // Labs' Automations and goals: nothing while the flag is off
+  automations: () => {
+    if (!placesStore.automations) return;
+    const page = workspacePageStore.page;
+    if (page?.kind === "automations" && !page.automationId) return;
+    openPage({ kind: "automations" });
+  },
+  // A goal for the focused chat (its pane registers the handler)
+  goal: () => navStore.openGoal(),
   // The page the focused session's web server serves: in place of its
   // views on the desktop, the Running page's own preview elsewhere
   preview: () => {

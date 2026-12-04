@@ -50,6 +50,8 @@ import {
   TextSearch,
   GitPullRequest,
   ListTodo,
+  CalendarClock,
+  Flag,
   type LucideIcon,
 } from "lucide-react";
 
@@ -106,6 +108,8 @@ const ICONS: Record<string, LucideIcon> = {
   TextSearch,
   GitPullRequest,
   ListTodo,
+  CalendarClock,
+  Flag,
 };
 
 export function columnIcon(name: string): LucideIcon {

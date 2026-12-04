@@ -456,7 +456,7 @@ export function NextSidebar({
   // Asks only while Runs is on (data/runs.ts)
   const runsCount = useRunsPlaceCount();
   // Labs' Pull requests: the server's last count, nothing while it's off
-  const { pullRequests, todos } = useSnapshot(placesStore);
+  const { pullRequests, todos, automations } = useSnapshot(placesStore);
   const pullCount = usePullCount();
   // Labs' To-dos: how many aren't done, nothing while it's off
   const todoCount = useTodoCount();
@@ -581,7 +581,7 @@ export function NextSidebar({
     </button>
   );
   const places = placesFor(
-    { runs, running, runners, pullRequests, todos },
+    { runs, running, runners, pullRequests, todos, automations },
     "sidebar"
   );
   // Projects follows Now, or To-dos when it shows (it sits after Now)

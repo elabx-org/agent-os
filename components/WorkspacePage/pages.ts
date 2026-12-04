@@ -92,4 +92,11 @@ export const PAGES: { [K in WorkspacePageKind]: ComponentType<PageProps<K>> } =
       () => import("@/components/Todos/TodosPage").then((m) => m.TodosPage),
       { ssr: false }
     ),
+    automations: dynamic(
+      () =>
+        import("@/components/Automations/AutomationsPage").then(
+          (m) => m.AutomationsPage
+        ),
+      { ssr: false }
+    ),
   };

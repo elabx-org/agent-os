@@ -29,6 +29,7 @@ import { useAutoSettleToasts } from "./useAutoSettleToasts";
 import { useNowItems } from "./useNowItems";
 import { MachineChip } from "@/components/Machines/MachineChip";
 import { TodosEntry } from "@/components/Todos/TodosEntry";
+import { AutomationsEntry } from "@/components/Automations/AutomationsEntry";
 import { PullsEntry } from "@/components/Pulls/PullsEntry";
 import { placesStore } from "@/stores/places";
 import { useOtherMachinesNow } from "@/components/Machines/useOtherMachinesNow";
@@ -122,6 +123,8 @@ export function MissionControl({
   const pullsHere = useSnapshot(placesStore).pullRequests && mode === "phone";
   // Labs' To-dos: the phone's way there from Now, too
   const todosHere = useSnapshot(placesStore).todos && mode === "phone";
+  // Labs' Automations and goals: and to Automations
+  const autosHere = useSnapshot(placesStore).automations && mode === "phone";
   const wide = isWide(mode);
   const now = useNowItems(sessions, sessionStatuses);
   // The other linked machines' rows, tagged with where they live
@@ -181,54 +184,68 @@ export function MissionControl({
       }
     >
       <div className="flex flex-col gap-3.5">
-        {!bar && (onClose || onRunning || onRuns || pullsHere || todosHere) && (
-          <div className="-mb-2 flex min-w-0 items-center gap-2">
-            {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label={
-                  behindTitle ? `Back to ${behindTitle}` : "Back to the session"
-                }
-                className="text-primary active:bg-accent -ml-2 flex h-11 min-w-0 items-center gap-0.5 rounded-full pr-3 pl-1 text-[15px] font-medium"
-              >
-                <ChevronLeft aria-hidden className="h-5 w-5 shrink-0" />
-                <span className="truncate">{behindTitle ?? "Session"}</span>
-              </button>
-            )}
-            {onRunning && (
-              <button
-                type="button"
-                onClick={onRunning}
-                className="text-muted-foreground active:bg-accent -mr-2 ml-auto flex h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-[15px] font-medium"
-              >
-                <MonitorPlay aria-hidden className="h-[18px] w-[18px]" />
-                Running
-              </button>
-            )}
-            {onRuns && (
-              <button
-                type="button"
-                onClick={onRuns}
-                className={cn(
-                  "text-muted-foreground active:bg-accent -mr-2 flex h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-[15px] font-medium",
-                  // Running's -mr-2 would pull it over this one
-                  onRunning ? "ml-2" : "ml-auto"
-                )}
-              >
-                <CirclePlay aria-hidden className="h-[18px] w-[18px]" />
-                Runs
-              </button>
-            )}
-            {pullsHere && <PullsEntry after={!!(onRunning || onRuns)} />}
-            {todosHere && (
-              <TodosEntry
-                after={!!(onRunning || onRuns || pullsHere)}
-                iconOnly={!!(onRunning || onRuns || pullsHere)}
-              />
-            )}
-          </div>
-        )}
+        {!bar &&
+          (onClose ||
+            onRunning ||
+            onRuns ||
+            pullsHere ||
+            todosHere ||
+            autosHere) && (
+            <div className="-mb-2 flex min-w-0 items-center gap-2">
+              {onClose && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label={
+                    behindTitle
+                      ? `Back to ${behindTitle}`
+                      : "Back to the session"
+                  }
+                  className="text-primary active:bg-accent -ml-2 flex h-11 min-w-0 items-center gap-0.5 rounded-full pr-3 pl-1 text-[15px] font-medium"
+                >
+                  <ChevronLeft aria-hidden className="h-5 w-5 shrink-0" />
+                  <span className="truncate">{behindTitle ?? "Session"}</span>
+                </button>
+              )}
+              {onRunning && (
+                <button
+                  type="button"
+                  onClick={onRunning}
+                  className="text-muted-foreground active:bg-accent -mr-2 ml-auto flex h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-[15px] font-medium"
+                >
+                  <MonitorPlay aria-hidden className="h-[18px] w-[18px]" />
+                  Running
+                </button>
+              )}
+              {onRuns && (
+                <button
+                  type="button"
+                  onClick={onRuns}
+                  className={cn(
+                    "text-muted-foreground active:bg-accent -mr-2 flex h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-[15px] font-medium",
+                    // Running's -mr-2 would pull it over this one
+                    onRunning ? "ml-2" : "ml-auto"
+                  )}
+                >
+                  <CirclePlay aria-hidden className="h-[18px] w-[18px]" />
+                  Runs
+                </button>
+              )}
+              {pullsHere && <PullsEntry after={!!(onRunning || onRuns)} />}
+              {todosHere && (
+                <TodosEntry
+                  after={!!(onRunning || onRuns || pullsHere)}
+                  iconOnly={!!(onRunning || onRuns || pullsHere || autosHere)}
+                />
+              )}
+              {autosHere && (
+                <AutomationsEntry
+                  after={!!(onRunning || onRuns || pullsHere || todosHere)}
+                  iconOnly={!!(onRunning || onRuns || pullsHere || todosHere)}
+                />
+              )}
+            </div>
+          )}
         {!bar && (
           <header className="flex items-end justify-between gap-3">
             <div className="min-w-0">

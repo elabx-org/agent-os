@@ -21,7 +21,8 @@ export type PlaceId =
   | "mocks"
   | "runners"
   | "pullRequests"
-  | "todos";
+  | "todos"
+  | "automations";
 
 /** What decides whether a place shows */
 export interface PlaceFlags {
@@ -35,6 +36,8 @@ export interface PlaceFlags {
   pullRequests?: boolean;
   /** Labs' To-dos */
   todos?: boolean;
+  /** Labs' Automations and goals */
+  automations?: boolean;
 }
 
 export interface Place {
@@ -164,6 +167,20 @@ export const PLACES: readonly Place[] = [
     palette: true,
     keywords: ["pr", "pull requests", "reviews", "checks", "github"],
   },
+  // Labs' Automations and goals: after Pull requests, as the plan draws it
+  {
+    id: "automations",
+    label: "Automations",
+    icon: "CalendarClock",
+    symbol: "calendar.badge.clock",
+    nav: "automations",
+    page: "automations",
+    needs: "automations",
+    sidebar: true,
+    more: true,
+    palette: true,
+    keywords: ["schedule", "scheduled", "cron", "recurring", "every day"],
+  },
 ];
 
 export function placeById(id: PlaceId): Place {
@@ -215,6 +232,7 @@ export function morePlaces(src: {
   runs?: boolean;
   pullRequests?: boolean;
   todos?: boolean;
+  automations?: boolean;
 }): PlaceItem[] {
   const from = MOCKS_FROM.includes(src.surface);
   const out: PlaceItem[] = [];
@@ -231,6 +249,9 @@ export function morePlaces(src: {
   // Labs' To-dos, wherever its page isn't the one showing
   if (src.todos && src.surface !== "todos")
     out.push(placeItem(placeById("todos")));
+  // Labs' Automations and goals, wherever its page isn't the one showing
+  if (src.automations && src.surface !== "automations")
+    out.push(placeItem(placeById("automations")));
   return out;
 }
 

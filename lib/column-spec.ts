@@ -425,6 +425,13 @@ const BASE = {
     icon: "Copy",
     label: "Copy session ID",
   },
+  // Labs' Automations and goals: a goal for the focused chat
+  goal: {
+    id: "goal",
+    symbol: "flag",
+    icon: "Flag",
+    label: "Set a goal",
+  },
   // The owner's marks on the session (the new look)
   markRead: {
     id: "markRead",
@@ -770,6 +777,8 @@ export interface MoreSources {
   pullRequests?: boolean;
   /** Labs' To-dos is on */
   todos?: boolean;
+  /** Labs' Automations and goals is on */
+  automations?: boolean;
   /** The focused session started a web server: its page can be previewed */
   preview?: boolean;
   /** Two pages (the open Duo, desktop): a session shows beside Now */
@@ -781,6 +790,8 @@ export interface MoreSources {
     scripts: boolean;
     settle: boolean;
     copyId: boolean;
+    /** A goal can be set on it (Labs' Automations and goals) */
+    goal?: boolean;
     /** The owner's marks on it (the new look); absent or null while off */
     attention?: {
       unread: boolean;
@@ -811,6 +822,7 @@ export function moreExtras(src: MoreSources): Base[] {
     if (src.session.scripts) out.push({ ...BASE.scripts, label: "Scripts" });
     if (src.session.settle) out.push(BASE.settle);
     if (src.session.copyId) out.push(BASE.copyId);
+    if (src.session.goal) out.push(BASE.goal);
   }
   // The owner's marks for the session on screen: beside Now too, as that
   // header has no menu of its own
@@ -1197,6 +1209,7 @@ export function columnFor(
     case "runs":
     case "pulls":
     case "todos":
+    case "automations":
       // Its own page, not the session's: back (to the session it was
       // opened from) | More (the list has Show all itself)
       return [back(ctx), item(BASE.more, sep)];

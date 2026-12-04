@@ -31,6 +31,7 @@ import { gcRepos } from "./backup/store";
 import { recoverTakes } from "./backup/takeover";
 import { abilities } from "./abilities";
 import { startPipelines } from "./pipelines/hub";
+import { startAutomationsLoop } from "./automations/loop";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Settled sessions keep their turn snapshots this long (M8) */
@@ -136,6 +137,9 @@ export function startTickers(): void {
     startPipelines().catch((error) =>
       console.error("[tickers] pipelines:", error)
     );
+    // Labs' Automations and goals (lib/automations/loop.ts): no timer at
+    // all while the flag is off; a Labs save starts or stops it
+    startAutomationsLoop();
     // The throwaway folders of ended runs on this server itself, at their
     // time (nothing when no command ever ran here)
     setInterval(() => {
