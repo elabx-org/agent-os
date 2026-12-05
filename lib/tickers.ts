@@ -33,6 +33,7 @@ import { abilities } from "./abilities";
 import { startPipelines } from "./pipelines/hub";
 import { startAutomationsLoop } from "./automations/loop";
 import { startCoordinatorLoop } from "./coordinator/loop";
+import { startUsageLoop } from "./usage/loop";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Settled sessions keep their turn snapshots this long (M8) */
@@ -82,6 +83,9 @@ export function startTickers(): void {
   setInterval(prune, DAY_MS).unref();
   // Transcript search index (M11): checks flag searchIndex
   startSearchIndexer();
+  // Labs' Usage (lib/usage/loop.ts): this server's own transcripts into
+  // hourly totals, on the hub and on a linked machine; no timer while off
+  startUsageLoop();
 
   // Copies of sessions (lib/backup): a machine sends them once its hub
   // allows it; the hub settles take-overs a restart cut off and packs
