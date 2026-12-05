@@ -11,6 +11,7 @@ import { tellOwner } from "@/lib/pulls/autofix-live";
 import { isParamError, readAutofixBody } from "@/lib/pulls/params";
 import { autofixFacts, knownSlugs, pullView } from "@/lib/pulls/server";
 import { slugKey } from "@/lib/pulls/types";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,7 @@ export const dynamic = "force-dynamic";
 // needs the owner signed in, and is refused unless the server offers it for
 // the chat it matched; turning it off always works, at once, without
 // reading GitHub. Nothing is written to GitHub
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const refused = pullsWriteGuard(request, { signIn: false });
   if (refused) return refused;
   try {
@@ -75,3 +76,5 @@ export const PUT = otherMethod;
 export const PATCH = otherMethod;
 export const DELETE = otherMethod;
 export const OPTIONS = otherMethod;
+
+export const POST = ownerApproved(handlePost);

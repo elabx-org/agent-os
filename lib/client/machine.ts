@@ -28,6 +28,7 @@ import {
   type SwitchOpen,
 } from "@/lib/machine-marker";
 import { reprove } from "@/lib/client/user-fetch";
+import { approveOnPhone } from "@/lib/client/approval-prompt";
 import { AGENT_LIMITED_CODE } from "@/lib/link/agent-routes";
 
 /**
@@ -291,7 +292,9 @@ export function followLink(target: string, sessionId: string) {
 export function hubFetch(path: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
   headers.set(MACHINE_HEADER, HUB_TARGET);
-  return fetch(path, { ...init, headers });
+  const sent = { ...init, headers };
+  // An owner change waiting for the phone: "Confirm on your iPhone"
+  return fetch(path, sent).then((res) => approveOnPhone(res, path, sent));
 }
 
 /** A call to a machine by id, or to this server ("hub") */

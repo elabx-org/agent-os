@@ -114,8 +114,8 @@ test("Labs: each flag turned on, several in one request become one", () => {
 
 test("Labs: turning flags off, or saving what was on, is never Tier A", () => {
   const on = Object.fromEntries(FLAG_NAMES.map((n) => [n, true]));
-  // true -> false for every flag
-  for (const name of FLAG_NAMES) {
+  // true -> false for every flag but phone approval's own (below)
+  for (const name of FLAG_NAMES.filter((n) => n !== "phoneApproval")) {
     assert.equal(
       kind(
         "PUT",
@@ -582,6 +582,71 @@ test("deletes, kill all, devices and to-dos", () => {
     "POST",
     "/api/todos/todo_0123456789ab/start"
   );
+});
+
+test("Labs: turning phone approval off is Tier A, and says what else turns on", () => {
+  const before = { ...FLAG_DEFAULTS, phoneApproval: true };
+  expect(
+    "approval.off",
+    "Stop asking your iPhone before owner changes",
+    "PUT",
+    "/api/preferences",
+    { key: "flags", value: { ...before, phoneApproval: false } },
+    { ...ctx, flagsBefore: before }
+  );
+  // Riding along with another switch: both are in the words
+  assert.equal(
+    renderAction(
+      deriveAction(
+        "PUT",
+        "/api/preferences",
+        {
+          key: "flags",
+          value: { ...before, phoneApproval: false, todos: true },
+        },
+        { flagsBefore: before }
+      )!
+    ),
+    "Stop asking your iPhone before owner changes, and turn on “To-dos” in Labs"
+  );
+  // Unknown before: counted as on
+  assert.equal(
+    kind("PUT", "/api/preferences", {
+      key: "flags",
+      value: { phoneApproval: false },
+    }),
+    "approval.off"
+  );
+  // Already off: nothing
+  assert.equal(
+    kind(
+      "PUT",
+      "/api/preferences",
+      { key: "flags", value: { ...FLAG_DEFAULTS } },
+      { flagsBefore: { ...FLAG_DEFAULTS } }
+    ),
+    null
+  );
+});
+
+test("the approval routes' own kinds have their words", () => {
+  for (const [action, text] of [
+    [
+      { kind: "approval.enrol", params: { device: "Elmer's iPhone" } },
+      "Let Elmer's iPhone approve owner changes",
+    ],
+    [
+      { kind: "approval.revoke", params: { device: "Old iPhone" } },
+      "Stop Old iPhone approving owner changes",
+    ],
+    [
+      { kind: "approval.on", params: {} },
+      "Ask your iPhone before owner changes",
+    ],
+  ] as const) {
+    assert.equal(renderAction(action), text);
+    seen.add(action.kind);
+  }
 });
 
 test("every kind is reached by a test above or the full-access hook", () => {

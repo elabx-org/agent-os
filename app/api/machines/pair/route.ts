@@ -4,12 +4,13 @@ import { hubIdentity } from "@/lib/link/hub-identity";
 import { linkHub, machinesOn, ownSha } from "@/lib/link/server";
 import { requestOrigin } from "@/lib/public-origin";
 import { requireUser } from "@/lib/user-proof";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 export const dynamic = "force-dynamic";
 
 // POST /api/machines/pair - a one-time code (ten minutes) and the command
 // to paste on the new machine. The user's call, never an agent's.
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   if (!machinesOn()) {
     return NextResponse.json(
       { error: "Linked machines are off" },
@@ -50,3 +51,5 @@ export async function POST(request: Request) {
     { headers: { "Cache-Control": "no-store" } }
   );
 }
+
+export const POST = ownerApproved(handlePost);

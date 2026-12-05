@@ -14,6 +14,7 @@ import { parseMovedTo } from "@/lib/session-move-types";
 import { ownerOnly } from "@/lib/owner-only";
 import { isServerCall } from "@/lib/server-call";
 import { forgetSession } from "@/lib/attention/store";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -190,7 +191,7 @@ function dropSessionData(session: Session) {
 // The only other caller is this server's jobs runner removing a job's
 // session (lib/jobs/runner.ts localApi, lib/server-call.ts). No MCP tool
 // deletes sessions; stop_session only ends one (POST .../stop)
-export async function DELETE(request: NextRequest, { params }: RouteParams) {
+async function handleDelete(request: NextRequest, { params }: RouteParams) {
   if (!isServerCall(request)) {
     const refused = ownerOnly(request);
     if (refused) return refused;
@@ -286,3 +287,5 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     );
   }
 }
+
+export const DELETE = ownerApproved(handleDelete);

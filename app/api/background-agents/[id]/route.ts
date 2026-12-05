@@ -7,6 +7,7 @@ import {
   stopBackgroundAgent,
 } from "@/lib/claude-background";
 import { requireUser } from "@/lib/user-proof";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -39,7 +40,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
 // DELETE /api/background-agents/[id] - stop it, keeping the conversation;
 // ?remove=1 deletes it and its worktree (`claude rm`). The user's page only:
 // a session can't stop or delete another's work through here
-export async function DELETE(request: NextRequest, { params }: Params) {
+async function handleDelete(request: NextRequest, { params }: Params) {
   const proof = requireUser(request);
   if (!proof.ok) {
     return NextResponse.json(
@@ -66,3 +67,5 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     );
   }
 }
+
+export const DELETE = ownerApproved(handleDelete);

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { hubAgents, setHubAgents } from "@/lib/link/machine";
 import { userOnly } from "@/lib/session-move-guard";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,7 @@ export async function GET() {
 
 // PUT /api/link/agents - { allowed }: this machine's owner changes that,
 // from the machine itself. The server keeps the setting; this asks it.
-export async function PUT(request: Request) {
+async function handlePut(request: Request) {
   const no = userOnly(request);
   if (no) return no;
   const body = (await request.json().catch(() => ({}))) as {
@@ -29,3 +30,5 @@ export async function PUT(request: Request) {
   }
   return NextResponse.json({ success: true, allowed: body.allowed });
 }
+
+export const PUT = ownerApproved(handlePut);

@@ -6,6 +6,7 @@ import {
 } from "@/lib/pipelines/guard";
 import { approve, fullFor, saveChat, saveOwner } from "@/lib/pipelines/hub";
 import { BODY_MAX } from "@/lib/pipelines/types";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,7 @@ export async function GET(request: Request, { params }: Context) {
 // owner: { project, def, baseHash }, and saving approves it. A chat:
 // { def, baseHash } in its own folder. 409 { conflict: "changed" } when the
 // file is no longer that version
-export async function PUT(request: Request, { params }: Context) {
+async function handlePut(request: Request, { params }: Context) {
   const who = pipelineCaller(request, { write: true });
   if ("no" in who) return who.no;
   const { file } = await params;
@@ -52,7 +53,7 @@ export async function PUT(request: Request, { params }: Context) {
 
 // POST /api/pipelines/[file] { op: "approve", project, hash } - the owner
 // approves the version they saw. The owner's page only
-export async function POST(request: Request, { params }: Context) {
+async function handlePost(request: Request, { params }: Context) {
   const who = pipelineCaller(request, { write: true, userOnly: true });
   if ("no" in who) return who.no;
   const { file } = await params;
@@ -67,3 +68,7 @@ export async function POST(request: Request, { params }: Context) {
     return refusedAnswer(error);
   }
 }
+
+export const PUT = ownerApproved(handlePut);
+
+export const POST = ownerApproved(handlePost);

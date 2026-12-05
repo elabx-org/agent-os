@@ -33,6 +33,9 @@ const NOW = 1764806400000;
 function golden(): ApprovalChallenge {
   return newChallenge({
     id: "00112233445566778899aabbccddeeff",
+    nonce: "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+    method: "post",
+    path: "/api/pulls/merge",
     kind: "pull.merge",
     params: {
       repo: "elabx-org/agent-os",
@@ -48,9 +51,9 @@ function golden(): ApprovalChallenge {
 // The bytes a phone signs for golden(): pinned, so the server and the
 // phone can never drift apart without a test saying so
 const GOLDEN =
-  'agentos-approval-v1\n{"asker":{"deviceId":null,"deviceLabel":"iPhone, AgentOS app"},"bodyHash":"a91e15b84246cdd77d0320c337190e96409fc162e2754ff1aab332f63bd75e11","createdAt":1764806400000,"expiresAt":1764806520000,"id":"00112233445566778899aabbccddeeff","kind":"pull.merge","params":{"note":"café “quoted” \\\\ \\n","number":286,"repo":"elabx-org/agent-os"}}';
+  'agentos-approval-v1\n{"asker":{"deviceId":null,"deviceLabel":"iPhone, AgentOS app"},"bodyHash":"a91e15b84246cdd77d0320c337190e96409fc162e2754ff1aab332f63bd75e11","createdAt":1764806400000,"expiresAt":1764806520000,"id":"00112233445566778899aabbccddeeff","kind":"pull.merge","method":"POST","nonce":"0f1e2d3c4b5a69788796a5b4c3d2e1f0","params":{"note":"café “quoted” \\\\ \\n","number":286,"repo":"elabx-org/agent-os"},"path":"/api/pulls/merge"}';
 const GOLDEN_SHA256 =
-  "1b4f5c13d15afb55f6a035647b3fce5097a65f3bab4def2501daabeb3785892c";
+  "8cf29b7a2d0bfba461f462780e1913e3621a45edb6fb93d7c14a9116314ae123";
 
 test("canonical bytes: the golden vector", () => {
   const bytes = challengeBytes(golden());
@@ -70,6 +73,9 @@ test("canonical bytes: key order and object shape don't matter", () => {
   const a = golden();
   const b: ApprovalChallenge = {
     params: { repo: a.params.repo, note: a.params.note, number: 286 },
+    path: a.path,
+    nonce: a.nonce,
+    method: a.method,
     kind: a.kind,
     id: a.id,
     expiresAt: a.expiresAt,
@@ -100,6 +106,8 @@ test("canonical JSON refuses what a phone couldn't write the same way", () => {
 
 test("a fresh challenge: random 128-bit id, empty body hashed as empty", () => {
   const one = newChallenge({
+    method: "POST",
+    path: "/api/tmux/kill-all",
     kind: "sessions.killAll",
     params: {},
     rawBody: null,
@@ -107,6 +115,8 @@ test("a fresh challenge: random 128-bit id, empty body hashed as empty", () => {
     now: NOW,
   });
   const two = newChallenge({
+    method: "POST",
+    path: "/api/tmux/kill-all",
     kind: "sessions.killAll",
     params: {},
     rawBody: null,
@@ -114,7 +124,10 @@ test("a fresh challenge: random 128-bit id, empty body hashed as empty", () => {
     now: NOW,
   });
   assert.match(one.id, /^[0-9a-f]{32}$/);
+  assert.match(one.nonce, /^[0-9a-f]{32}$/);
   assert.notEqual(one.id, two.id);
+  assert.notEqual(one.nonce, two.nonce);
+  assert.notEqual(one.id, one.nonce);
   assert.equal(one.bodyHash, bodyHash(""));
   assert.equal(bodyHash(new Uint8Array([97])), bodyHash("a"));
   assert.deepEqual(parseChallengeBytes(challengeBytes(one)), one);
@@ -155,7 +168,7 @@ test("words: 256 + 256 distinct plain words, the same pair every time", () => {
   assert.equal(new Set(all).size, 512);
   for (const w of all) assert.match(w, /^[a-z]{2,9}$/, w);
   const bytes = challengeBytes(golden());
-  assert.deepEqual(approvalWords(bytes), ["clean", "crayon"]);
+  assert.deepEqual(approvalWords(bytes), ["pure", "umbrella"]);
   assert.deepEqual(approvalWords(bytes), approvalWords(Buffer.from(bytes)));
   const digest = createHash("sha256").update(bytes).digest();
   assert.deepEqual(approvalWords(bytes), [
@@ -378,4 +391,43 @@ test("verify: keys on other curves or of other kinds, malformed keys", () => {
     Buffer.alloc(32, 2),
   ]);
   assert.equal(phonePublicKey(off), "malformed_key");
+});
+
+// The contract for the iOS app (the next slice): a P-256 key as
+// SecKeyCopyExternalRepresentation gives it (65 bytes, X9.63 uncompressed,
+// base64), and the DER signature SecKeyCreateSignature gives for
+// .ecdsaSignatureMessageX962SHA256 over GOLDEN's bytes. Pinned: a phone
+// that produces these is a phone the server takes
+const VECTOR_KEY =
+  "BKcS/VIH6SoOj2ARDRYdEbJuLxLMTdrmcDZEw+J5aIPqk1+QisPZsKaQFQP8VlH7HtjgIRnPoJP2CIY1b5cvcGg=";
+const VECTOR_SIGNATURE =
+  "MEUCIQC01M5jKh3dG9SnZVXBR6pzi2SmPXAXRGhkR0WjFDkWIwIgUfOJK9v7vCaQxokvHasyQ17feODUkTmnNHPuo/3hZ1g=";
+
+test("the iOS contract vector verifies, and nothing near it does", () => {
+  const bytes = Buffer.from(GOLDEN, "utf8");
+  assert.equal(bytes.length, 444);
+  const check = (signature: Buffer, b = bytes) =>
+    verifyApproval({
+      bytes: b,
+      signature,
+      publicKey: Buffer.from(VECTOR_KEY, "base64"),
+      now: NOW + 1000,
+      isUsed: never,
+    });
+  const sig = Buffer.from(VECTOR_SIGNATURE, "base64");
+  assert.equal(check(sig).ok, true);
+  const flipped = Buffer.from(bytes);
+  flipped[flipped.length - 3] ^= 1;
+  assert.equal(check(sig, flipped).ok, false);
+  const bad = Buffer.from(sig);
+  bad[bad.length - 1] ^= 1;
+  assert.deepEqual(check(bad), { ok: false, reason: "bad_signature" });
+  assert.equal(
+    createHash("sha256")
+      .update(Buffer.from(VECTOR_KEY, "base64"))
+      .digest()
+      .subarray(0, 16)
+      .toString("hex"),
+    "da16fcf0616c52fb6bce0d76bc0ee68e"
+  );
 });

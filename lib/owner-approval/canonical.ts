@@ -1,7 +1,9 @@
 /**
  * The exact bytes the owner's phone will sign for one Tier A change: a
  * fixed domain line, then canonical JSON (keys sorted at every level, no
- * whitespace, UTF-8, whole numbers only) of the challenge. The phone shows
+ * whitespace, UTF-8, whole numbers only) of the challenge: the request's
+ * method, path with query and body hash, the action's kind and template
+ * parameters, who asked, a nonce, and when. The phone shows
  * the words of lib/owner-approval/actions.ts and signs these bytes; the
  * server rebuilds them and checks the signature (verify.ts).
  */
@@ -23,6 +25,12 @@ export interface ApprovalAsker {
 export interface ApprovalChallenge {
   /** 128 random bits, hex */
   id: string;
+  /** Another 128 random bits, hex, only ever inside the signed bytes */
+  nonce: string;
+  /** The request's method, upper case */
+  method: string;
+  /** The request's path with its query, as the server received it */
+  path: string;
   kind: string;
   params: Record<string, string | number>;
   /** SHA-256 of the request's raw body, hex */
@@ -31,15 +39,6 @@ export interface ApprovalChallenge {
   /** ms since the epoch */
   createdAt: number;
   expiresAt: number;
-}
-
-/** The phone's key as it will be kept once enrolment exists (not yet) */
-export interface EnrolledPhoneKey {
-  id: string;
-  /** SPKI DER, base64 */
-  publicKey: string;
-  label: string;
-  addedAt: number;
 }
 
 /**
@@ -92,18 +91,29 @@ export function newChallengeId(): string {
   return randomBytes(16).toString("hex");
 }
 
+/** The longest path (with its query) a challenge carries */
+export const PATH_MAX = 2048;
+
 /** A challenge for one change, expiring APPROVAL_TTL_MS after `now` */
 export function newChallenge(input: {
+  method: string;
+  path: string;
   kind: string;
   params: Record<string, string | number>;
   rawBody: string | Uint8Array | null;
   asker: ApprovalAsker;
   now: number;
-  /** Tests only: a fixed id */
+  /** Tests only: a fixed id and nonce */
   id?: string;
+  nonce?: string;
 }): ApprovalChallenge {
+  if (input.path.length > PATH_MAX || !input.path.startsWith("/"))
+    throw new TypeError("Not a path");
   return {
     id: input.id ?? newChallengeId(),
+    nonce: input.nonce ?? newChallengeId(),
+    method: input.method.toUpperCase(),
+    path: input.path,
     kind: input.kind,
     params: { ...input.params },
     bodyHash: bodyHash(input.rawBody),
@@ -140,11 +150,22 @@ export function parseChallengeBytes(
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const c = value as Record<string, unknown>;
   const keys = Object.keys(c).sort().join(",");
-  if (keys !== "asker,bodyHash,createdAt,expiresAt,id,kind,params") return null;
+  if (
+    keys !==
+    "asker,bodyHash,createdAt,expiresAt,id,kind,method,nonce,params,path"
+  )
+    return null;
   const asker = c.asker as Record<string, unknown> | null;
   if (
     typeof c.id !== "string" ||
     !HEX32.test(c.id) ||
+    typeof c.nonce !== "string" ||
+    !HEX32.test(c.nonce) ||
+    typeof c.method !== "string" ||
+    !/^[A-Z]{3,7}$/.test(c.method) ||
+    typeof c.path !== "string" ||
+    !c.path.startsWith("/") ||
+    c.path.length > PATH_MAX ||
     typeof c.kind !== "string" ||
     typeof c.bodyHash !== "string" ||
     !HEX64.test(c.bodyHash) ||

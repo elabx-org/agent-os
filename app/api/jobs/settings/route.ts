@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { jobMode, setJobMode } from "@/lib/jobs/settings";
 import { cleanJobMode } from "@/lib/jobs/types";
 import { requireUser } from "@/lib/user-proof";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ export async function GET() {
 
 // PUT /api/jobs/settings { mode } - manual | acceptEdits | auto. The
 // user's page only: no session, here or elsewhere, can raise it
-export async function PUT(request: Request) {
+async function handlePut(request: Request) {
   const proof = requireUser(request);
   if (!proof.ok) {
     return NextResponse.json(
@@ -31,3 +32,5 @@ export async function PUT(request: Request) {
   setJobMode(mode);
   return NextResponse.json({ mode }, { headers: noStore });
 }
+
+export const PUT = ownerApproved(handlePut);

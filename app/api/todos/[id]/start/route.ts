@@ -10,6 +10,7 @@ import { cleanName } from "@/lib/todos/rules";
 import { hubSession, startTarget } from "@/lib/todos/server";
 import { getTodo, startTodo } from "@/lib/todos/store";
 import { HERE, TODO_REFUSALS } from "@/lib/todos/types";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,7 @@ type Params = { params: Promise<{ id: string }> };
 // POST /api/sessions; on a linked machine that allows agents, the same
 // route there) and moves it out of To do. The owner's page only: a chat
 // can never start a to-do
-export async function POST(request: Request, { params }: Params) {
+async function handlePost(request: Request, { params }: Params) {
   const guard = todosGuard(request, "owner");
   if ("refuse" in guard) return guard.refuse;
   const { id } = await params;
@@ -87,3 +88,5 @@ export async function POST(request: Request, { params }: Params) {
     return todosFailed(error);
   }
 }
+
+export const POST = ownerApproved(handlePost);

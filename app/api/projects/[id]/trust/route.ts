@@ -3,10 +3,11 @@ import { getProject } from "@/lib/projects";
 import { userOnly } from "@/lib/permission-guard";
 import { requireUser } from "@/lib/user-proof";
 import { trustConfig } from "@/lib/project-config";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 // POST /api/projects/[id]/trust {hash} - approves that config hash, so its
 // setup steps and scripts may run; requireUser
-export async function POST(
+async function handlePost(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -30,3 +31,5 @@ export async function POST(
   trustConfig(id, hash);
   return NextResponse.json({ ok: true });
 }
+
+export const POST = ownerApproved(handlePost);

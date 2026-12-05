@@ -3,6 +3,7 @@ import { commandCaller, noStore } from "@/lib/commands/guard";
 import { cancelCommandsOn } from "@/lib/commands/hub";
 import { commandsHere, setCommandsHere } from "@/lib/commands/switch";
 import { HERE } from "@/lib/commands/types";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,7 @@ export async function GET(request: Request) {
 
 // PUT /api/commands/settings - { here: boolean }. Off cancels what runs or
 // waits here ({ cancelled }). The user's alone
-export async function PUT(request: Request) {
+async function handlePut(request: Request) {
   const who = commandCaller(request, { write: true, userOnly: true });
   if ("no" in who) return who.no;
   const body = (await request.json().catch(() => null)) as {
@@ -35,3 +36,5 @@ export async function PUT(request: Request) {
     { headers: noStore }
   );
 }
+
+export const PUT = ownerApproved(handlePut);

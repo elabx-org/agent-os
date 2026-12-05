@@ -4,6 +4,7 @@ import { checkGhCli, mergePR } from "@/lib/pr";
 import { getFlags } from "@/lib/flags";
 import { settlePrOwner } from "@/lib/settle";
 import { ownerOnly } from "@/lib/owner-only";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 interface RouteParams {
   params: Promise<{ number: string }>;
@@ -12,7 +13,7 @@ interface RouteParams {
 // POST /api/git/pr/[number]/merge - Merge a PR. The user's alone: only the
 // PR view calls it (data/git/queries.ts useMergePR, as the user); no session
 // tool, hook or job merges through here
-export async function POST(request: NextRequest, { params }: RouteParams) {
+async function handlePost(request: NextRequest, { params }: RouteParams) {
   const refused = ownerOnly(request);
   if (refused) return refused;
   try {
@@ -83,3 +84,5 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     );
   }
 }
+
+export const POST = ownerApproved(handlePost);

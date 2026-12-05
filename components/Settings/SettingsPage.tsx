@@ -246,6 +246,7 @@ function SettingsLayer(props: NotificationsSectionProps) {
   const simOnHub = useSimSettingsOnHub();
   const { data: devices } = useDevices();
   const approvalLog = useFlag("phoneApprovalLog");
+  const phoneApproval = useFlag("phoneApproval");
   const chatBrowser = useFlag("chatBrowser");
   // Labs' Usage: tokens, cost and chats per project in place of the plain
   // limits, on a wider page
@@ -268,8 +269,8 @@ function SettingsLayer(props: NotificationsSectionProps) {
     // Linked machines: only while the Labs flag is on; on a linked Mac's
     // own page also to say where its simulator's settings are
     ...(machines?.enabled || simOnHub ? (["machines"] as const) : []),
-    // Phone approval's log: only while its Labs flag is on
-    ...(approvalLog ? (["approvals"] as const) : []),
+    // Phone approval: only while one of its Labs flags is on
+    ...(approvalLog || phoneApproval ? (["approvals"] as const) : []),
     // Chats' browser on this server: only while its Labs flag is on
     ...(chatBrowser ? (["browser"] as const) : []),
     ...(labs ? (["labs"] as const) : []),
