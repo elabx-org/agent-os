@@ -2,7 +2,7 @@
 
 import { uploadFilesToTemp } from "@/lib/file-upload";
 import { clipboardForPaste } from "@/lib/clipboard-paste";
-import { canSendTerminalSize } from "@/lib/terminal-size";
+import { canSendTerminalSize, pageInUse } from "@/lib/terminal-size";
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { Terminal as XTerm } from "@xterm/xterm";
 import type { FitAddon } from "@xterm/addon-fit";
@@ -38,9 +38,10 @@ function sendSize(
   cols: number,
   rows: number
 ): void {
-  if (!canSendTerminalSize(term.element, cols, rows)) return;
+  if (!canSendTerminalSize(term.element, cols, rows, pageInUse(document)))
+    return;
   if (ws?.readyState === WebSocket.OPEN)
-    ws.send(JSON.stringify({ type: "resize", cols, rows }));
+    ws.send(JSON.stringify({ type: "resize", cols, rows, shown: true }));
 }
 
 export type { TerminalScrollState } from "./useTerminalConnection.types";
