@@ -64,6 +64,7 @@ import { KeysSection, keysSummary } from "./KeysSection";
 import { ColumnSection, columnSummary } from "./ColumnSection";
 import { useColumnOrder } from "@/hooks/useColumnOrder";
 import { UsageSection } from "./UsageSection";
+import { UsagePage } from "@/components/Usage/UsagePage";
 import { ClaudeCodeSection } from "./ClaudeCodeSection";
 import { SessionsSection } from "./SessionsSection";
 import { UploadsSection } from "./UploadsSection";
@@ -246,6 +247,9 @@ function SettingsLayer(props: NotificationsSectionProps) {
   const { data: devices } = useDevices();
   const approvalLog = useFlag("phoneApprovalLog");
   const chatBrowser = useFlag("chatBrowser");
+  // Labs' Usage: tokens, cost and chats per project in place of the plain
+  // limits, on a wider page
+  const usagePage = useFlag("usage");
 
   // The list. Usage is the card above it; iPhone Duo and Server are the iOS
   // app's (Server in its column once it has one); Keys are touch keys
@@ -285,7 +289,7 @@ function SettingsLayer(props: NotificationsSectionProps) {
     keys: <KeysSection />,
     column: <ColumnSection />,
     duo: <DuoSection />,
-    usage: <UsageSection />,
+    usage: usagePage ? <UsagePage /> : <UsageSection />,
     claude: <ClaudeCodeSection />,
     sessions: <SessionsSection />,
     uploads: <UploadsSection />,
@@ -472,7 +476,12 @@ function SettingsLayer(props: NotificationsSectionProps) {
             : undefined
         }
       >
-        <div className="mx-auto max-w-2xl">
+        <div
+          className={cn(
+            "mx-auto",
+            usagePage && current === "usage" ? "max-w-5xl" : "max-w-2xl"
+          )}
+        >
           <h2 className={title}>{SECTION_TITLE[current]}</h2>
           <div className="pt-4">{body[current]}</div>
         </div>

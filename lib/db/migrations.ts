@@ -1290,6 +1290,44 @@ const migrations: Migration[] = [
       `);
     }),
   },
+  {
+    id: 87,
+    name: "create_usage_tables",
+    up: atomic((db) => {
+      // Labs' Usage (lib/usage). usage_hourly: Claude Code's token counts
+      // from its transcripts, summed per UTC hour (ms), the chat's folder,
+      // the model and the chat (Claude Code's session id, so chats can be
+      // counted once over any range). Never any text of a chat.
+      // usage_files: how far each transcript has been read (offset in
+      // bytes, size and mtime as last seen) and the last few message ids
+      // counted (recent, JSON), so a message written twice counts once
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS usage_hourly (
+          hour INTEGER NOT NULL,
+          cwd TEXT NOT NULL,
+          model TEXT NOT NULL,
+          chat TEXT NOT NULL,
+          input INTEGER NOT NULL DEFAULT 0,
+          output INTEGER NOT NULL DEFAULT 0,
+          cache_read INTEGER NOT NULL DEFAULT 0,
+          cache_write INTEGER NOT NULL DEFAULT 0,
+          cache_write_1h INTEGER NOT NULL DEFAULT 0,
+          messages INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (hour, cwd, model, chat)
+        );
+        CREATE INDEX IF NOT EXISTS idx_usage_hourly_hour
+          ON usage_hourly(hour);
+        CREATE TABLE IF NOT EXISTS usage_files (
+          path TEXT PRIMARY KEY,
+          size INTEGER NOT NULL,
+          mtime INTEGER NOT NULL,
+          offset INTEGER NOT NULL,
+          recent TEXT NOT NULL DEFAULT '[]',
+          seen_at INTEGER NOT NULL
+        );
+      `);
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

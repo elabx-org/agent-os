@@ -29,6 +29,7 @@ export const FLAG_NAMES = [
   "automations",
   "chatBrowser",
   "coordinator",
+  "usage",
 ] as const;
 
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -98,6 +99,9 @@ export const FLAG_DEFAULTS: Flags = {
   // AgentOS Next phase 6: one chat plans work as tasks and hands each to a
   // worker chat here or on a linked machine, a few at a time
   coordinator: false,
+  // AgentOS Next phase 6: tokens, estimated cost and chats per project from
+  // Claude Code's own transcripts on this server, read-only
+  usage: false,
 };
 
 export const FLAGS_PREFERENCE_KEY = "flags";
@@ -233,6 +237,10 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   coordinator: {
     label: "Coordinator chats",
     hint: "A chat can plan work as a list of tasks and hand each one to a worker chat on this server or a linked machine that allows it, a few at a time. Every worker asks you first: only you answer their permission requests, in Work beside the chat",
+  },
+  usage: {
+    label: "Usage",
+    hint: "Settings, Usage shows tokens, estimated cost and chats per project, read from Claude Code's own files on this server. Only hourly totals are kept, never what a chat said",
   },
 };
 
