@@ -4,7 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
+  FAST_LINE,
+  Pacer,
   parseUsageLine,
+  readLines,
   scanPass,
   type FileState,
   type HourRow,
@@ -297,13 +300,17 @@ test("lines older than what is kept are left out; a missing root is no files", a
     store: memoryStore(),
     now: NOW,
   });
-  assert.deepEqual(none, {
-    files: 0,
-    read: 0,
-    bytes: 0,
-    messages: 0,
-    more: false,
-  });
+  assert.deepEqual(
+    {
+      files: none.files,
+      read: none.read,
+      bytes: none.bytes,
+      messages: none.messages,
+      more: none.more,
+      pending: none.pending,
+    },
+    { files: 0, read: 0, bytes: 0, messages: 0, more: false, pending: [] }
+  );
 });
 
 test("prices: ids with a context suffix or a date find their price, unknown ones none", () => {
@@ -343,4 +350,162 @@ test("prices: ids with a context suffix or a date find their price, unknown ones
     assert.ok(p.input > 0 && p.output > p.input, model);
     assert.ok(p.cacheRead < p.input && p.cacheWrite > p.input, model);
   }
+});
+
+/** A clock the test moves: each read of it after `tick` adds that much */
+function fakeClock(perRead: number) {
+  let t = 0;
+  const yields: number[] = [];
+  return {
+    now: () => (t += perRead),
+    yieldFn: async () => {
+      yields.push(t);
+    },
+    yields,
+  };
+}
+
+test("the pacer yields once a slice is used up and says when the pass's time is over", async () => {
+  let t = 0;
+  let yielded = 0;
+  const pacer = new Pacer({
+    now: () => t,
+    yieldFn: async () => {
+      yielded += 1;
+    },
+    sliceMs: 8,
+    workMs: 20,
+  });
+  t = 5;
+  await pacer.step();
+  assert.equal(yielded, 0);
+  t = 9;
+  await pacer.step();
+  assert.equal(yielded, 1);
+  assert.equal(pacer.longestSlice, 9);
+  // A wait (a read from disk) isn't work: the slice starts again after it
+  await pacer.waited(
+    Promise.resolve().then(() => {
+      t = 100;
+    })
+  );
+  assert.equal(pacer.spent(), 9);
+  t = 107;
+  await pacer.step();
+  assert.equal(yielded, 1);
+  assert.equal(pacer.over(), false);
+  t = 112;
+  assert.equal(pacer.over(), true);
+});
+
+test("reading yields between lines at least every slice, never in the middle of one", async () => {
+  const root = copyFixtures();
+  const file = path.join(root, "-work-harbor", `${A}.jsonl`);
+  // Each read of the clock costs 1 ms of "work": a slice of 3 ms is a
+  // few lines, so a 7-line file must yield several times
+  const clock = fakeClock(1);
+  const pacer = new Pacer({ ...clock, sliceMs: 3, workMs: 10_000 });
+  const lines: number[] = [];
+  const result = await readLines(file, 0, 1e9, pacer, (line) =>
+    lines.push(line.length)
+  );
+  assert.equal(result.done, true);
+  assert.equal(lines.length, 7);
+  assert.ok(pacer.yields >= 2, `yielded ${pacer.yields} times`);
+  // Every stretch between yields stayed within a slice and a line's work
+  assert.ok(pacer.longestSlice <= 3 + 2, `longest ${pacer.longestSlice}`);
+});
+
+test("a pass stops at its work time, at a line's end, and the next carries on to the same totals", async () => {
+  const root = copyFixtures();
+  const store = memoryStore();
+  const first = await scanPass({
+    root,
+    store,
+    now: NOW,
+    // 1 ms per clock read and 6 ms of work: stops after a line or two
+    pacer: new Pacer({ ...fakeClock(1), sliceMs: 2, workMs: 6 }),
+  });
+  assert.equal(first.more, true);
+  assert.ok(first.pending.length >= 1);
+  let pending = first.pending;
+  let passes = 1;
+  while (pending.length && passes < 100) {
+    const next = await scanPass({
+      root,
+      store,
+      now: NOW,
+      pending,
+      pacer: new Pacer({ ...fakeClock(1), sliceMs: 2, workMs: 6 }),
+    });
+    // No walk while catching up: only the files left
+    assert.ok(next.files <= pending.length);
+    pending = next.pending;
+    passes += 1;
+  }
+  assert.ok(passes > 2, `took ${passes} passes`);
+  assert.deepEqual(pending, []);
+  assert.equal(tokens(store.rows()), 7824);
+  assert.equal(sum(store.rows(), "messages"), 6);
+});
+
+test("a very long line gives the same counts without a full parse, nested usage in its content ignored", () => {
+  const fb = { chat: "f", cwd: "unknown" };
+  const big = "x".repeat(FAST_LINE + 10);
+  const line = JSON.stringify({
+    parentUuid: null,
+    cwd: "/work/harbor",
+    sessionId: A,
+    message: {
+      id: "msg_big",
+      type: "message",
+      role: "assistant",
+      model: "claude-opus-5-5",
+      content: [
+        {
+          type: "tool_use",
+          name: "Write",
+          input: {
+            content: big + '"usage":{"input_tokens":999}',
+            usage: { input_tokens: 777, output_tokens: 777 },
+            model: "decoy",
+          },
+        },
+      ],
+      usage: {
+        input_tokens: 12,
+        output_tokens: 34,
+        cache_read_input_tokens: 56,
+        cache_creation_input_tokens: 78,
+        cache_creation: { ephemeral_1h_input_tokens: 9 },
+      },
+    },
+    requestId: "req_1",
+    type: "assistant",
+    uuid: "u1",
+    timestamp: "2026-12-01T10:00:05.000Z",
+  });
+  assert.ok(line.length > FAST_LINE);
+  const fast = parseUsageLine(line, fb);
+  assert.deepEqual(fast, {
+    at: Date.parse("2026-12-01T10:00:05.000Z"),
+    cwd: "/work/harbor",
+    model: "claude-opus-5-5",
+    chat: A,
+    key: "msg_big",
+    input: 12,
+    output: 34,
+    cacheRead: 56,
+    cacheWrite: 78,
+    cacheWrite1h: 9,
+  });
+  // A long user line (a tool's result quoting usage) is not counted
+  const user = JSON.stringify({
+    type: "user",
+    sessionId: A,
+    message: { role: "user", content: big },
+    toolUseResult: { usage: { input_tokens: 5, output_tokens: 5 } },
+    timestamp: "2026-12-01T10:00:06.000Z",
+  });
+  assert.equal(parseUsageLine(user, fb), null);
 });

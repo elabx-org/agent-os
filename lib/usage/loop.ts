@@ -18,8 +18,12 @@ export function usageTickMs(): number {
     : 5 * 60_000;
 }
 
-/** The pause before the next pass while catching up */
-const CATCH_UP_MS = 2000;
+/**
+ * The pause before the next pass while catching up: a pass works at most
+ * PASS_WORK_MS (lib/usage/scan.ts), so a long history takes no more than
+ * about that share of each second of the server's time
+ */
+const CATCH_UP_MS = 1000;
 
 interface LoopState {
   timer: ReturnType<typeof setInterval> | null;

@@ -4,7 +4,7 @@
  * text. Server only.
  */
 
-import type Database from "better-sqlite3";
+import Database from "better-sqlite3";
 import { getDb } from "@/lib/db";
 import type { Counted, FileState, HourRow, ScanStore } from "./scan";
 
@@ -44,7 +44,33 @@ export interface UsageStore extends ScanStore {
   clear(): void;
 }
 
-export function usageStore(db: Database.Database = getDb()): UsageStore {
+// On globalThis: server.ts and Next's bundle load separate copies
+const shared = globalThis as unknown as {
+  __agentosUsageDb?: Database.Database;
+};
+
+/**
+ * Usage's own connection to the same database file, so its many small
+ * writes don't each wait for the disk: synchronous = NORMAL (in WAL mode a
+ * commit is then written, not flushed to disk; a crash can lose the last
+ * ones, and as a file's offset is written with its totals, those lines
+ * are simply read again) and no checkpoints of its own (the app's
+ * connection does them). The scan runs in the server's main process, and
+ * a flush on this host can take over 100 ms
+ */
+export function usageDb(): Database.Database {
+  if (shared.__agentosUsageDb?.open) return shared.__agentosUsageDb;
+  const main = getDb();
+  if (!main.name || main.memory) return main;
+  const db = new Database(main.name, { timeout: 10000 });
+  db.pragma("busy_timeout = 10000");
+  db.pragma("synchronous = NORMAL");
+  db.pragma("wal_autocheckpoint = 0");
+  shared.__agentosUsageDb = db;
+  return db;
+}
+
+export function usageStore(db: Database.Database = usageDb()): UsageStore {
   return {
     files() {
       const rows = db
@@ -137,6 +163,6 @@ export function usageStore(db: Database.Database = getDb()): UsageStore {
 }
 
 /** Drops hourly rows older than this (ms) */
-export function pruneUsage(before: number, db: Database.Database = getDb()) {
+export function pruneUsage(before: number, db: Database.Database = usageDb()) {
   db.prepare(`DELETE FROM usage_hourly WHERE hour < ?`).run(before);
 }

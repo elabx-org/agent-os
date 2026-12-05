@@ -12,7 +12,7 @@ import { cachedClaudeUsage } from "@/lib/claude-usage";
 import { claudeDir } from "@/lib/claude-transcript";
 import { getDb } from "@/lib/db";
 import { PRICES_AS_OF } from "./prices";
-import { KEEP_MS, scanPass } from "./scan";
+import { KEEP_MS, scanPass, type Found } from "./scan";
 import { pruneUsage, usageStore } from "./store";
 import {
   rowsFrom,
@@ -41,6 +41,8 @@ function passBudget(): number | undefined {
 interface PassState {
   running: Promise<PassResult> | null;
   last: UsageScanState;
+  /** What the last pass didn't reach, and when: read next without a walk */
+  pending: { files: Found[]; at: number } | null;
 }
 
 // On globalThis: server.ts (the loop) and Next's bundle (the routes) load
@@ -50,27 +52,42 @@ const state = (): PassState =>
   (shared.__agentosUsagePass ??= {
     running: null,
     last: { lastPassAt: null, files: 0, behind: false },
+    pending: null,
   });
 
-/** One pass; a second caller while one runs gets that one's result */
+/** A list of files still to read is used this long, then walked afresh */
+const PENDING_MAX_MS = 10 * 60_000;
+
+/**
+ * One pass; a second caller while one runs gets that one's result. While
+ * catching up it carries on with the files the pass before didn't reach,
+ * without walking the whole folder again
+ */
 export function runUsagePass(): Promise<PassResult> {
   const s = state();
   if (s.running) return s.running;
   s.running = (async () => {
     const now = Date.now();
-    const result = await scanPass({
+    const carryOn =
+      s.pending && now - s.pending.at < PENDING_MAX_MS
+        ? s.pending.files
+        : undefined;
+    const outcome = await scanPass({
       root: usageRoot(),
       store: usageStore(),
       now,
       budgetBytes: passBudget(),
+      pending: carryOn,
     });
-    pruneUsage(now - KEEP_MS);
+    if (!carryOn) pruneUsage(now - KEEP_MS);
+    s.pending = outcome.more ? { files: outcome.pending, at: now } : null;
     s.last = {
       lastPassAt: Date.now(),
-      files: result.files,
-      behind: result.more,
+      files: carryOn ? s.last.files : outcome.files,
+      behind: outcome.more,
     };
-    return result;
+    const { files, read, bytes, messages, more } = outcome;
+    return { files, read, bytes, messages, more };
   })().finally(() => {
     s.running = null;
   });
@@ -85,6 +102,7 @@ export function usageScanState(): UsageScanState {
 export function clearUsage(): void {
   usageStore().clear();
   state().last = { lastPassAt: null, files: 0, behind: true };
+  state().pending = null;
 }
 
 function expandHome(dir: string): string {

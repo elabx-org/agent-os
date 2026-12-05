@@ -67,7 +67,17 @@ export const PRICES: Readonly<Record<string, ModelPrice>> = {
  * case, without a "[1m]" style suffix or a date ("-20250514"); null when
  * the list has no price for it
  */
+const keys = new Map<string, string | null>();
+
 export function priceKey(model: string): string | null {
+  const known = keys.get(model);
+  if (known !== undefined) return known;
+  const key = findKey(model);
+  if (keys.size < 1000) keys.set(model, key);
+  return key;
+}
+
+function findKey(model: string): string | null {
   const plain = model
     .trim()
     .toLowerCase()

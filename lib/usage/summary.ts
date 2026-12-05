@@ -50,6 +50,7 @@ function format(tz: string): Intl.DateTimeFormat {
       month: "2-digit",
       day: "2-digit",
       hour: "2-digit",
+      minute: "2-digit",
       hourCycle: "h23",
     });
     formats.set(tz, f);
@@ -68,6 +69,46 @@ export function localDayHour(
   return {
     day: `${parts.year}-${parts.month}-${parts.day}`,
     hour: Number(parts.hour) % 24,
+  };
+}
+
+/** How far a time zone is ahead of UTC at a moment (ms) */
+function offsetAt(ms: number, tz: string): number {
+  const parts: Record<string, string> = {};
+  for (const p of format(tz).formatToParts(new Date(ms)))
+    parts[p.type] = p.value;
+  const local = Date.UTC(
+    Number(parts.year),
+    Number(parts.month) - 1,
+    Number(parts.day),
+    Number(parts.hour) % 24,
+    Number(parts.minute)
+  );
+  return local - Math.floor(ms / 60_000) * 60_000;
+}
+
+/**
+ * localDayHour for many times at once: Intl is slow, so the zone's offset
+ * is asked twice per UTC day, and hour by hour only on a day it changes
+ */
+export function dayHourReader(
+  tz: string
+): (ms: number) => { day: string; hour: number } {
+  const byDay = new Map<number, number | null>();
+  return (ms) => {
+    const utcDay = Math.floor(ms / DAY_MS);
+    let offset = byDay.get(utcDay);
+    if (offset === undefined) {
+      const a = offsetAt(utcDay * DAY_MS, tz);
+      const b = offsetAt(utcDay * DAY_MS + DAY_MS - 60_000, tz);
+      offset = a === b ? a : null;
+      byDay.set(utcDay, offset);
+    }
+    const local = new Date(ms + (offset ?? offsetAt(ms, tz)));
+    return {
+      day: local.toISOString().slice(0, 10),
+      hour: local.getUTCHours(),
+    };
   };
 }
 
@@ -100,12 +141,16 @@ const blank = (): Amount => ({ tokens: 0, cost: 0, unpriced: 0 });
 const tokensOf = (t: TokenCounts) =>
   t.input + t.output + t.cacheRead + t.cacheWrite;
 
-function addTo(a: Amount, row: HourRow): void {
-  const tokens = tokensOf(row);
-  a.tokens += tokens;
-  const cost = costOf(row.model, row);
-  if (cost === null) a.unpriced += tokens;
-  else a.cost += cost;
+/** A row's tokens and cost, worked out once and added to each amount */
+interface Priced {
+  tokens: number;
+  cost: number | null;
+}
+
+function addTo(a: Amount, p: Priced): void {
+  a.tokens += p.tokens;
+  if (p.cost === null) a.unpriced += p.tokens;
+  else a.cost += p.cost;
 }
 
 export function summarize(input: {
@@ -153,8 +198,13 @@ export function summarize(input: {
   >();
   const refs = new Map<string, ProjectRef>();
 
+  // Rows share hours: each hour's day is worked out once
+  const dayHourOf = dayHourReader(tz);
+  const dayHours = new Map<number, { day: string; hour: number }>();
   for (const row of rows) {
-    const { day, hour } = localDayHour(row.hour, tz);
+    let dh = dayHours.get(row.hour);
+    if (!dh) dayHours.set(row.hour, (dh = dayHourOf(row.hour)));
+    const { day, hour } = dh;
     if (day >= gridFrom && day <= today) {
       let set = gridChats.get(day);
       if (!set) gridChats.set(day, (set = new Set()));
@@ -163,13 +213,17 @@ export function summarize(input: {
     const inRange = days.get(day);
     if (!inRange) continue;
 
-    addTo(inRange, row);
+    const priced: Priced = {
+      tokens: tokensOf(row),
+      cost: costOf(row.model, row),
+    };
+    addTo(inRange, priced);
     let set = dayChats.get(day);
     if (!set) dayChats.set(day, (set = new Set()));
     set.add(row.chat);
-    if (range === "today" && hours[hour]) addTo(hours[hour], row);
+    if (range === "today" && hours[hour]) addTo(hours[hour], priced);
 
-    addTo(totals, row);
+    addTo(totals, priced);
     totals.input += row.input;
     totals.output += row.output;
     totals.cacheRead += row.cacheRead;
@@ -194,10 +248,10 @@ export function summarize(input: {
       };
       projects.set(ref.key, p);
     }
-    addTo(p, row);
+    addTo(p, priced);
     p.messages += row.messages;
     p.chatSet.add(row.chat);
-    p.byModel.set(row.model, (p.byModel.get(row.model) ?? 0) + tokensOf(row));
+    p.byModel.set(row.model, (p.byModel.get(row.model) ?? 0) + priced.tokens);
   }
 
   totals.chats = chats.size;

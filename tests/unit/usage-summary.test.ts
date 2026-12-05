@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { HourRow } from "../../lib/usage/scan";
 import {
   addDays,
+  dayHourReader,
   localDayHour,
   summarize,
   validTimeZone,
@@ -185,4 +186,25 @@ test("nothing yet: zeros, no busiest day, no busiest weekday", () => {
   assert.equal(s.activity.busiestWeekday, null);
   assert.deepEqual(s.projects, []);
   assert.ok(s.days.every((d) => d.tokens === 0 && d.chats === 0));
+});
+
+test("the fast day lookup agrees with Intl hour by hour, across a clock change and half-hour zones", () => {
+  for (const tz of [
+    "Europe/London",
+    "America/New_York",
+    "Asia/Kolkata",
+    "America/St_Johns",
+    "Australia/Lord_Howe",
+    "UTC",
+  ]) {
+    const read = dayHourReader(tz);
+    // 20 Mar to 10 Apr 2026 and 20 Oct to 10 Nov 2026: both changes
+    for (const from of [Date.UTC(2026, 2, 20), Date.UTC(2026, 9, 20)])
+      for (let ms = from; ms < from + 21 * 24 * H; ms += H)
+        assert.deepEqual(
+          read(ms),
+          localDayHour(ms, tz),
+          `${tz} ${new Date(ms).toISOString()}`
+        );
+  }
 });

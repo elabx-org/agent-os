@@ -29,6 +29,8 @@ export const RECENT_MAX = 64;
 /** A line longer than this is skipped (a huge tool result, never counts) */
 export const MAX_LINE = 16 * 1024 * 1024;
 const CHUNK = 1024 * 1024;
+/** Longer lines are read for their counts without a full JSON parse */
+export const FAST_LINE = 256 * 1024;
 /** Folders deep under the root (projects/<dir>/<chat>/subagents/...) */
 const MAX_DEPTH = 6;
 const MAX_FILES = 100_000;
@@ -111,12 +113,103 @@ export function parseUsageLine(
   text: string,
   fallback: { chat: string; cwd: string }
 ): UsageEntry | null {
+  if (text.length > FAST_LINE) return usageFrom(extractLine(text), fallback);
   let line: unknown;
   try {
     line = JSON.parse(text);
   } catch {
     return null;
   }
+  return usageFrom(line, fallback);
+}
+
+/** The JSON string starting at the quote at `open`, or null */
+function stringAt(text: string, open: number): string | null {
+  let i = open + 1;
+  while (i < text.length) {
+    const c = text.charCodeAt(i);
+    if (c === 92) i += 2;
+    else if (c === 34) break;
+    else i += 1;
+  }
+  try {
+    const value = JSON.parse(text.slice(open, i + 1));
+    return typeof value === "string" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The string value of `"key":"…"`, the first after `from` or the last */
+function stringField(
+  text: string,
+  key: string,
+  where: { from: number } | "last"
+): string | null {
+  const needle = `"${key}":"`;
+  const at =
+    where === "last"
+      ? text.lastIndexOf(needle)
+      : text.indexOf(needle, where.from);
+  return at < 0 ? null : stringAt(text, at + needle.length - 1);
+}
+
+/** The flat object value of the last `"key":{…}` (usage has no deep nesting) */
+function lastObject(text: string, key: string): unknown {
+  const needle = `"${key}":{`;
+  const at = text.lastIndexOf(needle);
+  if (at < 0) return null;
+  const open = at + needle.length - 1;
+  let depth = 0;
+  for (let i = open; i < text.length && i < open + 4096; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 34) {
+      // skip a string
+      i += 1;
+      while (i < text.length && text.charCodeAt(i) !== 34)
+        i += text.charCodeAt(i) === 92 ? 2 : 1;
+    } else if (c === 123) depth += 1;
+    else if (c === 125 && --depth === 0) {
+      try {
+        return JSON.parse(text.slice(open, i + 1));
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * A very long line (a big file written by a tool) without parsing all of
+ * it: an assistant line's message opens with its id, role and model, and
+ * its usage is the message's last key, after the content; the time is the
+ * line's last key. Anything else gives null and the line is skipped
+ */
+function extractLine(text: string): unknown {
+  const msg = text.indexOf('"message":{');
+  if (msg < 0) return null;
+  if (!text.slice(msg, msg + 400).includes('"role":"assistant"')) return null;
+  const top = { from: 0 };
+  const inMessage = { from: msg };
+  return {
+    type: "assistant",
+    timestamp: stringField(text, "timestamp", "last"),
+    sessionId: stringField(text.slice(0, msg), "sessionId", top),
+    cwd: stringField(text.slice(0, msg), "cwd", top),
+    message: {
+      id: stringField(text, "id", inMessage),
+      model: stringField(text, "model", inMessage),
+      usage: lastObject(text, "usage"),
+    },
+  };
+}
+
+/** The counts in a parsed line (see parseUsageLine) */
+function usageFrom(
+  line: unknown,
+  fallback: { chat: string; cwd: string }
+): UsageEntry | null {
   if (!line || typeof line !== "object") return null;
   const v = line as Record<string, unknown>;
   if (v.type !== "assistant") return null;
@@ -224,59 +317,152 @@ export function countEntry(
   }
 }
 
+/** Yields to the event loop; setImmediate lets I/O and timers run first */
+export const yieldToLoop = () =>
+  new Promise<void>((resolve) => setImmediate(resolve));
+
+export interface PacerOptions {
+  /** ms, monotonic (performance.now); a test passes its own */
+  now?: () => number;
+  yieldFn?: () => Promise<void>;
+  /** Work between two yields, at most about this long */
+  sliceMs?: number;
+  /** Work a pass may do in all (its waits for the disk not counted) */
+  workMs?: number;
+}
+
+/** A pass never holds the event loop longer than a slice: see step() */
+export const SLICE_MS = 8;
+/** The work in one pass; with a pass a second while catching up, the share
+ * of the server's time a long history takes */
+export const PASS_WORK_MS = 150;
+
 /**
- * Whole lines from `start`, until about `budget` bytes have been read (a
- * line under way is read to its end). Returns the offset after the last
- * whole line, so a line still being written is read again next time
+ * Keeps a pass's work in slices: step() yields once a slice is used up,
+ * waited() notes a pause (a read from disk) that already let the loop run,
+ * over() says the pass has used its work time
+ */
+export class Pacer {
+  private readonly now: () => number;
+  private readonly yieldFn: () => Promise<void>;
+  readonly sliceMs: number;
+  readonly workMs: number;
+  private sliceStart: number;
+  private worked = 0;
+  yields = 0;
+  longestSlice = 0;
+
+  constructor(opts: PacerOptions = {}) {
+    this.now = opts.now ?? (() => performance.now());
+    this.yieldFn = opts.yieldFn ?? yieldToLoop;
+    this.sliceMs = opts.sliceMs ?? SLICE_MS;
+    this.workMs = opts.workMs ?? PASS_WORK_MS;
+    this.sliceStart = this.now();
+  }
+
+  private close(): void {
+    const slice = this.now() - this.sliceStart;
+    this.worked += slice;
+    if (slice > this.longestSlice) this.longestSlice = slice;
+  }
+
+  /** Work done so far, the slice under way included */
+  spent(): number {
+    return this.worked + (this.now() - this.sliceStart);
+  }
+
+  over(): boolean {
+    return this.spent() >= this.workMs;
+  }
+
+  /** Yields when the slice is used up; cheap otherwise */
+  async step(): Promise<void> {
+    if (this.now() - this.sliceStart < this.sliceMs) return;
+    this.close();
+    this.yields += 1;
+    await this.yieldFn();
+    this.sliceStart = this.now();
+  }
+
+  /** Around an await that let the loop run (a read): a new slice after it */
+  async waited<T>(promise: Promise<T>): Promise<T> {
+    this.close();
+    try {
+      return await promise;
+    } finally {
+      this.sliceStart = this.now();
+    }
+  }
+}
+
+/**
+ * Whole lines from `start`, in 1 MB reads, stopping at a line's end once
+ * `budget` bytes have been taken or the pacer's work time is used (a line
+ * under way is read to its end). Yields between lines whenever a slice is
+ * used up. Returns the offset after the last whole line, so a line still
+ * being written is read again next time
  */
 export async function readLines(
   file: string,
   start: number,
   budget: number,
+  pacer: Pacer,
   onLine: (line: Buffer) => void
 ): Promise<{ offset: number; bytes: number; done: boolean }> {
-  const fh = await fsp.open(file, "r");
+  const fh = await pacer.waited(fsp.open(file, "r"));
   try {
     const chunk = Buffer.allocUnsafe(CHUNK);
     let pos = start;
     let committed = start;
-    let bytes = 0;
-    let carry: Buffer | null = null;
+    let carry: Buffer[] = [];
+    let carryLength = 0;
     let skipping = false;
-    while (bytes < budget || carry !== null || skipping) {
-      const { bytesRead } = await fh.read(chunk, 0, CHUNK, pos);
-      if (bytesRead === 0) return { offset: committed, bytes, done: true };
-      bytes += bytesRead;
+    const stop = () => committed - start >= budget || pacer.over();
+    for (;;) {
+      const { bytesRead } = await pacer.waited(fh.read(chunk, 0, CHUNK, pos));
+      if (bytesRead === 0)
+        return { offset: committed, bytes: committed - start, done: true };
       const buf = chunk.subarray(0, bytesRead);
       let from = 0;
       let nl: number;
       while ((nl = buf.indexOf(10, from)) !== -1) {
         if (!skipping) {
           const piece = buf.subarray(from, nl);
-          onLine(carry ? Buffer.concat([carry, piece]) : piece);
+          onLine(
+            carryLength
+              ? Buffer.concat([...carry, piece], carryLength + piece.length)
+              : piece
+          );
         }
         skipping = false;
-        carry = null;
+        carry = [];
+        carryLength = 0;
         from = nl + 1;
         committed = pos + nl + 1;
+        if (stop())
+          return { offset: committed, bytes: committed - start, done: false };
+        await pacer.step();
       }
       if (from < bytesRead && !skipping) {
-        const rest = buf.subarray(from);
-        carry = carry ? Buffer.concat([carry, rest]) : Buffer.from(rest);
-        if (carry.length > MAX_LINE) {
-          carry = null;
+        // The rest of the chunk starts a line: kept (copied, the chunk is
+        // reused) until its end arrives, unless it grows too long
+        carry.push(Buffer.from(buf.subarray(from)));
+        carryLength += bytesRead - from;
+        if (carryLength > MAX_LINE) {
+          carry = [];
+          carryLength = 0;
           skipping = true;
         }
       }
       pos += bytesRead;
+      await pacer.step();
     }
-    return { offset: committed, bytes, done: false };
   } finally {
     await fh.close();
   }
 }
 
-interface Found {
+export interface Found {
   path: string;
   size: number;
   mtime: number;
@@ -335,47 +521,84 @@ export interface PassOptions {
   budgetBytes?: number;
   skipOlderMs?: number;
   keepMs?: number;
+  pacer?: Pacer;
+  /**
+   * The files still to read from the pass before (its `pending`): no
+   * walk of the whole folder while catching up
+   */
+  pending?: Found[];
 }
 
-/** One pass: what changed since the last, newest files first, in budget */
-export async function scanPass(opts: PassOptions): Promise<PassResult> {
+export interface PassOutcome extends PassResult {
+  /** Changed files not reached yet, newest first; empty when none */
+  pending: Found[];
+  /** Work time and the longest stretch without a yield (ms) */
+  workMs: number;
+  longestSliceMs: number;
+}
+
+/** Files noted unread (too old, written anew) in one transaction each */
+const NOTE_BATCH = 200;
+
+/**
+ * One pass: what changed since the last, newest files first, within the
+ * byte budget and the pacer's work time. Each file's totals and new
+ * offset are written together in a transaction of their own
+ */
+export async function scanPass(opts: PassOptions): Promise<PassOutcome> {
   const now = opts.now ?? Date.now();
   const budget = opts.budgetBytes ?? PASS_BUDGET;
   const skipOlder = opts.skipOlderMs ?? SKIP_OLDER_MS;
   const keepFrom = now - (opts.keepMs ?? KEEP_MS);
+  const pacer = opts.pacer ?? new Pacer();
   const known = opts.store.files();
-  const { files, complete } = await listTranscripts(opts.root);
+  await pacer.step();
 
-  const changed = files
+  let listing: Found[];
+  let gone: string[] = [];
+  if (opts.pending) {
+    listing = opts.pending;
+  } else {
+    const { files, complete } = await pacer.waited(listTranscripts(opts.root));
+    const seen = new Set(files.map((f) => f.path));
+    if (complete) gone = [...known.keys()].filter((p) => !seen.has(p));
+    listing = files;
+  }
+  const changed = listing
     .filter((f) => {
       const st = known.get(f.path);
       return !st || st.size !== f.size || st.mtime !== f.mtime;
     })
     .sort((a, b) => b.mtime - a.mtime);
+  await pacer.step();
 
-  const buckets = new HourBuckets();
-  const updates: FileState[] = [];
   let bytes = 0;
   let read = 0;
   let messages = 0;
-  let more = false;
+  let noted: FileState[] = [];
+  const flushNoted = () => {
+    if (noted.length) opts.store.commit([], noted, [], now);
+    noted = [];
+  };
+  if (gone.length) opts.store.commit([], [], gone, now);
 
-  for (const f of changed) {
+  let i = 0;
+  for (; i < changed.length; i++) {
+    const f = changed[i];
     const st = known.get(f.path);
-    if (!st && f.mtime < now - skipOlder) {
-      updates.push({ ...f, offset: f.size, recent: [] });
+    // Too old to matter, or shorter than what was read (written anew: what
+    // was counted stays): noted without reading
+    if ((!st && f.mtime < now - skipOlder) || (st && f.size < st.offset)) {
+      noted.push({ ...f, offset: f.size, recent: [] });
+      if (noted.length >= NOTE_BATCH) {
+        flushNoted();
+        await pacer.step();
+      }
       continue;
     }
-    // Shorter than what was read: written anew. What was counted stays
-    if (st && f.size < st.offset) {
-      updates.push({ ...f, offset: f.size, recent: [] });
-      continue;
-    }
-    if (bytes >= budget) {
-      more = true;
-      break;
-    }
+    if (bytes >= budget || pacer.over()) break;
     const recent = st ? opts.store.recent(f.path) : [];
+    const buckets = new HourBuckets();
     const fallback = { chat: chatOfFile(f.path), cwd: "unknown" };
     let result: { offset: number; bytes: number; done: boolean };
     try {
@@ -383,6 +606,7 @@ export async function scanPass(opts: PassOptions): Promise<PassResult> {
         f.path,
         st?.offset ?? 0,
         budget - bytes,
+        pacer,
         (line) => {
           if (line.indexOf(MARK) === -1) return;
           const entry = parseUsageLine(line.toString("utf8"), fallback);
@@ -397,18 +621,35 @@ export async function scanPass(opts: PassOptions): Promise<PassResult> {
     }
     read += 1;
     bytes += result.bytes;
-    if (!result.done) more = true;
-    updates.push({
-      path: f.path,
-      size: result.done ? f.size : -1,
-      mtime: f.mtime,
-      offset: result.offset,
-      recent,
-    });
+    opts.store.commit(
+      buckets.rows(),
+      [
+        {
+          path: f.path,
+          size: result.done ? f.size : -1,
+          mtime: f.mtime,
+          offset: result.offset,
+          recent,
+        },
+      ],
+      [],
+      now
+    );
+    await pacer.step();
+    // Stopped inside it: it is the first to read next time
+    if (!result.done) break;
   }
+  flushNoted();
 
-  const seen = new Set(files.map((f) => f.path));
-  const gone = complete ? [...known.keys()].filter((p) => !seen.has(p)) : [];
-  opts.store.commit(buckets.rows(), updates, gone, now);
-  return { files: files.length, read, bytes, messages, more };
+  const pending = changed.slice(i);
+  return {
+    files: listing.length,
+    read,
+    bytes,
+    messages,
+    more: pending.length > 0,
+    pending,
+    workMs: pacer.spent(),
+    longestSliceMs: pacer.longestSlice,
+  };
 }
