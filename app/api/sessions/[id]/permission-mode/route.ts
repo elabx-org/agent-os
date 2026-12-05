@@ -34,6 +34,7 @@ import {
   applyModeLive,
   readLiveMode,
 } from "@/lib/permission-mode-live";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 function getSession(id: string): Session | null {
   return (queries.getSession(getDb()).get(id) as Session | undefined) ?? null;
@@ -84,7 +85,7 @@ export async function GET(
 // (permission_pending, no keys) and lib/permission-apply presses it in at
 // the next idle edge. allowPending answers only the request the card
 // showed (`prompt`: its allow option's index and label).
-export async function POST(
+async function handlePost(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -214,3 +215,5 @@ export async function POST(
   };
   return NextResponse.json(result);
 }
+
+export const POST = ownerApproved(handlePost);

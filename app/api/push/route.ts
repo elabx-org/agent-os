@@ -7,6 +7,7 @@ import {
   type PushConfig,
 } from "@/lib/push/config";
 import { ownerOnly } from "@/lib/owner-only";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 /** The settings as the page sees them: secrets only say whether they are set */
 function view(config: PushConfig) {
@@ -48,7 +49,7 @@ interface PushUpdate {
 // PUT /api/push - change settings; an empty token or key leaves the stored one.
 // The user's alone: it decides where notifications go, with which keys, and
 // what they say, so no session can point them elsewhere
-export async function PUT(request: NextRequest) {
+async function handlePut(request: NextRequest) {
   const refused = ownerOnly(request);
   if (refused) return refused;
   const update = (await request.json().catch(() => null)) as PushUpdate | null;
@@ -87,3 +88,5 @@ export async function PUT(request: NextRequest) {
   writePushConfig(config);
   return NextResponse.json(view(config));
 }
+
+export const PUT = ownerApproved(handlePut);

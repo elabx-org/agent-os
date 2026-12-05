@@ -12,6 +12,7 @@ import { linkHub, machinesOn, tellAllSnoozes } from "@/lib/link/server";
 import { DEFAULT_REPOS_DIR, REPOS_DIR_PREFERENCE_KEY, normalizeReposDir } from "@/lib/repos-dir";
 import { SIM_CHATS_PREFERENCE_KEY, SIM_PREFERENCE_KEY } from "@/lib/sim/hub-word";
 import { BROWSER_PREFERENCE_KEY } from "@/lib/browser/types";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -30,7 +31,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function PUT(request: Request) {
+async function handlePut(request: Request) {
   try {
     const body = await request.json();
     const { key, value } = body;
@@ -127,3 +128,5 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "Failed to save preference" }, { status: 500 });
   }
 }
+
+export const PUT = ownerApproved(handlePut);

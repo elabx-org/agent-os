@@ -7,6 +7,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider as NextThemesProvider, useTheme } from "next-themes";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ConfirmHost } from "@/components/ui/confirm";
+import { ApprovalHost } from "@/components/ApprovalHost";
 import { BrowserUndo } from "@/components/BrowserUndo";
 import { BrowserOpenListener } from "@/components/BrowserOpenListener";
 import { VideoReview } from "@/components/Composer/VideoReview";
@@ -69,6 +70,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           <TooltipProvider delayDuration={200}>
             {children}
             <ConfirmHost />
+            <ApprovalHost />
             <BrowserUndo />
             <BrowserOpenListener />
             <VideoReview />

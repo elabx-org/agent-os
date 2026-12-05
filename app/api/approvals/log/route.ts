@@ -3,7 +3,11 @@ import { readGuard } from "@/lib/attention/http";
 import { getDb } from "@/lib/db";
 import { getFlag } from "@/lib/flags";
 import { ACTION_NAMES } from "@/lib/owner-approval/actions";
-import { approvalCounts, latestApprovals } from "@/lib/owner-approval/log";
+import {
+  approvalCounts,
+  latestApprovals,
+  type ApprovalOutcome,
+} from "@/lib/owner-approval/log";
 import { notOverLink } from "@/lib/pulls/guard";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +23,8 @@ export interface ApprovalLogView {
     kind: string;
     summary: string;
     device: string | null;
-    outcome: "allowed" | "refused";
+    outcome: ApprovalOutcome;
+    keyId: string | null;
   }[];
   /** The last 7 days, most first */
   counts: { kind: string; name: string; count: number }[];
@@ -27,13 +32,14 @@ export interface ApprovalLogView {
 
 // GET /api/approvals/log?limit=20 - phone approval's log (Labs'
 // phoneApprovalLog): the newest owner-only changes that will ask for the
-// owner's phone, and how many of each kind in the last 7 days. The owner's
-// own page only: never a chat, a linked machine or anything over the link.
-// 404 while the flag is off
+// owner's phone, and how many of each kind in the last 7 days; with Labs'
+// phoneApproval also each step of an approval, keys added and removed. The
+// owner's own page only: never a chat, a linked machine or anything over
+// the link. 404 while both flags are off
 export async function GET(request: Request) {
   let on = false;
   try {
-    on = getFlag("phoneApprovalLog");
+    on = getFlag("phoneApprovalLog") || getFlag("phoneApproval");
   } catch {
     on = false;
   }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { readFileContent, writeFileContent } from "@/lib/files";
 import { rmSync } from "fs";
 import { ownerOnly } from "@/lib/owner-only";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 /**
  * GET /api/files/content?path=...
@@ -94,7 +95,7 @@ export async function POST(request: NextRequest) {
  * Delete a file or directory. The user's alone (deleting a skill or agent
  * in Claude settings): no session may remove folders through here
  */
-export async function DELETE(request: NextRequest) {
+async function handleDelete(request: NextRequest) {
   const refused = ownerOnly(request);
   if (refused) return refused;
   try {
@@ -131,3 +132,5 @@ export async function DELETE(request: NextRequest) {
     );
   }
 }
+
+export const DELETE = ownerApproved(handleDelete);

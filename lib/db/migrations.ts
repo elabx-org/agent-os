@@ -1328,6 +1328,74 @@ const migrations: Migration[] = [
       `);
     }),
   },
+  {
+    id: 88,
+    name: "create_owner_keys_and_challenges",
+    up: atomic((db) => {
+      // Phone approval, slice 1 (lib/owner-approval/store.ts).
+      // owner_keys: the owner's enrolled iPhone keys. id: the first 16 bytes
+      // of SHA-256 of the raw point, hex; public_key: the P-256 key as the
+      // iPhone's SecKeyCopyExternalRepresentation gives it (X9.63
+      // uncompressed, 65 bytes: 0x04, x, y), base64; test: enrolled by
+      // scripts/approval-test-sign.mjs under AGENTOS_APPROVAL_TEST_KEY=1;
+      // approved_by: the key that signed for it, null for the owner's
+      // sign-in only (the first key, or any while the mode is off).
+      // Public keys only: nothing here is secret.
+      // approval_challenges: one per Tier A request held for the phone.
+      // canonical: the exact bytes signed (lib/owner-approval/canonical.ts)
+      // as UTF-8; status pending -> approved -> spent, or denied/expired.
+      // owner_approval_state: the one row of the mode, off or on.
+      // approval_log gains the steps of an approval and the key that signed:
+      // SQLite can't change a CHECK, so it is copied to a new table
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS owner_keys (
+          id TEXT PRIMARY KEY,
+          public_key TEXT NOT NULL UNIQUE,
+          device_name TEXT NOT NULL,
+          test INTEGER NOT NULL DEFAULT 0,
+          approved_by TEXT,
+          created_at INTEGER NOT NULL,
+          last_used_at INTEGER,
+          revoked_at INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS approval_challenges (
+          id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          canonical TEXT NOT NULL,
+          status TEXT NOT NULL CHECK (status IN
+            ('pending', 'approved', 'denied', 'expired', 'spent')),
+          key_id TEXT,
+          created_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL,
+          decided_at INTEGER,
+          spent_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_approval_challenges_status
+          ON approval_challenges(status, expires_at);
+        CREATE TABLE IF NOT EXISTS owner_approval_state (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          mode TEXT NOT NULL CHECK (mode IN ('off', 'on')),
+          changed_at INTEGER NOT NULL
+        );
+        CREATE TABLE approval_log_v2 (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          at INTEGER NOT NULL,
+          kind TEXT NOT NULL,
+          summary TEXT NOT NULL,
+          device TEXT,
+          outcome TEXT NOT NULL CHECK (outcome IN ('allowed', 'refused',
+            'asked', 'approved', 'denied', 'expired', 'spent', 'enrolled',
+            'revoked', 'mode')),
+          key_id TEXT
+        );
+        INSERT INTO approval_log_v2 (id, at, kind, summary, device, outcome)
+          SELECT id, at, kind, summary, device, outcome FROM approval_log;
+        DROP TABLE approval_log;
+        ALTER TABLE approval_log_v2 RENAME TO approval_log;
+        CREATE INDEX IF NOT EXISTS idx_approval_log_at ON approval_log(at);
+      `);
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

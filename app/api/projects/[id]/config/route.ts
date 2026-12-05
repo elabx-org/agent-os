@@ -13,6 +13,7 @@ import {
   type ConfigConflictError,
   type PutProjectConfigResponse,
 } from "@/lib/project-config";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -89,7 +90,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
 // only if the one it started from was: a save that changes one field must
 // not approve commands someone else put in the file. allowFullAccess is
 // kept in the DB, never in the file, and only changes when sent
-export async function PUT(request: NextRequest, { params }: Params) {
+async function handlePut(request: NextRequest, { params }: Params) {
   const { id } = await params;
   const proof = requireUser(request);
   if (!proof.ok) return userOnly(proof.reason);
@@ -136,3 +137,5 @@ export async function PUT(request: NextRequest, { params }: Params) {
     );
   }
 }
+
+export const PUT = ownerApproved(handlePut);

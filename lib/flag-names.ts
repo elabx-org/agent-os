@@ -30,6 +30,7 @@ export const FLAG_NAMES = [
   "chatBrowser",
   "coordinator",
   "usage",
+  "phoneApproval",
 ] as const;
 
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -102,6 +103,10 @@ export const FLAG_DEFAULTS: Flags = {
   // AgentOS Next phase 6: tokens, estimated cost and chats per project from
   // Claude Code's own transcripts on this server, read-only
   usage: false,
+  // Phone approval, slice 1: owner-only changes wait for a signature from
+  // the owner's enrolled iPhone once its switch in Settings is on
+  // (lib/owner-approval/gate.ts). Off: every route acts as before
+  phoneApproval: false,
 };
 
 export const FLAGS_PREFERENCE_KEY = "flags";
@@ -241,6 +246,10 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   usage: {
     label: "Usage",
     hint: "Settings, Usage shows tokens, estimated cost and chats per project, read from Claude Code's own files on this server. Only hourly totals are kept, never what a chat said",
+  },
+  phoneApproval: {
+    label: "Approve on your iPhone",
+    hint: "Lets you add your iPhone in Settings, Phone approval, so owner-only changes can wait for it. Nothing changes until you turn it on there. A lost phone needs a recovery step that is not built yet",
   },
 };
 

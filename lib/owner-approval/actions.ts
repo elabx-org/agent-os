@@ -43,6 +43,10 @@ export const ACTION_KINDS = [
   "devices.signOut",
   "devices.signOutOthers",
   "todo.start",
+  "approval.enrol",
+  "approval.revoke",
+  "approval.on",
+  "approval.off",
 ] as const;
 
 export type ActionKind = (typeof ACTION_KINDS)[number];
@@ -79,6 +83,10 @@ export const ACTION_TEMPLATES: Record<ActionKind, string> = {
   "devices.signOut": "Sign out a device",
   "devices.signOutOthers": "Sign out every other device",
   "todo.start": "Start to-do “{title}”",
+  "approval.enrol": "Let {device} approve owner changes",
+  "approval.revoke": "Stop {device} approving owner changes",
+  "approval.on": "Ask your iPhone before owner changes",
+  "approval.off": "Stop asking your iPhone before owner changes{also}",
 };
 
 /** A short name for each kind, for the counts in Settings */
@@ -113,6 +121,10 @@ export const ACTION_NAMES: Record<ActionKind, string> = {
   "devices.signOut": "Devices signed out",
   "devices.signOutOthers": "Other devices signed out",
   "todo.start": "To-dos started",
+  "approval.enrol": "Phones added for approval",
+  "approval.revoke": "Phones removed from approval",
+  "approval.on": "Phone approval turned on",
+  "approval.off": "Phone approval turned off",
 };
 
 export type ActionParams = Record<string, string | number>;
@@ -310,17 +322,26 @@ function flagsOn(body: unknown, ctx: ActionContext): TierAAction | null {
   const on = FLAG_NAMES.filter(
     (name) => isOn(value, name) && !(before && before[name] === true)
   );
+  const flags = cleanParam(
+    on.map((name) => FLAG_LABELS[name].label).join(", "),
+    PARAM_MAX * 3
+  );
+  // Phone approval switched off (unknown before: counted as on) turns
+  // every check off, so it says so first, with anything turned on beside it
+  if (
+    field(value, "phoneApproval") === false &&
+    !(before && before.phoneApproval !== true)
+  )
+    return {
+      kind: "approval.off",
+      params: on.length
+        ? {
+            also: cleanParam(`, and turn on “${flags}” in Labs`, PARAM_MAX * 4),
+          }
+        : {},
+    };
   if (!on.length) return null;
-  return {
-    kind: "labs.flagOn",
-    params: {
-      flags: cleanParam(
-        on.map((name) => FLAG_LABELS[name].label).join(", "),
-        PARAM_MAX * 3
-      ),
-      count: on.length,
-    },
-  };
+  return { kind: "labs.flagOn", params: { flags, count: on.length } };
 }
 
 function pushChanges(body: unknown, before: PushBefore | null): string[] {

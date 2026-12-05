@@ -19,6 +19,7 @@ import {
   MOST_CHOICES,
   type SimSettings,
 } from "@/lib/sim/protocol";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +29,7 @@ const MACHINE_ID = /^m_[0-9a-f]{12}$/;
 // settings for one Mac's simulator, kept on the hub and sent to that Mac in
 // its sim word at once. The owner's page only; 404 while Labs' iOS
 // Simulator is off
-export async function POST(request: Request): Promise<NextResponse> {
+async function handlePost(request: Request): Promise<NextResponse> {
   if (isMachineMode() || !hubSimOn()) return refused("not_found", 404);
   if (fromMachine(request) || isAgentOrigin(request))
     return refused("user_only", 403);
@@ -77,3 +78,5 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
   return json({ settings: simSettingsFor(machineId) });
 }
+
+export const POST = ownerApproved(handlePost);

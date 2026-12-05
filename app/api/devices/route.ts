@@ -4,6 +4,7 @@ import { authConfig, currentSession } from "@/lib/auth";
 import { DevicesUnsaved, endDevices, listDevices } from "@/lib/devices";
 import { isUserPageRequest, requireUser } from "@/lib/user-proof";
 import type { DevicesResponse } from "@/lib/devices-types";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 export const dynamic = "force-dynamic";
 
@@ -50,7 +51,7 @@ export async function GET(request: Request) {
 
 // POST /api/devices { end: id } signs one device out; { endOthers: true }
 // signs out every device but this one. The user's alone
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   if (!authConfig()) {
     return NextResponse.json(
       { error: "Sign-in isn't set up on this server" },
@@ -94,3 +95,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = ownerApproved(handlePost);

@@ -13,6 +13,7 @@ import { forgetMachine } from "@/lib/backup/store";
 import { getFlag } from "@/lib/flags";
 import { cancelCommandsOn } from "@/lib/commands/hub";
 import { requireUser } from "@/lib/user-proof";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +47,7 @@ function refuse(request: Request): NextResponse | null {
 // copies of its sessions here, or stops (the copies stay until deleted);
 // { commands } lets chats here run commands there (only while { agents } is
 // on and Labs' Runs is on; off cancels what runs or waits there)
-export async function PATCH(request: Request, { params }: Context) {
+async function handlePatch(request: Request, { params }: Context) {
   const no = refuse(request);
   if (no) return no;
   const { id } = await params;
@@ -158,3 +159,5 @@ export async function DELETE(request: Request, { params }: Context) {
   );
   return NextResponse.json({ success: true });
 }
+
+export const PATCH = ownerApproved(handlePatch);

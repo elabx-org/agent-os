@@ -103,14 +103,14 @@ async function clearLog() {
 /** Lets a clone's read finish */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-test("migration 84 adds approval_log, and running it twice changes nothing", () => {
+test("migrations 84 and 88 make approval_log, and running 84 twice changes nothing", () => {
   const db = memoryDb();
   const cols = db.prepare(`PRAGMA table_info(approval_log)`).all() as {
     name: string;
   }[];
   assert.deepEqual(
     cols.map((c) => c.name),
-    ["id", "at", "kind", "summary", "device", "outcome"]
+    ["id", "at", "kind", "summary", "device", "outcome", "key_id"]
   );
   recordApproval(db, {
     at: 1,

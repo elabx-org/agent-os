@@ -287,8 +287,12 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
 
   test("every GET route checks the guard first; two write POST routes and the auto-fix switch, with the write guard", () => {
     const routes = all.filter((f) => f.startsWith("app/api/pulls/"));
-    const posts = routes.filter((f) =>
-      /export (async )?function POST/.test(text(f))
+    // A write is wrapped by phone approval's gate (lib/owner-approval/gate.ts)
+    const WRAPPED = "export const POST = ownerApproved(handlePost);";
+    const posts = routes.filter(
+      (f) =>
+        /export (async )?function POST/.test(text(f)) ||
+        text(f).includes(WRAPPED)
     );
     assert.deepEqual(posts.sort(), [...POST_ROUTES, ...SWITCH_ROUTES].sort());
     // The new routes answer every other method with pullsOnly, which does
@@ -306,7 +310,7 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
       );
       const aliases = [
         ...s.matchAll(/export (?:const|let|var) (\w+)\b[^\n]*/g),
-      ].filter((m) => m[1] !== "dynamic");
+      ].filter((m) => m[1] !== "dynamic" && m[0] !== WRAPPED);
       if (!NEW_ROUTES.includes(f)) {
         assert.deepEqual(aliases, [], f);
       } else {
@@ -327,7 +331,7 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
       if (POST_ROUTES.includes(f)) {
         assert.match(
           s,
-          /export async function POST\(request: Request\) \{\n\s+const refused = pullsWriteGuard\(request\);\n\s+if \(refused\) return refused;/,
+          /\nasync function handlePost\(request: Request\) \{\n\s+const refused = pullsWriteGuard\(request\);\n\s+if \(refused\) return refused;/,
           f
         );
         assert.ok(!/export (async )?function GET/.test(s), `${f} also reads`);
@@ -335,7 +339,7 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
         // The owner's proof as for a write; only the sign-in waits for "on"
         assert.match(
           s,
-          /export async function POST\(request: Request\) \{\n\s+const refused = pullsWriteGuard\(request, \{ signIn: false \}\);\n\s+if \(refused\) return refused;/,
+          /\nasync function handlePost\(request: Request\) \{\n\s+const refused = pullsWriteGuard\(request, \{ signIn: false \}\);\n\s+if \(refused\) return refused;/,
           f
         );
         assert.match(s, /if \(body\.on && !writeSignIn\(\)\)/, f);

@@ -6,6 +6,7 @@ import {
 } from "@/lib/pipelines/guard";
 import { listFor, saveChat, saveOwner } from "@/lib/pipelines/hub";
 import { BODY_MAX } from "@/lib/pipelines/types";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,7 @@ export async function GET(request: Request) {
 // POST /api/pipelines - a new pipeline file. The owner: { project, def },
 // and saving approves that version. A chat: { def, file? } in its own
 // folder, recorded as its own (it may run that version itself)
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const who = pipelineCaller(request, { write: true });
   if ("no" in who) return who.no;
   const read = await readBody(request, BODY_MAX);
@@ -48,3 +49,5 @@ export async function POST(request: Request) {
     return refusedAnswer(error);
   }
 }
+
+export const POST = ownerApproved(handlePost);

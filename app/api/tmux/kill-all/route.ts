@@ -5,12 +5,13 @@ import { getDb, queries, type Session } from "@/lib/db";
 import { forgetSessionSummary } from "@/lib/session-summaries";
 import { ownerOnly } from "@/lib/owner-only";
 import { forgetSession } from "@/lib/attention/store";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 const execAsync = promisify(exec);
 
 // POST /api/tmux/kill-all - Kill all AgentOS tmux sessions and remove from
 // database. The user's alone (Settings, Sessions): no session may end them all
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const refused = ownerOnly(request);
   if (refused) return refused;
   try {
@@ -66,3 +67,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = ownerApproved(handlePost);

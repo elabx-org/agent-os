@@ -8,6 +8,7 @@ import {
 import { isParamError, readMergeBody } from "@/lib/pulls/params";
 import { knownSlugs } from "@/lib/pulls/server";
 import { mergePull } from "@/lib/pulls/write";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,7 @@ export const dynamic = "force-dynamic";
 // owner's proof: refused before any gh or git call otherwise. The server
 // reads the pull request and the repository again and refuses if they
 // aren't what the sheet showed
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const refused = pullsWriteGuard(request);
   if (refused) return refused;
   try {
@@ -49,3 +50,5 @@ export const PUT = otherMethod;
 export const PATCH = otherMethod;
 export const DELETE = otherMethod;
 export const OPTIONS = otherMethod;
+
+export const POST = ownerApproved(handlePost);
