@@ -483,22 +483,24 @@ export function WorkPanel({
           </section>
         )}
 
-        <section className="flex flex-col gap-0.5">
-          <GroupHead label={GROUP_LABEL.working} count={counts.working} />
-          {working.length === 0 && needs.length >= plan.slots && running ? (
-            <p className="text-muted-foreground px-2 py-1 text-[13px]">
-              {allWaitingLine(plan.slots)}
-            </p>
-          ) : null}
-          {working.map((t) => (
-            <TaskRow
-              key={t.id}
-              task={t}
-              meta={[where(t), t.line].filter(Boolean).join(" · ")}
-              open={openWorker(t)}
-            />
-          ))}
-        </section>
+        {(working.length > 0 || (needs.length > 0 && running)) && (
+          <section className="flex flex-col gap-0.5">
+            <GroupHead label={GROUP_LABEL.working} count={counts.working} />
+            {working.length === 0 && needs.length >= plan.slots && running ? (
+              <p className="text-muted-foreground px-2 py-1 text-[13px]">
+                {allWaitingLine(plan.slots)}
+              </p>
+            ) : null}
+            {working.map((t) => (
+              <TaskRow
+                key={t.id}
+                task={t}
+                meta={[where(t), t.line].filter(Boolean).join(" · ")}
+                open={openWorker(t)}
+              />
+            ))}
+          </section>
+        )}
 
         {queued.length > 0 && (
           <section className="flex flex-col gap-0.5">
