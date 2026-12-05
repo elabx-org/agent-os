@@ -1,4 +1,5 @@
 import { proxy } from "valtio";
+import { closeWorkBeside } from "@/stores/coordinator";
 
 /**
  * Labs' Browser for chats on this device: on the open Duo, whether the
@@ -11,6 +12,8 @@ export const browserStore = proxy({
 });
 
 export function openBrowserBeside() {
+  // The right page is the browser's now, not the coordinator's Work
+  closeWorkBeside();
   browserStore.besideOpen = true;
 }
 

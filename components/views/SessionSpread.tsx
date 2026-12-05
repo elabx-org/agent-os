@@ -69,12 +69,18 @@ import { dockShown } from "@/lib/dock";
 import { useFlag } from "@/hooks/useFlags";
 import { closeSimBeside, simStore } from "@/stores/simulator";
 import { browserStore, closeBrowserBeside } from "@/stores/browser";
+import { closeWorkBeside, workStore } from "@/stores/coordinator";
 
 // Labs' iOS Simulator on the open Duo's right page: loaded when first shown
 // Labs' Browser for chats on the open Duo's right page, the same place
 const BrowserBeside = dynamic(
   () =>
     import("@/components/Browser/BrowserBeside").then((m) => m.BrowserBeside),
+  { ssr: false }
+);
+// Labs' Coordinator chats: a coordinator's Work on the same right page
+const WorkBeside = dynamic(
+  () => import("@/components/Coordinator/WorkBeside").then((m) => m.WorkBeside),
   { ssr: false }
 );
 const SimulatorBeside = dynamic(
@@ -313,6 +319,11 @@ export function SessionSpread({
   // The browser shows on the right page while it is open; the simulator
   // opening puts it away
   const browserBeside = browserFlag && browserWanted;
+  // A coordinator's Work, the same way; opening either of the others puts
+  // it away
+  const workFlag = useFlag("coordinator");
+  const { besideOpen: workWanted } = useSnapshot(workStore);
+  const workBeside = workFlag && newLook && workWanted;
 
   // Two pages either side of the fold: the left one's width, then the gap
   const pages = duo && (book || hingeX !== null);
@@ -382,7 +393,7 @@ export function SessionSpread({
         paused: !!session && isEnded(session),
         viewMode,
       }),
-    simOpen: (simFlag && simWanted) || browserBeside,
+    simOpen: (simFlag && simWanted) || browserBeside || workBeside,
   });
   // The Mac window's inspector button puts the rail away by itself. In a
   // browser the review of changes takes the rail's room: the header's Live
@@ -784,7 +795,9 @@ export function SessionSpread({
       {/* Labs' iOS Simulator: the right page beside the session */}
       {simBeside &&
         session &&
-        (browserBeside ? (
+        (workBeside ? (
+          <WorkBeside session={session} onClose={closeWorkBeside} />
+        ) : browserBeside ? (
           <BrowserBeside session={session} onClose={closeBrowserBeside} />
         ) : (
           <SimulatorBeside onClose={closeSimBeside} />

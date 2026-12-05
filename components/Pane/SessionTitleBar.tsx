@@ -107,6 +107,10 @@ import {
 import { PermissionSheetHost } from "@/components/Session/PermissionSheet";
 import { SimulatorMenuItem } from "@/components/Simulator/SimulatorMenuItem";
 import { BrowserMenuItem } from "@/components/Browser/BrowserMenuItem";
+import {
+  CoordinatorTag,
+  WorkMenuItem,
+} from "@/components/Coordinator/CoordinatorTag";
 import { bgSendStore } from "@/stores/bgSend";
 import { isAutoSessionName } from "@/lib/session-names";
 import { useCanOfferMove } from "@/hooks/useWorktreeMove";
@@ -427,6 +431,7 @@ export function SessionTitleBar({
         )}
         {session && <SimulatorMenuItem session={session} />}
         {session && <BrowserMenuItem session={session} />}
+        {session && <WorkMenuItem session={session} />}
         {newHeader && session && (
           <>
             {variant !== "desktop" && hasFolder && (
@@ -733,6 +738,14 @@ export function SessionTitleBar({
           split={split}
           actions={
             <>
+              {/* Labs' Coordinator chats: the chat has a plan */}
+              {session && (
+                <CoordinatorTag
+                  session={session}
+                  variant="chip"
+                  className="@max-[640px]/bar:hidden"
+                />
+              )}
               {session && switchable && (
                 <ModelChip
                   session={session}
@@ -1051,6 +1064,9 @@ export function SessionTitleBar({
       </div>
       {header}
       {session && !hidden && <SimChatSign variant="pill" />}
+      {session && !hidden && (
+        <CoordinatorTag session={session} variant="pill" />
+      )}
       {/* The desktop with the sidebar's row out of sight: the small sign,
           once, under the focused session's title */}
       {session && !hidden && isFocused && <SimChatSign variant="chip" />}

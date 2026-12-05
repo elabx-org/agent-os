@@ -27,6 +27,10 @@ import {
 import { toggleMacInspector, useMacApp } from "@/hooks/useMacHost";
 import { useAttention } from "@/data/attention";
 import { useFlag } from "@/hooks/useFlags";
+import {
+  useIsCoordinator,
+  useNeedsYou,
+} from "@/components/Coordinator/CoordinatorTag";
 import { DOCK_BODIES } from "./tabs";
 
 /**
@@ -89,11 +93,15 @@ export function SessionDock({ session }: { session: Session }) {
   // Browser while Labs' Browser for chats is on (a chat on a linked
   // machine has none yet: the panel says so)
   const browserOn = useFlag("chatBrowser");
+  // Work for a chat with a plan (Labs' Coordinator chats)
+  const coordinator = useIsCoordinator(session.id);
+  const needsYou = useNeedsYou(session.id);
   const tabs = dockTabs({
     folder: !!folder,
     attention: available,
     simulator: simOn,
     browser: browserOn,
+    coordinator,
   });
   const tab = pickDockTab(saved, tabs);
   const { data } = useGitStatus(folder);
@@ -155,7 +163,12 @@ export function SessionDock({ session }: { session: Session }) {
         >
           {tabs.map((t) => {
             const selected = t.id === tab;
-            const count = t.id === "changes" && changes > 0 ? changes : null;
+            const count =
+              t.id === "changes" && changes > 0
+                ? changes
+                : t.id === "work" && needsYou > 0
+                  ? needsYou
+                  : null;
             return (
               <button
                 key={t.id}
@@ -169,9 +182,11 @@ export function SessionDock({ session }: { session: Session }) {
                 aria-selected={selected}
                 aria-controls="dock-panel"
                 aria-label={
-                  count !== null
-                    ? `${t.label}, ${count} ${count === 1 ? "file" : "files"}`
-                    : undefined
+                  count === null
+                    ? undefined
+                    : t.id === "work"
+                      ? `${t.label}, ${count} ${count === 1 ? "needs" : "need"} you`
+                      : `${t.label}, ${count} ${count === 1 ? "file" : "files"}`
                 }
                 tabIndex={selected ? 0 : -1}
                 data-nx="dock-tab"

@@ -418,6 +418,8 @@ function pageName(page: WorkspacePage): string {
       return page.automationId ? "automation" : "Automations";
     case "browser":
       return "Browser";
+    case "work":
+      return "Work";
   }
 }
 
