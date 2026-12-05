@@ -2261,6 +2261,261 @@ server.registerTool(
   )
 );
 
+// ---- coordinator chats (Labs' Coordinator chats, app/api/coordinator) ----
+
+const COORD_RULE =
+  "AgentOS starts each task as its own worker chat (a Claude session) on this server or a linked machine, a few at a time, in the plan's order; a task with `after` waits until those tasks are done. Every worker asks before it acts: only the owner answers their permission requests and questions, in AgentOS. You and the workers can't, so when a task needs the owner, tell them and carry on with other work. Only the owner pauses, stops or deletes a plan or changes its slots.";
+
+const COORD_OFF =
+  "Coordinator chats are off in AgentOS (Settings, Labs). Tell the user instead of retrying.";
+
+/** Plans live on the user's server, never on a linked machine */
+async function coordHere() {
+  if (await hubInfo())
+    throw new Error(
+      "Coordinator plans live on the user's server. Make one from a chat on the server, or ask the user."
+    );
+}
+
+async function coordApi(path, options) {
+  try {
+    return await here(() => api(path, options));
+  } catch (error) {
+    if (error.message === "not_found") throw new Error(COORD_OFF);
+    throw error;
+  }
+}
+
+/** This chat's plan: the running one, else its newest */
+async function ownPlan() {
+  const { plans } = await coordApi("/api/coordinator");
+  const plan = plans.find((p) => p.state === "running") ?? plans[0];
+  if (!plan)
+    throw new Error("This chat has no plan yet. Make one with plan_work.");
+  return plan;
+}
+
+/** "Mac Studio" (or an id) as a task's machine; null is this server */
+async function coordMachine(ref) {
+  if (!ref) return null;
+  const key = ref.trim().toLowerCase();
+  if (["", "hub", "server", "this server", "here"].includes(key)) return null;
+  if (key === (await ownName()).toLowerCase()) return null;
+  const found = await findMachine(ref);
+  return found ? found.id : null;
+}
+
+const TASK_STATE_WORDS = {
+  queued: "queued",
+  working: "working",
+  needs_you: "waiting for the owner",
+  done: "done",
+  stopped: "stopped",
+};
+
+/** A plan as the tools show it */
+async function planOut(plan) {
+  let names = new Map();
+  try {
+    names = new Map((await machines()).map((m) => [m.id, m.name]));
+  } catch {}
+  const place = new Map(plan.tasks.map((t) => [t.id, t.position + 1]));
+  return {
+    id: plan.id,
+    title: plan.title,
+    state: plan.paused && plan.state === "running" ? "paused" : plan.state,
+    note: plan.why || undefined,
+    slots: plan.slots,
+    tasks: plan.tasks.map((t) => ({
+      number: t.position + 1,
+      id: t.id,
+      title: t.title,
+      machine: t.machine ? (names.get(t.machine) ?? t.machine) : "this server",
+      after: t.dependsOn.length
+        ? t.dependsOn.map((id) => place.get(id) ?? id)
+        : undefined,
+      state: TASK_STATE_WORDS[t.state] ?? t.state,
+      note:
+        t.state === "needs_you"
+          ? `${t.line || "Waiting"}. ${PERMISSION_USER_ONLY}`
+          : t.line || undefined,
+      worker: t.worker
+        ? { session_id: t.worker.sessionId, name: t.worker.name || undefined }
+        : undefined,
+      result: t.result || undefined,
+    })),
+  };
+}
+
+const TASK_SHAPE = z.object({
+  title: z.string().min(1).max(120).describe("The task in one line"),
+  text: z
+    .string()
+    .max(4000)
+    .optional()
+    .describe(
+      "Everything its worker needs: it starts fresh and sees nothing of this chat. Default: the title"
+    ),
+  machine: z
+    .string()
+    .optional()
+    .describe(
+      "A linked machine's name (list_machines) for work only it can do, e.g. the iOS simulator; default this server"
+    ),
+  after: z
+    .array(z.union([z.number().int().min(1), z.string()]))
+    .optional()
+    .describe(
+      "Tasks that must be done first: their numbers in the plan (1 is the first) or ids. Only tasks above it"
+    ),
+});
+
+async function tasksBody(tasks) {
+  const out = [];
+  for (const t of tasks) {
+    out.push({
+      title: t.title,
+      ...(t.text ? { text: t.text } : {}),
+      machine: await coordMachine(t.machine),
+      ...(t.after?.length ? { after: t.after } : {}),
+    });
+  }
+  return out;
+}
+
+server.registerTool(
+  "plan_work",
+  {
+    description:
+      "Make this chat a coordinator: plan the work as a list of tasks (at most 20) and AgentOS hands each one to a worker chat, two at a time unless the owner changes it. Calling it again replaces the plan while no task is working or waiting. " +
+      COORD_RULE,
+    inputSchema: {
+      title: z.string().min(1).max(120).describe("What the plan delivers"),
+      tasks: z.array(TASK_SHAPE).min(1).max(20),
+    },
+  },
+  tool(async ({ title, tasks }) => {
+    await coordHere();
+    const { plan, replaced } = await coordApi("/api/coordinator", {
+      method: "POST",
+      body: { title, tasks: await tasksBody(tasks) },
+    });
+    return {
+      ...(await planOut(plan)),
+      replaced: replaced || undefined,
+      next: "Workers start within a minute. Check on them with list_plan (wait_seconds waits for a change).",
+    };
+  })
+);
+
+server.registerTool(
+  "list_plan",
+  {
+    description:
+      "This chat's plan: every task, its state (queued, working, waiting for the owner, done, stopped), its worker chat and what it delivered. With wait_seconds it waits until a task changes. Read a worker with read_session. " +
+      COORD_RULE,
+    inputSchema: {
+      wait_seconds: z
+        .number()
+        .int()
+        .min(0)
+        .max(600)
+        .optional()
+        .describe("Wait up to this long for a task to change (default 0)"),
+    },
+  },
+  tool(async ({ wait_seconds = 0 }) => {
+    await coordHere();
+    const first = await ownPlan();
+    const key = (p) =>
+      `${p.state}:${p.paused}:` +
+      p.tasks.map((t) => `${t.id}=${t.state}`).join(",");
+    const before = key(first);
+    let plan = first;
+    const end = Date.now() + wait_seconds * 1000;
+    while (Date.now() < end && key(plan) === before) {
+      await new Promise((r) => setTimeout(r, 5000));
+      const { plan: next } = await coordApi(`/api/coordinator/${first.id}`);
+      plan = next;
+    }
+    return {
+      ...(await planOut(plan)),
+      changed: wait_seconds ? key(plan) !== before : undefined,
+    };
+  })
+);
+
+server.registerTool(
+  "add_task",
+  {
+    description:
+      "Add tasks to the end of this chat's running plan. They start in order as slots free up. " +
+      COORD_RULE,
+    inputSchema: {
+      tasks: z.array(TASK_SHAPE).min(1).max(20),
+    },
+  },
+  tool(async ({ tasks }) => {
+    await coordHere();
+    const plan = await ownPlan();
+    const { plan: next } = await coordApi(`/api/coordinator/${plan.id}/tasks`, {
+      method: "POST",
+      body: { tasks: await tasksBody(tasks) },
+    });
+    return planOut(next);
+  })
+);
+
+server.registerTool(
+  "update_task",
+  {
+    description:
+      "Change one task of this chat's running plan. While it is queued: its title, text, machine and the tasks it follows, or remove it. Once it started: mark it done (with a result) when you judge the worker finished. A stopped task can be queued again (a fresh worker). You can't answer a worker's permission request, pause or stop the plan. " +
+      COORD_RULE,
+    inputSchema: {
+      task: z
+        .union([z.number().int().min(1), z.string()])
+        .describe("The task's number in the plan, or its id"),
+      title: z.string().min(1).max(120).optional(),
+      text: z.string().max(4000).optional(),
+      machine: z.string().optional(),
+      after: z.array(z.union([z.number().int().min(1), z.string()])).optional(),
+      state: z.enum(["queued", "done"]).optional(),
+      result: z
+        .string()
+        .max(600)
+        .optional()
+        .describe("What it delivered, in a line or two"),
+      remove: z.boolean().optional(),
+    },
+  },
+  tool(async ({ task, title, text, machine, after, state, result, remove }) => {
+    await coordHere();
+    const plan = await ownPlan();
+    const hit =
+      typeof task === "number"
+        ? plan.tasks[task - 1]
+        : plan.tasks.find((t) => t.id === task);
+    if (!hit) throw new Error(`No task ${task} in the plan`);
+    const body = {
+      ...(title === undefined ? {} : { title }),
+      ...(text === undefined ? {} : { text }),
+      ...(machine === undefined
+        ? {}
+        : { machine: await coordMachine(machine) }),
+      ...(after === undefined ? {} : { after }),
+      ...(state === undefined ? {} : { state }),
+      ...(result === undefined ? {} : { result }),
+      ...(remove ? { remove: true } : {}),
+    };
+    const { plan: next } = await coordApi(
+      `/api/coordinator/${plan.id}/tasks/${hit.id}`,
+      { method: "PATCH", body }
+    );
+    return planOut(next);
+  })
+);
+
 // ---- a browser the chat can drive (Labs' Browser for chats) ----
 
 const BROWSER_OFF =

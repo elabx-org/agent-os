@@ -13,7 +13,8 @@ export type DockTabId =
   | "changes"
   | "notes"
   | "simulator"
-  | "browser";
+  | "browser"
+  | "work";
 
 export interface DockTab {
   id: DockTabId;
@@ -23,9 +24,10 @@ export interface DockTab {
   icon: string;
   /**
    * Shown only when the session has a folder, the owner's marks are on,
-   * Labs' iOS Simulator is on, or Labs' Browser for chats is on
+   * Labs' iOS Simulator is on, Labs' Browser for chats is on, or the
+   * session is a coordinator (Labs' Coordinator chats)
    */
-  needs?: "folder" | "attention" | "simulator" | "browser";
+  needs?: "folder" | "attention" | "simulator" | "browser" | "coordinator";
 }
 
 export const DOCK_TABS: readonly DockTab[] = [
@@ -42,6 +44,8 @@ export const DOCK_TABS: readonly DockTab[] = [
   },
   // The chat's own browser on this server (Labs' Browser for chats)
   { id: "browser", label: "Browser", icon: "Globe", needs: "browser" },
+  // A coordinator's plan and its workers (Labs' Coordinator chats)
+  { id: "work", label: "Work", icon: "Layers", needs: "coordinator" },
 ];
 
 export interface DockContext {
@@ -52,6 +56,8 @@ export interface DockContext {
   simulator?: boolean;
   /** Labs' Browser for chats is on (and the chat runs on this server) */
   browser?: boolean;
+  /** The chat has a plan (Labs' Coordinator chats) */
+  coordinator?: boolean;
 }
 
 /** The tabs this session offers, in registry order */
@@ -61,7 +67,8 @@ export function dockTabs(ctx: DockContext): DockTab[] {
       (t.needs !== "folder" || ctx.folder) &&
       (t.needs !== "attention" || !!ctx.attention) &&
       (t.needs !== "simulator" || !!ctx.simulator) &&
-      (t.needs !== "browser" || !!ctx.browser)
+      (t.needs !== "browser" || !!ctx.browser) &&
+      (t.needs !== "coordinator" || !!ctx.coordinator)
   );
 }
 

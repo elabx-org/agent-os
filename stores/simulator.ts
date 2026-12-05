@@ -1,5 +1,6 @@
 import { proxy } from "valtio";
 import { closeBrowserBeside } from "@/stores/browser";
+import { closeWorkBeside } from "@/stores/coordinator";
 import { SIM_PREFS, UDID_RE, type SimPref } from "@/lib/sim/protocol";
 
 /**
@@ -120,6 +121,7 @@ export function setStartNote(target: string, note: string | null) {
 export function openSimBeside() {
   // The right page is the simulator's now, not the chat's browser
   closeBrowserBeside();
+  closeWorkBeside();
   simStore.besideOpen = true;
 }
 

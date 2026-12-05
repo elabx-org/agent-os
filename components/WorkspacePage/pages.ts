@@ -104,4 +104,8 @@ export const PAGES: { [K in WorkspacePageKind]: ComponentType<PageProps<K>> } =
         import("@/components/Browser/BrowserPage").then((m) => m.BrowserPage),
       { ssr: false }
     ),
+    work: dynamic(
+      () => import("@/components/Coordinator/WorkPage").then((m) => m.WorkPage),
+      { ssr: false }
+    ),
   };

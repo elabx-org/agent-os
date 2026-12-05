@@ -28,6 +28,13 @@ const BrowserDockTab = dynamic(
   { ssr: false }
 );
 
+// Labs' Coordinator chats: loaded when the tab is first opened
+const WorkDockTab = dynamic(
+  () =>
+    import("@/components/Coordinator/WorkDockTab").then((m) => m.WorkDockTab),
+  { ssr: false }
+);
+
 /** What the Activity tab shows: Live activity without its heading */
 function ActivityTab({ session }: { session: Session }) {
   return (
@@ -105,4 +112,5 @@ export const DOCK_BODIES: Record<
   notes: NotesTab,
   simulator: SimulatorDockTab,
   browser: BrowserDockTab,
+  work: WorkDockTab,
 };

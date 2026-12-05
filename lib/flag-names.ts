@@ -28,6 +28,7 @@ export const FLAG_NAMES = [
   "phoneApprovalLog",
   "automations",
   "chatBrowser",
+  "coordinator",
 ] as const;
 
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -94,6 +95,9 @@ export const FLAG_DEFAULTS: Flags = {
   // AgentOS Next phase 6: a browser on this server a chat can drive, with
   // the owner watching, holding the switch and the list of allowed sites
   chatBrowser: false,
+  // AgentOS Next phase 6: one chat plans work as tasks and hands each to a
+  // worker chat here or on a linked machine, a few at a time
+  coordinator: false,
 };
 
 export const FLAGS_PREFERENCE_KEY = "flags";
@@ -225,6 +229,10 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   chatBrowser: {
     label: "Browser for chats",
     hint: "A browser on this server a chat can open its own previews in, click through and screenshot, while you watch beside the chat. It asks you before any new site. You turn it on for chats in Settings, Browser",
+  },
+  coordinator: {
+    label: "Coordinator chats",
+    hint: "A chat can plan work as a list of tasks and hand each one to a worker chat on this server or a linked machine that allows it, a few at a time. Every worker asks you first: only you answer their permission requests, in Work beside the chat",
   },
 };
 

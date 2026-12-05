@@ -1233,6 +1233,63 @@ const migrations: Migration[] = [
       `);
     }),
   },
+  {
+    id: 86,
+    name: "create_coordinator_plans",
+    up: atomic((db) => {
+      // Labs' Coordinator chats (lib/coordinator). coordinator_plans: one
+      // coordinator chat's plan; slots 1-4 workers at a time; state
+      // 'running', 'done' or 'stopped'; paused stops new starts only;
+      // starts counts the workers started (capped). coordinator_tasks: the
+      // plan's tasks in order; machine NULL is this server, else a linked
+      // machine's id; depends_on a JSON array of task ids above it; state
+      // 'queued', 'working', 'needs_you', 'done' or 'stopped'; started_at
+      // is written before the worker is started, so a restart never starts
+      // one twice
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS coordinator_plans (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          project_id TEXT,
+          title TEXT NOT NULL,
+          slots INTEGER NOT NULL DEFAULT 2,
+          paused INTEGER NOT NULL DEFAULT 0,
+          state TEXT NOT NULL DEFAULT 'running',
+          why TEXT,
+          starts INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_coordinator_plans_session
+          ON coordinator_plans(session_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_coordinator_plans_state
+          ON coordinator_plans(state);
+        CREATE TABLE IF NOT EXISTS coordinator_tasks (
+          id TEXT PRIMARY KEY,
+          plan_id TEXT NOT NULL,
+          position INTEGER NOT NULL,
+          title TEXT NOT NULL,
+          task_text TEXT NOT NULL,
+          machine TEXT,
+          depends_on TEXT NOT NULL DEFAULT '[]',
+          state TEXT NOT NULL DEFAULT 'queued',
+          worker_session_id TEXT,
+          worker_name TEXT,
+          line TEXT,
+          result TEXT,
+          started_at INTEGER,
+          ended_at INTEGER,
+          state_at INTEGER NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_coordinator_tasks_plan
+          ON coordinator_tasks(plan_id, position);
+        CREATE INDEX IF NOT EXISTS idx_coordinator_tasks_worker
+          ON coordinator_tasks(worker_session_id);
+      `);
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

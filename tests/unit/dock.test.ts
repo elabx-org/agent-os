@@ -12,8 +12,11 @@ import {
 
 const ids = (tabs: { id: string }[]) => tabs.map((t) => t.id).join(" ");
 
-test("DOCK_TABS: Activity, Changes, Notes, then Simulator and Browser, sentence case, unique", () => {
-  assert.equal(ids([...DOCK_TABS]), "activity changes notes simulator browser");
+test("DOCK_TABS: Activity, Changes, Notes, then Simulator, Browser and Work, sentence case, unique", () => {
+  assert.equal(
+    ids([...DOCK_TABS]),
+    "activity changes notes simulator browser work"
+  );
   assert.equal(new Set(DOCK_TABS.map((t) => t.id)).size, DOCK_TABS.length);
   for (const t of DOCK_TABS) {
     assert.equal(t.label[0], t.label[0].toUpperCase());
@@ -68,6 +71,22 @@ test("dockTabs: Browser only while Labs' Browser for chats is on", () => {
   assert.equal(
     pickDockTab("browser", dockTabs({ folder: true, browser: true })),
     "browser"
+  );
+});
+
+test("dockTabs: Work only for a coordinator chat", () => {
+  assert.equal(
+    ids(dockTabs({ folder: true, browser: true, coordinator: true })),
+    "activity changes browser work"
+  );
+  assert.equal(
+    ids(dockTabs({ folder: false, coordinator: false })),
+    "activity"
+  );
+  assert.equal(pickDockTab("work", dockTabs({ folder: true })), "activity");
+  assert.equal(
+    pickDockTab("work", dockTabs({ folder: true, coordinator: true })),
+    "work"
   );
 });
 

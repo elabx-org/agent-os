@@ -30,7 +30,10 @@ export type WorkspacePage =
   | { kind: "automations"; automationId?: string }
   // Labs' Browser for chats: one chat's browser (the phone, the closed Duo,
   // the desktop without the dock)
-  | { kind: "browser"; sessionId: string };
+  | { kind: "browser"; sessionId: string }
+  // Labs' Coordinator chats: one coordinator's Work (the phone, the closed
+  // Duo, the desktop without the dock)
+  | { kind: "work"; sessionId: string };
 
 export type WorkspacePageKind = WorkspacePage["kind"];
 

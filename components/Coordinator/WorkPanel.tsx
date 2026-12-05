@@ -1,0 +1,690 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
+  ExternalLink,
+  Layers,
+  Loader,
+  Minus,
+  Pause,
+  Play,
+  Plus,
+  Square,
+} from "lucide-react";
+import { toast } from "sonner";
+import { PanelClose } from "@/components/ui/page-panel";
+import { pagePad, useRunsLayout } from "@/components/Runs/layout";
+import { openOnMachine } from "@/components/Machines/useOtherMachinesNow";
+import { usePlan, usePlanAct, usePlanOf } from "@/data/coordinator";
+import { useMachines, useTabMachineId } from "@/data/machines";
+import { useSessionsQuery } from "@/data/sessions/queries";
+import { useViewport } from "@/hooks/useViewport";
+import { requestOpenSession } from "@/lib/bg-send";
+import { countTasks, countsLine, sizeLine } from "@/lib/coordinator/rules";
+import {
+  SLOTS_MAX,
+  SLOTS_MIN,
+  type Delivered,
+  type Plan,
+  type PlanTask,
+  type TaskState,
+} from "@/lib/coordinator/types";
+import type { Session } from "@/lib/db";
+import { HUB_TARGET } from "@/lib/machine-marker";
+import { runNav } from "@/lib/nav-actions";
+import { serverNameOr } from "@/lib/server-name";
+import { cn } from "@/lib/utils";
+
+export type WorkPanelVariant = "dock" | "beside" | "page";
+
+/** "now", "6m", "2h", "3d" since `at` */
+function ago(at: number | null): string {
+  if (!at) return "";
+  const m = Math.max(0, Math.round((Date.now() - at) / 60_000));
+  if (m < 1) return "now";
+  if (m < 60) return `${m}m`;
+  const h = Math.round(m / 60);
+  return h < 24 ? `${h}h` : `${Math.round(h / 24)}d`;
+}
+
+/** A small button: 44 points tall on touch */
+function Btn({
+  children,
+  onClick,
+  tone = "plain",
+  disabled,
+  label,
+  className,
+}: {
+  children: ReactNode;
+  onClick: () => void;
+  tone?: "plain" | "primary" | "quiet";
+  disabled?: boolean;
+  label?: string;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        "nx-touch:min-h-11 inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] font-medium disabled:opacity-50 pointer-coarse:min-h-11",
+        tone === "primary" && "bg-primary text-primary-foreground",
+        tone === "plain" &&
+          "bg-secondary text-foreground hover:bg-secondary/80",
+        tone === "quiet" && "text-muted-foreground hover:bg-secondary",
+        className
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** The task's state as a small round mark */
+function StateMark({ state }: { state: TaskState }) {
+  const base =
+    "grid h-[18px] w-[18px] flex-none place-items-center rounded-full";
+  if (state === "queued")
+    return (
+      <span
+        aria-hidden
+        className={cn(base, "border-nx-t3 border-[1.5px] border-dashed")}
+      />
+    );
+  if (state === "working")
+    return (
+      <span aria-hidden className={cn(base, "bg-nx-run-bg text-nx-run")}>
+        <Loader className="h-3 w-3" />
+      </span>
+    );
+  if (state === "needs_you")
+    return (
+      <span aria-hidden className={cn(base, "bg-nx-warn-bg text-nx-warn")}>
+        <CircleAlert className="h-3 w-3" />
+      </span>
+    );
+  if (state === "done")
+    return (
+      <span aria-hidden className={cn(base, "bg-nx-ok-bg text-nx-ok")}>
+        <Check className="h-3 w-3" />
+      </span>
+    );
+  return (
+    <span aria-hidden className={cn(base, "bg-secondary text-nx-t3")}>
+      <Square className="h-2.5 w-2.5" />
+    </span>
+  );
+}
+
+const GROUP_LABEL: Record<TaskState, string> = {
+  needs_you: "Needs you",
+  working: "Working",
+  queued: "Queued",
+  done: "Done",
+  stopped: "Stopped",
+};
+
+function GroupHead({ label, count }: { label: string; count: number }) {
+  return (
+    <h3 className="text-muted-foreground mt-1 flex items-center gap-2 text-[12px] font-semibold">
+      {label}
+      <span className="font-normal">{count}</span>
+    </h3>
+  );
+}
+
+/** Opens a worker's chat: here, or on the machine it runs on */
+function useOpenWorker() {
+  const tab = useTabMachineId();
+  const { data } = useSessionsQuery();
+  const { data: machines } = useMachines();
+  return (task: PlanTask): (() => void) | null => {
+    const worker = task.worker;
+    if (!worker) return null;
+    if (task.machine) {
+      const name =
+        machines?.machines.find((m) => m.id === task.machine)?.name ??
+        "A machine";
+      if (task.machine === tab) {
+        const s = data?.sessions.find((x) => x.id === worker.sessionId);
+        return s ? () => requestOpenSession(s) : null;
+      }
+      return () =>
+        openOnMachine(
+          { target: task.machine!, name, kind: "mac" },
+          { session: worker.sessionId }
+        );
+    }
+    if (tab)
+      return () =>
+        openOnMachine(
+          {
+            target: HUB_TARGET,
+            name: serverNameOr(machines?.serverName, "Server"),
+            kind: "server",
+          },
+          { session: worker.sessionId }
+        );
+    const s = data?.sessions.find((x) => x.id === worker.sessionId);
+    return s ? () => requestOpenSession(s) : null;
+  };
+}
+
+/** One task: its title, where and who, and when */
+function TaskRow({
+  task,
+  meta,
+  open,
+}: {
+  task: PlanTask;
+  meta: string;
+  open: (() => void) | null;
+}) {
+  const when =
+    task.state === "queued"
+      ? ""
+      : ago(task.state === "done" ? task.endedAt : task.stateAt);
+  const body = (
+    <>
+      <StateMark state={task.state} />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-[14px]">{task.title}</span>
+        <span className="text-muted-foreground truncate text-[12px]">
+          {meta}
+        </span>
+      </span>
+      {when && (
+        <span className="text-muted-foreground flex-none text-[12px]">
+          {when}
+        </span>
+      )}
+      {open && (
+        <ChevronRight
+          aria-hidden
+          className="text-muted-foreground h-4 w-4 flex-none"
+        />
+      )}
+    </>
+  );
+  const row =
+    "nx-touch:min-h-11 flex min-h-10 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left";
+  return open ? (
+    <button
+      type="button"
+      data-work-task={task.state}
+      onClick={open}
+      aria-label={`Open the chat for ${task.title}`}
+      className={cn(row, "hover:bg-secondary")}
+    >
+      {body}
+    </button>
+  ) : (
+    <div data-work-task={task.state} className={row}>
+      {body}
+    </div>
+  );
+}
+
+/** A worker waiting for the owner: what it wants, and its chat */
+function NeedsCard({
+  task,
+  where,
+  open,
+}: {
+  task: PlanTask;
+  where: string;
+  open: (() => void) | null;
+}) {
+  return (
+    <div
+      data-work-needs={task.id}
+      className="bg-card border-border flex flex-col gap-2 rounded-xl border px-3.5 py-3"
+    >
+      <div className="flex min-w-0 items-start gap-2.5">
+        <StateMark state="needs_you" />
+        <div className="min-w-0 flex-1">
+          <p className="text-[14px] font-semibold [overflow-wrap:anywhere]">
+            {task.title}
+          </p>
+          <p className="text-muted-foreground text-[12px]">
+            {where}
+            {task.stateAt ? ` · ${ago(task.stateAt)}` : ""}
+          </p>
+          {task.line && (
+            <p className="mt-1 text-[13px] [overflow-wrap:anywhere]">
+              {task.line}
+            </p>
+          )}
+        </div>
+      </div>
+      {open && (
+        <div className="flex">
+          <Btn onClick={open}>Open chat</Btn>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DeliveredRow({ item, task }: { item: Delivered; task?: PlanTask }) {
+  return (
+    <a
+      href={item.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="nx-touch:min-h-11 hover:bg-secondary flex min-h-10 min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5"
+    >
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-[14px]">
+          {item.title}{" "}
+          <span className="text-muted-foreground font-normal">
+            v{item.versions}
+          </span>
+        </span>
+        <span className="text-muted-foreground truncate text-[12px]">
+          {task ? `From ${task.title}` : "From a worker"} ·{" "}
+          {ago(item.updatedAt)}
+        </span>
+      </span>
+      <ExternalLink
+        aria-hidden
+        className="text-muted-foreground h-4 w-4 flex-none"
+      />
+    </a>
+  );
+}
+
+function Empty({ title, line }: { title: string; line?: string }) {
+  return (
+    <div className="flex flex-col items-center gap-1 px-4 py-8 text-center">
+      <Layers aria-hidden className="text-muted-foreground mb-1 h-6 w-6" />
+      <p className="text-[15px] font-medium">{title}</p>
+      {line && <p className="text-muted-foreground text-[13px]">{line}</p>}
+    </div>
+  );
+}
+
+/** "Both slots are waiting on you." when every slot waits on the owner */
+function allWaitingLine(slots: number): string {
+  if (slots === 1) return "The slot is waiting on you.";
+  if (slots === 2) return "Both slots are waiting on you.";
+  return "Every slot is waiting on you.";
+}
+
+function planStatus(plan: Plan): string | null {
+  if (plan.state === "done") return "Done. Every task is done.";
+  if (plan.state === "stopped")
+    return plan.why ? `Stopped: ${plan.why}.` : "Stopped.";
+  if (plan.paused)
+    return "Paused. Workers already started keep going; nothing new starts.";
+  return null;
+}
+
+/**
+ * A coordinator's Work (Labs' Coordinator chats): its plan grouped Needs
+ * you, Working, Queued and Done, the slots, Pause all, and what its
+ * workers delivered. Every waiting question links to its worker's chat,
+ * where the owner answers it: no one else can. The dock's tab (desktop
+ * and the Mac app), the open Duo's right page, and a page on the phone and
+ * the closed Duo
+ */
+export function WorkPanel({
+  session,
+  variant,
+  onClose,
+}: {
+  session: Session;
+  variant: WorkPanelVariant;
+  onClose?: () => void;
+}) {
+  const layout = useRunsLayout();
+  const { isTouch } = useViewport();
+  const summary = usePlanOf(session.id);
+  const { data, error } = usePlan(summary?.id ?? null);
+  const act = usePlanAct();
+  const openWorker = useOpenWorker();
+  const { data: machines } = useMachines();
+  const [busy, setBusy] = useState(false);
+  const [confirmStop, setConfirmStop] = useState(false);
+  const page = variant === "page";
+  const plan = data?.plan ?? summary;
+
+  const machineName = (id: string | null) =>
+    id
+      ? (machines?.machines.find((m) => m.id === id)?.name ?? "A machine")
+      : serverNameOr(machines?.serverName, "This server");
+  const where = (t: PlanTask) =>
+    [machineName(t.machine), t.worker?.name].filter(Boolean).join(" · ");
+
+  const run = async (body: Record<string, unknown>) => {
+    if (!plan) return;
+    setBusy(true);
+    try {
+      const line = await act(plan.id, body);
+      if (line) toast.error(line);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const back = page && layout.listBack && (
+    <button
+      type="button"
+      onClick={() => runNav("back")}
+      aria-label="Back"
+      className="text-muted-foreground active:bg-accent -ml-2 flex h-11 w-11 flex-none items-center justify-center rounded-full"
+    >
+      <ChevronLeft className="h-5 w-5" />
+    </button>
+  );
+
+  const header = (
+    <header className="flex min-h-11 min-w-0 flex-none items-center gap-2">
+      {back}
+      <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold">
+        Work
+      </h2>
+      {plan && (
+        <span className="text-muted-foreground flex-none text-[12px]">
+          {plan.slots} at a time
+        </span>
+      )}
+      {onClose && (
+        <PanelClose
+          label="Work"
+          onClose={onClose}
+          className="nx-touch:h-[40px] nx-touch:w-[40px] pointer-coarse:h-[40px] pointer-coarse:w-[40px]"
+        />
+      )}
+    </header>
+  );
+
+  let body: ReactNode;
+  if (!plan && error)
+    body = <Empty title="Work isn't available" line={error.message} />;
+  else if (!plan)
+    body = (
+      <Empty
+        title="No plan yet"
+        line="When this chat plans work, its tasks and their worker chats show here."
+      />
+    );
+  else {
+    const counts = countTasks(plan.tasks);
+    const byState = (s: TaskState) => plan.tasks.filter((t) => t.state === s);
+    const needs = byState("needs_you");
+    const working = byState("working");
+    const queued = byState("queued");
+    const done = byState("done");
+    const stopped = byState("stopped");
+    const titleOf = (id: string) =>
+      plan.tasks.find((t) => t.id === id)?.title ?? "another task";
+    const queuedMeta = (t: PlanTask) => {
+      const waits = t.dependsOn.filter(
+        (id) => plan.tasks.find((x) => x.id === id)?.state !== "done"
+      );
+      const after =
+        waits.length === 0
+          ? null
+          : waits.length === 1
+            ? `after ${titleOf(waits[0])}`
+            : `after ${waits.length} tasks`;
+      return [machineName(t.machine), after].filter(Boolean).join(" · ");
+    };
+    const inFlight = [...needs, ...working].sort(
+      (a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0)
+    );
+    const running = plan.state === "running";
+    const status = planStatus(plan);
+    const delivered = data?.delivered ?? [];
+
+    body = (
+      <>
+        <div className="flex flex-col gap-0.5">
+          <p
+            data-work-plan={plan.state}
+            className="text-[15px] font-semibold [overflow-wrap:anywhere]"
+          >
+            {plan.title}
+          </p>
+          <p className="text-muted-foreground text-[12px]">
+            {sizeLine(plan)}
+            {plan.tasks.length ? ` · ${countsLine(plan.tasks)}` : ""}
+          </p>
+          {status && (
+            <p data-work-status="" className="text-nx-t2 text-[13px]">
+              {status}
+            </p>
+          )}
+        </div>
+
+        {needs.length > 0 && (
+          <section className="flex flex-col gap-2">
+            <GroupHead label={GROUP_LABEL.needs_you} count={needs.length} />
+            <p className="text-muted-foreground text-[12px]">
+              Only you can answer. Workers and the coordinator can&apos;t.
+            </p>
+            {needs.map((t) => (
+              <NeedsCard
+                key={t.id}
+                task={t}
+                where={where(t)}
+                open={openWorker(t)}
+              />
+            ))}
+          </section>
+        )}
+
+        {(working.length > 0 || (needs.length > 0 && running)) && (
+          <section className="flex flex-col gap-0.5">
+            <GroupHead label={GROUP_LABEL.working} count={counts.working} />
+            {working.length === 0 && needs.length >= plan.slots && running ? (
+              <p className="text-muted-foreground px-2 py-1 text-[13px]">
+                {allWaitingLine(plan.slots)}
+              </p>
+            ) : null}
+            {working.map((t) => (
+              <TaskRow
+                key={t.id}
+                task={t}
+                meta={[where(t), t.line].filter(Boolean).join(" · ")}
+                open={openWorker(t)}
+              />
+            ))}
+          </section>
+        )}
+
+        {queued.length > 0 && (
+          <section className="flex flex-col gap-0.5">
+            <GroupHead label={GROUP_LABEL.queued} count={queued.length} />
+            {queued.map((t) => (
+              <TaskRow key={t.id} task={t} meta={queuedMeta(t)} open={null} />
+            ))}
+          </section>
+        )}
+
+        {done.length > 0 && (
+          <section className="flex flex-col gap-0.5">
+            <GroupHead label={GROUP_LABEL.done} count={done.length} />
+            {done.map((t) => (
+              <TaskRow
+                key={t.id}
+                task={t}
+                meta={[where(t), t.result].filter(Boolean).join(" · ")}
+                open={openWorker(t)}
+              />
+            ))}
+          </section>
+        )}
+
+        {stopped.length > 0 && (
+          <section className="flex flex-col gap-0.5">
+            <GroupHead label={GROUP_LABEL.stopped} count={stopped.length} />
+            {stopped.map((t) => (
+              <TaskRow
+                key={t.id}
+                task={t}
+                meta={[machineName(t.machine), t.line]
+                  .filter(Boolean)
+                  .join(" · ")}
+                open={openWorker(t)}
+              />
+            ))}
+          </section>
+        )}
+
+        {running && (
+          <section className="flex flex-col gap-1">
+            <div className="mt-1 flex items-center gap-2">
+              <h3 className="text-muted-foreground flex-1 text-[12px] font-semibold">
+                Slots
+              </h3>
+              <Btn
+                tone="quiet"
+                label="One fewer at a time"
+                disabled={busy || plan.slots <= SLOTS_MIN}
+                onClick={() => void run({ slots: plan.slots - 1 })}
+                className="px-2"
+              >
+                <Minus aria-hidden className="h-4 w-4" />
+              </Btn>
+              <Btn
+                tone="quiet"
+                label="One more at a time"
+                disabled={busy || plan.slots >= SLOTS_MAX}
+                onClick={() => void run({ slots: plan.slots + 1 })}
+                className="px-2"
+              >
+                <Plus aria-hidden className="h-4 w-4" />
+              </Btn>
+            </div>
+            {Array.from({ length: plan.slots }, (_, i) => {
+              const t = inFlight[i];
+              return (
+                <p
+                  key={i}
+                  data-work-slot={i + 1}
+                  className="flex min-w-0 gap-2 px-2 text-[13px]"
+                >
+                  <span className="text-muted-foreground flex-none">
+                    Slot {i + 1}
+                  </span>
+                  <span className="min-w-0 truncate">
+                    {t
+                      ? `${t.worker?.name || t.title}, ${t.state === "needs_you" ? "waiting for you" : "working"}`
+                      : "Free"}
+                  </span>
+                </p>
+              );
+            })}
+            {inFlight.length > plan.slots && (
+              <p className="text-muted-foreground px-2 text-[12px]">
+                {inFlight.length - plan.slots} more still going from before
+              </p>
+            )}
+            {queued.length > 0 && (
+              <p className="text-muted-foreground px-2 text-[12px]">
+                {plan.why && plan.why !== "Paused"
+                  ? plan.why
+                  : "The next task starts when a slot frees up."}
+              </p>
+            )}
+          </section>
+        )}
+
+        {delivered.length > 0 && (
+          <section className="flex flex-col gap-0.5">
+            <GroupHead label="Delivered" count={delivered.length} />
+            {delivered.map((d) => (
+              <DeliveredRow
+                key={d.url}
+                item={d}
+                task={plan.tasks.find((t) => t.id === d.taskId)}
+              />
+            ))}
+          </section>
+        )}
+
+        {running && (
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            {plan.paused ? (
+              <Btn
+                tone="primary"
+                disabled={busy}
+                onClick={() => void run({ action: "resume" })}
+              >
+                <Play aria-hidden className="h-4 w-4" />
+                Resume
+              </Btn>
+            ) : (
+              <Btn
+                disabled={busy}
+                onClick={() => void run({ action: "pause" })}
+              >
+                <Pause aria-hidden className="h-4 w-4" />
+                Pause all
+              </Btn>
+            )}
+            {confirmStop ? (
+              <>
+                <Btn
+                  tone="primary"
+                  disabled={busy}
+                  onClick={() => {
+                    setConfirmStop(false);
+                    void run({ action: "stop" });
+                  }}
+                >
+                  Stop the plan
+                </Btn>
+                <Btn tone="quiet" onClick={() => setConfirmStop(false)}>
+                  Cancel
+                </Btn>
+              </>
+            ) : (
+              <Btn tone="quiet" onClick={() => setConfirmStop(true)}>
+                <Square aria-hidden className="h-3.5 w-3.5" />
+                Stop
+              </Btn>
+            )}
+          </div>
+        )}
+        {running && confirmStop && (
+          <p className="text-muted-foreground text-[12px]">
+            Nothing new starts. Workers already started keep their chats.
+          </p>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <div
+      data-work-panel={variant}
+      className={cn(
+        "flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto",
+        page
+          ? cn(
+              isTouch
+                ? "pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
+                : "pb-[calc(0.75rem+env(safe-area-inset-bottom))]",
+              pagePad(layout.mode)
+            )
+          : variant === "beside"
+            ? "pt-3 pr-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pl-6"
+            : "px-3.5 pt-2.5 pb-3"
+      )}
+    >
+      {header}
+      {body}
+    </div>
+  );
+}
