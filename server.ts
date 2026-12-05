@@ -3,7 +3,7 @@ import { parse } from "url";
 import next from "next";
 import { WebSocketServer, WebSocket } from "ws";
 import * as pty from "node-pty";
-import { exec } from "child_process";
+import { exec, execFile } from "child_process";
 import { readFileSync } from "fs";
 import { randomBytes } from "crypto";
 import { scheduleStoreSync } from "./lib/store-sync";
@@ -26,6 +26,14 @@ import {
 } from "./lib/pty-foreground";
 import { isDarwin, terminalForeground } from "./lib/proc-darwin";
 import { typedLine } from "./lib/typed-line";
+import {
+  clientKind,
+  createClaimTracker,
+  logSizeEvent,
+  plausibleSize,
+  sizeFromQuery,
+  typedByUser,
+} from "./lib/terminal-claim";
 import { canonicalPath, startDecision } from "./lib/edge-trust";
 import {
   authConfig,
@@ -66,9 +74,16 @@ interface PtySession {
   zsh: boolean; // the PTY's shell is zsh (a Mac's default)
   zleStarts: number; // times zsh's line editor started reading (zsh only)
   zleTail: string; // the output's last bytes, for a mark split across chunks
+  client: string; // the app its socket came from (lib/terminal-claim.ts), for the size log
+  ignoringSize: boolean; // its tmux client is set to ignore-size (nobody sees it)
+  releaseTimer: ReturnType<typeof setTimeout> | null; // to set it, unless it's seen again first
+  sizeFlags: Promise<unknown>; // ignore-size changes, one after another
 }
 
 const sessions = new Map<string, PtySession>();
+
+// Which PTY's tmux client was last made tmux's latest (lib/terminal-claim.ts)
+const claims = createClaimTracker();
 
 function generateId(): string {
   return randomBytes(12).toString("base64url");
@@ -90,12 +105,16 @@ function detachSession(session: PtySession): void {
   }
 
   session.ws = null;
+  logSizeEvent({ pty: session.id, event: "detach", client: session.client });
+  // Nobody sees it now: its tmux client stops sizing the window
+  releaseSize(session);
 
   // Start grace period timer — PTY stays alive for reconnect
   if (!session.killTimer) {
     session.killTimer = setTimeout(() => {
       try { session.pty.kill(); } catch { /* ignore */ }
       sessions.delete(session.id);
+      claims.forget(session.id);
     }, PTY_GRACE_MS);
   }
 }
@@ -138,11 +157,88 @@ function foreground(session: PtySession): {
 // from the kernel, so another client (the closed Duo's narrow one) would
 // keep the window its size. Telling the tmux client makes it the latest.
 function claimTmuxWindow(session: PtySession) {
+  claims.active(session.id);
   const front = foreground(session);
   if (front.shell || front.pid === null || !isTmuxClient(front.args)) return;
   try {
     process.kill(front.pid, "SIGWINCH");
   } catch { /* gone */ }
+}
+
+// A terminal nobody sees (its page hidden, its socket gone) keeps its tmux
+// client attached for the grace period. Set to ignore-size, it no longer
+// sizes the window: tmux gives the window to the clients still in use at
+// once (the desktop gets its width back when the phone is put away). Only
+// this PTY's own client is touched. A moment's delay first, so a glance
+// away (Control Center, a notification) changes nothing.
+const RELEASE_DELAY_MS = 1_500;
+
+// tmux as the PTY's own client runs it: no TMUX, the default socket
+const tmuxEnv = (() => {
+  const env = { ...process.env };
+  delete env.TMUX;
+  delete env.TMUX_TMPDIR;
+  return env;
+})();
+
+function setIgnoreSize(session: PtySession, tty: string, on: boolean): Promise<void> {
+  const run = () =>
+    new Promise<void>((resolve) => {
+      execFile(
+        "tmux",
+        ["refresh-client", "-t", tty, "-f", on ? "ignore-size" : "!ignore-size"],
+        { env: tmuxEnv, timeout: 3000 },
+        () => resolve()
+      );
+    });
+  const done = session.sizeFlags.then(run, run);
+  session.sizeFlags = done;
+  return done;
+}
+
+function ptyTty(session: PtySession): string | null {
+  return (session.pty as { ptsName?: string }).ptsName || null;
+}
+
+function releaseSize(session: PtySession) {
+  if (session.releaseTimer || session.ignoringSize) return;
+  session.releaseTimer = setTimeout(() => {
+    session.releaseTimer = null;
+    if (!sessions.has(session.id)) return;
+    const front = foreground(session);
+    const tty = ptyTty(session);
+    if (!tty || front.shell || front.pid === null || !isTmuxClient(front.args)) return;
+    session.ignoringSize = true;
+    void setIgnoreSize(session, tty, true);
+    logSizeEvent({ pty: session.id, event: "release", client: session.client });
+  }, RELEASE_DELAY_MS);
+}
+
+// The page is in use again: its tmux client sizes the window as before
+// (then: once it does, for a claim to follow)
+function restoreSize(session: PtySession, then?: () => void) {
+  if (session.releaseTimer) {
+    clearTimeout(session.releaseTimer);
+    session.releaseTimer = null;
+  }
+  const tty = ptyTty(session);
+  if (!session.ignoringSize || !tty) {
+    session.ignoringSize = false;
+    then?.();
+    return;
+  }
+  session.ignoringSize = false;
+  logSizeEvent({ pty: session.id, event: "restore", client: session.client });
+  void setIgnoreSize(session, tty, false).then(() => then?.());
+}
+
+// A resize or claim from the page: a size it may give the PTY (whole, in
+// range), and whether the page said it's shown, for the log
+function sizeOf(msg: { cols?: unknown; rows?: unknown; shown?: unknown }) {
+  return {
+    size: plausibleSize(msg.cols, msg.rows),
+    shown: typeof msg.shown === "boolean" ? msg.shown : undefined,
+  };
 }
 
 async function waitForShell(session: PtySession, ms: number): Promise<boolean> {
@@ -242,7 +338,8 @@ function runInShell(
 function attachSession(
   session: PtySession,
   ws: WebSocket,
-  reattached = false
+  reattached = false,
+  client = "unknown"
 ): void {
   // Cancel kill timer — client reconnected
   if (session.killTimer) {
@@ -259,6 +356,14 @@ function attachSession(
   }
 
   session.ws = ws;
+  session.client = client;
+  logSizeEvent({
+    pty: session.id,
+    event: reattached ? "reattach" : "open",
+    client,
+    cols: session.pty.cols,
+    rows: session.pty.rows,
+  });
 
   // Send session ID and buffered output
   // reattached=false tells a reconnecting client its old PTY is gone (grace
@@ -293,22 +398,64 @@ function attachSession(
       const msg = JSON.parse(message.toString());
       switch (msg.type) {
         case "input":
+          // Typed into tmux, it makes this client tmux's latest; typed by
+          // someone, the page is in use and its client sizes the window
+          claims.active(session.id);
+          if (typedByUser(msg.data)) restoreSize(session);
           session.pty.write(msg.data);
           break;
         case "paste":
+          claims.active(session.id);
+          restoreSize(session);
           // Wrap in bracketed paste markers so tmux/readline/apps
           // know this is pasted text and don't interpret escape chars
           session.pty.write(`\x1b[200~${msg.data}\x1b[201~`);
           break;
-        case "resize":
-          session.pty.resize(msg.cols, msg.rows);
-          claimTmuxWindow(session);
+        case "resize": {
+          // A size no terminal has (garbage, or a squeezed frame) is dropped
+          const { size, shown } = sizeOf(msg);
+          if (!size) {
+            logSizeEvent({ pty: session.id, event: "refused", client: session.client, shown });
+            break;
+          }
+          session.pty.resize(size.cols, size.rows);
+          claims.active(session.id);
+          restoreSize(session, () => claimTmuxWindow(session));
+          logSizeEvent({ pty: session.id, event: "resize", client: session.client, ...size, shown });
+          break;
+        }
+        case "claim": {
+          // The page was turned to (shown, focused, pointed at): take the
+          // window back only if another terminal was used since, as a
+          // claim redraws the screen
+          const { size, shown } = sizeOf(msg);
+          if (!size) break;
+          const resized = size.cols !== session.pty.cols || size.rows !== session.pty.rows;
+          if (resized) session.pty.resize(size.cols, size.rows);
+          if (!resized && !session.ignoringSize && !claims.needsClaim(session.id)) {
+            // Still tmux's latest: only a release still to come is called off
+            restoreSize(session);
+            logSizeEvent({ pty: session.id, event: "claim-skipped", client: session.client, ...size, shown });
+            break;
+          }
+          claims.active(session.id);
+          restoreSize(session, () => claimTmuxWindow(session));
+          logSizeEvent({ pty: session.id, event: "claim", client: session.client, ...size, shown });
+          break;
+        }
+        case "hidden":
+          // The page went out of sight (another tab, the app put away)
+          logSizeEvent({ pty: session.id, event: "hidden", client: session.client, shown: false });
+          releaseSize(session);
           break;
         case "command":
+          claims.active(session.id);
           // The shell drawer's line (a script's): the same limit applies
           session.pty.write(typedLine(String(msg.data)) + "\r");
           break;
         case "shell-command":
+          // A tmux attach makes its client tmux's latest
+          claims.active(session.id);
           runInShell(session, String(msg.data), !!msg.leave, !!msg.clear).then((ok) => {
             // A session picked that didn't open: say why in the log
             if (!ok && msg.leave) {
@@ -365,7 +512,11 @@ function attachSession(
   ws.on("error", gone);
 }
 
-function createPtySession(ws: WebSocket): PtySession | null {
+function createPtySession(
+  ws: WebSocket,
+  size: { cols: number; rows: number } | null,
+  client: string
+): PtySession | null {
   try {
     const shell = process.env.SHELL || "/bin/bash";
     const minimalEnv: { [key: string]: string } = {
@@ -378,10 +529,12 @@ function createPtySession(ws: WebSocket): PtySession | null {
       LANG: process.env.LANG || "en_US.UTF-8",
     };
 
+    // At the page's size when it said one: a tmux attach typed before its
+    // first resize would otherwise size the window to 80x24
     const ptyProcess = pty.spawn(shell, ["-l"], {
       name: "xterm-256color",
-      cols: 80,
-      rows: 24,
+      cols: size?.cols ?? 80,
+      rows: size?.rows ?? 24,
       cwd: process.env.HOME || "/config",
       env: minimalEnv,
     });
@@ -398,6 +551,10 @@ function createPtySession(ws: WebSocket): PtySession | null {
       zsh: /(^|\/)zsh$/.test(shell),
       zleStarts: 0,
       zleTail: "",
+      client,
+      ignoringSize: false,
+      releaseTimer: null,
+      sizeFlags: Promise.resolve(),
     };
 
     // Always buffer PTY output (even during disconnect)
@@ -420,6 +577,9 @@ function createPtySession(ws: WebSocket): PtySession | null {
       }
       if (session.pingInterval) clearInterval(session.pingInterval);
       sessions.delete(session.id);
+      claims.forget(session.id);
+      if (session.releaseTimer) clearTimeout(session.releaseTimer);
+      logSizeEvent({ pty: session.id, event: "exit", client: session.client });
     });
 
     sessions.set(session.id, session);
@@ -530,25 +690,26 @@ app.prepare().then(() => {
   terminalWss.on("connection", (ws: WebSocket, request: import("http").IncomingMessage) => {
     const parsed = parse(request.url || "", true);
     const requestedSessionId = parsed.query.sessionId as string | undefined;
+    const client = clientKind(request.headers["user-agent"]);
 
     // Try to reattach to an existing session
     if (requestedSessionId) {
       const existing = sessions.get(requestedSessionId);
       if (existing) {
-        attachSession(existing, ws, true);
+        attachSession(existing, ws, true, client);
         return;
       }
     }
 
     // Create new PTY session
-    const session = createPtySession(ws);
+    const session = createPtySession(ws, sizeFromQuery(parsed.query), client);
     if (!session) {
       ws.send(JSON.stringify({ type: "error", message: "Failed to start terminal" }));
       ws.close();
       return;
     }
 
-    attachSession(session, ws);
+    attachSession(session, ws, false, client);
   });
 
   server.listen(port, bind, () => {

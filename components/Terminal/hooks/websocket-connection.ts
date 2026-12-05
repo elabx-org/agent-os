@@ -5,7 +5,7 @@ import { TERMINAL_ENDED_EVENT, TMUX_ENDED } from "@/lib/reattach";
 import { WS_RECONNECT_BASE_DELAY, WS_RECONNECT_MAX_DELAY } from "../constants";
 import { typingElsewhere } from "@/lib/typing-elsewhere";
 import { clientLog } from "@/lib/client-log";
-import { canSendTerminalSize } from "@/lib/terminal-size";
+import { canSendTerminalSize, pageInUse } from "@/lib/terminal-size";
 
 export interface WebSocketCallbacks {
   /** replacedPty: a reconnect landed on a new PTY, so tmux must be re-attached */
@@ -52,9 +52,23 @@ export function createWebSocketConnection(
   let clientPingInterval: ReturnType<typeof setInterval> | null = null;
   let lastServerMessageAt = Date.now();
 
+  // Whether this terminal may tell tmux its size now: on screen, at a
+  // usable size, in a page that's in use (lib/terminal-size.ts)
+  const maySize = () =>
+    canSendTerminalSize(term.element, term.cols, term.rows, pageInUse(document));
+
   function buildWsUrl(): string {
     const base = `${protocol}//${window.location.host}/ws/terminal`;
-    return sessionId ? `${base}?sessionId=${sessionId}` : base;
+    const params = new URLSearchParams();
+    if (sessionId) params.set("sessionId", sessionId);
+    // A new PTY starts at this size, not 80x24, so the tmux attach typed
+    // into it doesn't size the window to 80x24 first
+    if (maySize()) {
+      params.set("cols", String(term.cols));
+      params.set("rows", String(term.rows));
+    }
+    const query = params.toString();
+    return query ? `${base}?${query}` : base;
   }
 
   function startClientPing(ws: WebSocket) {
@@ -106,10 +120,60 @@ export function createWebSocketConnection(
   watchHandshake(ws);
 
   const sendResize = (cols: number, rows: number) => {
-    if (!canSendTerminalSize(term.element, cols, rows)) return;
+    if (!canSendTerminalSize(term.element, cols, rows, pageInUse(document)))
+      return;
     if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: "resize", cols, rows }));
+      wsRef.current.send(
+        JSON.stringify({ type: "resize", cols, rows, shown: true })
+      );
     }
+  };
+
+  // The user turned to this terminal (the page shown, the window focused,
+  // a click or touch on it): ask for the tmux window back. tmux gives it to the
+  // client last used, and looking isn't using, so a desktop kept the
+  // phone's width after the phone was used. The server only acts when
+  // another terminal was used since (lib/terminal-claim.ts).
+  const claim = () => {
+    if (!maySize()) return;
+    if (wsRef.current?.readyState !== WebSocket.OPEN) return;
+    wsRef.current.send(
+      JSON.stringify({
+        type: "claim",
+        cols: term.cols,
+        rows: term.rows,
+        shown: true,
+      })
+    );
+  };
+
+  // Out of sight: the server stops this terminal's tmux client sizing the
+  // window, so the device still in use gets its width back
+  const sayHidden = () => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "hidden" }));
+    }
+  };
+
+  // A hidden page (a background tab, the iOS app in the background) whose
+  // socket reopened on a new PTY waits to attach tmux until it's in use:
+  // attaching makes its client tmux's latest, at a size nobody looks at
+  let pendingConnected: { replacedPty: boolean } | null = null;
+  const connectWhenInUse = (info: { replacedPty: boolean }) => {
+    if (pageInUse(document)) {
+      pendingConnected = null;
+      callbacks.onConnected?.(info);
+    } else {
+      clientLog("terminal attach waits for the page to be in use");
+      pendingConnected = info;
+    }
+  };
+  const flushPendingConnected = () => {
+    if (!pendingConnected || !pageInUse(document)) return;
+    if (wsRef.current?.readyState !== WebSocket.OPEN) return;
+    const info = pendingConnected;
+    pendingConnected = null;
+    callbacks.onConnected?.(info);
   };
 
   const sendInput = (data: string) => {
@@ -166,7 +230,13 @@ export function createWebSocketConnection(
             term.clear();
             term.write("\x1b[2J\x1b[H");
           }
-          callbacks.onConnected?.({ replacedPty: hadSession });
+          // An earlier one still waiting replaced a PTY too
+          connectWhenInUse({
+            replacedPty: hadSession || !!pendingConnected?.replacedPty,
+          });
+        } else {
+          // The same PTY: an attach still waiting goes now, if in use
+          flushPendingConnected();
         }
         if (msg.buffered) {
           // Clear existing terminal content before replaying buffer.
@@ -356,10 +426,13 @@ export function createWebSocketConnection(
 
     if (document.visibilityState === "hidden") {
       hiddenAt = Date.now();
+      sayHidden();
       return;
     }
 
     if (document.visibilityState !== "visible") return;
+
+    turnedTo();
 
     const wasHiddenFor = hiddenAt ? Date.now() - hiddenAt : 0;
     hiddenAt = null;
@@ -396,10 +469,24 @@ export function createWebSocketConnection(
   window.addEventListener("pageshow", handlePageShow);
   window.addEventListener("online", handleOnline);
 
+  // The page shown, the window focused, a touch or click on the terminal
+  // (capture: before xterm's own handlers)
+  function turnedTo() {
+    flushPendingConnected();
+    claim();
+  }
+  window.addEventListener("focus", turnedTo);
+  const pointerTarget = term.element;
+  pointerTarget?.addEventListener("pointerdown", turnedTo, true);
+  window.addEventListener("pagehide", sayHidden);
+
   const cleanup = () => {
     document.removeEventListener("visibilitychange", handleVisibilityChange);
     window.removeEventListener("pageshow", handlePageShow);
     window.removeEventListener("online", handleOnline);
+    window.removeEventListener("focus", turnedTo);
+    pointerTarget?.removeEventListener("pointerdown", turnedTo, true);
+    window.removeEventListener("pagehide", sayHidden);
     stopClientPing();
     clearHandshake();
     if (reconnectTimeoutRef.current) {

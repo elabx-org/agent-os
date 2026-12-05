@@ -15,6 +15,19 @@ export const MIN_TERMINAL_ROWS = 2;
  */
 export const TERM_MIN_ATTR = "data-term-min";
 
+/**
+ * Whether the page is in use: on screen, or focused (WebKit has been seen
+ * to miss a return to the iOS app's foreground, so a page the user is
+ * touching counts whatever it says). A hidden page (a background tab, the
+ * iOS app in the background) still has its layout, so its terminal looks
+ * shown, but its size must not take the window from the one in use.
+ */
+export function pageInUse(
+  doc: Pick<Document, "visibilityState"> & { hasFocus?: () => boolean }
+): boolean {
+  return doc.visibilityState !== "hidden" || !!doc.hasFocus?.();
+}
+
 type SizedBox = Pick<HTMLElement, "clientWidth"> & {
   getAttribute?: (name: string) => string | null;
 };
@@ -27,8 +40,11 @@ export function canSendTerminalSize(
     | null
     | undefined,
   cols: number,
-  rows: number
+  rows: number,
+  /** pageInUse(document): a hidden page's terminal says nothing */
+  inUse = true
 ): boolean {
+  if (!inUse) return false;
   if (!el || el.offsetParent === null || el.clientWidth <= 0) return false;
   const box = el.closest?.(`[${TERM_MIN_ATTR}]`) as SizedBox | null;
   if (box) {
