@@ -173,11 +173,11 @@ function claimTmuxWindow(session: PtySession) {
 // away (Control Center, a notification) changes nothing.
 const RELEASE_DELAY_MS = 1_500;
 
-// tmux as the PTY's own client runs it: no TMUX, the default socket
+// tmux as the PTY's own client runs it: the same socket folder the PTY's
+// shell gets (TMUX_TMPDIR, which a test server sets), and no TMUX
 const tmuxEnv = (() => {
   const env = { ...process.env };
   delete env.TMUX;
-  delete env.TMUX_TMPDIR;
   return env;
 })();
 
