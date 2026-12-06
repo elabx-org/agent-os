@@ -98,8 +98,18 @@ export async function findWorkerFile(
   } catch {
     return missing();
   }
-  // A link inside that leads out, or into AgentOS's own folder
-  if (!inside(root, real) || real === ownReal || inside(ownReal, real))
+  // A link inside that leads out, or into AgentOS's own folder. A worker's
+  // own worktree lives under AgentOS's worktrees folder, and that part is
+  // the worker's to deliver from
+  const wtReal = await fsp
+    .realpath(path.join(ownReal, "worktrees"))
+    .catch(() => path.join(ownReal, "worktrees"));
+  const inWorktrees = inside(wtReal, root) && inside(wtReal, real);
+  if (
+    !inside(root, real) ||
+    real === ownReal ||
+    (inside(ownReal, real) && !inWorktrees)
+  )
     return outside();
   const rel = path.relative(root, real);
   if (rel.split(path.sep).some((p) => p === ".git")) return outside();
