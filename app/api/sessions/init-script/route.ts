@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { writeInitScript, writeShellScript } from "@/lib/init-script";
+import { ownerDoor } from "@/lib/owner-doors-http";
 
 // POST /api/sessions/init-script { agentCommand, cwd } - writes the script
 // tmux runs for a session and returns the command; { shell: true, cwd }
 // writes the one for a shell session
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const { agentCommand, cwd, shell } = await request.json();
 
@@ -37,3 +38,6 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const POST = ownerDoor(handlePost);

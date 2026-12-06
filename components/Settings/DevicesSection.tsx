@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { deviceKeys, endDevices, useDevices } from "@/data/devices";
 import { timeAgo } from "@/lib/agent-state";
 import type { DeviceView } from "@/lib/devices-types";
+import { useFlag } from "@/hooks/useFlags";
 import { SettingGroup } from "./SettingGroup";
 
 /** "3 signed in" for the Settings list; undefined while unknown */
@@ -59,6 +60,24 @@ function DeviceTile({ label }: { label: string }) {
   );
 }
 
+/**
+ * Labs' owner-only terminal and files, while it's on: what now needs the
+ * owner (lib/owner-doors.ts). With no sign-in, a program on this machine
+ * can still get the proof the page gets, so it says so
+ */
+function OwnerDoorsNote({ signIn }: { signIn: boolean }) {
+  return (
+    <Note>
+      Owner-only is on: opening a terminal, reading or changing files outside a
+      chat&apos;s own folder, and starting commands from AgentOS need you, not a
+      chat.
+      {signIn
+        ? ""
+        : " Without sign-in this only stops a chat that isn't trying hard."}
+    </Note>
+  );
+}
+
 function signedInOn(at: number): string {
   const date = new Date(at);
   const sameYear = date.getFullYear() === new Date().getFullYear();
@@ -87,6 +106,7 @@ export function DevicesSection() {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const ownerDoors = useFlag("ownerDoors");
 
   if (isLoading) return null;
   if (error) {
@@ -95,10 +115,13 @@ export function DevicesSection() {
   if (!data) return null;
   if (!data.enabled) {
     return (
-      <Note>
-        This server doesn&apos;t ask anyone to sign in, so there are no
-        signed-in devices to show.
-      </Note>
+      <>
+        <Note>
+          This server doesn&apos;t ask anyone to sign in, so there are no
+          signed-in devices to show.
+        </Note>
+        {ownerDoors && <OwnerDoorsNote signIn={false} />}
+      </>
     );
   }
 
@@ -199,6 +222,7 @@ export function DevicesSection() {
         Signing a device out ends its access at once. Its open terminals close
         and it has to sign in again.
       </Note>
+      {ownerDoors && <OwnerDoorsNote signIn />}
 
       {others.length > 0 && (
         <>

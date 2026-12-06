@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { exec } from "child_process";
 import { PROVIDER_MAP, isValidProviderId } from "@/lib/providers/registry";
+import { ownerDoor } from "@/lib/owner-doors-http";
 
 /**
  * POST /api/cli-install
@@ -8,7 +9,7 @@ import { PROVIDER_MAP, isValidProviderId } from "@/lib/providers/registry";
  * Install an AI CLI tool by provider ID.
  * Uses the installCommand from the provider registry.
  */
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const body = await request.json();
     const { providerId } = body as { providerId: string };
@@ -69,3 +70,6 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const POST = ownerDoor(handlePost);

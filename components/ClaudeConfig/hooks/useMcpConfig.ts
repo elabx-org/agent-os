@@ -97,7 +97,7 @@ function parseEntry(
 
 async function readServers(projectPath?: string): Promise<McpServerEntry[]> {
   try {
-    const res = await fetch(
+    const res = await fetchAsUser(
       `/api/files/content?path=${encodeURIComponent("~/.claude.json")}`
     );
     if (!res.ok) return [];
@@ -155,7 +155,7 @@ async function patchCwd(
   projectPath?: string
 ): Promise<void> {
   try {
-    const res = await fetch(
+    const res = await fetchAsUser(
       `/api/files/content?path=${encodeURIComponent("~/.claude.json")}`
     );
     if (!res.ok) return;
@@ -175,7 +175,7 @@ async function patchCwd(
       return;
     }
 
-    await fetch("/api/files/content", {
+    await fetchAsUser("/api/files/content", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from "react";
 import { getLanguageFromExtension } from "@/lib/file-utils";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 export interface OpenFile {
   path: string;
@@ -77,7 +78,7 @@ export function useFileEditor(keep?: string): UseFileEditorReturn {
 
       setLoading(true);
       try {
-        const res = await fetch(
+        const res = await fetchAsUser(
           `/api/files/content?path=${encodeURIComponent(path)}`
         );
         const data = await res.json();
@@ -139,7 +140,7 @@ export function useFileEditor(keep?: string): UseFileEditorReturn {
 
       setSaving(true);
       try {
-        const res = await fetch("/api/files/content", {
+        const res = await fetchAsUser("/api/files/content", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ path, content: file.currentContent }),

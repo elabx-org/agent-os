@@ -3,10 +3,11 @@ import { expandPath, isGitRepo } from "@/lib/git-status";
 import { forgetBranchInfo } from "@/lib/git-branch-info";
 import { pullFastForward } from "@/lib/git-pull";
 import type { PullResponse } from "@/lib/git-types";
+import { ownerDoor, repoPaths } from "@/lib/owner-doors-http";
 
 // POST /api/git/pull {path} -> PullResponse: fast-forward from the upstream
 // (E-Git's column Pull); refused when it would need a merge
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const { path: rawPath } = (await request.json()) as { path?: string };
     if (!rawPath) {
@@ -38,3 +39,6 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const POST = ownerDoor(handlePost, repoPaths);

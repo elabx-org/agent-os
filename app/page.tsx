@@ -106,6 +106,7 @@ import { OPEN_SESSION_EVENT, type OpenSessionDetail } from "@/lib/bg-send";
 import { EdgeBack } from "@/components/EdgeBack";
 import { keepPlace, restorePlace, takePlace } from "@/stores/place";
 import { WHEEL_BINDINGS } from "@/lib/tmux-wheel";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 /** A workspace page on the open Duo's right page (not one across both) */
 const pageBeside = () => {
@@ -165,7 +166,7 @@ function HomeContent() {
   const getInitScriptCommand = useCallback(
     async (agentCommand: string, cwd: string): Promise<string> => {
       try {
-        const res = await fetch("/api/sessions/init-script", {
+        const res = await fetchAsUser("/api/sessions/init-script", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ agentCommand, cwd }),
@@ -182,7 +183,7 @@ function HomeContent() {
   // A shell session's command; "" (tmux's own shell) when it can't be asked
   const getShellCommand = useCallback(async (cwd: string): Promise<string> => {
     try {
-      const res = await fetch("/api/sessions/init-script", {
+      const res = await fetchAsUser("/api/sessions/init-script", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ shell: true, cwd }),

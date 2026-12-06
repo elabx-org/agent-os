@@ -7,12 +7,13 @@ import {
   getBranchList,
 } from "@/lib/git-status";
 import { forgetBranchInfo } from "@/lib/git-branch-info";
+import { ownerDoor, repoPaths } from "@/lib/owner-doors-http";
 
 /**
  * POST /api/git/checkout
  * Switch to a different branch
  */
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const body = await request.json();
     const { path: rawPath, branch, force } = body as {
@@ -92,3 +93,6 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const POST = ownerDoor(handlePost, repoPaths);

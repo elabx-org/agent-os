@@ -46,6 +46,7 @@ import type {
   DetectedDevServer,
 } from "@/lib/projects";
 import { cn } from "@/lib/utils";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 const AGENT_OPTIONS: { value: AgentType; label: string }[] = [
   { value: "claude", label: "Claude Code" },
@@ -282,7 +283,7 @@ export function useProjectSettingsForm(
     setIsDetectingRepos(true);
     try {
       // Check if the working directory itself is a git repo
-      const res = await fetch(
+      const res = await fetchAsUser(
         `/api/git/status?path=${encodeURIComponent(workingDirectory)}`
       );
       if (res.ok) {
@@ -390,9 +391,12 @@ export function useProjectSettingsForm(
       for (const ds of devServers) {
         if (ds.isDeleted && !ds.isNew) {
           // Delete existing dev server
-          await fetch(`/api/projects/${project.id}/dev-servers/${ds.id}`, {
-            method: "DELETE",
-          });
+          await fetchAsUser(
+            `/api/projects/${project.id}/dev-servers/${ds.id}`,
+            {
+              method: "DELETE",
+            }
+          );
         } else if (
           ds.isNew &&
           !ds.isDeleted &&
@@ -400,7 +404,7 @@ export function useProjectSettingsForm(
           ds.command.trim()
         ) {
           // Create new dev server
-          await fetch(`/api/projects/${project.id}/dev-servers`, {
+          await fetchAsUser(`/api/projects/${project.id}/dev-servers`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -413,17 +417,20 @@ export function useProjectSettingsForm(
           });
         } else if (!ds.isNew && !ds.isDeleted) {
           // Update existing dev server
-          await fetch(`/api/projects/${project.id}/dev-servers/${ds.id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              name: ds.name.trim(),
-              type: ds.type,
-              command: ds.command.trim(),
-              port: ds.port || undefined,
-              portEnvVar: ds.portEnvVar || undefined,
-            }),
-          });
+          await fetchAsUser(
+            `/api/projects/${project.id}/dev-servers/${ds.id}`,
+            {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                name: ds.name.trim(),
+                type: ds.type,
+                command: ds.command.trim(),
+                port: ds.port || undefined,
+                portEnvVar: ds.portEnvVar || undefined,
+              }),
+            }
+          );
         }
       }
 

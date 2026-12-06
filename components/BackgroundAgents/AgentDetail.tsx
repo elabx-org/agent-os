@@ -26,6 +26,7 @@ import {
   stateWord,
   useBackgroundAgent,
 } from "./index";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 type Output = { items?: ChatItem[]; logs?: string } | null;
 
@@ -75,7 +76,7 @@ export function AgentDetail({
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/background-agents/${id}`);
+      const res = await fetchAsUser(`/api/background-agents/${id}`);
       const data = await res.json();
       setOutput(
         data.items
@@ -118,7 +119,7 @@ export function AgentDetail({
     if (!ok) return;
     setBusy(true);
     try {
-      const res = await fetch(
+      const res = await fetchAsUser(
         `/api/background-agents/${id}${remove ? "?remove=1" : ""}`,
         { method: "DELETE" }
       );

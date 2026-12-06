@@ -20,6 +20,7 @@ import { uploadFilesToTemp } from "@/lib/file-upload";
 import { useFileDrop } from "@/hooks/useFileDrop";
 import { ImageThumb } from "@/components/Composer/ImagePill";
 import { imageName } from "@/components/Composer/text";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 const IMAGE_EXTENSIONS = [
   "png",
@@ -113,7 +114,7 @@ export function ImagePicker({
   const [recent, setRecent] = useState<string[]>([]);
   useEffect(() => {
     let live = true;
-    fetch("/api/files/recent-images?limit=12")
+    fetchAsUser("/api/files/recent-images?limit=12")
       .then((res) => (res.ok ? res.json() : { images: [] }))
       .then((data: { images?: { path: string }[] }) => {
         if (live) setRecent((data.images ?? []).map((i) => i.path));
@@ -130,7 +131,9 @@ export function ImagePicker({
     setError(null);
 
     try {
-      const res = await fetch(`/api/files?path=${encodeURIComponent(path)}`);
+      const res = await fetchAsUser(
+        `/api/files?path=${encodeURIComponent(path)}`
+      );
       const data = await res.json();
 
       if (data.error) {

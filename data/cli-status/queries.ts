@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { cliStatusKeys } from "./keys";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 export interface CliStatusMap {
   [providerId: string]: {
@@ -27,7 +28,7 @@ export function useInstallCli() {
 
   return useMutation({
     mutationFn: async (providerId: string) => {
-      const res = await fetch("/api/cli-install", {
+      const res = await fetchAsUser("/api/cli-install", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ providerId }),

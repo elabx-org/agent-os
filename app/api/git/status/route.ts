@@ -8,8 +8,9 @@ import {
 } from "@/lib/git-status";
 import { getBranchInfo } from "@/lib/git-branch-info";
 import type { GitStatusResponse } from "@/lib/git-types";
+import { ownerDoor, repoPaths } from "@/lib/owner-doors-http";
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
   const rawPath = searchParams.get("path");
   const filePath = searchParams.get("file");
@@ -54,3 +55,6 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const GET = ownerDoor(handleGet, repoPaths);

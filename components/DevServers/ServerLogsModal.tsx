@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { X, RefreshCw, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 interface ServerLogsModalProps {
   serverId: string;
@@ -28,7 +29,9 @@ export function ServerLogsModal({
     }
 
     try {
-      const res = await fetch(`/api/dev-servers/${serverId}/logs?lines=200`);
+      const res = await fetchAsUser(
+        `/api/dev-servers/${serverId}/logs?lines=200`
+      );
       if (res.ok) {
         const data = await res.json();
         setLogs(data.logs || []);

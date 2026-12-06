@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 // Sizes of files this device uploaded, so a new image pill shows its size
 // at once instead of after a lookup
@@ -34,7 +35,7 @@ export async function uploadFileToTemp(
 ): Promise<string | null> {
   const base64 = await toBase64(file);
 
-  const res = await fetch("/api/files/upload-temp", {
+  const res = await fetchAsUser("/api/files/upload-temp", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

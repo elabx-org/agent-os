@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { FileNode } from "@/lib/file-utils";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 interface FolderPickerProps {
   initialPath?: string;
@@ -42,8 +43,8 @@ export function FolderPicker({
 
     try {
       const [filesRes, gitRes] = await Promise.all([
-        fetch(`/api/files?path=${encodeURIComponent(path)}`),
-        fetch("/api/git/check", {
+        fetchAsUser(`/api/files?path=${encodeURIComponent(path)}`),
+        fetchAsUser("/api/git/check", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ path }),

@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCommitDetail } from "@/lib/git-history";
 import { expandPath } from "@/lib/git-status";
+import { ownerDoor, repoPaths } from "@/lib/owner-doors-http";
 
 interface RouteParams {
   params: Promise<{ hash: string }>;
 }
 
-export async function GET(request: NextRequest, { params }: RouteParams) {
+async function handleGet(request: NextRequest, { params }: RouteParams) {
   try {
     const { hash } = await params;
     const searchParams = request.nextUrl.searchParams;
@@ -34,3 +35,6 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const GET = ownerDoor(handleGet, repoPaths);

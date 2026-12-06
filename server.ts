@@ -10,6 +10,7 @@ import { scheduleStoreSync } from "./lib/store-sync";
 import { startPushWatcher } from "./lib/push/watcher";
 import { startTickers } from "./lib/tickers";
 import { issueUserProof } from "./lib/user-proof";
+import { terminalSocketRefusal } from "./lib/owner-doors";
 import { registerMcp } from "./lib/register-mcp";
 import { proxyRequest, proxyUpgrade } from "./lib/port-proxy";
 import { applyOriginGate, originGateRefusesUpgrade } from "./lib/origin-gate";
@@ -679,6 +680,14 @@ app.prepare().then(() => {
     }
 
     if (pathname === "/ws/terminal") {
+      // Labs' owner-only terminal: the owner's proof, not just a call from
+      // this machine (lib/owner-doors.ts). Off: nothing more is asked
+      const refused = terminalSocketRefusal(request);
+      if (refused) {
+        socket.write(`HTTP/1.1 403 Forbidden\r\nX-AgentOS-Refused: ${refused}\r\nConnection: close\r\n\r\n`);
+        socket.destroy();
+        return;
+      }
       terminalWss.handleUpgrade(request, socket, head, (ws) => {
         // Pass query params through emit
         terminalWss.emit("connection", ws, request);

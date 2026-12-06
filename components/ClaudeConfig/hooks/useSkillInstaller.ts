@@ -6,6 +6,7 @@ import {
   parseFrontmatter,
 } from "../ClaudeConfigDialog.types";
 import { updateFrontmatter } from "@/lib/frontmatter";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 // Convert a GitHub URL to a raw content URL
 function toRawUrl(url: string): string | null {
@@ -118,7 +119,7 @@ export function useSkillInstaller({
         });
 
         // Write SKILL.md (parent dirs created automatically)
-        const writeRes = await fetch("/api/files/content", {
+        const writeRes = await fetchAsUser("/api/files/content", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

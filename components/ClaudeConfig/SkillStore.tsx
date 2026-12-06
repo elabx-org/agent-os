@@ -32,6 +32,7 @@ import {
   useAddStoreSource,
   useRemoveStoreSource,
 } from "@/data/store";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 // --- Types ---
 
@@ -176,7 +177,7 @@ export function SkillStore({
                 source: item.source_label || "Store",
               });
             }
-            await fetch("/api/files/content", {
+            await fetchAsUser("/api/files/content", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({

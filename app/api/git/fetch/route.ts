@@ -5,12 +5,13 @@ import {
   fetchRemote,
 } from "@/lib/git-status";
 import { forgetBranchInfo } from "@/lib/git-branch-info";
+import { ownerDoor, repoPaths } from "@/lib/owner-doors-http";
 
 /**
  * POST /api/git/fetch
  * Lightweight fetch from remote (read-only — only updates remote tracking branches)
  */
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const body = await request.json();
     const { path: rawPath } = body as { path: string };
@@ -39,3 +40,6 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const POST = ownerDoor(handlePost, repoPaths);

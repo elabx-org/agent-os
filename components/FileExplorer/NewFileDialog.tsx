@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { newFileNameError } from "./files-search";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 interface NewFileDialogProps {
   open: boolean;
@@ -55,7 +56,7 @@ export function NewFileDialog({
       // Free when the parent folder lists no file or folder by that name
       // (a missing parent lists nothing)
       const slash = path.lastIndexOf("/");
-      const listing = await fetch(
+      const listing = await fetchAsUser(
         `/api/files?path=${encodeURIComponent(path.slice(0, slash) || "/")}`
       );
       const { files = [] } = listing.ok ? await listing.json() : {};
@@ -68,7 +69,7 @@ export function NewFileDialog({
         setError("That name is taken");
         return;
       }
-      const res = await fetch("/api/files/content", {
+      const res = await fetchAsUser("/api/files/content", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path, content: "" }),

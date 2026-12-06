@@ -4,6 +4,7 @@ import { promisify } from "util";
 import fs from "fs";
 import path from "path";
 import { expandPath } from "@/lib/git-status";
+import { ownerDoor, queryPaths } from "@/lib/owner-doors-http";
 
 const execFileAsync = promisify(execFile);
 
@@ -183,7 +184,7 @@ function score(candidate: string, q: string): number {
  * "@" suggestions: changed files first, then recently modified, then fuzzy
  * path matches (files and folders)
  */
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const rawCwd = params.get("cwd");
   if (!rawCwd) {
@@ -252,3 +253,6 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const GET = ownerDoor(handleGet, queryPaths("cwd"));

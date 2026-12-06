@@ -179,7 +179,7 @@ export function useWorktreeMoves(): Record<string, MoveState> {
 }
 
 async function fetchIsGit(dir: string): Promise<boolean> {
-  const res = await fetch("/api/git/check", {
+  const res = await fetchAsUser("/api/git/check", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ path: dir }),

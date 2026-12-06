@@ -11,10 +11,11 @@ import {
   getBaseBranch,
 } from "@/lib/pr";
 import { generatePRContent } from "@/lib/pr-generation";
+import { ownerDoor, repoPaths } from "@/lib/owner-doors-http";
 
 // GET /api/git/pr - Get PR status (fast - no AI generation)
 // Use ?generate=true to also generate suggested title/body (slow - uses Claude CLI)
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
   const path = searchParams.get("path");
   const shouldGenerate = searchParams.get("generate") === "true";
@@ -95,7 +96,7 @@ export async function GET(request: NextRequest) {
 }
 
 // POST /api/git/pr - Create a new PR
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const body = await request.json();
     const {
@@ -172,3 +173,7 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const GET = ownerDoor(handleGet, repoPaths);
+export const POST = ownerDoor(handlePost, repoPaths);

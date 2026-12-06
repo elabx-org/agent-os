@@ -32,6 +32,7 @@ export const FLAG_NAMES = [
   "usage",
   "phoneApproval",
   "limitCard",
+  "ownerDoors",
 ] as const;
 
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -112,6 +113,11 @@ export const FLAG_DEFAULTS: Flags = {
   // card on Now and Needs you (several at one reset share one), one phone
   // notice, and a switch that sends "continue" once when the limit resets
   limitCard: false,
+  // Owner-only terminal and files (lib/owner-doors.ts): the terminal
+  // socket, the routes that read or change any path and the ones that
+  // start commands need the owner's proof, not just a call from this
+  // machine. A chat keeps its own folder. Off: every route acts as before
+  ownerDoors: false,
 };
 
 export const FLAGS_PREFERENCE_KEY = "flags";
@@ -259,6 +265,10 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   limitCard: {
     label: "Usage limit card",
     hint: 'A chat that stops at its Claude usage limit gets a card on Now and Needs you with its reset time, and one notice on your phone. Its switch sends the chat "continue" once, within 2 minutes of the reset, only if the chat is still waiting at the limit. Off by default for every chat',
+  },
+  ownerDoors: {
+    label: "Owner-only terminal and files",
+    hint: "Opening a terminal, reading or changing files outside a chat's project, and starting commands from AgentOS need you, not a chat",
   },
 };
 

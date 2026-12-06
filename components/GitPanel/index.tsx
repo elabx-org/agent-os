@@ -37,6 +37,7 @@ import { mobileNavActions } from "@/stores/mobileNav";
 import { reviewTotals } from "@/lib/mac-review";
 import type { GitFile } from "@/lib/git-status";
 import type { ProjectRepository } from "@/lib/db";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 interface GitPanelProps {
   /** The session it shows: "Review in chat" quotes the PR to it (M2b) */
@@ -155,7 +156,9 @@ function GitPanelContent({
           staged: String(file.staged),
           ...(file.status === "untracked" && { untracked: "true" }),
         });
-        const data = await (await fetch(`/api/git/status?${params}`)).json();
+        const data = await (
+          await fetchAsUser(`/api/git/status?${params}`)
+        ).json();
         diff = typeof data.diff === "string" ? data.diff : "";
       } catch {
         toast.error("Couldn't load the diff");

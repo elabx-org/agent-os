@@ -3,8 +3,9 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { PrivateDirError, saveTempUpload } from "@/lib/private-files";
+import { bodyOf, ownerDoor, type DoorPaths } from "@/lib/owner-doors-http";
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const { filename, base64, mimeType, destinationDir } = await request.json();
 
@@ -64,3 +65,14 @@ export async function POST(request: Request) {
     );
   }
 }
+
+/** A chat may save only into a folder of its own; the temp one is the page's */
+async function uploadDestination(request: Request): Promise<DoorPaths> {
+  const { destinationDir } = await bodyOf(request);
+  return typeof destinationDir === "string" && destinationDir
+    ? [destinationDir]
+    : null;
+}
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const POST = ownerDoor(handlePost, uploadDestination);

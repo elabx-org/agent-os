@@ -5,6 +5,7 @@ import { ChevronRight, ChevronDown, Folder, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { gitBadgeClass } from "@/lib/git-types";
 import type { FileNode } from "@/lib/file-utils";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 /** Narrow (E-Files): violet folder icons, rows on a card. Wide (D-Files): plain */
 export type TreeVariant = "narrow" | "wide";
@@ -28,7 +29,9 @@ const INDENT = { narrow: 14, wide: 8 } as const;
 
 export async function fetchListing(dir: string): Promise<FileNode[] | null> {
   try {
-    const res = await fetch(`/api/files?path=${encodeURIComponent(dir)}&git=1`);
+    const res = await fetchAsUser(
+      `/api/files?path=${encodeURIComponent(dir)}&git=1`
+    );
     const data = await res.json();
     return Array.isArray(data.files) ? data.files : null;
   } catch (err) {

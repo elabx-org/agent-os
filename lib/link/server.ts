@@ -9,7 +9,14 @@ import { execFileSync } from "child_process";
 import type { IncomingMessage, ServerResponse } from "http";
 import type { Duplex } from "stream";
 import { getFlag } from "../flags";
-import { hasUserCookie, requireUser, requireUserSocket } from "../user-proof";
+import {
+  hasUserCookie,
+  isUserPageRequest,
+  requireUser,
+  requireUserSocket,
+} from "../user-proof";
+import { authConfig, currentSession } from "../auth";
+import { ownerDoorsOn } from "../owner-doors";
 import { LinkHub } from "./hub";
 import { hubIdentity } from "./hub-identity";
 import { receiveAnswered, receiveNotice } from "./notices";
@@ -229,7 +236,7 @@ function targetOf(req: IncomingMessage, url: URL): MachineTarget | null {
 }
 
 /** The hub's word that this is the user's own browser, not an agent */
-function isUser(req: IncomingMessage, socket = false): boolean {
+export function isUser(req: IncomingMessage, socket = false): boolean {
   const headers = new Headers();
   for (const [name, value] of Object.entries(req.headers)) {
     if (value !== undefined) {
@@ -237,7 +244,21 @@ function isUser(req: IncomingMessage, socket = false): boolean {
     }
   }
   const request = new Request("http://hub/", { headers });
-  return (socket ? requireUserSocket(request) : requireUser(request)).ok;
+  if ((socket ? requireUserSocket(request) : requireUser(request)).ok) {
+    return true;
+  }
+  // Labs' owner-only terminal and files (lib/owner-doors.ts): a read from
+  // the owner's page carries no Origin, so the machine's file and git
+  // reads would never get the proof. With the switch on here, the owner's
+  // page (proof cookie, same-origin, signed in) is the user for a read too
+  const method = (req.method ?? "GET").toUpperCase();
+  return (
+    !socket &&
+    (method === "GET" || method === "HEAD") &&
+    ownerDoorsOn() &&
+    isUserPageRequest(request) &&
+    (!authConfig() || !!currentSession(req))
+  );
 }
 
 /** Carries this boot's proof cookie: the user's own browser, not a tool */

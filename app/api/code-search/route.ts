@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { searchCode, formatSearchResults } from "@/lib/code-search";
+import { ownerDoor, queryPaths } from "@/lib/owner-doors-http";
 
 const execFileAsync = promisify(execFile);
 
@@ -20,7 +21,7 @@ async function insideGitRepo(cwd: string): Promise<boolean> {
   }
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const { searchParams } = request.nextUrl;
     const query = searchParams.get("query");
@@ -68,3 +69,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const GET = ownerDoor(handleGet, queryPaths("path"));

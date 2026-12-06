@@ -3,12 +3,13 @@ import { readFileContent, writeFileContent } from "@/lib/files";
 import { rmSync } from "fs";
 import { ownerOnly } from "@/lib/owner-only";
 import { ownerApproved } from "@/lib/owner-approval/gate";
+import { bodyPaths, ownerDoor, queryPaths } from "@/lib/owner-doors-http";
 
 /**
  * GET /api/files/content?path=...
  * Read file contents
  */
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
     const path = searchParams.get("path");
@@ -54,7 +55,7 @@ export async function GET(request: NextRequest) {
  * POST /api/files/content
  * Write file contents
  */
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const body = await request.json();
     const { path, content } = body;
@@ -134,3 +135,7 @@ async function handleDelete(request: NextRequest) {
 }
 
 export const DELETE = ownerApproved(handleDelete);
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const GET = ownerDoor(handleGet, queryPaths("path"));
+export const POST = ownerDoor(handlePost, bodyPaths("path"));

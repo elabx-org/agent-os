@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { listDirectory, type FileNode } from "@/lib/files";
 import { gitBadges, type FileGitBadges } from "@/lib/file-git-status";
+import { ownerDoor, queryPaths } from "@/lib/owner-doors-http";
 
 /** Each entry's git letter, and `dirty` on folders with changes inside */
 function withBadges(nodes: FileNode[], badges: FileGitBadges): FileNode[] {
@@ -21,7 +22,7 @@ function withBadges(nodes: FileNode[], badges: FileGitBadges): FileNode[] {
  * GET /api/files?path=...&recursive=true&git=1
  * List directory contents; with git=1, the entries' git badges
  */
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
     const path = searchParams.get("path");
@@ -62,3 +63,6 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const GET = ownerDoor(handleGet, queryPaths("path"));

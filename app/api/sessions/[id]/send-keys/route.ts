@@ -31,6 +31,7 @@ import {
 } from "@/lib/session-attach";
 import { quoteAttachMarkers } from "@/lib/session-attach-types";
 import { fromMachine } from "@/lib/link/from-machine";
+import { ownerDoorsOn } from "@/lib/owner-doors";
 import {
   fromMachineRefusal,
   isClaudeSession,
@@ -93,6 +94,24 @@ export async function POST(
     if (moved) return moved;
     if (from && !isClaudeSession(session)) {
       return fromMachineRefusal("claude_only");
+    }
+
+    // Typed into a plain shell, text is a command: with Labs' owner-only
+    // terminal on, only the owner's (lib/owner-doors.ts)
+    if (session.agent_type === "shell" && ownerDoorsOn()) {
+      const asker = requester(request);
+      if (asker.by !== "user") {
+        log("REFUSED: typing into a shell session without user proof");
+        recordRefusal(request, {
+          targetSessionId: session.id,
+          action: "send_keys",
+          detail: String(text).slice(0, 200),
+        });
+        return NextResponse.json(
+          { error: "user_only", reason: asker.reason },
+          { status: 403 }
+        );
+      }
     }
 
     const tmuxSessionName = tmuxNameOf(session);
