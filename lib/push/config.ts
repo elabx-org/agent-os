@@ -27,6 +27,8 @@ export interface PushConfig {
     resumed: boolean;
     /** A session settled by itself when its PR merged (M8) */
     settled: boolean;
+    /** An owner change waits for the owner's iPhone (phone approval) */
+    approval: boolean;
   };
   /** Where notification links open, e.g. https://agent.example.com */
   publicUrl: string;
@@ -63,6 +65,7 @@ function defaults(): PushConfig {
       limited: true,
       resumed: true,
       settled: true,
+      approval: true,
     },
     publicUrl: "",
     titleOnly: false,

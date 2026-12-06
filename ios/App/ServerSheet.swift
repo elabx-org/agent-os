@@ -32,6 +32,15 @@ struct ServerSheet: View {
                         address = AppModel.defaultServer.absoluteString
                     }
                 }
+                Section {
+                    NavigationLink {
+                        ApprovalScreen(approval: model.approval, accent: model.accentColor)
+                    } label: {
+                        Label("Phone approval", systemImage: "checkmark.shield")
+                    }
+                } footer: {
+                    Text("Approve owner changes on this iPhone with Face ID.")
+                }
                 if model.lock.available {
                     Section {
                         Toggle("Require \(model.lock.method)", isOn: Binding(

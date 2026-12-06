@@ -11,6 +11,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        #if DEBUG
+        ApprovalSelfCheck.run()
+        #endif
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
@@ -46,8 +49,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let id = info["sessionId"] as? String
         // The linked machine it runs on, or "hub"; unset from older servers
         let machine = info["machineId"] as? String
+        // Phone approval: the change waiting for this iPhone
+        let approvalId = info["approvalId"] as? String
         await MainActor.run {
-            if let id { model.openSession(id, machine: machine) } else { model.openNav("inbox") }
+            if let approvalId {
+                model.approval.open(id: approvalId)
+            } else if let id {
+                model.openSession(id, machine: machine)
+            } else {
+                model.openNav("inbox")
+            }
         }
     }
 }

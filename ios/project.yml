@@ -48,10 +48,11 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoadsInWebContent: true
         NSMicrophoneUsageDescription: Dictate prompts to your coding sessions.
-        NSFaceIDUsageDescription: Unlock AgentOS with Face ID.
+        NSFaceIDUsageDescription: Unlock AgentOS, and approve owner changes, with Face ID.
         NSCameraUsageDescription: Attach photos to your coding sessions.
         NSPhotoLibraryUsageDescription: Attach images to your coding sessions.
-        # agentos://session/<id> opens a session (ntfy notifications link here)
+        # agentos://session/<id> opens a session (ntfy notifications link here);
+        # agentos://approve?id=<id> opens phone approval (PhoneApproval.swift)
         CFBundleURLTypes:
           - CFBundleURLName: org.elabx.agentos
             CFBundleURLSchemes: [agentos]

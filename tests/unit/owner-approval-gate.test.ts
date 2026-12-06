@@ -1364,3 +1364,50 @@ test("the page: a 428 opens the sheet, then the same request goes again with the
     if (!hadDocument) delete g.document;
   }
 });
+
+test("gate: a new challenge tells the owner's phone once, never before a key", async () => {
+  const db = await reset();
+  await setFlag(true);
+  const f = await fake();
+  const { readPushConfig, writePushConfig } =
+    await import("../../lib/push/config");
+  const { resetNoticeGap } = await import("../../lib/owner-approval/notice");
+  const config = readPushConfig();
+  config.ntfy = {
+    enabled: true,
+    server: "https://ntfy.test",
+    topic: "t",
+    token: "",
+  };
+  config.apns.enabled = false;
+  writePushConfig(config);
+  resetNoticeGap();
+  const clicks: string[] = [];
+  const realFetch = globalThis.fetch;
+  // A fake ntfy: nothing leaves the machine
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    assert.ok(String(url).startsWith("https://ntfy.test/"));
+    clicks.push((init.headers as Record<string, string>).Click);
+    return new Response("{}", { status: 200 });
+  }) as typeof fetch;
+  try {
+    setMode(db, "on", NOW, { keyId: null, asker: null });
+    // No key: refused, and nobody to tell
+    let res = await f.call(req("POST", "/api/tmux/kill-all", await owner()));
+    assert.equal(res.status, 423);
+    enrol(db, phone());
+    res = await f.call(req("POST", "/api/tmux/kill-all", await owner()));
+    assert.equal(res.status, 428);
+    const { id } = await res.json();
+    // A second ask straight after: no second notice (one per 5 s)
+    res = await f.call(req("POST", "/api/tmux/kill-all", await owner()));
+    assert.equal(res.status, 428);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(clicks, [`agentos://approve?id=${id}`]);
+  } finally {
+    globalThis.fetch = realFetch;
+    config.ntfy.enabled = false;
+    writePushConfig(config);
+    resetNoticeGap();
+  }
+});

@@ -104,6 +104,8 @@ export async function sendApns(
     sessionId: message.sessionId,
     // "hub": this server, so the app can leave a linked machine for it
     machineId: message.machineId ?? "hub",
+    // Phone approval: the app opens this challenge's Approve sheet
+    ...(message.approvalId ? { approvalId: message.approvalId } : {}),
   });
   const headers = {
     authorization: `bearer ${jwt(apns)}`,

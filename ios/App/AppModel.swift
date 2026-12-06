@@ -110,6 +110,8 @@ final class AppModel {
     private static let duoKey = "isDuo"
     /// Face ID / Touch ID in front of the app (off unless turned on)
     let lock = AppLock()
+    /// "Approve on your iPhone": this iPhone's key and the changes waiting for it
+    let approval = PhoneApproval()
     /// The page's background colour, for the edges it doesn't cover
     var pageBackground: Color?
     /// The theme's accent, for the app's own confirm buttons and the Safari sheet
@@ -143,6 +145,7 @@ final class AppModel {
         server = saved ?? Self.defaultServer
         browser.accent = { [weak self] in self?.accent }
         browser.onChange = { [weak self] closed in self?.sendBrowser(closed: closed) }
+        approval.model = self
     }
 
     /// The minimised pages for the page's pills, and one just closed (Undo)
@@ -213,6 +216,14 @@ final class AppModel {
         }
         if url.scheme == "agentos", url.host == "inbox" {
             openNav("inbox")
+            return
+        }
+        // agentos://approve?id=<32 hex>: phone approval's notice. The page
+        // can't send it here (AgentWebView drops it), only the system can
+        if url.scheme == "agentos", url.host == "approve" {
+            let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "id" }?.value
+            if let id, Canonical.isChallengeId(id) { approval.open(id: id) }
             return
         }
         guard url.scheme == "agentos", url.host == "session",
@@ -294,6 +305,7 @@ final class AppModel {
         sendFold()
         flushPending()
         registerPushToken()
+        approval.pageLoaded()
     }
 
     private func flushPending() {

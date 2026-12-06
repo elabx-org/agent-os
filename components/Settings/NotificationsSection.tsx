@@ -64,6 +64,11 @@ const WHEN: { event: PushEvent; label: string; short: string }[] = [
     label: "A session settles on its own",
     short: "a session settles",
   },
+  {
+    event: "approval",
+    label: "An owner change needs my approval",
+    short: "an owner change needs approval",
+  },
 ];
 
 /**
