@@ -15,6 +15,7 @@ export const RUN_SOURCES = [
   "agent",
   "command",
   "pipeline",
+  "plan",
 ] as const;
 export type RunSource = (typeof RUN_SOURCES)[number];
 
@@ -38,7 +39,9 @@ export type RunFilterState = "all" | "running" | "failed" | "waiting";
 export type RunOpen =
   | { kind: "session"; sessionId: string; machineId: string | null }
   | { kind: "project"; projectId: string }
-  | { kind: "agent"; agentId: string };
+  | { kind: "agent"; agentId: string }
+  /** A coordinator's plan: its Work panel (Labs' Coordinator chats) */
+  | { kind: "work"; sessionId: string };
 
 /** An action, as the existing endpoint takes it */
 export interface RunAction {

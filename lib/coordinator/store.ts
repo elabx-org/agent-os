@@ -1,6 +1,6 @@
 /**
  * Labs' Coordinator chats: tables coordinator_plans and coordinator_tasks
- * (migration 86). A worker's start is claimed with a compare-and-set
+ * (migration 86), and coordinator_delivered (migration 89). A worker's start is claimed with a compare-and-set
  * (queued to working, started_at and the plan's starts written) before
  * the chat is started, so two looks never start the same task and a
  * restart never starts one again. The runner's state changes are
@@ -11,10 +11,22 @@
 import { randomBytes } from "crypto";
 import type Database from "better-sqlite3";
 import { getDb } from "@/lib/db";
-import type { NewTask, PlanCreate, TaskChange, TaskPatch } from "./rules";
 import {
+  deliverRoom,
+  titleKey,
+  type DeliveredRow,
+  type DeliverInput,
+  type NewTask,
+  type PlanCreate,
+  type TaskChange,
+  type TaskPatch,
+} from "./rules";
+import {
+  DELIVER_KINDS,
   PLAN_STATES,
   TASK_STATES,
+  type CoordRefusal,
+  type DeliverKind,
   type Plan,
   type PlanState,
   type PlanTask,
@@ -51,8 +63,22 @@ interface TaskRow {
   started_at: number | null;
   ended_at: number | null;
   state_at: number;
+  seen_at?: number | null;
   created_at: number;
   updated_at: number;
+}
+
+interface DeliveredDbRow {
+  id: string;
+  plan_id: string;
+  task_id: string;
+  session_id: string;
+  kind: string;
+  title: string;
+  title_key: string;
+  version: number;
+  ref: string | null;
+  created_at: number;
 }
 
 function deps(raw: string): string[] {
@@ -87,9 +113,24 @@ function taskOf(r: TaskRow): PlanTask {
     startedAt: r.started_at,
     endedAt: r.ended_at,
     stateAt: r.state_at,
+    seenAt: r.seen_at ?? null,
     updatedAt: r.updated_at,
   };
 }
+
+const deliveredOf = (r: DeliveredDbRow): DeliveredRow => ({
+  id: r.id,
+  taskId: r.task_id,
+  sessionId: r.session_id,
+  kind: DELIVER_KINDS.includes(r.kind as DeliverKind)
+    ? (r.kind as DeliverKind)
+    : "note",
+  title: r.title,
+  titleKey: r.title_key,
+  version: r.version,
+  ref: r.ref,
+  createdAt: r.created_at,
+});
 
 function planOf(r: PlanRow, tasks: PlanTask[]): Plan {
   return {
@@ -112,6 +153,7 @@ function planOf(r: PlanRow, tasks: PlanTask[]): Plan {
 
 const newPlanId = () => `plan_${randomBytes(6).toString("hex")}`;
 const newTaskId = () => `task_${randomBytes(6).toString("hex")}`;
+const newItemId = () => `dlv_${randomBytes(6).toString("hex")}`;
 
 export function coordStore(db: Database.Database = getDb()) {
   const tasksOf = (planId: string): PlanTask[] =>
@@ -368,6 +410,9 @@ export function coordStore(db: Database.Database = getDb()) {
     },
     remove(planId: string): void {
       db.transaction(() => {
+        db.prepare(`DELETE FROM coordinator_delivered WHERE plan_id = ?`).run(
+          planId
+        );
         db.prepare(`DELETE FROM coordinator_tasks WHERE plan_id = ?`).run(
           planId
         );
@@ -480,6 +525,104 @@ export function coordStore(db: Database.Database = getDb()) {
             task.state
           ).changes > 0
       );
+    },
+    /** Its worker was read just now (written at most once a minute) */
+    seen(taskId: string, now = Date.now()): void {
+      db.prepare(`UPDATE coordinator_tasks SET seen_at = ? WHERE id = ?`).run(
+        now,
+        taskId
+      );
+    },
+    /** Every version the plan's workers delivered, newest first */
+    delivered(planId: string): DeliveredRow[] {
+      return (
+        db
+          .prepare(
+            `SELECT * FROM coordinator_delivered WHERE plan_id = ?
+             ORDER BY created_at DESC, version DESC`
+          )
+          .all(planId) as DeliveredDbRow[]
+      ).map(deliveredOf);
+    },
+    /**
+     * A worker's delivery for its task: the same title from the same task
+     * is the next version. The refusal when a limit is reached
+     */
+    deliver(
+      task: Pick<PlanTask, "id" | "planId">,
+      sessionId: string,
+      input: DeliverInput,
+      now = Date.now()
+    ): { row: DeliveredRow } | { refuse: CoordRefusal } {
+      return db.transaction(() => {
+        const key = titleKey(input.title);
+        const { n } = db
+          .prepare(
+            `SELECT COUNT(*) AS n FROM coordinator_delivered WHERE plan_id = ?`
+          )
+          .get(task.planId) as { n: number };
+        const { v, c } = db
+          .prepare(
+            `SELECT COALESCE(MAX(version), 0) AS v, COUNT(*) AS c
+             FROM coordinator_delivered WHERE task_id = ? AND title_key = ?`
+          )
+          .get(task.id, key) as { v: number; c: number };
+        const refusal = deliverRoom(n, c);
+        if (refusal) return { refuse: refusal };
+        const row: DeliveredDbRow = {
+          id: newItemId(),
+          plan_id: task.planId,
+          task_id: task.id,
+          session_id: sessionId,
+          kind: input.kind,
+          title: input.title,
+          title_key: key,
+          version: v + 1,
+          ref: input.ref,
+          created_at: now,
+        };
+        db.prepare(
+          `INSERT INTO coordinator_delivered (id, plan_id, task_id, session_id,
+             kind, title, title_key, version, ref, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(
+          row.id,
+          row.plan_id,
+          row.task_id,
+          row.session_id,
+          row.kind,
+          row.title,
+          row.title_key,
+          row.version,
+          row.ref,
+          row.created_at
+        );
+        touch(task.planId, now);
+        return { row: deliveredOf(row) };
+      })();
+    },
+    /**
+     * Removes a delivered item (every version of it) named by any of its
+     * versions' ids; false when the plan has no such item
+     */
+    removeDelivered(planId: string, itemId: string, now = Date.now()): boolean {
+      return db.transaction(() => {
+        const hit = db
+          .prepare(
+            `SELECT task_id, title_key FROM coordinator_delivered
+             WHERE id = ? AND plan_id = ?`
+          )
+          .get(itemId, planId) as
+          | { task_id: string; title_key: string }
+          | undefined;
+        if (!hit) return false;
+        db.prepare(
+          `DELETE FROM coordinator_delivered
+           WHERE plan_id = ? AND task_id = ? AND title_key = ?`
+        ).run(planId, hit.task_id, hit.title_key);
+        touch(planId, now);
+        return true;
+      })();
     },
     /** A queued task that can't start where it is */
     stopQueued(taskId: string, why: string, now = Date.now()): boolean {

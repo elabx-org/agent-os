@@ -64,6 +64,7 @@ const OPEN_LABEL: Record<RunOpen["kind"], string> = {
   session: "Open the chat",
   project: "Open the project",
   agent: "Open the agent",
+  work: "Open its Work",
 };
 
 function Field({
@@ -403,6 +404,11 @@ export function RunDetail({
       return openPage({ kind: "project", projectId: target.projectId });
     if (target.kind === "agent")
       return openPage({ kind: "agent", agentId: target.agentId });
+    // A coordinator's plan: its Work panel, as a page (the plan is the hub's)
+    if (target.kind === "work") {
+      if (!onHub) return switchMachine(null, { session: target.sessionId });
+      return openPage({ kind: "work", sessionId: target.sessionId });
+    }
     // A chat on a linked machine: the tab goes there, onto that chat
     if (target.machineId)
       return switchMachine(target.machineId, { session: target.sessionId });

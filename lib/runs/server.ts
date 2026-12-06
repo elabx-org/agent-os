@@ -23,6 +23,8 @@ import { HUB_TARGET } from "../machine-marker";
 import { readProjectConfigSync } from "../project-config";
 import type { ScriptRun } from "../project-config-types";
 import { getAllProjects } from "../projects";
+import { coordStore } from "../coordinator/store";
+import type { Plan } from "../coordinator/types";
 import { reconcileRuns } from "../script-runs";
 import { serverNameOr } from "../server-name";
 import { locateTranscript } from "../transcript-locate";
@@ -36,6 +38,7 @@ import {
 import { agentToRun } from "./sources/agents";
 import { commandToRun } from "./sources/commands";
 import { jobToRun } from "./sources/jobs";
+import { planToRun } from "./sources/plans";
 import { scriptToRun } from "./sources/scripts";
 import { workflowToRun } from "./sources/workflows";
 import { workflowGraph } from "./steps";
@@ -274,6 +277,39 @@ async function workflowRuns(ctx: Context, scope: RunScope): Promise<RunView[]> {
   return runs;
 }
 
+/** Labs' Coordinator chats' plans, read as they are stored; off with the flag */
+const plansOn = () => getFlag("coordinator") && !isMachineMode();
+
+function chatName(id: string): string | null {
+  const row = getDb()
+    .prepare(`SELECT name FROM sessions WHERE id = ?`)
+    .get(id) as { name: string } | undefined;
+  return row?.name ?? null;
+}
+
+const planView = (plan: Plan, ctx: Context): RunView =>
+  planToRun(
+    plan,
+    chatName(plan.sessionId),
+    plan.projectId ? (ctx.projectNames.get(plan.projectId) ?? null) : null,
+    ctx.hub
+  );
+
+function planRuns(ctx: Context, scope: RunScope): RunView[] | "off" {
+  if (!plansOn()) return "off";
+  const store = coordStore(getDb());
+  const plans =
+    "agentSession" in scope ? store.list(scope.agentSession) : store.list();
+  return plans.map((p) => planView(p, ctx));
+}
+
+/** One plan as a run, for its page; null when there is none or it's off */
+export function planRun(id: string): { plan: Plan; view: RunView } | null {
+  if (!plansOn()) return null;
+  const plan = coordStore(getDb()).get(id);
+  return plan ? { plan, view: planView(plan, context()) } : null;
+}
+
 async function agentRuns(ctx: Context): Promise<RunView[]> {
   const agents = await cachedBackgroundAgents();
   const home = process.env.HOME || os.homedir();
@@ -318,6 +354,7 @@ async function readSources(
   if (!agent) await take("agent", () => agentRuns(ctx));
   await take("command", () => commandRuns(ctx, scope));
   await take("pipeline", () => pipelineRuns(ctx, scope));
+  await take("plan", () => planRuns(ctx, scope));
   return { runs: all, sources };
 }
 

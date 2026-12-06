@@ -2,7 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   countsLine,
+  deliverInput,
+  deliverRoom,
   deriveTask,
+  endsAsking,
+  groupDelivered,
   pickStarts,
   planCreate,
   planFinished,
@@ -13,12 +17,19 @@ import {
   taskInputOf,
   taskPatch,
   tasksOf,
+  titleKey,
   workerPrompt,
+  type DeliveredRow,
   type MachineCheck,
   type WorkerLook,
 } from "../../lib/coordinator/rules";
 import {
+  DELIVERED_MAX,
   DONE_GRACE_MS,
+  NOTE_MAX,
+  URL_MAX,
+  VERSIONS_MAX,
+  WORKER_LOST_MS,
   START_LOST_MS,
   STARTS_MAX,
   TASKS_MAX,
@@ -52,6 +63,7 @@ function task(
     startedAt: null,
     endedAt: null,
     stateAt: 0,
+    seenAt: null,
     updatedAt: 0,
     ...extra,
   };
@@ -486,4 +498,165 @@ test("a worker's first message names the coordinator and the owner's role", () =
   assert.match(text, /task 1: Fix toolbar height/);
   assert.match(text, /The owner answers your permission requests/);
   assert.ok(text.endsWith("Change FoldMetrics."));
+});
+
+// ---- slice 2: a plain question, a lost worker, the Library ----
+
+test("endsAsking: only when the last sentence asks", () => {
+  assert.equal(
+    endsAsking("I wrote the notes. Should I also update the README?"),
+    "Should I also update the README?"
+  );
+  assert.equal(endsAsking("Which file? I picked notes.md. Done."), null);
+  assert.equal(endsAsking("Done: 38 lines.\n\n- notes.md\n- README"), null);
+  assert.equal(
+    endsAsking('Ship it ("yes" or "no?")'),
+    'Ship it ("yes" or "no?")'
+  );
+  assert.equal(endsAsking(""), null);
+  assert.equal(endsAsking(null), null);
+});
+
+test("a reply that ends with a question needs you, not done", () => {
+  const look: WorkerLook = {
+    kind: "idle",
+    replied: true,
+    repliedAt: at(20_000),
+    summary: "Notes written. Should I update the README too?",
+    asks: "Should I update the README too?",
+  };
+  assert.deepEqual(deriveTask(working, look, at(DONE_GRACE_MS + 1)), {
+    state: "needs_you",
+    line: "Asks: Should I update the README too?",
+  });
+  // Read the same again: nothing changes
+  const waiting = task(1, "needs_you", {
+    startedAt: 1_000_000,
+    line: "Asks: Should I update the README too?",
+  });
+  assert.equal(deriveTask(waiting, look, at(DONE_GRACE_MS + 5000)), null);
+  // Answered and finished with a plain summary: done
+  assert.equal(
+    deriveTask(
+      waiting,
+      { ...look, asks: null, repliedAt: at(40_000) },
+      at(60_000)
+    )?.state,
+    "done"
+  );
+  // Still in the first moments: not trusted either way
+  assert.equal(deriveTask(working, look, at(1000))?.state, "working");
+});
+
+test("a worker that can't be read on an online machine stops after a while", () => {
+  const seen = task(1, "working", {
+    machine: MAC,
+    startedAt: 1_000_000,
+    seenAt: at(60_000),
+  });
+  const look: WorkerLook = { kind: "unreadable" };
+  assert.equal(deriveTask(seen, look, at(60_000 + WORKER_LOST_MS - 1)), null);
+  const stopped = deriveTask(seen, look, at(60_000 + WORKER_LOST_MS));
+  assert.equal(stopped?.state, "stopped");
+  assert.match(stopped!.line!, /couldn't be read for 10 minutes/);
+  // Never seen: timed from its start
+  const fresh = task(1, "working", { machine: MAC, startedAt: 1_000_000 });
+  assert.equal(deriveTask(fresh, look, at(WORKER_LOST_MS))?.state, "stopped");
+  // An offline machine (unknown) never times out
+  assert.equal(
+    deriveTask(seen, { kind: "unknown" }, at(100 * WORKER_LOST_MS)),
+    null
+  );
+});
+
+test("deliverInput: a page's https link or a note; files not yet", () => {
+  const page = deliverInput({
+    kind: "page",
+    title: " Pose  check ",
+    url: "https://claude.ai/artifact/abc",
+  });
+  assert.deepEqual(page, {
+    ok: true,
+    value: {
+      kind: "page",
+      title: "Pose check",
+      ref: "https://claude.ai/artifact/abc",
+    },
+  });
+  for (const url of [
+    "http://example.com/x",
+    "javascript:alert(1)",
+    "https://user:pw@example.com/",
+    "https://example.com/a b",
+    `https://example.com/${"a".repeat(URL_MAX)}`,
+    42,
+  ]) {
+    const r = deliverInput({ kind: "page", title: "x", url });
+    assert.equal(r.ok, false, String(url));
+  }
+  const note = deliverInput({ kind: "note", title: "Notes", note: "a\nb" });
+  assert.ok(note.ok);
+  if (note.ok) assert.equal(note.value.ref, "a\nb");
+  assert.equal(
+    deliverInput({ kind: "note", title: "x", note: "a".repeat(NOTE_MAX + 1) })
+      .ok,
+    false
+  );
+  assert.equal(deliverInput({ kind: "note", title: "x", note: "" }).ok, false);
+  const file = deliverInput({ kind: "file", title: "App", path: "build/a" });
+  assert.equal(file.ok, false);
+  if (!file.ok) assert.match(file.refusal.error, /Files can't be delivered/);
+  assert.equal(deliverInput({ kind: "page", url: "https://x.y" }).ok, false);
+  assert.equal(deliverInput({ kind: "zip", title: "x" }).ok, false);
+  assert.equal(deliverInput("nope").ok, false);
+});
+
+test("deliverRoom: the plan's and the item's limits", () => {
+  assert.equal(deliverRoom(0, 0), null);
+  assert.equal(deliverRoom(DELIVERED_MAX, 0)?.code, "too_many");
+  assert.equal(deliverRoom(1, VERSIONS_MAX)?.code, "too_many_versions");
+  assert.equal(deliverRoom(DELIVERED_MAX - 1, VERSIONS_MAX - 1), null);
+});
+
+test("groupDelivered: one item per task and title, newest version on top", () => {
+  const row = (
+    id: string,
+    taskId: string,
+    title: string,
+    version: number,
+    createdAt: number,
+    kind: "page" | "note" = "page"
+  ): DeliveredRow => ({
+    id,
+    taskId,
+    sessionId: "w1",
+    kind,
+    title,
+    titleKey: titleKey(title),
+    version,
+    ref: kind === "page" ? `https://x.y/${id}` : `note ${id}`,
+    createdAt,
+  });
+  const items = groupDelivered([
+    row("dlv_a", "t1", "Pose check", 1, 10),
+    row("dlv_b", "t1", "Pose check", 2, 20),
+    row("dlv_c", "t2", "Pose check", 1, 15, "note"),
+    row("dlv_d", "t1", "Screens", 1, 30),
+  ]);
+  assert.deepEqual(
+    items.map((i) => [i.key, i.versions, i.itemId]),
+    [
+      ["item:t1:screens", 1, "dlv_d"],
+      ["item:t1:pose check", 2, "dlv_b"],
+      ["item:t2:pose check", 1, "dlv_c"],
+    ]
+  );
+  assert.equal(items[1].url, "https://x.y/dlv_b");
+  assert.deepEqual(
+    items[1].earlier.map((v) => [v.id, v.version, v.url]),
+    [["dlv_a", 1, "https://x.y/dlv_a"]]
+  );
+  assert.equal(items[2].note, "note dlv_c");
+  assert.equal(items[2].url, null);
+  assert.equal(titleKey("  Pose   CHECK "), "pose check");
 });

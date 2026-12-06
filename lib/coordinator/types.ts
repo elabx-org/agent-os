@@ -78,6 +78,24 @@ export const BODY_MAX = 64 * 1024;
 export const DONE_GRACE_MS = 15_000;
 /** A claimed start that never named its chat is given up after this */
 export const START_LOST_MS = 3 * 60_000;
+/**
+ * A worker on a linked machine that is online but whose chat can't be
+ * read stops after this (deleted there, or gone some other way). An
+ * offline machine's workers wait for it
+ */
+export const WORKER_LOST_MS = 10 * 60_000;
+/** How often a worker's last good read is written down */
+export const SEEN_EVERY_MS = 60_000;
+
+/** What a worker can deliver: a page (a link) or a note. Files: not yet */
+export type DeliverKind = "page" | "file" | "note";
+export const DELIVER_KINDS: readonly DeliverKind[] = ["page", "file", "note"];
+/** Delivered items one plan holds, every version counted */
+export const DELIVERED_MAX = 200;
+/** Versions of one item (the same title from the same task) */
+export const VERSIONS_MAX = 20;
+export const NOTE_MAX = 4000;
+export const URL_MAX = 2000;
 
 /** One task as the page and the tools read it */
 export interface PlanTask {
@@ -103,6 +121,8 @@ export interface PlanTask {
   endedAt: number | null;
   /** When it came into this state */
   stateAt: number;
+  /** The last time its worker chat could be read (written once a minute) */
+  seenAt: number | null;
   updatedAt: number;
 }
 
@@ -124,14 +144,40 @@ export interface Plan {
   tasks: PlanTask[];
 }
 
-/** A page a worker chat published (Mocks): the start of the Library */
+/** One version a worker sent with the deliver tool */
+export interface DeliveredVersion {
+  id: string;
+  version: number;
+  /** A page's link */
+  url: string | null;
+  /** A note's text */
+  note: string | null;
+  createdAt: number;
+}
+
+/**
+ * What the plan's workers delivered (the Library): a page they published
+ * (Mocks, from: "mock"), or an item they sent with the deliver tool (from:
+ * "worker"), the same title from the same task being its next version
+ */
 export interface Delivered {
-  url: string;
+  /** Unique in the plan: "mock:<url>" or "item:<task id>:<title key>" */
+  key: string;
+  from: "mock" | "worker";
+  kind: DeliverKind;
+  /** The newest version's link (a page) */
+  url: string | null;
+  /** The newest version's text (a note) */
+  note: string | null;
   title: string;
   versions: number;
   sessionId: string;
   taskId: string;
   updatedAt: number;
+  /** A worker's item: its newest version's id (what Remove names) */
+  itemId: string | null;
+  /** A worker's item: the versions before the newest, newest first */
+  earlier: DeliveredVersion[];
 }
 
 /** GET /api/coordinator */
@@ -181,4 +227,12 @@ export const COORD_REFUSALS = {
   machine:
     "Pick this server or a linked machine that lets chats here start sessions there (Settings, Machines).",
   notQueued: "Only a queued task can be changed that way.",
+  workersOnly:
+    "Only a plan's worker chat delivers, for its own task, with the deliver tool.",
+  notStarted: "This task hasn't started, so there's nothing to deliver yet.",
+  noFiles:
+    "Files can't be delivered yet. Deliver a page (its https link) or a note.",
+  tooManyDelivered: `A plan holds at most ${DELIVERED_MAX} delivered items. Ask the owner to remove some.`,
+  tooManyVersions: `One item keeps at most ${VERSIONS_MAX} versions. Give the new one another title.`,
+  itemGone: "There's no such delivered item in this plan.",
 } as const;

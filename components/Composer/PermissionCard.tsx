@@ -51,6 +51,12 @@ export interface PermissionCardProps {
    * terminal" when only the hook saw the request (nothing to answer here)
    */
   onOpen?: () => void;
+  /**
+   * Sent with the answer (the Work panel's card): the server answers only
+   * while this same prompt is on screen, so a stale tap can't land on
+   * another one
+   */
+  fingerprint?: string | null;
 }
 
 // Without the hook's time, attempts this recent count as on this request
@@ -84,6 +90,7 @@ export function PermissionCard({
   variant = "full",
   large,
   onOpen,
+  fingerprint,
 }: PermissionCardProps) {
   const { tool, prompt } = permission;
   const card = variant === "card";
@@ -109,7 +116,7 @@ export function PermissionCard({
   const canSwitch = !menu && !note && mode.state?.mode !== "bypassPermissions";
 
   const choose = async (option: PromptOption) => {
-    if (!(await answer(option))) return;
+    if (!(await answer(option, fingerprint))) return;
     if (option.kind === "allow" || option.kind === "always") haptic("success");
     onAnswered?.();
   };
@@ -230,8 +237,8 @@ export function PermissionCard({
     // Open sits after the answers
     const question = !row.some((o) => o.kind === "allow" || o.kind === "deny");
     return (
-      <div className="grid gap-1.5">
-        <div className="mt-1 flex gap-2">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
+        <div className="mt-1 flex min-w-0 flex-wrap gap-2">
           {row.map((option, i) => (
             <button
               key={`${option.index}-${option.label}`}
@@ -242,7 +249,7 @@ export function PermissionCard({
               className={cn(
                 "pill min-w-0 touch-manipulation disabled:opacity-60",
                 !large && "pill-sm",
-                option.kind === "deny" ? "shrink-0" : "flex-1",
+                option.kind === "deny" ? "shrink-0" : "flex-auto",
                 option.kind === "allow" || (question && i === 0)
                   ? "pill-primary active:opacity-80"
                   : "pill-secondary active:bg-accent"

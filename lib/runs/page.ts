@@ -35,10 +35,11 @@ import {
   type ScriptHistorySource,
   type UsualTime,
 } from "./history";
-import { context, listRuns, transcriptOf } from "./server";
+import { context, listRuns, planRun, transcriptOf } from "./server";
 import { agentToRun } from "./sources/agents";
 import { commandStepInput, commandToRun } from "./sources/commands";
 import { jobToRun } from "./sources/jobs";
+import { PLAN_RUN_ID, planGraph, planStepDetails } from "./sources/plans";
 import { scriptToRun } from "./sources/scripts";
 import { workflowToRun } from "./sources/workflows";
 import {
@@ -116,7 +117,8 @@ const MEMO_MAX = 200;
 export type RunRef =
   | { source: "command" | "job" | "script" | "agent"; id: string }
   | { source: "workflow"; sessionId: string; runId: string }
-  | { source: "pipeline"; id: string };
+  | { source: "pipeline"; id: string }
+  | { source: "plan"; id: string };
 
 /** A RunView id, checked against each kind's own pattern; null: not a run */
 export function parseRunId(raw: string): RunRef | null {
@@ -145,6 +147,8 @@ export function parseRunId(raw: string): RunRef | null {
     }
     case "pipeline":
       return PL_ID.test(rest) ? { source: "pipeline", id: rest } : null;
+    case "plan":
+      return PLAN_RUN_ID.test(rest) ? { source: "plan", id: rest } : null;
     default:
       return null;
   }
@@ -212,7 +216,20 @@ export async function runPage(
       return workflowPage(ref.sessionId, ref.runId, now);
     case "pipeline":
       return pipelinesOn() ? pipelinePage(ref.id, now, commandPage) : null;
+    case "plan":
+      return planPage(ref.id);
   }
+}
+
+// ---- a coordinator's plan (Labs' Coordinator chats) ----
+
+function planPage(id: string): RunPageData | null {
+  const run = planRun(id);
+  if (!run) return null;
+  const page = empty(run.view, planGraph(run.plan));
+  page.steps = planStepDetails(run.plan);
+  page.session = sessionOf(run.view);
+  return page;
 }
 
 // ---- commands ----

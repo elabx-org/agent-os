@@ -216,8 +216,13 @@ export function RunList({
   const [sheet, setSheet] = useState(false);
   const canCommand = (data?.commands?.targetsOn ?? 0) > 0;
   // "Commands" is a kind to filter by once one can run, or one is listed
-  const hiddenKinds: RunSource[] =
-    canCommand || runs.some((r) => r.source === "command") ? [] : ["command"];
+  // "Plans" only while Coordinator chats are on (the source isn't off)
+  const hiddenKinds: RunSource[] = [
+    ...(canCommand || runs.some((r) => r.source === "command")
+      ? []
+      : (["command"] as const)),
+    ...(data?.sources.plan === "ok" ? [] : (["plan"] as const)),
+  ];
   const commandButton = canCommand && (
     <button
       type="button"

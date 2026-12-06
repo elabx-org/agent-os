@@ -12,10 +12,23 @@ export const promptKeys = {
   session: (sessionId: string) => ["session-prompt", sessionId] as const,
 };
 
-async function fetchPrompt(id: string): Promise<PermissionPrompt | null> {
+/**
+ * The prompt on screen and, when the server sent it, its fingerprint: an
+ * answer that carries it can't land on a different prompt
+ */
+export type ShownPrompt = PermissionPrompt & { fingerprint?: string | null };
+
+async function fetchPrompt(id: string): Promise<ShownPrompt | null> {
   const res = await fetch(`/api/sessions/${id}/prompt`);
   if (!res.ok) return null;
-  return (await res.json()).prompt ?? null;
+  const body = (await res.json()) as {
+    prompt?: PermissionPrompt | null;
+    fingerprint?: string | null;
+  };
+  if (!body.prompt) return null;
+  return typeof body.fingerprint === "string"
+    ? { ...body.prompt, fingerprint: body.fingerprint }
+    : body.prompt;
 }
 
 /** The selection prompt the session is showing, if any (the Inbox's card) */
@@ -39,21 +52,29 @@ export function useSessionPrompt(
 
 /**
  * Picks an option of the session's prompt, then rereads the prompt;
- * answer() resolves to whether it was taken
+ * answer() resolves to whether it was taken. With the prompt's fingerprint
+ * the server refuses it (409) unless that same prompt is still on screen
  */
 export function useAnswerPrompt(sessionId: string) {
   const queryClient = useQueryClient();
   const [answering, setAnswering] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const answer = async (option: PromptOption): Promise<boolean> => {
+  const answer = async (
+    option: PromptOption,
+    fingerprint?: string | null
+  ): Promise<boolean> => {
     setAnswering(option.index);
     setError(null);
     try {
       const res = await fetchAsUser(`/api/sessions/${sessionId}/prompt`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ index: option.index, label: option.label }),
+        body: JSON.stringify({
+          index: option.index,
+          label: option.label,
+          ...(fingerprint ? { fingerprint } : {}),
+        }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));

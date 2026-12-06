@@ -7,12 +7,15 @@
 
 import { cleanText } from "@/lib/todos/rules";
 import type { MachineCheck } from "@/lib/automations/runner";
+import { sentences } from "@/lib/reply-context";
 import {
   COORD_REFUSALS,
+  DELIVERED_MAX,
   DONE_GRACE_MS,
   HERE,
   LINE_MAX,
   NAME_MAX,
+  NOTE_MAX,
   RESULT_MAX,
   SLOTS_DEFAULT,
   SLOTS_MAX,
@@ -22,9 +25,14 @@ import {
   TASK_TEXT_MAX,
   TASKS_MAX,
   TITLE_MAX,
+  URL_MAX,
+  VERSIONS_MAX,
+  WORKER_LOST_MS,
   WORKERS_MAX,
   type CoordActor,
   type CoordRefusal,
+  type Delivered,
+  type DeliverKind,
   type Plan,
   type PlanTask,
   type TaskInput,
@@ -375,12 +383,15 @@ export function taskPatch(
 /**
  * What the server read of a worker chat (lib/coordinator/server.ts):
  * gone: deleted or moved away; stopped: not running, settled or paused;
- * unknown: it couldn't be read (a machine offline), so nothing changes
+ * unknown: it couldn't be read (a machine offline), so nothing changes;
+ * unreadable: its machine is online but the chat can't be read, which
+ * stops the task once it has lasted WORKER_LOST_MS
  */
 export type WorkerLook =
   | { kind: "gone" }
   | { kind: "stopped" }
   | { kind: "unknown" }
+  | { kind: "unreadable" }
   | { kind: "starting" }
   | { kind: "working"; line: string | null }
   | { kind: "needs_you"; line: string | null }
@@ -391,6 +402,8 @@ export type WorkerLook =
       /** When those words were written (ms), when known */
       repliedAt: number | null;
       summary: string | null;
+      /** Its last words end with a question: the owner's to answer */
+      asks?: string | null;
     };
 
 export interface TaskChange {
@@ -399,13 +412,22 @@ export interface TaskChange {
   result?: string | null;
 }
 
+/** The last sentence of a turn's words, when it asks something */
+export function endsAsking(text: string | null | undefined): string | null {
+  if (!text) return null;
+  const last = sentences(text).at(-1);
+  return last && /\?["')\]]*$/.test(last) ? clip(last, LINE_MAX - 6) : null;
+}
+
 /**
  * A started task's state from its worker's look. Done only once its
  * worker is idle with a reply written after the task started, and not in
- * the first moments (DONE_GRACE_MS). Null: nothing changes
+ * the first moments (DONE_GRACE_MS); a reply that ends with a question
+ * waits for the owner instead. Null: nothing changes
  */
 export function deriveTask(
-  task: Pick<PlanTask, "state" | "startedAt" | "line">,
+  task: Pick<PlanTask, "state" | "startedAt" | "line"> &
+    Partial<Pick<PlanTask, "seenAt">>,
   look: WorkerLook,
   now: number
 ): TaskChange | null {
@@ -417,6 +439,14 @@ export function deriveTask(
   switch (look.kind) {
     case "unknown":
       return null;
+    case "unreadable": {
+      const since = task.seenAt ?? task.startedAt ?? now;
+      if (now - since < WORKER_LOST_MS) return null;
+      return {
+        state: "stopped",
+        line: `Its chat couldn't be read for ${Math.round(WORKER_LOST_MS / 60_000)} minutes. It may have been deleted there`,
+      };
+    }
     case "gone":
       return { state: "stopped", line: "Its chat was deleted" };
     case "stopped":
@@ -441,6 +471,11 @@ export function deriveTask(
         // Written after the task went to it (a second's slack for clocks)
         (look.repliedAt === null || look.repliedAt >= started - 1000);
       if (!replied) return same({ state: "working", line: "Starting" });
+      if (look.asks)
+        return same({
+          state: "needs_you",
+          line: clip(`Asks: ${look.asks}`, LINE_MAX),
+        });
       return {
         state: "done",
         line: null,
@@ -589,4 +624,138 @@ export function workerPrompt(
     "",
     task.text,
   ].join("\n");
+}
+
+// ---- what workers delivered (the Library) ----
+
+export interface DeliverInput {
+  kind: DeliverKind;
+  title: string;
+  /** A page's https link, or a note's text */
+  ref: string;
+}
+
+/** The same title, whatever its case and spacing: one item's versions */
+export function titleKey(title: string): string {
+  return cleanText(title, false).toLowerCase();
+}
+
+/** An https link, one line, at most URL_MAX; null otherwise */
+function pageUrlOf(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const text = v.trim();
+  if (!text || text.length > URL_MAX || /\s/.test(text)) return null;
+  try {
+    const url = new URL(text);
+    return url.protocol === "https:" && !url.username && !url.password
+      ? url.href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * POST /api/coordinator/deliver: { kind, title, url? (a page), note? (a
+ * note) }. A file isn't kept yet: refused with what to send instead
+ */
+export function deliverInput(body: unknown): Result<DeliverInput> {
+  if (!isObject(body)) return bad();
+  const title = titleOf(body.title);
+  if (!title)
+    return bad(
+      `A delivered item needs a title of 1 to ${TITLE_MAX} characters.`
+    );
+  if (body.kind === "file") return bad(COORD_REFUSALS.noFiles);
+  if (body.kind === "page") {
+    const url = pageUrlOf(body.url);
+    if (!url)
+      return bad(
+        `A page is delivered as its https link, at most ${URL_MAX} characters.`
+      );
+    return { ok: true, value: { kind: "page", title, ref: url } };
+  }
+  if (body.kind === "note") {
+    const note =
+      typeof body.note === "string" ? cleanText(body.note, true) : "";
+    if (!note || note.length > NOTE_MAX)
+      return bad(`A note is 1 to ${NOTE_MAX} characters.`);
+    return { ok: true, value: { kind: "note", title, ref: note } };
+  }
+  return bad("kind is page or note.");
+}
+
+/** Whether one more version fits: the plan's and the item's limits */
+export function deliverRoom(
+  planCount: number,
+  itemVersions: number
+): CoordRefusal | null {
+  if (planCount >= DELIVERED_MAX)
+    return {
+      status: 409,
+      code: "too_many",
+      error: COORD_REFUSALS.tooManyDelivered,
+    };
+  if (itemVersions >= VERSIONS_MAX)
+    return {
+      status: 409,
+      code: "too_many_versions",
+      error: COORD_REFUSALS.tooManyVersions,
+    };
+  return null;
+}
+
+/** One stored version, as the store reads it */
+export interface DeliveredRow {
+  id: string;
+  taskId: string;
+  sessionId: string;
+  kind: DeliverKind;
+  title: string;
+  titleKey: string;
+  version: number;
+  ref: string | null;
+  createdAt: number;
+}
+
+/**
+ * The worker's versions as items: one per task and title, the newest
+ * version first in each, newest item first
+ */
+export function groupDelivered(rows: readonly DeliveredRow[]): Delivered[] {
+  const items = new Map<string, DeliveredRow[]>();
+  for (const r of rows) {
+    const key = `item:${r.taskId}:${r.titleKey}`;
+    const list = items.get(key);
+    if (list) list.push(r);
+    else items.set(key, [r]);
+  }
+  const out: Delivered[] = [];
+  for (const [key, list] of items) {
+    list.sort((a, b) => b.version - a.version);
+    const [top, ...rest] = list;
+    const view = (r: DeliveredRow) => ({
+      url: r.kind === "page" ? r.ref : null,
+      note: r.kind === "note" ? r.ref : null,
+    });
+    out.push({
+      key,
+      from: "worker",
+      kind: top.kind,
+      ...view(top),
+      title: top.title,
+      versions: top.version,
+      sessionId: top.sessionId,
+      taskId: top.taskId,
+      updatedAt: top.createdAt,
+      itemId: top.id,
+      earlier: rest.map((r) => ({
+        id: r.id,
+        version: r.version,
+        ...view(r),
+        createdAt: r.createdAt,
+      })),
+    });
+  }
+  return out.sort((a, b) => b.updatedAt - a.updatedAt);
 }

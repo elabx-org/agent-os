@@ -195,6 +195,7 @@ export const SOURCE_WORD: Record<RunSource, string> = {
   agent: "Background agent",
   command: "Command",
   pipeline: "Pipeline",
+  plan: "Plan",
 };
 
 /** The kind beside a title in the list, short */
@@ -211,6 +212,7 @@ export const SOURCE_PLURAL: Record<RunSource, string> = {
   agent: "Background agents",
   command: "Commands",
   pipeline: "Pipelines",
+  plan: "Plans",
 };
 
 /** "2m 14s", "45s", "1h 3m"; "Under a second" */

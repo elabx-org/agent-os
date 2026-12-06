@@ -1396,6 +1396,43 @@ const migrations: Migration[] = [
       `);
     }),
   },
+  {
+    id: 89,
+    name: "create_coordinator_delivered",
+    up: atomic((db) => {
+      // Labs' Coordinator chats, the Library (lib/coordinator).
+      // coordinator_delivered: what a plan's worker chat sent with the
+      // deliver tool, one row per version; kind 'page' (ref: its https
+      // link), 'note' (ref: its text) or 'file' (kept_id; not written yet);
+      // title_key is the title folded, so the same title from the same task
+      // is the next version. coordinator_tasks.seen_at: the last time its
+      // worker could be read, so a worker on a linked machine that is gone
+      // there stops instead of working forever
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS coordinator_delivered (
+          id TEXT PRIMARY KEY,
+          plan_id TEXT NOT NULL,
+          task_id TEXT NOT NULL,
+          session_id TEXT NOT NULL,
+          kind TEXT NOT NULL CHECK (kind IN ('page', 'file', 'note')),
+          title TEXT NOT NULL,
+          title_key TEXT NOT NULL,
+          version INTEGER NOT NULL,
+          ref TEXT,
+          kept_id TEXT,
+          created_at INTEGER NOT NULL,
+          UNIQUE (task_id, title_key, version)
+        );
+        CREATE INDEX IF NOT EXISTS idx_coordinator_delivered_plan
+          ON coordinator_delivered(plan_id, created_at);
+      `);
+      const cols = db
+        .prepare(`PRAGMA table_info(coordinator_tasks)`)
+        .all() as { name: string }[];
+      if (!cols.some((c) => c.name === "seen_at"))
+        db.exec(`ALTER TABLE coordinator_tasks ADD COLUMN seen_at INTEGER`);
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

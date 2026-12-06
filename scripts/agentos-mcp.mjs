@@ -2516,6 +2516,51 @@ server.registerTool(
   })
 );
 
+server.registerTool(
+  "deliver",
+  {
+    description:
+      "For a worker chat of a coordinator's plan: hand the owner something this task made, so it shows under Delivered in the plan's Work panel. A page is its https link (a page you published shows there on its own); a note is text. Delivering the same title again from this task adds its next version. Files can't be delivered yet: commit them, or publish a page. Only workers on the user's server can deliver for now.",
+    inputSchema: {
+      kind: z.enum(["page", "note"]).describe("page: a link; note: text"),
+      title: z
+        .string()
+        .min(1)
+        .max(120)
+        .describe(
+          "What it is, in a few words; the same title makes a new version"
+        ),
+      url: z
+        .string()
+        .max(2000)
+        .optional()
+        .describe("A page's https link (kind page)"),
+      note: z.string().max(4000).optional().describe("The note (kind note)"),
+    },
+  },
+  tool(async ({ kind, title, url, note }) => {
+    if (await hubInfo())
+      throw new Error(
+        "Delivering works only for worker chats on the user's server for now. Say what you made in your last message instead."
+      );
+    const { item } = await coordApi("/api/coordinator/deliver", {
+      method: "POST",
+      body: {
+        kind,
+        title,
+        ...(url === undefined ? {} : { url }),
+        ...(note === undefined ? {} : { note }),
+      },
+    });
+    return {
+      delivered: item.title,
+      kind: item.kind,
+      version: item.version,
+      note: "The owner sees it under Delivered in the plan's Work panel.",
+    };
+  })
+);
+
 // ---- a browser the chat can drive (Labs' Browser for chats) ----
 
 const BROWSER_OFF =

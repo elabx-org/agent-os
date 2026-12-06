@@ -18,6 +18,7 @@ const script = path.join(process.cwd(), "scripts", "agentos-mcp.mjs");
 const source = fs.readFileSync(script, "utf8");
 
 const TOOLS = ["plan_work", "list_plan", "add_task", "update_task"];
+const ALL_TOOLS = [...TOOLS, "deliver"];
 
 test("the four tools are registered, each with the owner's rule", () => {
   for (const name of TOOLS) {
@@ -94,7 +95,19 @@ test("against a stand-in server: bodies, the task by number, the off line", asyn
         res.writeHead(404).end(JSON.stringify({ error: "not_found" }));
         return;
       }
-      if (req.method === "GET" && url === "/api/coordinator")
+      if (req.method === "POST" && url === "/api/coordinator/deliver")
+        res.writeHead(201).end(
+          JSON.stringify({
+            item: {
+              id: "dlv_000000000001",
+              kind: "note",
+              title: "Pose check",
+              version: 2,
+              taskId: "task_000000000001",
+            },
+          })
+        );
+      else if (req.method === "GET" && url === "/api/coordinator")
         res.end(JSON.stringify({ plans: [PLAN] }));
       else if (req.method === "POST" && url === "/api/coordinator")
         res.writeHead(201).end(JSON.stringify({ plan: PLAN, replaced: false }));
@@ -114,7 +127,7 @@ test("against a stand-in server: bodies, the task by number, the off line", asyn
   type R = { content: { type: string; text?: string }[]; isError?: boolean };
   try {
     const listed = await client.listTools();
-    for (const name of TOOLS)
+    for (const name of ALL_TOOLS)
       assert.ok(
         listed.tools.some((t) => t.name === name),
         name
@@ -167,6 +180,30 @@ test("against a stand-in server: bodies, the task by number, the off line", asyn
 
     r = (await client.callTool({ name: "list_plan", arguments: {} })) as R;
     assert.equal(JSON.parse(r.content[0].text!).title, "Ship it");
+
+    // deliver: a worker's note, as an agent, to the deliver route
+    r = (await client.callTool({
+      name: "deliver",
+      arguments: { kind: "note", title: "Pose check", note: "All poses ok" },
+    })) as R;
+    assert.equal(r.isError, undefined, r.content[0].text);
+    assert.equal(seen.at(-1)!.method, "POST");
+    assert.equal(seen.at(-1)!.url, "/api/coordinator/deliver");
+    assert.equal(seen.at(-1)!.headers["x-agentos-origin"], "agent");
+    assert.deepEqual(seen.at(-1)!.body, {
+      kind: "note",
+      title: "Pose check",
+      note: "All poses ok",
+    });
+    assert.equal(JSON.parse(r.content[0].text!).version, 2);
+    // A file isn't a kind the tool offers
+    const asked = seen.length;
+    r = (await client.callTool({
+      name: "deliver",
+      arguments: { kind: "file", title: "App", note: "x" },
+    })) as R;
+    assert.equal(r.isError, true);
+    assert.equal(seen.length, asked);
 
     off = true;
     r = (await client.callTool({ name: "list_plan", arguments: {} })) as R;
