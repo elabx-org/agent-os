@@ -1433,6 +1433,57 @@ const migrations: Migration[] = [
         db.exec(`ALTER TABLE coordinator_tasks ADD COLUMN seen_at INTEGER`);
     }),
   },
+  {
+    id: 90,
+    name: "create_approval_resets",
+    up: atomic((db) => {
+      // Phone approval, lost-phone recovery (lib/owner-approval/reset.ts).
+      // approval_resets: one row per reset the owner started; state
+      // pending -> cancelled or done, decided from the stored times, never a
+      // timer. At most one pending (the partial unique index). notice_*_at:
+      // when each notice was claimed (start, halfway, the last hour, done),
+      // so each goes out once. approval_log gains the outcome 'reset':
+      // SQLite can't change a CHECK, so it is copied to a new table
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS approval_resets (
+          id TEXT PRIMARY KEY,
+          started_at INTEGER NOT NULL,
+          completes_at INTEGER NOT NULL,
+          started_by TEXT,
+          state TEXT NOT NULL CHECK (state IN ('pending', 'cancelled', 'done')),
+          cancelled_by TEXT,
+          cancelled_at INTEGER,
+          done_at INTEGER,
+          notice_start_at INTEGER,
+          notice_half_at INTEGER,
+          notice_hour_at INTEGER,
+          notice_done_at INTEGER
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_approval_resets_pending
+          ON approval_resets(state) WHERE state = 'pending';
+        CREATE INDEX IF NOT EXISTS idx_approval_resets_started
+          ON approval_resets(started_at);
+        CREATE TABLE approval_log_v3 (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          at INTEGER NOT NULL,
+          kind TEXT NOT NULL,
+          summary TEXT NOT NULL,
+          device TEXT,
+          outcome TEXT NOT NULL CHECK (outcome IN ('allowed', 'refused',
+            'asked', 'approved', 'denied', 'expired', 'spent', 'enrolled',
+            'revoked', 'mode', 'reset')),
+          key_id TEXT
+        );
+        INSERT INTO approval_log_v3 (id, at, kind, summary, device, outcome,
+            key_id)
+          SELECT id, at, kind, summary, device, outcome, key_id
+          FROM approval_log;
+        DROP TABLE approval_log;
+        ALTER TABLE approval_log_v3 RENAME TO approval_log;
+        CREATE INDEX IF NOT EXISTS idx_approval_log_at ON approval_log(at);
+      `);
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

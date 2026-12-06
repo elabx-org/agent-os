@@ -69,6 +69,11 @@ const WHEN: { event: PushEvent; label: string; short: string }[] = [
     label: "An owner change needs my approval",
     short: "an owner change needs approval",
   },
+  {
+    event: "approvalReset",
+    label: "A phone approval reset starts or ends (on by default)",
+    short: "a phone approval reset",
+  },
 ];
 
 /**

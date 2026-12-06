@@ -8,6 +8,7 @@ import { ThemeProvider as NextThemesProvider, useTheme } from "next-themes";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ConfirmHost } from "@/components/ui/confirm";
 import { ApprovalHost } from "@/components/ApprovalHost";
+import { ApprovalResetBanner } from "@/components/ApprovalResetBanner";
 import { BrowserUndo } from "@/components/BrowserUndo";
 import { BrowserOpenListener } from "@/components/BrowserOpenListener";
 import { VideoReview } from "@/components/Composer/VideoReview";
@@ -76,6 +77,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
             <VideoReview />
             <MachineGate />
             <HubOfflineBanner />
+            <ApprovalResetBanner />
             <ContinueOnSheetHost />
             <MachineCopiesSheetHost />
             <JobSheetHost />

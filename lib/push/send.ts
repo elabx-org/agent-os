@@ -16,6 +16,8 @@ export interface PushMessage {
     | "fromMachine"
     // An owner change waits for the owner's iPhone (lib/owner-approval/notice.ts)
     | "approval"
+    // A lost-phone reset of phone approval (lib/owner-approval/reset-notice.ts)
+    | "approvalReset"
     | "test";
   title: string;
   body: string;
@@ -36,7 +38,12 @@ export interface PushMessage {
 
 /** Kinds that want an answer, so they ring louder */
 export function isUrgent(kind: PushMessage["kind"]): boolean {
-  return kind === "needsYou" || kind === "agentNeedsYou" || kind === "approval";
+  return (
+    kind === "needsYou" ||
+    kind === "agentNeedsYou" ||
+    kind === "approval" ||
+    kind === "approvalReset"
+  );
 }
 
 export interface SendReport {

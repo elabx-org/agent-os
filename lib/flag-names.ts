@@ -249,7 +249,7 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   },
   phoneApproval: {
     label: "Approve on your iPhone",
-    hint: "Lets you add your iPhone in Settings, Phone approval, so owner-only changes can wait for it. Nothing changes until you turn it on there. A lost phone needs a recovery step that is not built yet",
+    hint: "Lets you add your iPhone in Settings, Phone approval, so owner-only changes can wait for it. Nothing changes until you turn it on there. A lost phone can be reset there: after 24 hours ask-first turns off, and any signed-in device can cancel it",
   },
 };
 

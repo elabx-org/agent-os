@@ -29,6 +29,11 @@ export interface PushConfig {
     settled: boolean;
     /** An owner change waits for the owner's iPhone (phone approval) */
     approval: boolean;
+    /**
+     * A lost-phone reset of phone approval was started, is near its end, or
+     * completed (lib/owner-approval/reset.ts). On unless turned off
+     */
+    approvalReset: boolean;
   };
   /** Where notification links open, e.g. https://agent.example.com */
   publicUrl: string;
@@ -66,6 +71,7 @@ function defaults(): PushConfig {
       resumed: true,
       settled: true,
       approval: true,
+      approvalReset: true,
     },
     publicUrl: "",
     titleOnly: false,
