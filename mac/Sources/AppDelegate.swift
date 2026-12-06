@@ -500,6 +500,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WindowHost, StatusMenu
         "version": AppInfo.short, "commit": AppInfo.commit, "hash": AppInfo.sourceHash,
         "pid": Int(getpid()), "atLogin": opts.atLogin, "afterUpdate": opts.afterUpdate,
         "policy": AppPolicy.name(NSApp.activationPolicy()),
+        // The window's look this launch (the glass test: AGENTOS_MAC_LOOK)
+        "look": MainWindowController.look.rawValue,
+        "lookAsked": MainWindowController.askedLook.rawValue,
         "lastPollAt": snap.lastPollAt == .distantPast ? null : iso.string(from: snap.lastPollAt) as Any,
         "pollAgeSec": snap.lastPollAt == .distantPast
           ? null : (Date().timeIntervalSince(snap.lastPollAt) * 10).rounded() / 10 as Any,
@@ -512,6 +515,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WindowHost, StatusMenu
         "showingSession": windowShowingSession ?? null as Any,
         "subtitle": w?.subtitle ?? null as Any,
         "toolbar": main?.toolbarDump ?? null as Any,
+        // For screencapture -l: the real window, glass and all
+        "number": w?.windowNumber ?? null as Any,
       ] as [String: Any],
       "icon": [
         "state": state.name, "count": state.count, "linkDown": status.linkDown, "tooltip": status.tooltip,
