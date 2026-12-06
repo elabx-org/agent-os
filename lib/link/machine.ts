@@ -38,6 +38,7 @@ import { generateMachineKey, isPublicKey, type MachineKey } from "./keys";
 import { home, readSecret, writeSecret } from "./secrets";
 import { ownSha } from "./server";
 import { linkProof } from "./up-guard";
+import { APPROVAL_INBOX } from "./up-approval-rules";
 import { heldBackFrom, readRefusedUpdate } from "./update-rules";
 import { signInHeaders, type SignInConfig } from "./signin";
 import { checkHubSnoozes } from "../attention/rules";
@@ -287,6 +288,25 @@ export function askHub(init: UpInit): Promise<UpAnswer> {
 export function uploadToHub(init: UpInit): Promise<UpAnswer> {
   const client = shared.__agentosLinkClient;
   return client ? client.up("system", init) : upFailed("not_linked");
+}
+
+/**
+ * Phone approval's relay to the hub (the Mac as a second approver): the
+ * "system" kind, only to /api/link/inbox/approval/*, which the hub ties to
+ * this machine's own added key. Only lib/owner-approval/hub-relay.ts
+ * calls this; nothing else a route asks for can go up as AgentOS's own
+ */
+export function approvalToHub(init: UpInit): Promise<UpAnswer> {
+  if (!init.path.startsWith(APPROVAL_INBOX) || init.path.includes(".."))
+    return upFailed("not_linked");
+  const client = shared.__agentosLinkClient;
+  return client ? client.up("system", init) : upFailed("not_linked");
+}
+
+/** The hub named this link word (false while not linked) */
+export function hubHasCap(cap: string): boolean {
+  const client = shared.__agentosLinkClient;
+  return client?.state?.status === "linked" && !!client.hubCaps.has(cap);
 }
 
 /** What the hub lets this machine ask, for its pages and tools */

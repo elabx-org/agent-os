@@ -310,6 +310,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WindowHost, StatusMenu
   // MARK: Phone approval
 
   var approvalWaiting: Int { approvals.waitingCount }
+  var approvalAvailable: Bool { approvals.available }
 
   /// Only from our own menu items: never the command channel or the page
   func showApproval() {
@@ -329,6 +330,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WindowHost, StatusMenu
 
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
     if item.action == #selector(toggleWatchPanel(_:)) { item.state = watching ? .on : .off }
+    // Phone approval… only while it is on at the server this Mac approves for
+    if item.action == #selector(showPhoneApproval(_:)) {
+      item.isHidden = !approvals.available
+      return approvals.available
+    }
     return true
   }
 

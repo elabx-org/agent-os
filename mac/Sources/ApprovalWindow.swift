@@ -4,30 +4,27 @@ import AppKit
 /// iPhone doesn't lock the owner out): this Mac's key, the changes waiting
 /// for an approver, and the calls to the AgentOS on this Mac.
 ///
+/// The target: when this Mac is linked, the hub (the server the owner
+/// uses); its own AgentOS carries the calls up the link
+/// (/api/approvals/hub/*), and the signature made here is the proof. Not
+/// linked, the AgentOS on this Mac itself.
+///
 /// Native only. The page in the AgentOS window has no way in: no script
 /// handler, no message, no command channel word reaches this. Signing starts
 /// only from the Approve button of the Phone approval window (a Click from
 /// Clicks.fromApproval), on bytes rebuilt here and found equal to the
 /// server's, and the Secure Enclave asks for presence every time.
 ///
-/// Reads run while the window is open (every 3 s) and, with a key on this
-/// Mac, once a minute for the menu item's count. Nothing runs in the
-/// background beyond that.
+/// Reads run while the window is open (every 3 s) and once a minute
+/// otherwise (whether the menu item shows, and its count). Nothing runs in
+/// the background beyond that.
 @MainActor
 final class ApprovalCenter {
-  enum ServerState: Equatable {
-    case unknown
-    case added(name: String)
-    /// The key isn't in the server's list (never added, or another server)
-    case notAdded
-    case removed
-    /// Labs' phoneApproval is off on the server
-    case off
-  }
-
   /// What one read found; nil fields weren't read this time
   struct Read {
-    var state: ServerState?
+    var target: ApprovalTarget?
+    var on: Bool?
+    var state: ApprovalStanding?
     var changes: [PreparedApproval]?
     var refused: [String]?
     var problem: String?
@@ -39,7 +36,10 @@ final class ApprovalCenter {
   }
 
   private(set) var key: OwnerKeyInfo?
-  private(set) var serverState: ServerState = .unknown
+  private(set) var target: ApprovalTarget = .local
+  /// Phone approval is on at the target: the menu items show only then
+  private(set) var available = false
+  private(set) var serverState: ApprovalStanding = .unknown
   private(set) var changes: [PreparedApproval] = []
   /// Waiting changes that didn't check out: only Deny is offered
   private(set) var refused: [String] = []
@@ -70,8 +70,8 @@ final class ApprovalCenter {
 
   // MARK: Reading
 
-  /// Once a minute, and only with a key on this Mac: what waits, for the
-  /// menu item's count
+  /// Once a minute while the window is closed: is phone approval on at
+  /// the target (the menu items), and what waits (their count)
   func startLightCheck() {
     lightTimer?.invalidate()
     let t = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
@@ -80,28 +80,33 @@ final class ApprovalCenter {
     t.tolerance = 10
     RunLoop.main.add(t, forMode: .common)
     lightTimer = t
+    refresh()
   }
 
   private func lightCheck() {
-    guard key != nil, !windowOpen else { return }
-    refresh(light: true)
+    guard !windowOpen else { return }
+    refresh()
   }
 
-  /// Reads the keys (unless `light`) and what waits, off the main thread
-  func refresh(light: Bool = false) {
+  /// Reads the target, where this Mac's key stands there, and what waits,
+  /// off the main thread
+  func refresh() {
     guard !loading else { return }
     loading = true
     let key = self.key
-    let known = serverState
-    let lightNow = light && known != .unknown
     queue.async { [weak self] in
-      let read = ApprovalCenter.read(key: key, light: lightNow, known: known)
+      let read = ApprovalCenter.read(key: key)
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
           guard let self else { return }
           self.loading = false
           // The key changed while reading: the next read tells
           guard self.key == key else { return }
+          if let target = read.target {
+            if target != self.target { self.enrolWaiting = nil }
+            self.target = target
+          }
+          if let on = read.on { self.available = on }
           if let state = read.state { self.serverState = state }
           if let changes = read.changes { self.changes = changes }
           if let refused = read.refused { self.refused = refused }
@@ -113,10 +118,21 @@ final class ApprovalCenter {
     }
   }
 
-  nonisolated static func read(key: OwnerKeyInfo?, light: Bool, known: ServerState) -> Read {
+  nonisolated static func read(key: OwnerKeyInfo?) -> Read {
     var out = Read()
-    var state = known
-    if !light {
+    let query = key.map { "?key=\($0.keyId)" } ?? ""
+    let stateReply = Backend.approvalRead("/api/approvals/hub/state" + query)
+    guard let found = ApprovalTargetRead.interpret(status: stateReply.status, data: stateReply.data, keyId: key?.keyId)
+    else {
+      out.problem = ApprovalAnswers.message(status: stateReply.status, stateReply.object)
+      return out
+    }
+    out.target = found.target
+    var state = found.standing
+    if found.target.isHub {
+      out.on = found.on
+    } else {
+      // This Mac's own AgentOS: its keys list says where the key stands
       let reply = Backend.approvalRead("/api/approvals/keys")
       switch reply.status {
       case 404:
@@ -135,16 +151,18 @@ final class ApprovalCenter {
         out.problem = ApprovalAnswers.message(status: reply.status, reply.object)
         return out
       }
-      out.state = state
+      out.on = state != .off
     }
-    guard key != nil, case .added = state else {
+    out.state = state
+    guard let key, case .added = state else {
       out.changes = []
       out.refused = []
       return out
     }
-    let reply = Backend.approvalRead("/api/approvals/challenges")
+    let reply = Backend.approvalRead(ApprovalRoutes.challenges(found.target, key: key.keyId))
     if reply.status == 404 {
       out.state = .off
+      out.on = false
       out.changes = []
       out.refused = []
       return out
@@ -166,9 +184,11 @@ final class ApprovalCenter {
   }
 
   /// One challenge, read again and checked
-  nonisolated static func fetchOne(_ id: String) throws -> PreparedApproval {
+  nonisolated static func fetchOne(_ id: String, target: ApprovalTarget, key: OwnerKeyInfo) throws
+    -> PreparedApproval
+  {
     guard Canonical.isChallengeId(id) else { throw Failure(text: Strings.approvalMismatch) }
-    let reply = Backend.approvalRead("/api/approvals/challenges/\(id)")
+    let reply = Backend.approvalRead(ApprovalRoutes.one(target, id: id, key: key.keyId))
     if reply.status == 404 { throw Failure(text: Strings.approvalGone) }
     guard reply.status == 200 else { throw Failure(text: ApprovalAnswers.message(status: reply.status, reply.object)) }
     guard let view = try? JSONDecoder().decode(ApprovalChallengeView.self, from: reply.data), view.id == id,
@@ -179,7 +199,8 @@ final class ApprovalCenter {
 
   // MARK: Buttons
 
-  /// Makes the key (Secure Enclave) and adds it to the AgentOS on this Mac
+  /// Makes the key (Secure Enclave) and adds it at the target: on this
+  /// Mac's AgentOS directly, on the hub as a request the owner adds there
   func add(deviceName: String, click: Click) {
     guard !busy else { return }
     busy = true
@@ -189,7 +210,8 @@ final class ApprovalCenter {
     // Removed on the server: that key can't come back, so a new one
     let reuse = serverState == .removed ? nil : key
     if reuse == nil { enrolWaiting = nil }
-    let waiting = enrolWaiting
+    let target = self.target
+    let waiting = target.isHub ? nil : enrolWaiting
     queue.async { [weak self] in
       var made: OwnerKeyInfo?
       var reply: Backend.ApprovalReply?
@@ -198,8 +220,10 @@ final class ApprovalCenter {
       do {
         let info = try reuse ?? OwnerKey.create()
         made = info
-        body = waiting?.body ?? ApprovalBodies.enrol(publicKey: info.publicKey, deviceName: deviceName, test: info.test)
-        reply = Backend.approvalSend("/api/approvals/keys", body: body, approval: waiting?.id, click: click)
+        body =
+          waiting?.body
+          ?? ApprovalRoutes.enrolBody(target, publicKey: info.publicKey, deviceName: deviceName, test: info.test)
+        reply = Backend.approvalSend(ApprovalRoutes.enrol(target), body: body, approval: waiting?.id, click: click)
       } catch {
         failure = error.localizedDescription
       }
@@ -211,11 +235,28 @@ final class ApprovalCenter {
           if let failure {
             self.problem = failure
           } else if let reply {
-            self.enrolled(reply, body: body, waiting: waiting)
+            if target.isHub { self.asked(reply, target: target) } else { self.enrolled(reply, body: body, waiting: waiting) }
           }
           self.refresh()
         }
       }
+    }
+  }
+
+  /// The hub kept the request (or already has the key)
+  private func asked(_ reply: Backend.ApprovalReply, target: ApprovalTarget) {
+    let answer = reply.object
+    switch reply.status {
+    case 200:
+      note = Strings.approvalAlreadyAdded
+    case 202:
+      if case .hub(let name) = target { note = Strings.approvalWaitingForHub(name) }
+    case 409 where answer["reason"] as? String == "taken":
+      problem = Strings.approvalKeyTaken
+    case 409 where answer["reason"] as? String == "removed":
+      problem = Strings.approvalRemovedOnServer
+    default:
+      problem = ApprovalAnswers.message(status: reply.status, answer)
     }
   }
 
@@ -258,16 +299,17 @@ final class ApprovalCenter {
     problem = nil
     note = nil
     changed()
+    let target = self.target
     queue.async { [weak self] in
       var failure: String?
       do {
         // Read again: what is signed is exactly what was shown
-        let fresh = try ApprovalCenter.fetchOne(item.id)
+        let fresh = try ApprovalCenter.fetchOne(item.id, target: target, key: key)
         guard fresh.bytes == item.bytes else { throw Failure(text: Strings.approvalMismatch) }
         guard fresh.pending else { throw Failure(text: Strings.approvalAlreadyAnswered) }
         let signature = try OwnerKey.sign(fresh.bytes, reason: fresh.reason, expected: key)
         let reply = Backend.approvalSend(
-          "/api/approvals/challenges/\(fresh.id)/sign", body: ApprovalBodies.sign(keyId: key.keyId, signature: signature),
+          ApprovalRoutes.sign(target, id: fresh.id), body: ApprovalBodies.sign(keyId: key.keyId, signature: signature),
           click: click)
         guard reply.status == 200 else {
           throw Failure(text: ApprovalAnswers.signFailure(status: reply.status, reply.object))
@@ -286,15 +328,19 @@ final class ApprovalCenter {
     }
   }
 
-  /// Cancels a waiting change: the owner's ordinary proof is enough
+  /// Cancels a waiting change. On this Mac's AgentOS the owner's ordinary
+  /// proof is enough; the hub ties it to this Mac's added key
   func deny(id: String, click: Click) {
     guard Canonical.isChallengeId(id), !busy else { return }
+    let target = self.target
+    guard let keyId = key?.keyId ?? (target.isHub ? nil : "") else { return }
     busy = true
     problem = nil
     note = nil
     changed()
     queue.async { [weak self] in
-      let reply = Backend.approvalSend("/api/approvals/challenges/\(id)/deny", body: nil, click: click)
+      let reply = Backend.approvalSend(
+        ApprovalRoutes.deny(target, id: id), body: ApprovalRoutes.denyBody(target, key: keyId), click: click)
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
           guard let self else { return }
@@ -339,6 +385,8 @@ final class ApprovalCenter {
   var dump: [String: Any] {
     [
       "key": key.map { ["id": $0.keyId, "test": $0.test] as [String: Any] } ?? NSNull(),
+      "target": target.isHub ? "hub" : "local",
+      "available": available,
       "server": "\(serverState)",
       "waiting": waitingCount,
       "refused": refused.count,
@@ -367,6 +415,7 @@ final class ApprovalWindow: NSObject, NSWindowDelegate {
   var onClosed: (() -> Void)?
 
   private let stack = NSStackView()
+  private let targetLine = NSTextField(wrappingLabelWithString: "")
   private let keyLine = NSTextField(wrappingLabelWithString: "")
   private let testLine = NSTextField(wrappingLabelWithString: "")
   private let presenceLine = NSTextField(wrappingLabelWithString: "")
@@ -410,7 +459,7 @@ final class ApprovalWindow: NSObject, NSWindowDelegate {
       label.font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
       return label
     }
-    for label in [keyLine, testLine, presenceLine, statusLine] {
+    for label in [targetLine, keyLine, testLine, presenceLine, statusLine] {
       label.preferredMaxLayoutWidth = inner
       label.isSelectable = false
     }
@@ -450,7 +499,7 @@ final class ApprovalWindow: NSObject, NSWindowDelegate {
     stack.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 16, right: 20)
     stack.translatesAutoresizingMaskIntoConstraints = false
     for view in [
-      heading(Strings.approvalThisMac), keyLine, testLine, presenceLine, nameRow, keyButtons, line, waitingHeading,
+      heading(Strings.approvalThisMac), targetLine, keyLine, testLine, presenceLine, nameRow, keyButtons, line, waitingHeading,
       list, statusLine,
     ] as [NSView] {
       stack.addArrangedSubview(view)
@@ -613,14 +662,24 @@ final class ApprovalWindow: NSObject, NSWindowDelegate {
   func render() {
     let key = center.key
     let state = center.serverState
-    let off = state == .off
+    let target = center.target
+    let hub: String
+    if case .hub(let name) = target { hub = name } else { hub = "" }
+    let off = state == .off || state == .unreachable || state == .hubTooOld
+    targetLine.stringValue = ApprovalRoutes.targetLine(target)
     switch (key, state) {
     case (_, .off):
-      keyLine.stringValue = Strings.approvalOff
+      keyLine.stringValue = target.isHub ? Strings.approvalOffOn(hub) : Strings.approvalOff
+    case (_, .unreachable):
+      keyLine.stringValue = Strings.approvalHubUnreachable(hub)
+    case (_, .hubTooOld):
+      keyLine.stringValue = Strings.approvalHubTooOld(hub)
     case (nil, _):
       keyLine.stringValue = Strings.approvalNotAdded
     case (let key?, .added(let name)):
       keyLine.stringValue = Strings.approvalAdded(name, key.shortId)
+    case (let key?, .pending):
+      keyLine.stringValue = Strings.approvalWaitingForHub(hub) + "\n" + Strings.approvalCompareKey(key.shortId)
     case (let key?, .notAdded):
       keyLine.stringValue = Strings.approvalNotOnServer(key.shortId)
     case (_, .removed):
@@ -637,7 +696,7 @@ final class ApprovalWindow: NSObject, NSWindowDelegate {
 
     let added: Bool
     if case .added = state { added = true } else { added = false }
-    let canAdd = !off && (key == nil || state == .notAdded || state == .removed)
+    let canAdd = !off && state != .unknown && (key == nil || state == .notAdded || state == .removed)
     nameRow.isHidden = !canAdd
     addButton.isHidden = !canAdd
     removeButton.isHidden = key == nil

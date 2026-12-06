@@ -13,6 +13,8 @@ import {
   ownerWrite,
   smallJson,
 } from "@/lib/owner-approval/http";
+import { machineById } from "@/lib/link/store";
+import { macRequests } from "@/lib/owner-approval/mac-link";
 import {
   addKey,
   cleanDeviceName,
@@ -27,8 +29,21 @@ import {
 
 export const dynamic = "force-dynamic";
 
+/** A linked Mac asking to approve (lib/owner-approval/mac-link.ts) */
+export interface MacRequestView {
+  machineId: string;
+  /** The machine's name in Settings, Machines */
+  machineName: string;
+  deviceName: string;
+  keyId: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
 export interface ApprovalKeysView {
   keys: OwnerKey[];
+  /** Linked Macs asking to approve, waiting for Add or Dismiss */
+  requests: MacRequestView[];
   mode: ApprovalMode;
   /** AGENTOS_APPROVAL_TEST_KEY=1 on this server */
   testKeys: boolean;
@@ -46,6 +61,14 @@ export async function GET(request: Request) {
     const db = getDb();
     const view: ApprovalKeysView = {
       keys: listKeys(db),
+      requests: macRequests(db, Date.now()).map((r) => ({
+        machineId: r.machineId,
+        machineName: machineById(r.machineId)?.name || r.deviceName,
+        deviceName: r.deviceName,
+        keyId: r.keyId,
+        createdAt: r.createdAt,
+        expiresAt: r.expiresAt,
+      })),
       mode: getMode(db),
       testKeys: testKeysAllowed(),
     };
@@ -106,7 +129,7 @@ async function enrol(request: Request) {
     const approvedBy = approvedByKey(request);
     // Mode on: only an approved request reaches here (ownerApproved)
     if (getMode(db) === "on" && !approvedBy)
-      return answer({ error: "This needs your iPhone" }, 428);
+      return answer({ error: "This needs your iPhone or Mac" }, 428);
     const platform = cleanPlatform(body.platform);
     const key = addKey(db, {
       point,

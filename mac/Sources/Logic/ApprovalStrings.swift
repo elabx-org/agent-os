@@ -22,6 +22,22 @@ extension Strings {
   static let approvalTestKey = "Test key: only an AgentOS started for testing takes it."
   static let approvalPresence = "Approving asks for Touch ID, your Apple Watch or your login password each time."
 
+  // Which server
+  static let approvesForThisMac = "Approves for: AgentOS on this Mac"
+  static func approvesFor(_ hub: String) -> String { "Approves for: \(hub)" }
+  static let approvalYourServer = "your server"
+  static func approvalWaitingForHub(_ hub: String) -> String {
+    "Waiting for you to add this Mac in AgentOS on \(hub): Settings, Phone approval."
+  }
+  static func approvalCompareKey(_ shortId: String) -> String { "This Mac's key: \(shortId). AgentOS shows the same key." }
+  static func approvalHubUnreachable(_ hub: String) -> String { "Can't reach \(hub) right now. Try again later." }
+  static func approvalHubTooOld(_ hub: String) -> String {
+    "AgentOS on \(hub) needs to update before this Mac can approve for it."
+  }
+  static let approvalUnlockFirst = "Unlock this Mac first, then try again."
+  static func approvalOffOn(_ hub: String) -> String { "Phone approval is off in AgentOS on \(hub) (Settings, Labs)." }
+  static let approvalKeyTaken = "That key is already another device's. Remove it from this Mac and add it again."
+
   // Waiting changes
   static let approvalWaitingHeading = "Waiting for approval"
   static let approvalNothingWaiting = "Nothing is waiting."
@@ -84,7 +100,10 @@ extension Strings {
       approvalSignIn, approvalOnlyHere, approvalExpired, approvalAlreadyAnswered, approvalGone, approvalUnknownKey,
       approvalRevokedKey, approvalBadSignature, approvalMismatch, approvalNoKey, approvalNoEnclave,
       approvalCreateFailed("no reason was given"), approvalSignFailed("no reason was given"), approvalCancelled,
-      approvalCheckFailed, approvalRemoveTitle, approvalRemoveBody,
+      approvalCheckFailed, approvalRemoveTitle, approvalRemoveBody, approvesForThisMac, approvesFor("hub.example"),
+      approvalYourServer, approvalWaitingForHub("hub.example"), approvalCompareKey("1cf5 8321 4f33"),
+      approvalHubUnreachable("hub.example"), approvalHubTooOld("hub.example"), approvalUnlockFirst,
+      approvalOffOn("hub.example"), approvalKeyTaken,
     ]
   }
 }

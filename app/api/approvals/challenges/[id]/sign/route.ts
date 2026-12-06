@@ -1,28 +1,18 @@
 import { getDb } from "@/lib/db";
 import { approvalsOff } from "@/lib/owner-approval/gate";
-import { answer, phoneCaller, smallJson } from "@/lib/owner-approval/http";
-import { approveChallenge, type SignFailure } from "@/lib/owner-approval/store";
+import {
+  answer,
+  phoneCaller,
+  SIGN_FAILURE_STATUS,
+  smallJson,
+} from "@/lib/owner-approval/http";
+import { approveChallenge } from "@/lib/owner-approval/store";
 
 export const dynamic = "force-dynamic";
 
 interface Context {
   params: Promise<{ id: string }>;
 }
-
-const STATUS: Record<SignFailure, number> = {
-  not_found: 404,
-  not_pending: 409,
-  expired: 410,
-  unknown_key: 403,
-  revoked_key: 403,
-  malformed_signature: 400,
-  malformed_key: 500,
-  wrong_curve: 500,
-  wrong_domain: 500,
-  malformed_challenge: 500,
-  bad_signature: 403,
-  already_used: 409,
-};
 
 // POST /api/approvals/challenges/<id>/sign { keyId, signature } - the
 // owner's iPhone approves: signature is base64 of the DER (X9.62) ECDSA
@@ -48,7 +38,7 @@ export async function POST(request: Request, { params }: Context) {
     if (!result.ok)
       return answer(
         { error: "not_approved", reason: result.reason },
-        STATUS[result.reason]
+        SIGN_FAILURE_STATUS[result.reason]
       );
     return answer({ approved: true, keyId: result.key.id });
   } catch (error) {

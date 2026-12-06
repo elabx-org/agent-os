@@ -36,6 +36,7 @@ import {
   CAP_PIPE_TURN,
 } from "./sim-word";
 import { CAP_PULLS } from "./pulls-word";
+import { CAP_APPROVE } from "./up-approval-rules";
 import {
   BIN_BODY,
   BIN_UP,
@@ -668,6 +669,7 @@ export class LinkClient {
           ...(this.options.simHere?.() === false ? [] : [CAP_SIM_TEMP]),
           ...(this.options.simHere?.() === false ? [] : [CAP_PIPE_TURN]),
           CAP_PULLS,
+          CAP_APPROVE,
         ],
         hubNonce,
         linkKey: linkKey.publicKey,

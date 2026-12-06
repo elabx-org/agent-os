@@ -49,6 +49,10 @@ function when(at: number): string {
   });
 }
 
+/** "1cf5 8321 4f33": a key id as the Mac app's window shows it */
+const shortKey = (keyId: string) =>
+  (keyId.slice(0, 12).match(/.{1,4}/g) ?? []).join(" ");
+
 /** After the time and device of a log row: what happened, in words */
 const OUTCOME_WORDS: Partial<Record<string, string>> = {
   refused: "Refused",
@@ -268,6 +272,55 @@ function PhoneKeys() {
       </SettingGroup>
       {failed && <Note tone="error">{failed}</Note>}
       <LostPhone />
+      {data.requests.length > 0 && (
+        <>
+          <Heading>Asking to approve</Heading>
+          <SettingGroup className="my-0">
+            {data.requests.map((r) => (
+              <div
+                key={r.machineId}
+                className="flex min-h-[56px] items-center gap-3 px-3.5 py-2.5"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] break-words">
+                    {r.deviceName} asks to approve changes
+                  </span>
+                  <span className="text-muted-foreground block text-[13px]">
+                    Mac{r.machineName !== r.deviceName && ` "${r.machineName}"`}{" "}
+                    · key <span className="font-mono">{shortKey(r.keyId)}</span>{" "}
+                    · Check its window shows the same key
+                  </span>
+                </span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    send(`/api/approvals/requests/${r.machineId}`, {
+                      method: "DELETE",
+                    })
+                  }
+                >
+                  Dismiss
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    send(`/api/approvals/requests/${r.machineId}`, {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ keyId: r.keyId }),
+                    })
+                  }
+                >
+                  Add
+                </Button>
+              </div>
+            ))}
+          </SettingGroup>
+        </>
+      )}
       <Heading>Phones and Macs that can approve</Heading>
       {data.keys.length === 0 ? (
         <Note>

@@ -62,7 +62,7 @@ export async function fetchAsUser(
 const APPROVAL_TEXT: Record<string, string> = {
   approval_needed: "Not approved on your iPhone",
   approval_invalid: "That approval couldn't be used. Try again",
-  approval_unavailable: "No iPhone can approve this",
+  approval_unavailable: "No phone or Mac can approve this",
   too_many_approvals: "Too many changes are waiting for your iPhone",
 };
 

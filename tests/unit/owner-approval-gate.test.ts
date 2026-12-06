@@ -197,6 +197,15 @@ test("migration 88: keys, challenges, the mode; the log keeps its rows", () => {
     "revoked_at",
     // Migration 92
     "platform",
+    "machine_id",
+  ]);
+  assert.deepEqual(cols("approval_mac_requests"), [
+    "machine_id",
+    "key_id",
+    "public_key",
+    "device_name",
+    "created_at",
+    "expires_at",
   ]);
   assert.ok(cols("approval_challenges").includes("canonical"));
   assert.deepEqual(cols("owner_approval_state"), ["id", "mode", "changed_at"]);

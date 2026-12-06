@@ -63,6 +63,8 @@ export interface OwnerKey {
   deviceName: string;
   /** The iPhone app's key or the Mac app's (migration 92) */
   platform: KeyPlatform;
+  /** A Mac key asked for over the link: the only machine that may use it there */
+  machineId: string | null;
   /** Made by scripts/approval-test-sign.mjs, not a phone */
   test: boolean;
   /** The key whose signature let this one in; null: the owner's sign-in only */
@@ -77,6 +79,7 @@ interface KeyRow {
   public_key: string;
   device_name: string;
   platform?: string | null;
+  machine_id?: string | null;
   test: number;
   approved_by: string | null;
   created_at: number;
@@ -89,6 +92,7 @@ const toKey = (r: KeyRow): OwnerKey => ({
   publicKey: r.public_key,
   deviceName: r.device_name,
   platform: cleanPlatform(r.platform),
+  machineId: r.machine_id ?? null,
   test: r.test === 1,
   approvedBy: r.approved_by,
   createdAt: r.created_at,
@@ -167,6 +171,8 @@ export function addKey(
     deviceName: string;
     /** Default: the iPhone */
     platform?: KeyPlatform;
+    /** A Mac key added from its request over the link */
+    machineId?: string | null;
     test: boolean;
     approvedBy: string | null;
     now: number;
@@ -184,13 +190,15 @@ export function addKey(
     if (existing) return "duplicate";
     const first = usableKeys(db).length === 0;
     db.prepare(
-      `INSERT INTO owner_keys (id, public_key, device_name, platform, test,
-         approved_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO owner_keys (id, public_key, device_name, platform,
+         machine_id, test, approved_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       publicKey,
       deviceName,
       platform,
+      input.machineId ?? null,
       input.test ? 1 : 0,
       input.approvedBy,
       input.now

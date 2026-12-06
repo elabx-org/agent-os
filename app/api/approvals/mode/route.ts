@@ -77,7 +77,7 @@ async function put(request: Request) {
       return answer({ error: "Add your iPhone first" }, 409);
     const keyId = approvedByKey(request);
     if (modeNeedsPhone() && !keyId)
-      return answer({ error: "This needs your iPhone" }, 428);
+      return answer({ error: "This needs your iPhone or Mac" }, 428);
     setMode(db, mode, Date.now(), { keyId, asker: askerOf(request) });
     // Turned off with the phone in hand: a waiting lost-phone reset has
     // nothing left to do, and must not remove the phones later

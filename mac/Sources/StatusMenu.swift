@@ -23,6 +23,9 @@ protocol StatusMenuHost: AnyObject {
   func showApproval()
   /// Changes waiting that this Mac could approve, for the item's count
   var approvalWaiting: Int { get }
+  /// Phone approval is on at the server this Mac approves for: only then
+  /// does the item show
+  var approvalAvailable: Bool { get }
 }
 
 /// A menu item's action, carried in representedObject
@@ -207,7 +210,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
       watch.state = host?.watching == true ? .on : .off
       rows.append(watch)
     }
-    if snap.on {
+    if snap.on && host?.approvalAvailable == true {
       // The Mac as a second approver: a native window, never the page
       let waiting = host?.approvalWaiting ?? 0
       let approval = action(

@@ -18,6 +18,7 @@ import { LINK_PATH, LINK_RELAY_HEADER } from "./protocol";
 import * as store from "./store";
 import { BASE_UP_RULES } from "./up";
 import { AGENT_UP_RULES } from "./up-agent-rules";
+import { APPROVAL_UP_RULES } from "./up-approval-rules";
 import { BACKUP_UP_RULES } from "./up-backup-rules";
 import { announceRefusal, announceUp } from "./up-announce";
 import { isProof, linkProof } from "./up-guard";
@@ -72,7 +73,12 @@ export function ownSha(): string | null {
  * What a machine may ask: hello, the agent table, and its AgentOS's own
  * copies (lib/backup)
  */
-const UP_RULES = [...BASE_UP_RULES, ...AGENT_UP_RULES, ...BACKUP_UP_RULES];
+const UP_RULES = [
+  ...BASE_UP_RULES,
+  ...AGENT_UP_RULES,
+  ...BACKUP_UP_RULES,
+  ...APPROVAL_UP_RULES,
+];
 
 export function linkHub(): LinkHub {
   shared.__agentosLinkHub ??= new LinkHub({

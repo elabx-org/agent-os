@@ -23,6 +23,8 @@ enum OwnerKeyError: LocalizedError {
   case sign(String)
   case cancelled
   case check
+  /// errSecInteractionNotAllowed (-25308): the Mac is locked
+  case locked
 
   var errorDescription: String? {
     switch self {
@@ -32,6 +34,7 @@ enum OwnerKeyError: LocalizedError {
     case .sign(let why): return Strings.approvalSignFailed(why)
     case .cancelled: return Strings.approvalCancelled
     case .check: return Strings.approvalCheckFailed
+    case .locked: return Strings.approvalUnlockFirst
     }
   }
 }
@@ -104,12 +107,15 @@ enum OwnerKey {
       let access = SecAccessControlCreateWithFlags(
         kCFAllocatorDefault, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .userPresence], &error)
     else {
-      throw OwnerKeyError.create("access control: \(describe(error))")
+      let why = describe(error)
+      if ApprovalAnswers.keyProblem(code: 0, description: why) != nil { throw OwnerKeyError.locked }
+      throw OwnerKeyError.create("access control: \(why)")
     }
     let key: SecureEnclave.P256.Signing.PrivateKey
     do {
       key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
     } catch {
+      if isLocked(error) { throw OwnerKeyError.locked }
       throw OwnerKeyError.create("Secure Enclave: \(describe(error))")
     }
     return try store(kind: "enclave", key: key.dataRepresentation, point: key.publicKey.x963Representation)
@@ -146,6 +152,7 @@ enum OwnerKey {
         signature = try key.signature(for: data).derRepresentation
       } catch {
         if isCancel(error) { throw OwnerKeyError.cancelled }
+        if isLocked(error) { throw OwnerKeyError.locked }
         throw OwnerKeyError.sign(describe(error))
       }
     }
@@ -202,6 +209,17 @@ enum OwnerKey {
         .contains(ns.code)
     }
     return String(describing: error).lowercased().contains("cancel")
+  }
+
+  /// The Enclave refused because the Mac is locked (-25308), whichever
+  /// way CryptoKit wraps it
+  private static func isLocked(_ error: Error) -> Bool {
+    let ns = error as NSError
+    if ApprovalAnswers.keyProblem(code: ns.code, description: describe(error)) != nil { return true }
+    if let inner = ns.userInfo[NSUnderlyingErrorKey] as? NSError {
+      return ApprovalAnswers.keyProblem(code: inner.code, description: "") != nil
+    }
+    return ApprovalAnswers.keyProblem(code: 0, description: String(describing: error)) != nil
   }
 
   /// An error in plain words, with its domain and code so it can be looked up

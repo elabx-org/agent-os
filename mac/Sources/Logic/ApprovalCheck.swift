@@ -174,3 +174,137 @@ enum ApprovalAnswers {
     return Strings.approvalLeft(String(format: "%d:%02d", seconds / 60, seconds % 60))
   }
 }
+
+// MARK: - Which server this Mac approves for
+
+/// The server whose owner changes this Mac approves: its own AgentOS
+/// (not linked), or the hub it is linked to, through the link
+enum ApprovalTarget: Equatable {
+  case local
+  case hub(name: String)
+
+  var isHub: Bool { if case .hub = self { return true } else { return false } }
+}
+
+/// Where this Mac's key stands on the target
+enum ApprovalStanding: Equatable {
+  case unknown
+  case added(name: String)
+  /// The key isn't listed there (never added, or another server)
+  case notAdded
+  /// Asked over the link; the owner hasn't added it yet
+  case pending
+  case removed
+  /// Labs' phoneApproval is off there
+  case off
+  /// Linked, but the link is down right now
+  case unreachable
+  /// The hub's AgentOS predates approving from a Mac
+  case hubTooOld
+}
+
+/// GET /api/approvals/hub/state on this Mac's AgentOS
+/// (lib/owner-approval/hub-relay.ts), as the window reads it
+struct HubApprovalState: Decodable {
+  let mode: String
+  let hubName: String?
+  let connected: Bool?
+  let supported: Bool?
+  let on: Bool?
+  /// none, pending, added or removed
+  let state: String?
+  let keyId: String?
+  let deviceName: String?
+}
+
+enum ApprovalTargetRead {
+  /// What the state call says: the target, whether phone approval is on
+  /// there, and where `keyId` stands. nil: the call failed (keep what was known)
+  static func interpret(status: Int, data: Data, keyId: String?)
+    -> (target: ApprovalTarget, on: Bool, standing: ApprovalStanding)?
+  {
+    // An AgentOS from before the relay: it has no hub mode
+    if status == 404 { return (.local, false, .unknown) }
+    guard status == 200, let state = try? JSONDecoder().decode(HubApprovalState.self, from: data) else {
+      return nil
+    }
+    guard state.mode == "hub" else { return (.local, false, .unknown) }
+    let name = ApprovalText.visible(state.hubName ?? "")
+    let target = ApprovalTarget.hub(name: name.isEmpty ? Strings.approvalYourServer : String(name.prefix(80)))
+    if state.connected != true { return (target, false, .unreachable) }
+    if state.supported != true { return (target, false, .hubTooOld) }
+    if state.on != true { return (target, false, .off) }
+    let mine = keyId != nil && state.keyId == keyId
+    switch state.state {
+    case "added" where mine:
+      return (target, true, .added(name: ApprovalText.visible(state.deviceName ?? "Mac")))
+    case "pending" where mine:
+      return (target, true, .pending)
+    case "removed" where mine:
+      return (target, true, .removed)
+    default:
+      return (target, true, .notAdded)
+    }
+  }
+}
+
+/// The paths the Mac app calls on its own AgentOS for each target
+enum ApprovalRoutes {
+  static func challenges(_ target: ApprovalTarget, key: String) -> String {
+    target.isHub ? "/api/approvals/hub/challenges?key=\(key)" : "/api/approvals/challenges"
+  }
+
+  static func one(_ target: ApprovalTarget, id: String, key: String) -> String {
+    target.isHub ? "/api/approvals/hub/challenges/\(id)?key=\(key)" : "/api/approvals/challenges/\(id)"
+  }
+
+  static func sign(_ target: ApprovalTarget, id: String) -> String {
+    target.isHub ? "/api/approvals/hub/challenges/\(id)/sign" : "/api/approvals/challenges/\(id)/sign"
+  }
+
+  static func deny(_ target: ApprovalTarget, id: String) -> String {
+    target.isHub ? "/api/approvals/hub/challenges/\(id)/deny" : "/api/approvals/challenges/\(id)/deny"
+  }
+
+  /// The hub ties a Deny to this Mac's own key; this Mac's own AgentOS
+  /// takes the owner's proof alone
+  static func denyBody(_ target: ApprovalTarget, key: String) -> Data? {
+    target.isHub ? ApprovalBodies.json(["keyId": key]) : nil
+  }
+
+  static func enrol(_ target: ApprovalTarget) -> String {
+    target.isHub ? "/api/approvals/hub/enrol" : "/api/approvals/keys"
+  }
+
+  /// The hub's enrol request: the public key and the name only
+  static func enrolBody(_ target: ApprovalTarget, publicKey: Data, deviceName: String, test: Bool) -> Data {
+    let full = ApprovalBodies.enrol(publicKey: publicKey, deviceName: deviceName, test: test)
+    guard target.isHub else { return full }
+    let fields = ApprovalAnswers.object(full)
+    return ApprovalBodies.json([
+      "publicKey": fields["publicKey"] ?? "", "deviceName": fields["deviceName"] ?? "Mac",
+    ])
+  }
+
+  /// The target, in the window's words
+  static func targetLine(_ target: ApprovalTarget) -> String {
+    switch target {
+    case .local: return Strings.approvesForThisMac
+    case .hub(let name): return Strings.approvesFor(name)
+    }
+  }
+}
+
+extension ApprovalAnswers {
+  /// errSecInteractionNotAllowed: the Secure Enclave won't make or use a
+  /// key while the Mac is locked
+  static let interactionNotAllowed = -25308
+
+  /// A key failure the person can fix, in plain words; nil for the rest
+  static func keyProblem(code: Int, description: String) -> String? {
+    if code == interactionNotAllowed || description.contains(String(interactionNotAllowed)) {
+      return Strings.approvalUnlockFirst
+    }
+    return nil
+  }
+}

@@ -63,12 +63,12 @@ async function revoke(request: Request, { params }: Context) {
       return answer(
         {
           error:
-            "This is the only iPhone that can approve. Turn phone approval off first",
+            "This is the only phone or Mac that can approve. Turn phone approval off first",
         },
         409
       );
     if (getMode(db) === "on" && !approvedByKey(request))
-      return answer({ error: "This needs your iPhone" }, 428);
+      return answer({ error: "This needs your iPhone or Mac" }, 428);
     const revoked = revokeKey(db, key.id, Date.now(), askerOf(request));
     return revoked
       ? answer({ key: revoked })
