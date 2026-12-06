@@ -44,8 +44,11 @@ import {
   SPEND_GRACE_MS,
   addKey,
   approveChallenge,
+  cleanDeviceName,
+  cleanPlatform,
   createChallenge,
   denyChallenge,
+  getKey,
   getMode,
   keyIdOf,
   listKeys,
@@ -55,6 +58,7 @@ import {
   setMode,
   spendChallenge,
   sweepChallenges,
+  type OwnerKey,
   type StoredChallenge,
 } from "../../lib/owner-approval/store";
 import type { TierAAction } from "../../lib/owner-approval/actions";
@@ -191,6 +195,17 @@ test("migration 88: keys, challenges, the mode; the log keeps its rows", () => {
     "created_at",
     "last_used_at",
     "revoked_at",
+    // Migration 92
+    "platform",
+    "machine_id",
+  ]);
+  assert.deepEqual(cols("approval_mac_requests"), [
+    "machine_id",
+    "key_id",
+    "public_key",
+    "device_name",
+    "created_at",
+    "expires_at",
   ]);
   assert.ok(cols("approval_challenges").includes("canonical"));
   assert.deepEqual(cols("owner_approval_state"), ["id", "mode", "changed_at"]);
@@ -1198,6 +1213,150 @@ test("enrol, mode and revoke: first key on sign-in, then the phone", async () =>
   );
   assert.equal(res.status, 200);
   assert.equal(latestApprovals(db, 1)[0].outcome, "revoked");
+});
+
+test("migration 92: keys gain a platform, every older key an iPhone", () => {
+  const db = memoryDb();
+  const a = phone();
+  // A key as slice 1 wrote it, before the column
+  db.prepare(
+    `INSERT INTO owner_keys (id, public_key, device_name, created_at)
+       VALUES (?, ?, 'Old iPhone', 1)`
+  ).run(a.id, a.point.toString("base64"));
+  assert.equal(getKey(db, a.id)?.platform, "iphone");
+  assert.throws(() =>
+    db.prepare(`UPDATE owner_keys SET platform = 'watch'`).run()
+  );
+  // Run again: nothing changes
+  db.exec(`DELETE FROM _migrations WHERE id = 92`);
+  quietly(() => runMigrations(db));
+  assert.equal(getKey(db, a.id)?.platform, "iphone");
+});
+
+test("keys: a Mac's key says so, and is named Mac by default", () => {
+  const db = memoryDb();
+  const m = phone();
+  const key = addKey(db, {
+    point: m.point,
+    deviceName: "",
+    platform: "mac",
+    test: false,
+    approvedBy: null,
+    now: NOW,
+  });
+  assert.notEqual(key, "duplicate");
+  assert.equal((key as OwnerKey).platform, "mac");
+  assert.equal((key as OwnerKey).deviceName, "Mac");
+  assert.equal(cleanPlatform("mac"), "mac");
+  for (const other of ["Mac", "iphone", "watch", 1, null, undefined])
+    assert.equal(cleanPlatform(other), "iphone", String(other));
+  assert.equal(cleanDeviceName(undefined), "iPhone");
+});
+
+test("the Mac as a second approver: enrolled with the iPhone's approval, then it approves", async () => {
+  const db = await reset();
+  await setFlag(true);
+  const keys = await import("../../app/api/approvals/keys/route");
+  const modeRoute = await import("../../app/api/approvals/mode/route");
+  const signRoute =
+    await import("../../app/api/approvals/challenges/[id]/sign/route");
+  const iphone = phone();
+  const mac = phone();
+
+  let res = await keys.POST(
+    req("POST", "/api/approvals/keys", await owner(), {
+      publicKey: iphone.point.toString("base64"),
+      deviceName: "Elmer's iPhone",
+    })
+  );
+  assert.equal(res.status, 201);
+  assert.equal((await res.json()).key.platform, "iphone");
+
+  const signWith = async (p: Phone, id: string) => {
+    const stored = readChallenge(db, id)!;
+    return signRoute.POST(
+      req("POST", `/api/approvals/challenges/${id}/sign`, await owner(), {
+        keyId: p.id,
+        signature: signOf(p, stored.bytes),
+      }),
+      ctxOf(id)
+    );
+  };
+
+  // Ask first on: the iPhone approves turning it on
+  let asked = await modeRoute.PUT(
+    req("PUT", "/api/approvals/mode", await owner(), { mode: "on" })
+  );
+  assert.equal(asked.status, 428);
+  let id = (await asked.json()).id as string;
+  assert.equal((await signWith(iphone, id)).status, 200);
+  res = await modeRoute.PUT(
+    req(
+      "PUT",
+      "/api/approvals/mode",
+      { ...(await owner()), "x-agentos-approval": id },
+      { mode: "on" }
+    )
+  );
+  assert.equal(res.status, 200);
+  assert.equal(getMode(db), "on");
+
+  // The Mac asks to be added: it waits for the iPhone, and what the iPhone
+  // is shown names the Mac
+  const body = JSON.stringify({
+    deviceName: "Mac Studio",
+    platform: "mac",
+    publicKey: mac.point.toString("base64"),
+  });
+  const enrolReq = async (approval?: string) =>
+    req(
+      "POST",
+      "/api/approvals/keys",
+      {
+        ...(await owner()),
+        ...(approval ? { "x-agentos-approval": approval } : {}),
+      },
+      body
+    );
+  asked = await keys.POST(await enrolReq());
+  assert.equal(asked.status, 428);
+  const waiting = await asked.json();
+  assert.equal(waiting.summary, "Let Mac Studio approve owner changes");
+  id = waiting.id;
+  // The Mac can't approve its own enrolment: it isn't a key yet
+  assert.equal((await signWith(mac, id)).status, 403);
+  assert.equal((await signWith(iphone, id)).status, 200);
+  res = await keys.POST(await enrolReq(id));
+  assert.equal(res.status, 201);
+  const added = (await res.json()).key;
+  assert.equal(added.platform, "mac");
+  assert.equal(added.approvedBy, iphone.id);
+  assert.deepEqual(
+    listKeys(db).map((k) => [k.deviceName, k.platform]),
+    [
+      ["Elmer's iPhone", "iphone"],
+      ["Mac Studio", "mac"],
+    ]
+  );
+
+  // Now the Mac alone approves an owner change (the phone is lost)
+  asked = await modeRoute.PUT(
+    req("PUT", "/api/approvals/mode", await owner(), { mode: "off" })
+  );
+  assert.equal(asked.status, 428);
+  id = (await asked.json()).id;
+  assert.equal((await signWith(mac, id)).status, 200);
+  res = await modeRoute.PUT(
+    req(
+      "PUT",
+      "/api/approvals/mode",
+      { ...(await owner()), "x-agentos-approval": id },
+      { mode: "off" }
+    )
+  );
+  assert.equal(res.status, 200);
+  assert.equal(getMode(db), "off");
+  assert.equal(latestApprovals(db, 1)[0].keyId, mac.id);
 });
 
 test("no bypass: mode on with no usable key refuses, even to turn it off", async () => {

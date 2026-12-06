@@ -40,6 +40,13 @@ export const SPEND_GRACE_MS = 30_000;
 export const KEEP_MS = 24 * 60 * 60 * 1000;
 export const DEVICE_NAME_MAX = 60;
 
+/** What holds an approval key: the iPhone app or the AgentOS Mac app */
+export type KeyPlatform = "iphone" | "mac";
+
+/** "mac" only when it says so; anything else is the iPhone, as before */
+export const cleanPlatform = (value: unknown): KeyPlatform =>
+  value === "mac" ? "mac" : "iphone";
+
 const HEX32 = /^[0-9a-f]{32}$/;
 
 export const isChallengeId = (v: unknown): v is string =>
@@ -54,6 +61,10 @@ export interface OwnerKey {
   /** X9.63 uncompressed point (65 bytes: 0x04, x, y), base64 */
   publicKey: string;
   deviceName: string;
+  /** The iPhone app's key or the Mac app's (migration 92) */
+  platform: KeyPlatform;
+  /** A Mac key asked for over the link: the only machine that may use it there */
+  machineId: string | null;
   /** Made by scripts/approval-test-sign.mjs, not a phone */
   test: boolean;
   /** The key whose signature let this one in; null: the owner's sign-in only */
@@ -67,6 +78,8 @@ interface KeyRow {
   id: string;
   public_key: string;
   device_name: string;
+  platform?: string | null;
+  machine_id?: string | null;
   test: number;
   approved_by: string | null;
   created_at: number;
@@ -78,6 +91,8 @@ const toKey = (r: KeyRow): OwnerKey => ({
   id: r.id,
   publicKey: r.public_key,
   deviceName: r.device_name,
+  platform: cleanPlatform(r.platform),
+  machineId: r.machine_id ?? null,
   test: r.test === 1,
   approvedBy: r.approved_by,
   createdAt: r.created_at,
@@ -135,10 +150,13 @@ export function getKey(db: Database.Database, id: string): OwnerKey | null {
   return row ? toKey(row) : null;
 }
 
-export function cleanDeviceName(value: unknown): string {
+export function cleanDeviceName(
+  value: unknown,
+  platform: KeyPlatform = "iphone"
+): string {
   const name =
     typeof value === "string" ? cleanParam(value, DEVICE_NAME_MAX) : "";
-  return name || "iPhone";
+  return name || (platform === "mac" ? "Mac" : "iPhone");
 }
 
 /**
@@ -151,6 +169,10 @@ export function addKey(
   input: {
     point: Buffer;
     deviceName: string;
+    /** Default: the iPhone */
+    platform?: KeyPlatform;
+    /** A Mac key added from its request over the link */
+    machineId?: string | null;
     test: boolean;
     approvedBy: string | null;
     now: number;
@@ -159,7 +181,8 @@ export function addKey(
 ): OwnerKey | "duplicate" {
   const id = keyIdOf(input.point);
   const publicKey = input.point.toString("base64");
-  const deviceName = cleanDeviceName(input.deviceName);
+  const platform = cleanPlatform(input.platform);
+  const deviceName = cleanDeviceName(input.deviceName, platform);
   return db.transaction((): OwnerKey | "duplicate" => {
     const existing = db
       .prepare(`SELECT id FROM owner_keys WHERE id = ? OR public_key = ?`)
@@ -167,12 +190,15 @@ export function addKey(
     if (existing) return "duplicate";
     const first = usableKeys(db).length === 0;
     db.prepare(
-      `INSERT INTO owner_keys (id, public_key, device_name, test, approved_by,
-         created_at) VALUES (?, ?, ?, ?, ?, ?)`
+      `INSERT INTO owner_keys (id, public_key, device_name, platform,
+         machine_id, test, approved_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       publicKey,
       deviceName,
+      platform,
+      input.machineId ?? null,
       input.test ? 1 : 0,
       input.approvedBy,
       input.now
@@ -184,7 +210,9 @@ export function addKey(
     const how = input.approvedBy
       ? ""
       : first
-        ? " (first phone: added with your sign-in only)"
+        ? platform === "mac"
+          ? " (first approver: added with your sign-in only)"
+          : " (first phone: added with your sign-in only)"
         : " (added with your sign-in only)";
     recordApproval(db, {
       at: input.now,

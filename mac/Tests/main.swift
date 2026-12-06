@@ -810,5 +810,152 @@ do {
   equal("quick key: four choices, each its own", Set(QuickKey.allCases.map(\.title)).count, 4)
 }
 
+// MARK: Phone approval (the Mac as a second approver)
+
+do {
+  // The pinned vector of tests/unit/owner-approval-crypto.test.ts, as the
+  // server's GET /api/approvals/challenges/<id> sends it
+  let golden = #"""
+    {"id":"00112233445566778899aabbccddeeff","status":"pending","kind":"pull.merge","summary":"Merge pull request #286 in elabx-org/agent-os","words":["pure","umbrella"],"createdAt":1764806400000,"expiresAt":1764806520000,"challenge":{"id":"00112233445566778899aabbccddeeff","nonce":"0f1e2d3c4b5a69788796a5b4c3d2e1f0","method":"POST","path":"/api/pulls/merge","kind":"pull.merge","params":{"repo":"elabx-org/agent-os","number":286,"note":"café “quoted” \\ \n"},"bodyHash":"a91e15b84246cdd77d0320c337190e96409fc162e2754ff1aab332f63bd75e11","asker":{"deviceLabel":"iPhone, AgentOS app","deviceId":null},"createdAt":1764806400000,"expiresAt":1764806520000},"bytes":"YWdlbnRvcy1hcHByb3ZhbC12MQp7ImFza2VyIjp7ImRldmljZUlkIjpudWxsLCJkZXZpY2VMYWJlbCI6ImlQaG9uZSwgQWdlbnRPUyBhcHAifSwiYm9keUhhc2giOiJhOTFlMTViODQyNDZjZGQ3N2QwMzIwYzMzNzE5MGU5NjQwOWZjMTYyZTI3NTRmZjFhYWIzMzJmNjNiZDc1ZTExIiwiY3JlYXRlZEF0IjoxNzY0ODA2NDAwMDAwLCJleHBpcmVzQXQiOjE3NjQ4MDY1MjAwMDAsImlkIjoiMDAxMTIyMzM0NDU1NjY3Nzg4OTlhYWJiY2NkZGVlZmYiLCJraW5kIjoicHVsbC5tZXJnZSIsIm1ldGhvZCI6IlBPU1QiLCJub25jZSI6IjBmMWUyZDNjNGI1YTY5Nzg4Nzk2YTViNGMzZDJlMWYwIiwicGFyYW1zIjp7Im5vdGUiOiJjYWbDqSDigJxxdW90ZWTigJ0gXFwgXG4iLCJudW1iZXIiOjI4NiwicmVwbyI6ImVsYWJ4LW9yZy9hZ2VudC1vcyJ9LCJwYXRoIjoiL2FwaS9wdWxscy9tZXJnZSJ9","keyId":null}
+    """#
+  let view = try? JSONDecoder().decode(ApprovalChallengeView.self, from: Data(golden.utf8))
+  check("approval: the server's view decodes", view != nil)
+  if let view {
+    let prepared = try? PreparedApproval.check(view)
+    check("approval: the rebuilt bytes match the server's", prepared != nil)
+    equal("approval: 444 bytes", prepared?.bytes.count ?? 0, 444)
+    equal("approval: the two words", prepared?.words ?? [], ["pure", "umbrella"])
+    equal("approval: the app's own words for it", prepared?.description, "Merge pull request #286 in elabx-org/agent-os")
+    equal("approval: who asked", prepared?.asker, "iPhone, AgentOS app")
+    check("approval: pending", prepared?.pending == true)
+    check("approval: the prompt names the change and its words",
+      prepared?.reason == "approve “Merge pull request #286 in elabx-org/agent-os” (pure umbrella)", prepared?.reason ?? "")
+    let key = Data(base64Encoded: "BKcS/VIH6SoOj2ARDRYdEbJuLxLMTdrmcDZEw+J5aIPqk1+QisPZsKaQFQP8VlH7HtjgIRnPoJP2CIY1b5cvcGg=") ?? Data()
+    let signature = Data(base64Encoded: "MEUCIQC01M5jKh3dG9SnZVXBR6pzi2SmPXAXRGhkR0WjFDkWIwIgUfOJK9v7vCaQxokvHasyQ17feODUkTmnNHPuo/3hZ1g=") ?? Data()
+    check("approval: the pinned signature verifies",
+      ApprovalCrypto.verify(signature: signature, data: prepared?.bytes ?? Data(), publicKey: key))
+    equal("approval: key id", ApprovalCrypto.keyId(of: key), "da16fcf0616c52fb6bce0d76bc0ee68e")
+    equal("approval: short id", ApprovalCrypto.shortId("da16fcf0616c52fb6bce0d76bc0ee68e"), "da16 fcf0 616c")
+
+    // Bytes that don't match the fields, or another id: refused
+    let other = ApprovalChallengeView(
+      id: view.id, status: view.status, kind: view.kind, summary: view.summary, words: view.words,
+      createdAt: view.createdAt, expiresAt: view.expiresAt, challenge: view.challenge,
+      bytes: Data("agentos-approval-v1\n{}".utf8).base64EncodedString(), keyId: nil)
+    check("approval: other bytes are refused", (try? PreparedApproval.check(other)) == nil)
+    let renamed = ApprovalChallengeView(
+      id: "ffffffffffffffffffffffffffffffff", status: view.status, kind: view.kind, summary: view.summary,
+      words: view.words, createdAt: view.createdAt, expiresAt: view.expiresAt, challenge: view.challenge,
+      bytes: view.bytes, keyId: nil)
+    check("approval: another id is refused", (try? PreparedApproval.check(renamed)) == nil)
+    // The server's summary is only ever shown as its own, cleaned
+    let sly = ApprovalChallengeView(
+      id: view.id, status: view.status, kind: view.kind, summary: "Merge\u{202E} it\nnow", words: ["x", "y"],
+      createdAt: view.createdAt, expiresAt: view.expiresAt, challenge: view.challenge, bytes: view.bytes, keyId: nil)
+    let slyPrepared = try? PreparedApproval.check(sly)
+    equal("approval: words come from the bytes, not the server", slyPrepared?.words ?? [], ["pure", "umbrella"])
+    equal("approval: the server's text is cleaned", slyPrepared?.serverSummary, "Merge it now")
+  }
+
+  // An unknown kind: no description, its parameters shown instead
+  equal("approval: unknown kind", ApprovalText.render(kind: "nope.never", params: [:]), nil)
+
+  // The enrol body: sorted keys, platform mac, same bytes every time
+  let point = Data([0x04] + [UInt8](repeating: 1, count: 64))
+  let body = ApprovalBodies.enrol(publicKey: point, deviceName: "  Elmer's Mac  ", test: false)
+  equal("approval: enrol body", String(decoding: body, as: UTF8.self),
+    #"{"deviceName":"Elmer's Mac","platform":"mac","publicKey":"\#(point.base64EncodedString())"}"#)
+  equal("approval: enrol body repeats exactly", ApprovalBodies.enrol(publicKey: point, deviceName: "  Elmer's Mac  ", test: false), body)
+  check("approval: a test key says so",
+    String(decoding: ApprovalBodies.enrol(publicKey: point, deviceName: "", test: true), as: UTF8.self)
+      .contains(#""deviceName":"Mac""#)
+      && String(decoding: ApprovalBodies.enrol(publicKey: point, deviceName: "", test: true), as: UTF8.self)
+        .contains(#""test":true"#))
+
+  // Time left and the server's refusals
+  let now = Date(timeIntervalSince1970: 1000)
+  equal("approval: time left", ApprovalAnswers.timeLeft(until: now.addingTimeInterval(102.5), now: now), "1:42 left")
+  equal("approval: ran out", ApprovalAnswers.timeLeft(until: now, now: now), Strings.approvalRanOut)
+  equal("approval: expired", ApprovalAnswers.signFailure(status: 410, ["reason": "expired"]), Strings.approvalExpired)
+  equal("approval: revoked", ApprovalAnswers.signFailure(status: 403, ["reason": "revoked_key"]), Strings.approvalRevokedKey)
+  equal("approval: no proof", ApprovalAnswers.message(status: 403, ["error": "user_only", "reason": "no_proof"]),
+    Strings.approvalRestarted)
+  equal("approval: nothing answered", ApprovalAnswers.message(status: 0, [:]), Strings.approvalNoAnswer)
+  equal("approval: the server's message", ApprovalAnswers.message(status: 423, ["message": "No iPhone\u{202E} can"]),
+    "No iPhone can")
+  equal("approval: waiting count", Strings.phoneApprovalWaiting(2), "Phone approval… (2 waiting)")
+
+  // Which server this Mac approves for (GET /api/approvals/hub/state)
+  let mine = "da16fcf0616c52fb6bce0d76bc0ee68e"
+  func state(_ status: Int, _ json: String, key: String? = "da16fcf0616c52fb6bce0d76bc0ee68e") -> ApprovalStanding? {
+    ApprovalTargetRead.interpret(status: status, data: Data(json.utf8), keyId: key)?.standing
+  }
+  func targetOf(_ status: Int, _ json: String) -> ApprovalTarget? {
+    ApprovalTargetRead.interpret(status: status, data: Data(json.utf8), keyId: mine)?.target
+  }
+  equal("approval target: not linked", targetOf(200, #"{"mode":"local"}"#), .local)
+  equal("approval target: an older AgentOS", targetOf(404, "{}"), .local)
+  equal("approval target: the hub", targetOf(200, #"{"mode":"hub","hubName":"agent.example.com","connected":true}"#),
+    .hub(name: "agent.example.com"))
+  equal("approval target: no name", targetOf(200, #"{"mode":"hub","connected":false}"#),
+    .hub(name: Strings.approvalYourServer))
+  check("approval target: a failed read keeps what was known", ApprovalTargetRead.interpret(
+    status: 403, data: Data("{}".utf8), keyId: mine) == nil)
+  let hubBase = #""mode":"hub","hubName":"hub","connected":true,"supported":true,"on":true"#
+  equal("approval hub: link down", state(200, #"{"mode":"hub","hubName":"hub","connected":false}"#), .unreachable)
+  equal("approval hub: too old", state(200, #"{"mode":"hub","hubName":"hub","connected":true,"supported":false}"#),
+    .hubTooOld)
+  equal("approval hub: off there",
+    state(200, #"{"mode":"hub","hubName":"hub","connected":true,"supported":true,"on":false}"#), .off)
+  check("approval hub: off hides the item", ApprovalTargetRead.interpret(status: 200,
+    data: Data(#"{"mode":"hub","connected":true,"supported":true,"on":false}"#.utf8), keyId: nil)?.on == false)
+  equal("approval hub: added", state(200, "{\(hubBase),\"state\":\"added\",\"keyId\":\"\(mine)\",\"deviceName\":\"Mac Studio\"}"),
+    .added(name: "Mac Studio"))
+  equal("approval hub: pending", state(200, "{\(hubBase),\"state\":\"pending\",\"keyId\":\"\(mine)\"}"), .pending)
+  equal("approval hub: removed", state(200, "{\(hubBase),\"state\":\"removed\",\"keyId\":\"\(mine)\"}"), .removed)
+  equal("approval hub: someone else's key is not ours",
+    state(200, "{\(hubBase),\"state\":\"added\",\"keyId\":\"\(String(repeating: "b", count: 32))\"}"), .notAdded)
+  equal("approval hub: a request with no key here", state(200, "{\(hubBase),\"state\":\"pending\",\"keyId\":\"\(mine)\"}",
+    key: nil), .notAdded)
+  equal("approval hub: none", state(200, "{\(hubBase),\"state\":\"none\"}"), .notAdded)
+
+  // The paths and bodies for each target
+  let hub = ApprovalTarget.hub(name: "hub")
+  let cid = String(repeating: "0", count: 32)
+  equal("approval routes: local list", ApprovalRoutes.challenges(.local, key: mine), "/api/approvals/challenges")
+  equal("approval routes: hub list", ApprovalRoutes.challenges(hub, key: mine), "/api/approvals/hub/challenges?key=\(mine)")
+  equal("approval routes: hub one", ApprovalRoutes.one(hub, id: cid, key: mine),
+    "/api/approvals/hub/challenges/\(cid)?key=\(mine)")
+  equal("approval routes: hub sign", ApprovalRoutes.sign(hub, id: cid), "/api/approvals/hub/challenges/\(cid)/sign")
+  equal("approval routes: local deny", ApprovalRoutes.deny(.local, id: cid), "/api/approvals/challenges/\(cid)/deny")
+  equal("approval routes: local deny has no body", ApprovalRoutes.denyBody(.local, key: mine), nil)
+  equal("approval routes: hub deny names the key",
+    ApprovalRoutes.denyBody(hub, key: mine).map { String(decoding: $0, as: UTF8.self) }, "{\"keyId\":\"\(mine)\"}")
+  equal("approval routes: enrol", ApprovalRoutes.enrol(hub), "/api/approvals/hub/enrol")
+  equal("approval routes: hub enrol body",
+    String(decoding: ApprovalRoutes.enrolBody(hub, publicKey: point, deviceName: "  Elmer's Mac  ", test: false),
+      as: UTF8.self),
+    "{\"deviceName\":\"Elmer's Mac\",\"publicKey\":\"\(point.base64EncodedString())\"}")
+  equal("approval routes: local enrol body is the full one",
+    ApprovalRoutes.enrolBody(.local, publicKey: point, deviceName: "  Elmer's Mac  ", test: false), body)
+
+  // The window's words
+  equal("approval words: target", ApprovalRoutes.targetLine(hub), "Approves for: hub")
+  equal("approval words: local target", ApprovalRoutes.targetLine(.local), Strings.approvesForThisMac)
+  equal("approval words: waiting for the owner", Strings.approvalWaitingForHub("agent.example.com"),
+    "Waiting for you to add this Mac in AgentOS on agent.example.com: Settings, Phone approval.")
+  equal("approval words: compare the key", Strings.approvalCompareKey(ApprovalCrypto.shortId(mine)),
+    "This Mac's key: da16 fcf0 616c. AgentOS shows the same key.")
+
+  // A locked Mac (errSecInteractionNotAllowed) in plain words
+  equal("approval locked: by code", ApprovalAnswers.keyProblem(code: -25308, description: ""),
+    "Unlock this Mac first, then try again.")
+  equal("approval locked: wrapped in a description",
+    ApprovalAnswers.keyProblem(code: 0, description: "The operation couldn't be completed. [NSOSStatusErrorDomain -25308]"),
+    Strings.approvalUnlockFirst)
+  equal("approval locked: other errors stay as they are", ApprovalAnswers.keyProblem(code: -25300, description: "x"), nil)
+  equal("approval locked: cancelled is not locked", ApprovalAnswers.keyProblem(code: -128, description: "cancel"), nil)
+}
+
 print("\(passed) passed, \(failed) failed")
 exit(failed == 0 ? 0 : 1)

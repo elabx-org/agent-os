@@ -16,6 +16,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WindowHost, StatusMenu
   /// The Dock menu as last shown (its items carry an index into it)
   private var dockEntries: [Glance.DockEntry] = []
   private var quick: QuickAsk?
+  /// Phone approval on this Mac: its key, what waits, and its window
+  let approvals = ApprovalCenter()
+  private var approvalWindow: ApprovalWindow?
   private(set) var quickKey = QuickKey.stored(UserDefaults.standard.string(forKey: QuickKey.defaultsKey))
   private var listener: CommandChannel.Listener?
   private(set) var notifier: Notifier?
@@ -60,6 +63,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WindowHost, StatusMenu
       self?.quick?.update()
     }
     poller.start()
+    approvals.onChange = { [weak self] in
+      self?.status.render()
+      self?.approvalWindow?.render()
+    }
+    approvals.startLightCheck()
     HotKey.onPress = { [weak self] in self?.toggleQuickAsk() }
     HotKey.set(quickKey)
     // The watch panel comes back as the person left it
@@ -246,6 +254,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WindowHost, StatusMenu
   var isBusy: Bool {
     // An open panel counts even while it has stepped aside for another app
     (status?.isBusy ?? false) || Panels.reply != nil || Panels.newSession != nil || quick?.isShown == true
+      // The Phone approval window: an approval half done would be lost
+      || approvalWindow?.isShown == true || approvals.busy
       // An alert or open panel (runModal) or a sheet is up: the person's
       // answer to it would be lost to a swap
       || NSApp.modalWindow != nil || NSApp.windows.contains { $0.attachedSheet != nil }
@@ -294,8 +304,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WindowHost, StatusMenu
 
   @objc func toggleWatchPanel(_ sender: Any?) { toggleWatch() }
 
+  /// AgentOS › Phone approval…: the native approval window
+  @objc func showPhoneApproval(_ sender: Any?) { showApproval() }
+
+  // MARK: Phone approval
+
+  var approvalWaiting: Int { approvals.waitingCount }
+  var approvalAvailable: Bool { approvals.available }
+
+  /// Only from our own menu items: never the command channel or the page
+  func showApproval() {
+    let shown: ApprovalWindow
+    if let approvalWindow {
+      shown = approvalWindow
+    } else {
+      shown = ApprovalWindow(center: approvals)
+      shown.onClosed = { [weak self] in
+        self?.approvalWindow = nil
+        self?.status.render()
+      }
+      approvalWindow = shown
+    }
+    shown.show()
+  }
+
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
     if item.action == #selector(toggleWatchPanel(_:)) { item.state = watching ? .on : .off }
+    // Phone approval… only while it is on at the server this Mac approves for
+    if item.action == #selector(showPhoneApproval(_:)) {
+      item.isHidden = !approvals.available
+      return approvals.available
+    }
     return true
   }
 
@@ -501,6 +540,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WindowHost, StatusMenu
           ($0.id, MenuModel.text(status.answerEntries($0.id)))
         }),
       "quick": quick?.dump ?? ["shown": false],
+      "approval": approvals.dump,
       "quickKey": ["choice": quickKey.rawValue, "failed": HotKey.failed],
       "dock": Glance.dock(sessions: status.sessions(), recent: snap.recentProjects, watching: watching)
         .map { $0.isSeparator ? "---" : $0.title },

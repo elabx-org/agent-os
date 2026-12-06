@@ -45,6 +45,16 @@ enum Clicks {
     return Click()
   }
 
+  /// A press of a button in the Phone approval window (Add this Mac,
+  /// Approve, Deny), from a fresh real event in that window. The page has
+  /// no way in: the window is native, and nothing the page runs can make
+  /// such an event
+  static func fromApproval(_ sender: Any?, window: NSWindow?) -> Click? {
+    guard !CommandChannel.isHandling, let button = sender as? NSButton, let window else { return nil }
+    guard button.window === window, window === ApprovalWindow.shown, freshEvent(in: window) else { return nil }
+    return Click()
+  }
+
   /// One of our action buttons on a notification this app posted and
   /// recorded, with the nonce it was posted with
   static func fromNotification(_ r: NotificationReply, record: PostedRecord) -> Click? {

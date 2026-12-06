@@ -2,8 +2,8 @@ import AppKit
 
 /// The menu bar while the window shows. Standard items go to the first
 /// responder; the view items go to the window in front; About, Settings…,
-/// New Session…, Quick Ask…, the chat window, the watch panel and the
-/// AgentOS window item go to `target`.
+/// New Session…, Quick Ask…, the chat window, the watch panel, Phone
+/// approval… and the AgentOS window item go to `target`.
 @MainActor
 enum MainMenu {
   static func build(target: AnyObject?) -> NSMenu {
@@ -32,6 +32,7 @@ enum MainMenu {
       item(Strings.aboutAgentOS, "showAbout:", to: target),
       .separator(),
       item(Strings.settingsMenu, "showSettings:", ",", to: target),
+      item(Strings.phoneApprovalMenu, "showPhoneApproval:", to: target),
       .separator(),
       item(Strings.hideAgentOS, "hide:", "h"),
       item(Strings.hideOthers, "hideOtherApplications:", "h", [.command, .option]),

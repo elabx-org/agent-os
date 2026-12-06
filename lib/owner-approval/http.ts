@@ -12,6 +12,7 @@ import { authConfig, currentSession } from "../auth";
 import { deviceLabel } from "../devices";
 import { notOverLink } from "../pulls/guard";
 import { requireUser } from "../user-proof";
+import type { SignFailure } from "./store";
 
 export const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -91,3 +92,19 @@ export async function smallJson(
     return null;
   }
 }
+
+/** The status of each refused signature, the iPhone's and the Mac's alike */
+export const SIGN_FAILURE_STATUS: Record<SignFailure, number> = {
+  not_found: 404,
+  not_pending: 409,
+  expired: 410,
+  unknown_key: 403,
+  revoked_key: 403,
+  malformed_signature: 400,
+  malformed_key: 500,
+  wrong_curve: 500,
+  wrong_domain: 500,
+  malformed_challenge: 500,
+  bad_signature: 403,
+  already_used: 409,
+};

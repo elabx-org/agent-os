@@ -141,6 +141,8 @@ const QUERY_VALUE = /^[\w.:-]{0,200}$/;
 const METHODS = new Set(["GET", "POST", "PUT", "DELETE"]);
 /** What a machine says about the hub's own sessions (lib/backup/peer-taken.ts) */
 const PEER_INBOX = "/api/link/inbox/peer/";
+/** Phone approval from a linked Mac (lib/link/up-approval-rules.ts) */
+const APPROVAL_INBOX = "/api/link/inbox/approval/";
 const KINDS = new Set(["agent", "system"]);
 const BODY_TYPES = new Set(["application/json", "application/octet-stream"]);
 
@@ -214,11 +216,13 @@ export function decideUp(
   if (kind === "agent" && machine.uses_hub !== 1) {
     return upRefusal("hub_agents_off");
   }
-  // Saying which of the hub's sessions it carried on is never switched off
+  // Saying which of the hub's sessions it carried on is never switched off,
+  // and nor is phone approval (lib/link/up-approval-rules.ts)
   if (
     kind === "system" &&
     machine.backup !== 1 &&
-    !pathname.startsWith(PEER_INBOX)
+    !pathname.startsWith(PEER_INBOX) &&
+    !pathname.startsWith(APPROVAL_INBOX)
   ) {
     return upRefusal("backup_off");
   }

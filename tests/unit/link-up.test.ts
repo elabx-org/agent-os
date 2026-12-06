@@ -8,6 +8,7 @@ import {
   CAP_PIPE_TURN,
 } from "../../lib/link/sim-word";
 import { CAP_PULLS } from "../../lib/link/pulls-word";
+import { CAP_APPROVE } from "../../lib/link/up-approval-rules";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -403,8 +404,11 @@ test("up: the machine hears what it may ask, at welcome and when it changes", as
       CAP_SIM_TEMP,
       CAP_PIPE_TURN,
       CAP_PULLS,
+      CAP_APPROVE,
     ])
   );
+  assert.equal(r.hub.hasCap(MACHINE_ID, CAP_APPROVE), true);
+  assert.ok(c.hubCaps.has(CAP_APPROVE));
   assert.equal(r.hub.hasCap(MACHINE_ID, CAP_UP), true);
   assert.equal(r.hub.hasCap("m_ffffffffffff", CAP_UP), null);
   allow(r, { uses_hub: 1 });

@@ -1514,6 +1514,40 @@ const migrations: Migration[] = [
       `);
     }),
   },
+  {
+    id: 92,
+    name: "add_owner_keys_platform_and_mac_requests",
+    up: atomic((db) => {
+      // Phone approval, the Mac as a second approver
+      // (lib/owner-approval/mac-link.ts). owner_keys.platform says what holds
+      // the key, 'iphone' (every key before this) or 'mac' (the AgentOS Mac
+      // app), so Settings can name it; owner_keys.machine_id: the linked
+      // machine a Mac key was asked for over the link, the only machine that
+      // may use it there. approval_mac_requests: a linked Mac asking to be
+      // added (public key and name only), one per machine, never usable
+      // until the owner adds it; gone after 24 hours
+      const cols = db.prepare(`PRAGMA table_info(owner_keys)`).all() as {
+        name: string;
+      }[];
+      if (!cols.some((c) => c.name === "platform"))
+        db.exec(
+          `ALTER TABLE owner_keys ADD COLUMN platform TEXT NOT NULL DEFAULT 'iphone'
+             CHECK (platform IN ('iphone', 'mac'))`
+        );
+      if (!cols.some((c) => c.name === "machine_id"))
+        db.exec(`ALTER TABLE owner_keys ADD COLUMN machine_id TEXT`);
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS approval_mac_requests (
+          machine_id TEXT PRIMARY KEY,
+          key_id TEXT NOT NULL,
+          public_key TEXT NOT NULL,
+          device_name TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL
+        );
+      `);
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

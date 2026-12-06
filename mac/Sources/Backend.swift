@@ -262,6 +262,72 @@ enum Backend {
     return Outcome.from(status: status, json: json, askedForProof: asked)
   }
 
+  // MARK: Phone approval (the Mac as a second approver)
+
+  /// A Phone approval call's answer: status 0 when nothing answered
+  struct ApprovalReply {
+    let status: Int
+    let data: Data
+    var object: [String: Any] { ApprovalAnswers.object(data) }
+  }
+
+  /// One call to /api/approvals/..., in the user's session (its proof
+  /// cookie), with the exact body bytes given: a request repeated after
+  /// approval must be the same bytes
+  private static func approvalCall(_ path: String, method: String, body: Data?, approval: String?) -> ApprovalReply {
+    dispatchPrecondition(condition: .notOnQueue(.main))
+    guard path.hasPrefix("/api/approvals/"), let url = URL(string: base + path) else {
+      return ApprovalReply(status: 0, data: Data())
+    }
+    var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+    req.httpMethod = method
+    // A change carries our own page's Origin, as asUser's do
+    if method != "GET" { req.setValue(base, forHTTPHeaderField: "Origin") }
+    if let body {
+      req.httpBody = body
+      req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    }
+    if let approval, Canonical.isChallengeId(approval) {
+      req.setValue(approval, forHTTPHeaderField: "x-agentos-approval")
+    }
+    let done = DispatchSemaphore(value: 0)
+    nonisolated(unsafe) var status = 0
+    nonisolated(unsafe) var out = Data()
+    userSession.dataTask(with: req) { data, response, _ in
+      status = (response as? HTTPURLResponse)?.statusCode ?? 0
+      out = data ?? Data()
+      done.signal()
+    }.resume()
+    _ = done.wait(timeout: .now() + 11)
+    return ApprovalReply(status: status, data: out)
+  }
+
+  /// On a 403 for want of proof, fetches it once, the way a page would,
+  /// and tries again
+  private static func approvalWithProof(_ path: String, method: String, body: Data?, approval: String?)
+    -> ApprovalReply
+  {
+    let first = approvalCall(path, method: method, body: body, approval: approval)
+    guard first.status == 403, first.object["reason"] as? String == "no_proof" else { return first }
+    _ = userCall("/api/user-proof", method: "GET", body: nil)
+    return approvalCall(path, method: method, body: body, approval: approval)
+  }
+
+  /// A read for the Phone approval window and its menu item's count: what
+  /// is waiting, and which keys AgentOS lists. Reads change nothing
+  static func approvalRead(_ path: String) -> ApprovalReply {
+    approvalWithProof(path, method: "GET", body: nil, approval: nil)
+  }
+
+  /// A change from the Phone approval window (add this Mac, approve, deny).
+  /// It takes a Click: only a fresh real press of that window's own
+  /// buttons makes one (fromApproval in Click.swift)
+  static func approvalSend(_ path: String, method: String = "POST", body: Data?, approval: String? = nil, click: Click)
+    -> ApprovalReply
+  {
+    approvalWithProof(path, method: method, body: body, approval: approval)
+  }
+
   /// A menu action's request: with proof when it needs it
   static func perform(_ r: PlannedRequest, click: Click?) -> Outcome {
     if r.needsProof {

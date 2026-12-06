@@ -13,9 +13,12 @@ import {
   ownerWrite,
   smallJson,
 } from "@/lib/owner-approval/http";
+import { machineById } from "@/lib/link/store";
+import { macRequests } from "@/lib/owner-approval/mac-link";
 import {
   addKey,
   cleanDeviceName,
+  cleanPlatform,
   getMode,
   listKeys,
   rawPoint,
@@ -26,14 +29,27 @@ import {
 
 export const dynamic = "force-dynamic";
 
+/** A linked Mac asking to approve (lib/owner-approval/mac-link.ts) */
+export interface MacRequestView {
+  machineId: string;
+  /** The machine's name in Settings, Machines */
+  machineName: string;
+  deviceName: string;
+  keyId: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
 export interface ApprovalKeysView {
   keys: OwnerKey[];
+  /** Linked Macs asking to approve, waiting for Add or Dismiss */
+  requests: MacRequestView[];
   mode: ApprovalMode;
   /** AGENTOS_APPROVAL_TEST_KEY=1 on this server */
   testKeys: boolean;
 }
 
-// GET /api/approvals/keys - the owner's enrolled iPhone keys (public keys
+// GET /api/approvals/keys - the owner's enrolled iPhone and Mac keys (public keys
 // only: nothing secret), the mode, and whether test keys may be enrolled.
 // The owner's own page. 404 with Labs' phoneApproval off
 export async function GET(request: Request) {
@@ -45,6 +61,14 @@ export async function GET(request: Request) {
     const db = getDb();
     const view: ApprovalKeysView = {
       keys: listKeys(db),
+      requests: macRequests(db, Date.now()).map((r) => ({
+        machineId: r.machineId,
+        machineName: machineById(r.machineId)?.name || r.deviceName,
+        deviceName: r.deviceName,
+        keyId: r.keyId,
+        createdAt: r.createdAt,
+        expiresAt: r.expiresAt,
+      })),
       mode: getMode(db),
       testKeys: testKeysAllowed(),
     };
@@ -56,15 +80,24 @@ export async function GET(request: Request) {
 }
 
 function enrolAction(_request: Request, body: unknown): TierAAction | null {
-  const name =
+  const fields =
     body && typeof body === "object" && !Array.isArray(body)
-      ? (body as Record<string, unknown>).deviceName
-      : undefined;
-  return { kind: "approval.enrol", params: { device: cleanDeviceName(name) } };
+      ? (body as Record<string, unknown>)
+      : {};
+  return {
+    kind: "approval.enrol",
+    params: {
+      device: cleanDeviceName(
+        fields.deviceName,
+        cleanPlatform(fields.platform)
+      ),
+    },
+  };
 }
 
-// POST /api/approvals/keys { publicKey, deviceName, test? } - enrols an
-// iPhone key: publicKey is base64 of the P-256 key as
+// POST /api/approvals/keys { publicKey, deviceName, platform?, test? } -
+// enrols an iPhone key, or the AgentOS Mac app's (platform "mac"; anything
+// else is an iPhone): publicKey is base64 of the P-256 key as
 // SecKeyCopyExternalRepresentation gives it (65 bytes, X9.63 uncompressed;
 // base64 SPKI DER is accepted too). With the mode off (the first key, or
 // any while off) the owner's ordinary proof is enough, and the log and
@@ -96,10 +129,12 @@ async function enrol(request: Request) {
     const approvedBy = approvedByKey(request);
     // Mode on: only an approved request reaches here (ownerApproved)
     if (getMode(db) === "on" && !approvedBy)
-      return answer({ error: "This needs your iPhone" }, 428);
+      return answer({ error: "This needs your iPhone or Mac" }, 428);
+    const platform = cleanPlatform(body.platform);
     const key = addKey(db, {
       point,
-      deviceName: cleanDeviceName(body.deviceName),
+      deviceName: cleanDeviceName(body.deviceName, platform),
+      platform,
       test,
       approvedBy,
       now: Date.now(),
