@@ -7,9 +7,11 @@ import {
   refusalJson,
 } from "@/lib/coordinator/guard";
 import { mayChange, planPatch } from "@/lib/coordinator/rules";
+import { removePlanFiles } from "@/lib/coordinator/files";
 import { ownerAction } from "@/lib/coordinator/runner";
-import { deliveredBy } from "@/lib/coordinator/server";
+import { deliveredBy, workerRunning } from "@/lib/coordinator/server";
 import { coordStore } from "@/lib/coordinator/store";
+import { releasePlanWorktrees } from "@/lib/coordinator/worktrees";
 import {
   COORD_REFUSALS,
   type CoordActor,
@@ -32,8 +34,9 @@ function planFor(id: string, actor: CoordActor): Plan | null {
   return plan;
 }
 
-// GET /api/coordinator/[id] - one plan and the pages its workers on this
-// server published (PlanResponse). The owner's page, or the plan's own chat
+// GET /api/coordinator/[id] - one plan, what its workers delivered and the
+// last day's answers from the Work panel (PlanResponse). The owner's page,
+// or the plan's own chat
 export async function GET(request: Request, { params }: Params) {
   const guard = coordGuard(request, "read");
   if ("refuse" in guard) return guard.refuse;
@@ -41,7 +44,11 @@ export async function GET(request: Request, { params }: Params) {
   try {
     const plan = planFor(id, guard.actor);
     if (!plan) return gone();
-    const body: PlanResponse = { plan, delivered: deliveredBy(plan) };
+    const body: PlanResponse = {
+      plan,
+      delivered: deliveredBy(plan),
+      answered: coordStore().answered(plan.id),
+    };
     return coordJson(body);
   } catch (error) {
     return coordFailed(error);
@@ -88,8 +95,11 @@ export async function PATCH(request: Request, { params }: Params) {
   }
 }
 
-// DELETE /api/coordinator/[id] - the plan and its tasks. The owner's page
-// only. The worker chats stay, as chats
+// DELETE /api/coordinator/[id] - the plan, its tasks, what was delivered
+// (files' copies too) and answered. The owner's page only. The worker chats
+// stay, as chats. Each worker's worktree is removed only when it is clean,
+// its branch holds nothing new and its chat isn't running; otherwise it is
+// kept and listed (GET /api/coordinator/worktrees) for the owner to remove
 export async function DELETE(request: Request, { params }: Params) {
   const guard = coordGuard(request, "owner");
   if ("refuse" in guard) return guard.refuse;
@@ -97,8 +107,13 @@ export async function DELETE(request: Request, { params }: Params) {
   try {
     const plan = planFor(id, guard.actor);
     if (!plan) return gone();
-    coordStore().remove(plan.id);
-    return coordJson({ ok: true });
+    const store = coordStore();
+    const worktrees = await releasePlanWorktrees(store, plan.id, (taskId) =>
+      workerRunning(plan.tasks.find((t) => t.id === taskId))
+    );
+    store.remove(plan.id);
+    await removePlanFiles(plan.id);
+    return coordJson({ ok: true, worktrees });
   } catch (error) {
     return coordFailed(error);
   }

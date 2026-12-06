@@ -53,9 +53,11 @@ export function useSessionPrompt(
 /**
  * Picks an option of the session's prompt, then rereads the prompt;
  * answer() resolves to whether it was taken. With the prompt's fingerprint
- * the server refuses it (409) unless that same prompt is still on screen
+ * the server refuses it (409) unless that same prompt is still on screen.
+ * `via: "work"`: from a coordinator's Work panel, so the server records it
+ * in the plan's Answered
  */
-export function useAnswerPrompt(sessionId: string) {
+export function useAnswerPrompt(sessionId: string, via?: "work") {
   const queryClient = useQueryClient();
   const [answering, setAnswering] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -74,6 +76,7 @@ export function useAnswerPrompt(sessionId: string) {
           index: option.index,
           label: option.label,
           ...(fingerprint ? { fingerprint } : {}),
+          ...(via ? { via } : {}),
         }),
       });
       if (!res.ok) {

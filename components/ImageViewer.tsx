@@ -17,6 +17,10 @@ import { formatSize } from "@/components/Composer/text";
 interface ImageViewerProps {
   /** The image's absolute path on the server */
   path: string;
+  /** Where to load it from instead (a picture already fetched: a blob: URL) */
+  src?: string;
+  /** Its name, when the path doesn't say it */
+  name?: string;
   /** Bytes, when known */
   size?: number;
   /** Take the picture out of the message */
@@ -54,6 +58,8 @@ const BUTTON =
  */
 export function ImageViewer({
   path,
+  src,
+  name: givenName,
   size,
   onRemove,
   onAdd,
@@ -208,7 +214,7 @@ export function ImageViewer({
     setView((v) => zoomAt(v, v.scale * step, at));
   };
 
-  const name = fileName(path);
+  const name = givenName ?? fileName(path);
   const detail = [
     size !== undefined ? formatSize(size) : null,
     dims ? `${dims.w}×${dims.h}` : null,
@@ -263,7 +269,7 @@ export function ImageViewer({
         ) : (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={imageSrc(path)}
+            src={src ?? imageSrc(path)}
             alt={name}
             draggable={false}
             onLoad={(e) =>

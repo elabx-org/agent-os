@@ -275,7 +275,7 @@ test("deliver: the same title from the same task is its next version", async () 
   assert.equal((await readOne(plan.id, agent(W1))).status, 404);
 });
 
-test("deliver: files and bad bodies are refused; the limits hold", async () => {
+test("deliver: bad bodies are refused; the limits hold", async () => {
   wipe();
   const plan = await planWithWorkers();
   const file = await deliver(agent(W1), {
@@ -283,8 +283,9 @@ test("deliver: files and bad bodies are refused; the limits hold", async () => {
     title: "App",
     path: "build/App.app",
   });
-  assert.equal(file.status, 400);
-  assert.match(file.body.error, /Files can't be delivered yet/);
+  // Its chat was started in AgentOS's own folder: nothing can come out of it
+  assert.equal(file.status, 403);
+  assert.equal(file.body.code, "file_outside");
   const http = await deliver(agent(W1), {
     kind: "page",
     title: "x",

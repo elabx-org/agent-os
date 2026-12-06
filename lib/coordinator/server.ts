@@ -12,10 +12,15 @@
  *
  * A worker here is read from its terminal and transcript; one on a linked
  * machine through the same two reads read_session uses (its last turn and
- * the prompt on its screen). Server only.
+ * the prompt on its screen). A worker here whose task runs beside others
+ * starts in its own git worktree (lib/coordinator/worktrees.ts). Server
+ * only.
  */
 
 import { readScreenPrompt } from "@/lib/agent-origin";
+import { getFlag } from "@/lib/flags";
+import type { PermissionPrompt } from "@/lib/permission-prompt";
+import type { AskAnswer, AskQuestionSpec } from "@/lib/ask-screen";
 import { getDb, queries, type Session } from "@/lib/db";
 import { machineById } from "@/lib/link/store";
 import { HUB_TARGET, MACHINE_HEADER } from "@/lib/machine-marker";
@@ -26,9 +31,18 @@ import { readiness } from "@/lib/session-ready";
 import { sessionReplyContext } from "@/lib/session-reply-context";
 import { machineCheck, tellOwner } from "@/lib/automations/server";
 import type { CoordinatorDeps } from "./runner";
-import { endsAsking, groupDelivered, type WorkerLook } from "./rules";
+import {
+  clip,
+  endsAsking,
+  groupDelivered,
+  worktreeNote,
+  type WorkerLook,
+} from "./rules";
 import { coordStore } from "./store";
-import type { Delivered, Plan, PlanTask } from "./types";
+import { setupWorktree } from "@/lib/env-setup";
+import { runInBackground } from "@/lib/async-operations";
+import { worktreeFor } from "./worktrees";
+import { LINE_MAX, type Delivered, type Plan, type PlanTask } from "./types";
 
 const START_TIMEOUT_MS = 60_000;
 const READ_TIMEOUT_MS = 10_000;
@@ -196,17 +210,32 @@ async function startWorker(
   if (!task.machine) {
     const coordinator = sessionOf(plan.sessionId);
     const known = project && !project.is_uncategorized ? project : null;
+    const folder =
+      known?.working_directory ?? coordinator?.working_directory ?? "~";
+    // Beside other workers: its own worktree and branch, made first
+    const own = await worktreeFor(coordStore(getDb()), plan, task, folder);
+    // As a new session in a worktree: env files copied and the project's
+    // setup run (once its .agent-os.json is approved), in the background
+    if (own?.fresh) {
+      const made = own.path;
+      runInBackground(async () => {
+        await setupWorktree({
+          worktreePath: made,
+          sourcePath: folder.replace(/^~(?=$|\/)/, process.env.HOME || ""),
+          projectId: known?.id,
+        });
+      }, `setup-coordinator-worktree-${task.id}`);
+    }
     path = "/api/sessions";
     // As start_session sends it: Claude, never auto-approve, started now
     body = {
       name,
       projectId: known?.id ?? "uncategorized",
-      workingDirectory:
-        known?.working_directory ?? coordinator?.working_directory ?? "~",
+      workingDirectory: own?.path ?? folder,
       agentType: "claude",
       autoApprove: false,
       useWorktree: false,
-      initialPrompt: prompt,
+      initialPrompt: own ? `${prompt}\n\n${worktreeNote(own.branch)}` : prompt,
       launch: true,
     };
   } else {
@@ -347,6 +376,7 @@ function mocksBy(plan: Plan): Delivered[] {
     kind: "page" as const,
     url: r.url,
     note: null,
+    file: null,
     title:
       r.title ||
       (r.file
@@ -376,4 +406,103 @@ export function workerTask(sessionId: string): PlanTask | null {
     .filter((t) => !t.machine && t.state !== "queued")
     .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
   return mine[0] ?? null;
+}
+
+/** Whether a task's worker chat on this server is still running */
+export async function workerRunning(task: PlanTask | undefined) {
+  if (!task?.worker || task.machine) return false;
+  const s = sessionOf(task.worker.sessionId);
+  return !!s && !s.moved_to && (await isRunning(s).catch(() => false));
+}
+
+/**
+ * The folder a worker chat on this server was started in: where it may
+ * deliver files from
+ */
+export function workerFolder(sessionId: string): string | null {
+  const s = sessionOf(sessionId);
+  return s && !s.moved_to ? s.working_directory : null;
+}
+
+/** "Bash command: npm test" or the question: what a prompt asks, one line */
+export function questionLine(prompt: PermissionPrompt): string {
+  const first = (t: string | undefined) => (t ?? "").split("\n")[0].trim();
+  const text =
+    first(prompt.question) && !/^do you want to/i.test(first(prompt.question))
+      ? first(prompt.question)
+      : [first(prompt.title), first(prompt.detail) || first(prompt.description)]
+          .filter(Boolean)
+          .join(": ");
+  return clip(text || "A question", LINE_MAX);
+}
+
+/**
+ * The owner answered a worker from the Work panel (POST /api/sessions/
+ * [id]/prompt with via: "work"): its task, what was asked in one line, the
+ * option chosen and when go in the plan's Answered. Nothing else of the
+ * prompt is kept. Quietly nothing when the flag is off or the chat isn't
+ * a plan's worker here
+ */
+export function recordWorkAnswer(
+  sessionId: string,
+  prompt: PermissionPrompt,
+  choice: string,
+  now = Date.now()
+): boolean {
+  return recordWorkLines(
+    sessionId,
+    [{ question: questionLine(prompt), choice }],
+    now
+  );
+}
+
+/** Answers' lines in the plan's Answered, when the chat is a worker here */
+export function recordWorkLines(
+  sessionId: string,
+  lines: readonly { question: string; choice: string }[],
+  now = Date.now()
+): boolean {
+  if (!getFlag("coordinator") || lines.length === 0) return false;
+  const task = workerTask(sessionId);
+  if (!task) return false;
+  const store = coordStore(getDb());
+  for (const l of lines)
+    store.addAnswer(
+      {
+        planId: task.planId,
+        taskId: task.id,
+        question: clip(l.question, LINE_MAX) || "A question",
+        choice: clip(l.choice, 120) || "Answered",
+      },
+      now
+    );
+  return true;
+}
+
+/**
+ * The lines an answer to Claude's question screen (POST /ask) records:
+ * each question, and the labels picked, read from the worker's own
+ * transcript; your own words are only "Your own answer", never their text.
+ * Null when the chat isn't a plan's worker here
+ */
+export async function workAskLines(
+  session: Session,
+  questions: readonly AskQuestionSpec[],
+  answers: readonly AskAnswer[]
+): Promise<{ question: string; choice: string }[] | null> {
+  if (!getFlag("coordinator") || !workerTask(session.id)) return null;
+  const context = await sessionReplyContext(session).catch(() => null);
+  const asked = context?.kind === "ask" ? (context.questions ?? []) : [];
+  return questions.map((q, i) => {
+    const known = asked.find((a) => a.question === q.question) ?? asked[i];
+    const a = answers[i];
+    const labels = (a?.picks ?? []).map(
+      (n) => known?.options[n]?.label ?? `Option ${n + 1}`
+    );
+    if (a?.other?.trim()) labels.push("Your own answer");
+    return {
+      question: known?.question || q.question || "A question",
+      choice: labels.join(", ") || "Answered",
+    };
+  });
 }

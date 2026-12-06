@@ -23,6 +23,7 @@ import {
 import { requireUser } from "@/lib/user-proof";
 import { fromMachine } from "@/lib/link/from-machine";
 import { fromMachineRefusal, isClaudeSession } from "@/lib/from-machine-rules";
+import { recordWorkAnswer } from "@/lib/coordinator/server";
 
 const execFileAsync = promisify(execFile);
 
@@ -58,7 +59,9 @@ export async function GET(
   }
 }
 
-// POST /api/sessions/[id]/prompt - Answer it: { index, label, fingerprint? }
+// POST /api/sessions/[id]/prompt - Answer it: { index, label, fingerprint?,
+// via? ("work": from a coordinator's Work panel, which records the question
+// line and the label in the plan's Answered) }
 // The label (and the fingerprint, when sent) must still match, so a stale tap
 // can't answer a different prompt.
 // Without proof that it's the user (lib/user-proof.ts), including every
@@ -70,10 +73,11 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const { index, label, fingerprint } = (await request.json()) as {
+  const { index, label, fingerprint, via } = (await request.json()) as {
     index?: number;
     label?: string;
     fingerprint?: string;
+    via?: unknown;
   };
   const session = getSession(id);
   if (!session) {
@@ -155,6 +159,15 @@ export async function POST(
     await new Promise((r) => setTimeout(r, 150));
   }
   await execFileAsync("tmux", ["send-keys", "-t", target, "Enter"]);
+
+  // The owner's answer from the Work panel: its line in Answered
+  if (proof.ok && via === "work") {
+    try {
+      recordWorkAnswer(session.id, prompt, option.label);
+    } catch (error) {
+      console.error("[coordinator] answer not recorded:", error);
+    }
+  }
 
   return NextResponse.json({ success: true });
 }

@@ -16,6 +16,8 @@ interface AskCardProps {
   questions: AskQuestion[];
   /** The room it may take; it scrolls inside past that */
   maxHeight?: number;
+  /** "work": a coordinator's Work panel, so its answers show in Answered */
+  via?: "work";
 }
 
 interface Draft {
@@ -31,7 +33,12 @@ const answered = (d: Draft) => d.picks.length > 0 || !!d.other.trim();
  * be picked, and your own words in Other. Send answers presses the keys in
  * Claude for you (POST /ask, lib/ask-screen.ts).
  */
-export function AskCard({ sessionId, questions, maxHeight }: AskCardProps) {
+export function AskCard({
+  sessionId,
+  questions,
+  maxHeight,
+  via,
+}: AskCardProps) {
   const queryClient = useQueryClient();
   // The same ask keeps its drafts through re-renders and polls
   const askKey = questions.map((q) => q.question).join("\n");
@@ -97,6 +104,7 @@ export function AskCard({ sessionId, questions, maxHeight }: AskCardProps) {
           answers: drafts.map(
             (d): AskAnswer => ({ picks: d.picks, other: d.other.trim() })
           ),
+          ...(via ? { via } : {}),
         }),
       });
       if (!res.ok) {

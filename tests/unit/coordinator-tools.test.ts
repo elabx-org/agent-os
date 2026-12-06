@@ -196,11 +196,22 @@ test("against a stand-in server: bodies, the task by number, the off line", asyn
       note: "All poses ok",
     });
     assert.equal(JSON.parse(r.content[0].text!).version, 2);
-    // A file isn't a kind the tool offers
+    // A file: its path in the worker's folder, as it was sent
+    r = (await client.callTool({
+      name: "deliver",
+      arguments: { kind: "file", title: "App", path: "build/report.txt" },
+    })) as R;
+    assert.equal(seen.at(-1)!.url, "/api/coordinator/deliver");
+    assert.deepEqual(seen.at(-1)!.body, {
+      kind: "file",
+      title: "App",
+      path: "build/report.txt",
+    });
+    // A kind the tool doesn't offer goes nowhere
     const asked = seen.length;
     r = (await client.callTool({
       name: "deliver",
-      arguments: { kind: "file", title: "App", note: "x" },
+      arguments: { kind: "zip", title: "App" },
     })) as R;
     assert.equal(r.isError, true);
     assert.equal(seen.length, asked);

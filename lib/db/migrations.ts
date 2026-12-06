@@ -1548,6 +1548,66 @@ const migrations: Migration[] = [
       `);
     }),
   },
+  {
+    id: 94,
+    name: "coordinator_worktrees_files_answers",
+    up: atomic((db) => {
+      // Labs' Coordinator chats, slice 3 (lib/coordinator).
+      // coordinator_tasks.isolate: 1 its worker gets its own git worktree,
+      // 0 never, NULL decided when it starts. coordinator_worktrees: the
+      // worktree a task's worker was given (branch coord/<plan>/<task>);
+      // state 'active' while its plan exists, 'kept' once the plan was
+      // deleted but the worktree held work (why says what), until the
+      // owner removes it. coordinator_delivered gains size and file_type for
+      // a delivered file (kept_id names its copy in the plan's file store).
+      // coordinator_answers: the owner's answers to a worker from the Work
+      // panel: the question's one line and the label chosen, nothing more
+      const cols = db
+        .prepare(`PRAGMA table_info(coordinator_tasks)`)
+        .all() as { name: string }[];
+      if (!cols.some((c) => c.name === "isolate"))
+        db.exec(`ALTER TABLE coordinator_tasks ADD COLUMN isolate INTEGER`);
+      const dcols = db
+        .prepare(`PRAGMA table_info(coordinator_delivered)`)
+        .all() as { name: string }[];
+      if (!dcols.some((c) => c.name === "size"))
+        db.exec(`ALTER TABLE coordinator_delivered ADD COLUMN size INTEGER`);
+      if (!dcols.some((c) => c.name === "file_type"))
+        db.exec(`ALTER TABLE coordinator_delivered ADD COLUMN file_type TEXT`);
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS coordinator_worktrees (
+          id TEXT PRIMARY KEY,
+          plan_id TEXT NOT NULL,
+          session_id TEXT NOT NULL,
+          plan_title TEXT NOT NULL,
+          task_id TEXT NOT NULL,
+          task_title TEXT NOT NULL,
+          repo_path TEXT NOT NULL,
+          path TEXT NOT NULL,
+          branch TEXT NOT NULL,
+          base_commit TEXT NOT NULL,
+          state TEXT NOT NULL CHECK (state IN ('active', 'kept')),
+          why TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_coordinator_worktrees_plan
+          ON coordinator_worktrees(plan_id);
+        CREATE INDEX IF NOT EXISTS idx_coordinator_worktrees_session
+          ON coordinator_worktrees(session_id, state);
+        CREATE TABLE IF NOT EXISTS coordinator_answers (
+          id TEXT PRIMARY KEY,
+          plan_id TEXT NOT NULL,
+          task_id TEXT NOT NULL,
+          question TEXT NOT NULL,
+          choice TEXT NOT NULL,
+          at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_coordinator_answers_plan
+          ON coordinator_answers(plan_id, at);
+      `);
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

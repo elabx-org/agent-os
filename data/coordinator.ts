@@ -8,6 +8,7 @@ import { fetchOn } from "@/lib/client/machine";
 import { refusalText, reprove } from "@/lib/client/user-fetch";
 import { HUB_TARGET } from "@/lib/machine-marker";
 import type {
+  KeptWorktreesResponse,
   Plan,
   PlanResponse,
   PlansResponse,
@@ -26,6 +27,8 @@ export const coordKeys = {
   all: ["coordinator"] as const,
   list: () => [...coordKeys.all, "list"] as const,
   one: (id: string) => [...coordKeys.all, "one", id] as const,
+  worktrees: (sessionId: string) =>
+    [...coordKeys.all, "worktrees", sessionId] as const,
 };
 
 const SERVER_LINE = "AgentOS couldn't be reached. Try again.";
@@ -164,4 +167,110 @@ export function usePlanAct() {
     },
     [client]
   );
+}
+
+/**
+ * The worktrees kept after a chat's plans were deleted, because they held
+ * work: read every 30 s while shown
+ */
+export function useKeptWorktrees(sessionId: string | null) {
+  const on = useCoordinatorOn();
+  return useQuery({
+    queryKey: coordKeys.worktrees(sessionId ?? ""),
+    queryFn: async (): Promise<KeptWorktreesResponse> => {
+      let res: Response;
+      try {
+        res = await callHub(
+          `/api/coordinator/worktrees?sessionId=${encodeURIComponent(sessionId ?? "")}`
+        );
+      } catch {
+        throw new CoordinatorError(SERVER_LINE);
+      }
+      if (!res.ok) throw new CoordinatorError(await lineOf(res));
+      return (await res.json()) as KeptWorktreesResponse;
+    },
+    enabled: on && !!sessionId,
+    staleTime: 10_000,
+    refetchInterval: 30_000,
+    retry: 1,
+  });
+}
+
+/** The owner removes a kept worktree: null when done, else why not */
+export function useRemoveWorktree() {
+  const client = useQueryClient();
+  return useCallback(
+    async (id: string): Promise<string | null> => {
+      let res: Response;
+      try {
+        res = await callHub(`/api/coordinator/worktrees/${id}`, {
+          method: "DELETE",
+        });
+      } catch {
+        return SERVER_LINE;
+      }
+      const line = res.ok ? null : await lineOf(res);
+      await client.invalidateQueries({ queryKey: coordKeys.all });
+      return line;
+    },
+    [client]
+  );
+}
+
+const fileCall = (planId: string, itemId: string, as: "view" | "download") =>
+  callHub(`/api/coordinator/${planId}/files/${itemId}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ as }),
+  });
+
+/**
+ * A delivered picture or text, to show in the page (fetched with the
+ * owner's proof, never a navigation). Throws CoordinatorError
+ */
+export async function deliveredFile(
+  planId: string,
+  itemId: string
+): Promise<Blob> {
+  let res: Response;
+  try {
+    res = await fileCall(planId, itemId, "view");
+  } catch {
+    throw new CoordinatorError(SERVER_LINE);
+  }
+  if (!res.ok) throw new CoordinatorError(await lineOf(res));
+  return res.blob();
+}
+
+/**
+ * Downloads a delivered file: a ticket first (with the owner's proof), then
+ * the browser fetches the file itself. Throws CoordinatorError
+ */
+export async function downloadDelivered(
+  planId: string,
+  itemId: string
+): Promise<void> {
+  let res: Response;
+  try {
+    res = await fileCall(planId, itemId, "download");
+  } catch {
+    throw new CoordinatorError(SERVER_LINE);
+  }
+  if (!res.ok) throw new CoordinatorError(await lineOf(res));
+  const t = (await res.json()) as { url: string; name: string };
+  // Only ever our own download route
+  if (
+    !/^\/api\/coordinator\/plan_[0-9a-f]{12}\/files\/dlv_[0-9a-f]{12}\?/.test(
+      t.url
+    )
+  )
+    throw new CoordinatorError(SERVER_LINE);
+  const a = document.createElement("a");
+  a.href = t.url;
+  a.download = t.name;
+  a.rel = "noopener";
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
 }

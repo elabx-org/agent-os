@@ -13,6 +13,7 @@ import {
 import { PERMISSION_RELOAD } from "@/lib/agent-origin";
 import { requireUser } from "@/lib/user-proof";
 import { askLabelsMatch } from "@/lib/session-guards";
+import { workAskLines, recordWorkLines } from "@/lib/coordinator/server";
 
 const execFileAsync = promisify(execFile);
 
@@ -43,7 +44,9 @@ function tmuxIO(target: string): AskIO {
 // POST /api/sessions/[id]/ask - Answer Claude's AskUserQuestion screen:
 // { questions: [{ question, multiSelect, optionCount }], answers: [{ picks,
 // other? }] }. Every question is answered, then submitted; each key waits for
-// the screen to show it landed (lib/ask-screen.ts). The user's only.
+// the screen to show it landed (lib/ask-screen.ts). The user's only. via:
+// "work" (a coordinator's Work panel): each question's line and the label
+// picked go in the plan's Answered
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -65,6 +68,7 @@ export async function POST(
     questions?: AskQuestionSpec[];
     answers?: AskAnswer[];
     labels?: string[][];
+    via?: unknown;
   } | null;
   const questions = body?.questions;
   const answers = body?.answers;
@@ -104,7 +108,19 @@ export async function POST(
         );
       }
     }
+    // Read before the keys go in: the question is still the last thing asked
+    const lines =
+      body?.via === "work"
+        ? await workAskLines(session, questions, answers).catch(() => null)
+        : null;
     await answerAsk(io, questions, answers);
+    if (lines) {
+      try {
+        recordWorkLines(session.id, lines);
+      } catch (error) {
+        console.error("[coordinator] answer not recorded:", error);
+      }
+    }
     return NextResponse.json({ success: true });
   } catch (error) {
     if (error instanceof AskError) {
