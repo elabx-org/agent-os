@@ -51,6 +51,12 @@ export interface PermissionCardProps {
    * terminal" when only the hook saw the request (nothing to answer here)
    */
   onOpen?: () => void;
+  /**
+   * Sent with the answer (the Work panel's card): the server answers only
+   * while this same prompt is on screen, so a stale tap can't land on
+   * another one
+   */
+  fingerprint?: string | null;
 }
 
 // Without the hook's time, attempts this recent count as on this request
@@ -84,6 +90,7 @@ export function PermissionCard({
   variant = "full",
   large,
   onOpen,
+  fingerprint,
 }: PermissionCardProps) {
   const { tool, prompt } = permission;
   const card = variant === "card";
@@ -109,7 +116,7 @@ export function PermissionCard({
   const canSwitch = !menu && !note && mode.state?.mode !== "bypassPermissions";
 
   const choose = async (option: PromptOption) => {
-    if (!(await answer(option))) return;
+    if (!(await answer(option, fingerprint))) return;
     if (option.kind === "allow" || option.kind === "always") haptic("success");
     onAnswered?.();
   };

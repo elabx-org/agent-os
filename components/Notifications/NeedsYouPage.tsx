@@ -469,15 +469,21 @@ const OPEN_TARGET =
  * then its answers as pills. Permission requests answer through M0's
  * PermissionCard (the user's alone); questions as the Inbox card does.
  * As the detail (Open-Now's .ask box) the page's header names the session,
- * so the card is just the question and full-size answers
+ * so the card is just the question and full-size answers. The Work panel
+ * (Coordinator chats) shows it too: strict sends the prompt's fingerprint,
+ * so a stale tap can't answer a newer prompt, and its own Open chat
+ * stands in for the Open pill (noOpen)
  */
-function AskCard({
+export function AskCard({
   session,
   title,
   projectName,
   pollMs,
   detail,
   onOpen,
+  strict,
+  noOpen,
+  bare,
 }: {
   session: Session;
   title: string;
@@ -485,6 +491,10 @@ function AskCard({
   pollMs?: number;
   detail?: boolean;
   onOpen: () => void;
+  strict?: boolean;
+  noOpen?: boolean;
+  /** Inside another card: drop its own edge and padding */
+  bare?: boolean;
 }) {
   const { data: prompt, isLoading: promptLoading } = useSessionPrompt(
     session.id,
@@ -503,9 +513,16 @@ function AskCard({
   const permission =
     prompt && !contextLoading && !question ? { tool: null, prompt } : null;
   const split = question && prompt ? splitOptions(prompt.options) : null;
+  const fingerprint = strict ? (prompt?.fingerprint ?? null) : undefined;
+  const pills = !!split || (!loading && !prompt && !noOpen);
 
   return (
-    <div className="ask-card gap-1.5">
+    <div
+      className={cn(
+        "ask-card gap-1.5",
+        bare && "rounded-none border-0 bg-transparent p-0"
+      )}
+    >
       <button type="button" onClick={onOpen} className={OPEN_TARGET}>
         {!detail && (
           <CardHeader
@@ -531,11 +548,12 @@ function AskCard({
           permission={permission}
           variant="ask"
           large={detail}
-          onOpen={onOpen}
+          onOpen={noOpen ? undefined : onOpen}
+          fingerprint={fingerprint}
         />
       )}
 
-      {(split || (!loading && !prompt)) && (
+      {pills && (
         <div className={cn("flex", detail ? "gap-2.5" : "mt-1 gap-2")}>
           {split?.main.map((option, i) => (
             <button
@@ -543,7 +561,7 @@ function AskCard({
               type="button"
               title={option.label}
               disabled={answering !== null}
-              onClick={() => answer(option)}
+              onClick={() => answer(option, fingerprint)}
               className={cn(
                 "pill min-w-0 flex-1 touch-manipulation disabled:opacity-60",
                 !detail && "pill-sm",
@@ -559,20 +577,22 @@ function AskCard({
               <span className="truncate">{shortLabel(option)}</span>
             </button>
           ))}
-          <button
-            type="button"
-            onClick={onOpen}
-            aria-label={`Open ${title}`}
-            className={cn(
-              "pill shrink-0 touch-manipulation",
-              !detail && "pill-sm",
-              split
-                ? "pill-secondary active:bg-accent"
-                : "pill-primary active:opacity-80"
-            )}
-          >
-            Open
-          </button>
+          {!noOpen && (
+            <button
+              type="button"
+              onClick={onOpen}
+              aria-label={`Open ${title}`}
+              className={cn(
+                "pill shrink-0 touch-manipulation",
+                !detail && "pill-sm",
+                split
+                  ? "pill-secondary active:bg-accent"
+                  : "pill-primary active:opacity-80"
+              )}
+            >
+              Open
+            </button>
+          )}
         </div>
       )}
 

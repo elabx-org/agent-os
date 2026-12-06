@@ -119,6 +119,27 @@ export function usePlan(id: string | null) {
   });
 }
 
+/** The owner removes a delivered item: null when done, else why not */
+export function useRemoveDelivered() {
+  const client = useQueryClient();
+  return useCallback(
+    async (planId: string, itemId: string): Promise<string | null> => {
+      let res: Response;
+      try {
+        res = await callHub(`/api/coordinator/${planId}/delivered/${itemId}`, {
+          method: "DELETE",
+        });
+      } catch {
+        return SERVER_LINE;
+      }
+      const line = res.ok ? null : await lineOf(res);
+      await client.invalidateQueries({ queryKey: coordKeys.one(planId) });
+      return line;
+    },
+    [client]
+  );
+}
+
 /** The owner's change to a plan: null when done, else the line saying why not */
 export function usePlanAct() {
   const client = useQueryClient();

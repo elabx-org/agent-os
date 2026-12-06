@@ -7,6 +7,7 @@ import {
   ChevronRight,
   CircleAlert,
   ExternalLink,
+  FileText,
   Layers,
   Loader,
   Minus,
@@ -19,8 +20,15 @@ import { toast } from "sonner";
 import { PanelClose } from "@/components/ui/page-panel";
 import { pagePad, useRunsLayout } from "@/components/Runs/layout";
 import { openOnMachine } from "@/components/Machines/useOtherMachinesNow";
-import { usePlan, usePlanAct, usePlanOf } from "@/data/coordinator";
+import { AskCard } from "@/components/Notifications/NeedsYouPage";
+import {
+  usePlan,
+  usePlanAct,
+  usePlanOf,
+  useRemoveDelivered,
+} from "@/data/coordinator";
 import { useMachines, useTabMachineId } from "@/data/machines";
+import { PROMPT_POLL_SLOW_MS } from "@/data/prompts/queries";
 import { useSessionsQuery } from "@/data/sessions/queries";
 import { useViewport } from "@/hooks/useViewport";
 import { requestOpenSession } from "@/lib/bg-send";
@@ -29,6 +37,7 @@ import {
   SLOTS_MAX,
   SLOTS_MIN,
   type Delivered,
+  type DeliveredVersion,
   type Plan,
   type PlanTask,
   type TaskState,
@@ -233,15 +242,42 @@ function TaskRow({
   );
 }
 
-/** A worker waiting for the owner: what it wants, and its chat */
+/**
+ * Where a waiting worker can be answered: in this tab when its chat is
+ * one of the tab's own (this server's worker on this server's page, or a
+ * linked machine's worker with the tab on that machine), as the chat's own
+ * prompt card does; else only in its chat, named by where it runs
+ */
+function useAnswerHere() {
+  const tab = useTabMachineId();
+  const { data } = useSessionsQuery();
+  return (task: PlanTask): Session | null => {
+    if (!task.worker) return null;
+    if ((task.machine ?? null) !== (tab ?? null)) return null;
+    return data?.sessions.find((x) => x.id === task.worker!.sessionId) ?? null;
+  };
+}
+
+/**
+ * A worker waiting for the owner: what it wants, and its answers through
+ * the same card (and route) as Needs you, or its chat
+ */
 function NeedsCard({
   task,
   where,
   open,
+  session,
+  elsewhere,
+  pollMs,
 }: {
   task: PlanTask;
   where: string;
   open: (() => void) | null;
+  /** Its chat, when it can be answered here */
+  session: Session | null;
+  /** Where it is answered instead, when not here */
+  elsewhere: string | null;
+  pollMs?: number;
 }) {
   return (
     <div
@@ -258,13 +294,33 @@ function NeedsCard({
             {where}
             {task.stateAt ? ` · ${ago(task.stateAt)}` : ""}
           </p>
-          {task.line && (
+          {/* Answered here, the card below says what it asks */}
+          {task.line && !session && (
             <p className="mt-1 text-[13px] [overflow-wrap:anywhere]">
               {task.line}
             </p>
           )}
         </div>
       </div>
+      {session && (
+        <div data-work-answer={task.id}>
+          <AskCard
+            session={session}
+            title={task.title}
+            pollMs={pollMs}
+            detail
+            bare
+            strict
+            noOpen
+            onOpen={open ?? (() => {})}
+          />
+        </div>
+      )}
+      {!session && elsewhere && (
+        <p className="text-muted-foreground text-[12px]">
+          Answer it in its chat on {elsewhere}.
+        </p>
+      )}
       {open && (
         <div className="flex">
           <Btn onClick={open}>Open chat</Btn>
@@ -274,14 +330,69 @@ function NeedsCard({
   );
 }
 
-function DeliveredRow({ item, task }: { item: Delivered; task?: PlanTask }) {
+/** A page's link or a note's text, one version */
+function VersionLine({
+  label,
+  url,
+  note,
+}: {
+  label: string;
+  url: string | null;
+  note: string | null;
+}) {
+  if (url)
+    return (
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="nx-touch:min-h-11 hover:bg-secondary flex min-h-9 min-w-0 items-center gap-2 rounded-lg px-2 text-[13px] pointer-coarse:min-h-11"
+      >
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <ExternalLink
+          aria-hidden
+          className="text-muted-foreground h-3.5 w-3.5 flex-none"
+        />
+      </a>
+    );
   return (
-    <a
-      href={item.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="nx-touch:min-h-11 hover:bg-secondary flex min-h-10 min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5"
-    >
+    <div className="px-2 py-1 text-[13px]">
+      <p className="text-muted-foreground text-[12px]">{label}</p>
+      {note && (
+        <p className="[overflow-wrap:anywhere] whitespace-pre-wrap">{note}</p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One delivered item: a page opens in a new tab, a note opens in place.
+ * Earlier versions and Remove (the owner's, for what a worker sent) sit
+ * under it
+ */
+function DeliveredRow({
+  item,
+  task,
+  onRemove,
+}: {
+  item: Delivered;
+  task?: PlanTask;
+  onRemove: ((itemId: string) => Promise<void>) | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const from = task ? `From ${task.title}` : "From a worker";
+  const meta = `${from} · ${ago(item.updatedAt)}`;
+  const page = !!item.url;
+  const head = (
+    <>
+      {page ? null : (
+        <FileText
+          aria-hidden
+          className="text-muted-foreground h-4 w-4 flex-none"
+        />
+      )}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-[14px]">
           {item.title}{" "}
@@ -290,15 +401,107 @@ function DeliveredRow({ item, task }: { item: Delivered; task?: PlanTask }) {
           </span>
         </span>
         <span className="text-muted-foreground truncate text-[12px]">
-          {task ? `From ${task.title}` : "From a worker"} ·{" "}
-          {ago(item.updatedAt)}
+          {meta}
         </span>
       </span>
-      <ExternalLink
-        aria-hidden
-        className="text-muted-foreground h-4 w-4 flex-none"
-      />
-    </a>
+      {page ? (
+        <ExternalLink
+          aria-hidden
+          className="text-muted-foreground h-4 w-4 flex-none"
+        />
+      ) : (
+        <ChevronRight
+          aria-hidden
+          className={cn(
+            "text-muted-foreground h-4 w-4 flex-none transition-transform",
+            open && "rotate-90"
+          )}
+        />
+      )}
+    </>
+  );
+  const row =
+    "nx-touch:min-h-11 hover:bg-secondary flex min-h-10 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left pointer-coarse:min-h-11";
+  const more = item.earlier.length > 0 || !!onRemove;
+  return (
+    <div data-work-delivered={item.kind} className="flex flex-col">
+      {page ? (
+        <a
+          href={item.url!}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={row}
+        >
+          {head}
+        </a>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className={row}
+        >
+          {head}
+        </button>
+      )}
+      {!page && open && item.note && (
+        <p className="text-foreground/90 px-2 pb-1 text-[13px] [overflow-wrap:anywhere] whitespace-pre-wrap">
+          {item.note}
+        </p>
+      )}
+      {more && (
+        <div className="flex flex-wrap items-center gap-1 pl-2">
+          {item.earlier.length > 0 && (
+            <Btn tone="quiet" onClick={() => setOpen((v) => !v)}>
+              {open
+                ? "Hide earlier versions"
+                : item.earlier.length === 1
+                  ? "1 earlier version"
+                  : `${item.earlier.length} earlier versions`}
+            </Btn>
+          )}
+          {onRemove && item.itemId && !confirm && (
+            <Btn tone="quiet" onClick={() => setConfirm(true)}>
+              Remove
+            </Btn>
+          )}
+          {onRemove && item.itemId && confirm && (
+            <>
+              <Btn
+                tone="primary"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  void onRemove(item.itemId!).finally(() => {
+                    setBusy(false);
+                    setConfirm(false);
+                  });
+                }}
+              >
+                {item.versions > 1
+                  ? `Remove all ${item.versions} versions`
+                  : "Remove it"}
+              </Btn>
+              <Btn tone="quiet" onClick={() => setConfirm(false)}>
+                Cancel
+              </Btn>
+            </>
+          )}
+        </div>
+      )}
+      {open && item.earlier.length > 0 && (
+        <div className="flex flex-col gap-0.5 pl-4">
+          {item.earlier.map((v: DeliveredVersion) => (
+            <VersionLine
+              key={v.id}
+              label={`v${v.version} · ${ago(v.createdAt)}`}
+              url={v.url}
+              note={v.note}
+            />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -350,8 +553,11 @@ export function WorkPanel({
   const summary = usePlanOf(session.id);
   const { data, error } = usePlan(summary?.id ?? null);
   const act = usePlanAct();
+  const removeDelivered = useRemoveDelivered();
   const openWorker = useOpenWorker();
+  const answerHere = useAnswerHere();
   const { data: machines } = useMachines();
+  const tab = useTabMachineId();
   const [busy, setBusy] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const page = variant === "page";
@@ -472,14 +678,26 @@ export function WorkPanel({
             <p className="text-muted-foreground text-[12px]">
               Only you can answer. Workers and the coordinator can&apos;t.
             </p>
-            {needs.map((t) => (
-              <NeedsCard
-                key={t.id}
-                task={t}
-                where={where(t)}
-                open={openWorker(t)}
-              />
-            ))}
+            {needs.map((t, i) => {
+              const session = answerHere(t);
+              return (
+                <NeedsCard
+                  key={t.id}
+                  task={t}
+                  where={where(t)}
+                  open={openWorker(t)}
+                  session={session}
+                  elsewhere={
+                    session || (t.machine ?? null) === (tab ?? null)
+                      ? null
+                      : machineName(t.machine)
+                  }
+                  // The first is read every 2 s, the rest less often: each
+                  // read is a look at the worker's screen
+                  pollMs={i === 0 ? undefined : PROMPT_POLL_SLOW_MS}
+                />
+              );
+            })}
           </section>
         )}
 
@@ -605,9 +823,17 @@ export function WorkPanel({
             <GroupHead label="Delivered" count={delivered.length} />
             {delivered.map((d) => (
               <DeliveredRow
-                key={d.url}
+                key={d.key}
                 item={d}
                 task={plan.tasks.find((t) => t.id === d.taskId)}
+                onRemove={
+                  d.itemId
+                    ? async (itemId) => {
+                        const line = await removeDelivered(plan.id, itemId);
+                        if (line) toast.error(line);
+                      }
+                    : null
+                }
               />
             ))}
           </section>

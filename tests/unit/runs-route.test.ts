@@ -239,6 +239,8 @@ test("the user sees every run, newest first, with counts", async () => {
     command: "ok",
     // Labs' Pipelines is off here
     pipeline: "off",
+    // So is Labs' Coordinator chats
+    plan: "off",
   });
   // Nowhere has commands on
   assert.deepEqual((body as Body & { commands?: unknown }).commands, {

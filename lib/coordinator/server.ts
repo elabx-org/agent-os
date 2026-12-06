@@ -26,7 +26,7 @@ import { readiness } from "@/lib/session-ready";
 import { sessionReplyContext } from "@/lib/session-reply-context";
 import { machineCheck, tellOwner } from "@/lib/automations/server";
 import type { CoordinatorDeps } from "./runner";
-import type { WorkerLook } from "./rules";
+import { endsAsking, groupDelivered, type WorkerLook } from "./rules";
 import { coordStore } from "./store";
 import type { Delivered, Plan, PlanTask } from "./types";
 
@@ -62,6 +62,7 @@ function fromContext(context: ReplyContext | null): WorkerLook {
       replied: true,
       repliedAt: Number.isFinite(at) ? at : null,
       summary: context.excerpt || null,
+      asks: endsAsking(context.text),
     };
   }
   if (context.kind === "ask" || context.kind === "permission")
@@ -101,7 +102,10 @@ async function lookHere(sessionId: string): Promise<WorkerLook> {
   };
 }
 
-async function machineGet(path: string): Promise<unknown | null> {
+/** A read down the link: its status and JSON, or null when it failed */
+async function machineRead(
+  path: string
+): Promise<{ status: number; body: unknown } | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), READ_TIMEOUT_MS);
   try {
@@ -109,14 +113,24 @@ async function machineGet(path: string): Promise<unknown | null> {
       headers: { "X-AgentOS-Origin": "agent" },
       signal: controller.signal,
     });
-    if (!res.ok) return null;
-    return (await res.json()) as unknown;
+    const body = (await res.json().catch(() => null)) as unknown;
+    return { status: res.status, body };
   } catch {
     return null;
   } finally {
     clearTimeout(timer);
   }
 }
+
+async function machineGet(path: string): Promise<unknown | null> {
+  const read = await machineRead(path);
+  return read && read.status >= 200 && read.status < 300 ? read.body : null;
+}
+
+/** The machine's own answer for a chat it doesn't have */
+const noSuchChat = (read: { status: number; body: unknown } | null) =>
+  read?.status === 404 &&
+  (read.body as { error?: unknown } | null)?.error === "Session not found";
 
 /** A worker on a linked machine: read_session's reads, down the link */
 async function lookThere(
@@ -127,11 +141,18 @@ async function lookThere(
     return { kind: "unknown" };
   if (!machineCheck(machine).ok) return { kind: "unknown" };
   const base = `/m/${machine}/api/sessions/${sessionId}`;
-  const [c, p] = await Promise.all([
-    machineGet(`${base}/reply-context`),
-    machineGet(`${base}/prompt`),
+  const [cr, pr] = await Promise.all([
+    machineRead(`${base}/reply-context`),
+    machineRead(`${base}/prompt`),
   ]);
-  if (c === null) return { kind: "unknown" };
+  // Deleted there: both reads say the machine has no such chat
+  if (noSuchChat(cr) && noSuchChat(pr)) return { kind: "gone" };
+  const ok = (r: typeof cr) =>
+    r && r.status >= 200 && r.status < 300 ? r.body : null;
+  const c = ok(cr);
+  const p = ok(pr);
+  // Online (machineCheck) yet unreadable: stopped once it lasts
+  if (c === null) return { kind: "unreadable" };
   const context = (c as { context?: ReplyContext | null }).context ?? null;
   const prompt =
     (p as { prompt?: { title?: string; detail?: string; question?: string } })
@@ -288,8 +309,18 @@ export function machinesAllowed(machines: (string | null)[]): boolean {
   });
 }
 
-/** The pages the plan's workers on this server published (Mocks) */
+/**
+ * What the plan's workers delivered: the items they sent with the deliver
+ * tool (with their versions), then the pages its workers on this server
+ * published (Mocks), newest first
+ */
 export function deliveredBy(plan: Plan): Delivered[] {
+  const items = groupDelivered(coordStore(getDb()).delivered(plan.id));
+  return [...items, ...mocksBy(plan)].sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/** The pages the plan's workers on this server published (Mocks) */
+function mocksBy(plan: Plan): Delivered[] {
   const workers = new Map<string, string>();
   for (const t of plan.tasks)
     if (t.worker && !t.machine) workers.set(t.worker.sessionId, t.id);
@@ -311,7 +342,11 @@ export function deliveredBy(plan: Plan): Delivered[] {
     updated_at: number;
   }[];
   return rows.map((r) => ({
+    key: `mock:${r.url}`,
+    from: "mock" as const,
+    kind: "page" as const,
     url: r.url,
+    note: null,
     title:
       r.title ||
       (r.file
@@ -325,5 +360,20 @@ export function deliveredBy(plan: Plan): Delivered[] {
     sessionId: r.session_id,
     taskId: workers.get(r.session_id)!,
     updatedAt: r.updated_at,
+    itemId: null,
+    earlier: [],
   }));
+}
+
+/**
+ * The task a worker chat on this server delivers for: the newest started
+ * one it is the worker of, in a plan that still exists
+ */
+export function workerTask(sessionId: string): PlanTask | null {
+  const store = coordStore(getDb());
+  const mine = store
+    .tasksOfWorkers([sessionId])
+    .filter((t) => !t.machine && t.state !== "queued")
+    .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+  return mine[0] ?? null;
 }

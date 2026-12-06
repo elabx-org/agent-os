@@ -20,7 +20,7 @@ import {
   type WorkerLook,
 } from "./rules";
 import type { CoordStore } from "./store";
-import type { Plan, PlanTask } from "./types";
+import { SEEN_EVERY_MS, type Plan, type PlanTask } from "./types";
 
 /** At most this many workers are started in one look, every plan together */
 const STARTS_PER_LOOK = 2;
@@ -111,7 +111,16 @@ async function one(
     } catch {
       look = { kind: "unknown" };
     }
-    const change = deriveTask(task, look, deps.now());
+    const read = deps.now();
+    // Read well: written down now and then, so an unreadable spell is timed
+    if (
+      look.kind !== "unknown" &&
+      look.kind !== "unreadable" &&
+      look.kind !== "gone" &&
+      (task.seenAt === null || read - task.seenAt >= SEEN_EVERY_MS)
+    )
+      deps.store.seen(task.id, read);
+    const change = deriveTask(task, look, read);
     if (change && deps.store.applyChange(task, change, deps.now()))
       report.changed++;
   }
