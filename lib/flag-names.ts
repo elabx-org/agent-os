@@ -31,6 +31,7 @@ export const FLAG_NAMES = [
   "coordinator",
   "usage",
   "phoneApproval",
+  "limitCard",
 ] as const;
 
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -107,6 +108,10 @@ export const FLAG_DEFAULTS: Flags = {
   // the owner's enrolled iPhone once its switch in Settings is on
   // (lib/owner-approval/gate.ts). Off: every route acts as before
   phoneApproval: false,
+  // AgentOS Next phase 6: a chat stopped at its usage limit gets its own
+  // card on Now and Needs you (several at one reset share one), one phone
+  // notice, and a switch that sends "continue" once when the limit resets
+  limitCard: false,
 };
 
 export const FLAGS_PREFERENCE_KEY = "flags";
@@ -250,6 +255,10 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   phoneApproval: {
     label: "Approve on your iPhone",
     hint: "Lets you add your iPhone in Settings, Phone approval, so owner-only changes can wait for it. Nothing changes until you turn it on there. A lost phone can be reset there: after 24 hours ask-first turns off, and any signed-in device can cancel it",
+  },
+  limitCard: {
+    label: "Usage limit card",
+    hint: 'A chat that stops at its Claude usage limit gets a card on Now and Needs you with its reset time, and one notice on your phone. Its switch sends the chat "continue" once, within 2 minutes of the reset, only if the chat is still waiting at the limit. Off by default for every chat',
   },
 };
 

@@ -83,6 +83,12 @@ export interface OtherMachinesNow {
    * needs and its count. A session asking for permission stays in needs
    */
   snoozed: TaggedSession[];
+  /**
+   * At a usage limit there (its own limit columns, as every machine's
+   * session list carries them): Labs' limitCard shows them on the hub's
+   * limit card, oldest limit first. Never in needs or working
+   */
+  limited?: TaggedSession[];
 }
 
 /** Whether the owner snoozed a waiting session on another machine */
@@ -96,6 +102,7 @@ export const EMPTY_OTHERS: OtherMachinesNow = {
   agents: [],
   loose: [],
   snoozed: [],
+  limited: [],
 };
 
 /** What needs you on the other machines: sessions and blocked agents */
@@ -139,6 +146,7 @@ export function otherMachinesNow(
   const blocked: TaggedAgent[] = [];
   const agents: TaggedAgent[] = [];
   const loose: TaggedSession[] = [];
+  const limited: TaggedSession[] = [];
   for (const source of sources) {
     const { tag, sessions, statuses, projects } = source;
     // Uncategorized isn't a project to name
@@ -153,6 +161,13 @@ export function otherMachinesNow(
       if (session.conductor_session_id || isEnded(session)) continue;
       if (isLimitShown(session, now)) {
         if (session.project_id) busy.add(session.project_id);
+        limited.push({
+          tag,
+          session,
+          project: session.project_id
+            ? names.get(session.project_id)
+            : undefined,
+        });
         continue;
       }
       const status = statuses[session.id];
@@ -199,7 +214,10 @@ export function otherMachinesNow(
   blocked.sort(newestAgent);
   agents.sort(newestAgent);
   snoozed.sort(newestFirst);
-  return { needs, working, quiet, blocked, agents, loose, snoozed };
+  limited.sort(
+    (a, b) => (a.session.limited_at ?? 0) - (b.session.limited_at ?? 0)
+  );
+  return { needs, working, quiet, blocked, agents, loose, snoozed, limited };
 }
 
 /** A quiet row on Now: this server's project, or another machine's */

@@ -18,6 +18,9 @@ export interface PushMessage {
     | "approval"
     // A lost-phone reset of phone approval (lib/owner-approval/reset-notice.ts)
     | "approvalReset"
+    // The usage limit card's record in a chat's history (Labs' limitCard):
+    // recorded only, never sent (lib/limits/continue-log.ts)
+    | "limitNote"
     | "test";
   title: string;
   body: string;
