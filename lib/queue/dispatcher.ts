@@ -15,6 +15,7 @@ import { beforeAgentSend } from "../turns";
 import { limitStore } from "../limits/store";
 import { markResumed } from "../limits/watch";
 import { wentOnSince } from "../limits/went-on";
+import { continueGate } from "../limits/continue-gate";
 import { clearMoving, markMoving } from "../worktree-moving";
 import { composeOutgoing, resolveAttachmentBlock } from "../session-attach";
 import { queueStore, type NewQueueItem, type QueueStore } from "./store";
@@ -409,13 +410,18 @@ function dispatcher(): Dispatcher {
       readiness,
       send: (session, text) => sendText(session, text, { pressEnter: true }),
       queueOn: (id) => flagOnFor("queue", id),
-      resumeOn: () => getFlags().autoResume,
+      // Labs' limitCard's switch schedules the same resume items
+      resumeOn: () => {
+        const flags = getFlags();
+        return flags.autoResume || flags.limitCard;
+      },
       beforeAgentSend,
       now: Date.now,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       hookAt: (session) =>
         session.agent_type === "claude" ? claudeHookAt(session.id) : null,
       dropStaleResume: (session, item) => {
+        if (getFlag("limitCard")) return continueGate(session, item);
         if (session.limited_at === null) return false;
         if (!wentOnSince(session.id, session.limited_at)) return false;
         queueStore().cancelItem(session.id, item.id);

@@ -74,6 +74,12 @@ import { OtherNeedsCard } from "@/components/MissionControl/NowSections";
 import { useMachines, useTabMachineId } from "@/data/machines";
 import { switchMachine } from "@/lib/client/machine";
 import { othersNeedCount, type OtherMachinesNow } from "@/lib/machine-now";
+import {
+  LimitCards,
+  type LimitCardEntry,
+} from "@/components/Limits/LimitCards";
+import { useFlag } from "@/hooks/useFlags";
+import { isLimitShown } from "@/lib/limits/types";
 import { HistoryCard } from "./HistoryCard";
 import { askLine, historyDays } from "./history-rows";
 
@@ -408,6 +414,51 @@ function OtherMachines({
 }
 
 /** With nothing waiting: never a lone "All clear", the history follows */
+/**
+ * Labs' limitCard: chats stopped at a usage limit, here and on the linked
+ * machines, as their own cards under what waits on you
+ */
+function NeedsYouLimits({
+  view,
+  others,
+  onOpenSession,
+}: {
+  view: ViewProps;
+  others: NeedsYouList["others"];
+  onOpenSession: (session: Session) => void;
+}) {
+  const on = useFlag("limitCard");
+  const local = useMemo(
+    () => (on ? view.sessions.filter((s) => isLimitShown(s)) : []),
+    [on, view.sessions]
+  );
+  const titles = useListTitles(local);
+  if (!on) return null;
+  const named = new Map(
+    view.projects
+      .filter((p) => !p.is_uncategorized && p.name !== "Uncategorized")
+      .map((p) => [p.id, p.name])
+  );
+  const entries: LimitCardEntry[] = [
+    ...local.map((session) => ({
+      session,
+      title: displayTitle(session, titles).title,
+      projectName: session.project_id
+        ? named.get(session.project_id)
+        : undefined,
+      onOpen: () => onOpenSession(session),
+    })),
+    ...(others.limited ?? []).map((row) => ({
+      session: row.session,
+      title: displayTitle(row.session, {}).title,
+      projectName: row.project,
+      tag: row.tag,
+      onOpen: () => openOnMachine(row.tag, { session: row.session.id }),
+    })),
+  ];
+  return <LimitCards entries={entries} />;
+}
+
 function NothingNeedsYou({ quiet }: { quiet: boolean }) {
   return (
     <div className="px-1 py-2">
@@ -944,6 +995,11 @@ function PickList({
           )}
         </GroupCard>
       )}
+      <NeedsYouLimits
+        view={view}
+        others={list.others}
+        onOpenSession={onOpenSession}
+      />
       <OtherMachines others={list.others} rows />
       <History
         list={list}
@@ -1231,6 +1287,11 @@ function OneColumn({
             />
           )
         )}
+        <NeedsYouLimits
+          view={view}
+          others={list.others}
+          onOpenSession={onOpenSession}
+        />
         <OtherMachines others={list.others} />
         <History
           list={list}

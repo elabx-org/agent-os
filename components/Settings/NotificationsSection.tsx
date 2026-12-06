@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { RunNotifySettings } from "@/components/Runs/RunNotifySettings";
 import { SettingGroup, SettingRow } from "./SettingGroup";
 import { SnoozedSettings } from "@/components/Attention/SnoozedSettings";
+import { useFlag } from "@/hooks/useFlags";
 
 export interface NotificationsSectionProps {
   settings: NotificationSettings;
@@ -76,6 +77,12 @@ const WHEN: { event: PushEvent; label: string; short: string }[] = [
   },
 ];
 
+/** Labs' limitCard words the usage limit switch as its card does */
+const LIMIT_CARD_WHEN = {
+  label: "A chat reaches its usage limit",
+  short: "a chat reaches its usage limit",
+};
+
 /**
  * Says what's really set up: the phone (ntfy) with its setup in place, this
  * device's alerts and sound, then one "Tell me when" for all of them. Apple
@@ -112,6 +119,7 @@ export function NotificationsSection({
   };
 
   const [whenOpen, setWhenOpen] = useState(false);
+  const limitCard = useFlag("limitCard");
 
   if (!data) {
     return (
@@ -129,7 +137,12 @@ export function NotificationsSection({
     );
   }
 
-  const whenToggles = WHEN.map(({ event, label }) => (
+  const when = limitCard
+    ? WHEN.map((w) =>
+        w.event === "limited" ? { ...w, ...LIMIT_CARD_WHEN } : w
+      )
+    : WHEN;
+  const whenToggles = when.map(({ event, label }) => (
     <SettingRow key={event} label={label}>
       <Switch
         checked={data.events[event]}
@@ -138,7 +151,8 @@ export function NotificationsSection({
     </SettingRow>
   ));
   const whenSummary =
-    WHEN.filter(({ event }) => data.events[event])
+    when
+      .filter(({ event }) => data.events[event])
       .map(({ short }) => short)
       .join(" · ") || "Nothing";
 

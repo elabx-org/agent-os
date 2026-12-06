@@ -3,6 +3,8 @@
 import { GroupCard } from "@/components/a/GroupCard";
 import { useLimitClock } from "@/hooks/useSessionLimit";
 import { useProjectsQuery } from "@/data/projects";
+import { useFlag } from "@/hooks/useFlags";
+import { LimitCards } from "@/components/Limits/LimitCards";
 import type { Session } from "@/lib/db";
 import { LimitedCard, LimitedRow } from "./LimitedCard";
 import { limitView } from "./limited-model";
@@ -17,10 +19,17 @@ export function LimitedCardSlot({ session }: { session: Session }) {
   const now = useLimitClock([session.limited_until]);
   const view = limitView(session, now);
   const { data: projects } = useProjectsQuery();
+  const card = useFlag("limitCard");
   if (!view) return null;
   const project = projects?.find((p) => p.id === session.project_id);
   const projectName =
     project && !project.is_uncategorized ? project.name : undefined;
+
+  // Labs' limitCard: the same card as on Now, without Open chat
+  if (card)
+    return (
+      <LimitCards entries={[{ session, title: session.name, projectName }]} />
+    );
 
   if (view === "card")
     return (

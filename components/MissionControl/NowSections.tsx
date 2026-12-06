@@ -12,6 +12,11 @@ import { DevServerRow } from "@/components/DevServers/DevServerCard";
 import { SwipeRow } from "@/components/ui/swipe-row";
 import { LimitedCard, LimitedRow } from "@/components/Chat/LimitedCard";
 import { limitView } from "@/components/Chat/limited-model";
+import {
+  LimitCards,
+  type LimitCardEntry,
+} from "@/components/Limits/LimitCards";
+import { useFlag } from "@/hooks/useFlags";
 import { askLabel, InboxItem } from "@/components/Inbox";
 import { PROMPT_POLL_SLOW_MS, useSessionPrompt } from "@/data/prompts/queries";
 import { displayTitle } from "@/hooks/useSessionTitles";
@@ -343,7 +348,61 @@ function BlockedCard({
  * Snooze for each one still to decide, then one group of rows for those
  * decided, "Will resume at 3:40 pm" or snoozed, each with Cancel
  */
-export function LimitedSection({
+export function LimitedSection(
+  props: Pick<
+    SectionProps,
+    "now" | "wide" | "projectNames" | "onOpenSession" | "others"
+  >
+) {
+  const card = useFlag("limitCard");
+  return card ? (
+    <LimitCardSection {...props} />
+  ) : (
+    <M6LimitedSection {...props} />
+  );
+}
+
+/**
+ * Labs' limitCard: one "reached its limit" card per limit event, this
+ * server's chats and (on the hub) the linked machines' as their session
+ * lists carry them
+ */
+function LimitCardSection({
+  now,
+  wide,
+  projectNames,
+  onOpenSession,
+  others = EMPTY_OTHERS,
+}: Pick<
+  SectionProps,
+  "now" | "wide" | "projectNames" | "onOpenSession" | "others"
+>) {
+  const entries: LimitCardEntry[] = [
+    ...now.limited.map((session) => ({
+      session,
+      title: displayTitle(session, now.titles).title,
+      projectName: projectOf(projectNames, session),
+      onOpen: () => onOpenSession(session),
+    })),
+    ...(others.limited ?? []).map((row) => ({
+      session: row.session,
+      title: otherTitle(row),
+      projectName: row.project,
+      tag: row.tag,
+      onOpen: () => openOther(row),
+    })),
+  ];
+  if (!entries.length) return null;
+  return (
+    <section className={cn("flex flex-col", wide ? "gap-3.5" : "gap-2")}>
+      <SectionTitle state={wide ? "limited" : undefined}>Limited</SectionTitle>
+      <LimitCards entries={entries} />
+    </section>
+  );
+}
+
+/** M6's Limited section (limitCard off) */
+function M6LimitedSection({
   now,
   wide,
   projectNames,

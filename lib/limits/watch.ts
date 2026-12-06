@@ -4,11 +4,15 @@
  * and Claude's status for a limit and marks the session (push `limited`); on
  * the next busy edge it clears it (push `resumed` when it had been resumed
  * at the reset). Started from lib/tickers.ts. Never types into a session.
+ *
+ * Labs' limitCard turns detection on too (with flag `limits` off), and its
+ * phone notice goes once per limit event for every chat that hit it
+ * (lib/limits/notice.ts); each chat still gets its own history line.
  */
 
 import { execFile } from "child_process";
 import { promisify } from "util";
-import { getDb, queries, type Project, type Session } from "../db";
+import { getDb, queries, type Session } from "../db";
 import { readClaudeState, type ClaudeStatus } from "../claude-state";
 import {
   cachedClaudeUsage,
@@ -33,6 +37,9 @@ import {
 import { queueStore } from "../queue/store";
 import { limitStore, type LimitStore } from "./store";
 import { limitKindLabel, limitStateOf, type LimitKind } from "./types";
+import { createLimitNotices, type LimitNotices } from "./notice";
+import { limitWhere, logContinue, type ContinueLogHead } from "./continue-log";
+import { continueStopWords } from "./card";
 
 const execFileAsync = promisify(execFile);
 
@@ -64,8 +71,31 @@ export interface LimitWatchDeps {
     LimitStore,
     "markLimited" | "clearLimited" | "setUntil" | "listLimited"
   >;
-  /** Records the event; sends it when its event toggle is on */
-  notify(message: Notify, event: "limited" | "resumed"): void;
+  /**
+   * Records the event; sends it when its event toggle is on, unless
+   * `recordOnly` (limitCard: the grouped notice goes instead)
+   */
+  notify(
+    message: Notify,
+    event: "limited" | "resumed",
+    opts?: { recordOnly?: boolean }
+  ): void;
+  /** Labs' limitCard */
+  cardOn?(): boolean;
+  /** limitCard: the one phone notice for a limit event (lib/limits/notice.ts) */
+  gather?(
+    chat: { sessionId: string; title: string },
+    kind: LimitKind,
+    until: number | null
+  ): void;
+  /**
+   * limitCard: a "continue" for this limit was typed in (its queue item
+   * sending or sent since `since`), so a busy edge is its turn, not the
+   * owner's
+   */
+  continueSent?(sessionId: string, since: number): boolean;
+  /** limitCard: a line in the chat's history */
+  log?(sessionId: string, head: ContinueLogHead, body: string): void;
   now(): number;
   /**
    * Cancels the session's pending resume items; how many there were. Busy
@@ -98,18 +128,13 @@ async function capture(tmuxName: string): Promise<string[] | null> {
   }
 }
 
-function where(session: Session): string {
-  const db = getDb();
-  const project = session.project_id
-    ? (queries.getProject(db).get(session.project_id) as Project | undefined)
-    : undefined;
-  return project && !project.is_uncategorized
-    ? `${project.name} · ${session.name}`
-    : session.name;
-}
-
-function notify(message: Notify, event: "limited" | "resumed"): void {
+function notify(
+  message: Notify,
+  event: "limited" | "resumed",
+  opts: { recordOnly?: boolean } = {}
+): void {
   const entry = recordNotification(message);
+  if (opts.recordOnly) return;
   if (process.env.AGENTOS_DISABLE_PUSH === "1") return;
   const config = readPushConfig();
   const channels = config.ntfy.enabled || config.apns.enabled;
@@ -121,10 +146,37 @@ function notify(message: Notify, event: "limited" | "resumed"): void {
   });
 }
 
+const notices = globalThis as unknown as {
+  __agentosLimitNotices?: LimitNotices;
+};
+
+/** The phone side of the grouped notice: the `limited` switch, Title only */
+function sendGrouped(message: Notify): void {
+  if (process.env.AGENTOS_DISABLE_PUSH === "1") return;
+  const config = readPushConfig();
+  const channels = config.ntfy.enabled || config.apns.enabled;
+  if (!channels || !config.events.limited) return;
+  // One chat, on screen right now: the owner sees it already
+  if (message.sessionId && isWatching(message.sessionId)) return;
+  sendPush({ ...message }).then((report) =>
+    console.log(`[limits] ${message.title}:`, JSON.stringify(report))
+  );
+}
+
+function liveNotices(): LimitNotices {
+  return (notices.__agentosLimitNotices ??= createLimitNotices({
+    send: sendGrouped,
+    now: Date.now,
+    later: (fn, ms) => {
+      setTimeout(fn, ms).unref();
+    },
+  }));
+}
+
 function defaultDeps(): LimitWatchDeps {
   return {
     session: (id) => queries.getSession(getDb()).get(id) as Session | undefined,
-    title: where,
+    title: limitWhere,
     screen: capture,
     claude: (id) => {
       const state = readClaudeState(id);
@@ -135,7 +187,20 @@ function defaultDeps(): LimitWatchDeps {
     notify,
     now: Date.now,
     dropResumes,
-    enabled: () => getFlags().limits,
+    enabled: () => {
+      const flags = getFlags();
+      return flags.limits || flags.limitCard;
+    },
+    cardOn: () => getFlags().limitCard,
+    gather: (chat, kind, until) => liveNotices().add(chat, kind, until),
+    log: logContinue,
+    continueSent: (sessionId, since) =>
+      !!getDb()
+        .prepare(
+          `SELECT 1 FROM session_queue WHERE session_id = ? AND kind = 'resume'
+             AND status IN ('sending', 'sent') AND created_at >= ? LIMIT 1`
+        )
+        .get(sessionId, since),
     refreshUsage: async () => {
       await getClaudeUsage();
       return cachedClaudeUsage();
@@ -188,6 +253,11 @@ export function detectLimit(input: {
   status: ClaudeStatus | null;
   usage: UsageResponse | null;
   now: number;
+  /**
+   * limitCard: the reset the pane shows wins, then the usage reader's
+   * window, then the status line. Otherwise the status line first
+   */
+  screenFirst?: boolean;
 }): DetectedLimit | null {
   const { now } = input;
   const at = new Date(now);
@@ -221,11 +291,12 @@ export function detectLimit(input: {
   }
   const ahead = (ms: number | null | undefined) =>
     typeof ms === "number" && ms > now ? ms : null;
-  const until = resolveUntil({
-    status: fromStatus?.kind === kind ? ahead(fromStatus.until) : null,
-    usage: usageResetFor(input.usage, kind, now),
-    screen: ahead(fromScreen.until),
-  });
+  const status = fromStatus?.kind === kind ? ahead(fromStatus.until) : null;
+  const usage = usageResetFor(input.usage, kind, now);
+  const screen = ahead(fromScreen.until);
+  const until = input.screenFirst
+    ? (screen ?? usage ?? status)
+    : resolveUntil({ status, usage, screen });
   return { kind, until };
 }
 
@@ -265,7 +336,13 @@ export async function handleLimitEdge(
     // Resume now held by a prompt too, which no longer has its limit)
     const dropped = deps.dropResumes?.(session.id) ?? 0;
     if (session.limited_at === null) return;
-    const resumedAtReset = session.resume_policy === "at_reset" && !dropped;
+    const card = deps.cardOn?.() ?? false;
+    const resumedAtReset =
+      session.resume_policy === "at_reset" &&
+      !dropped &&
+      (!card ||
+        !deps.continueSent ||
+        deps.continueSent(session.id, session.limited_at));
     deps.store.clearLimited(session.id);
     if (resumedAtReset) {
       const kind = limitStateOf(session).kind;
@@ -274,10 +351,15 @@ export async function handleLimitEdge(
           kind: "resumed",
           sessionId: session.id,
           title: `Resumed · ${deps.title(session)}`,
-          body: `Resumed after the ${limitKindLabel(kind)}`,
+          body: card
+            ? `Sent "continue" after the ${limitKindLabel(kind)} reset`
+            : `Resumed after the ${limitKindLabel(kind)}`,
         },
         "resumed"
       );
+    } else if (card && session.resume_policy === "at_reset") {
+      // Its "continue" was still waiting: the owner went on first
+      deps.log?.(session.id, "Not continued", continueStopWords("went_on"));
     }
     return;
   }
@@ -295,6 +377,7 @@ export async function handleLimitEdge(
     status: claude.status,
     usage: deps.usage(),
     now,
+    screenFirst: deps.cardOn?.() ?? false,
   };
   let found = detectLimit(input);
   // The words without a full window in the cached figures: ask once more,
@@ -320,6 +403,7 @@ export async function handleLimitEdge(
     until: found.until,
     kind: found.kind,
   });
+  const card = deps.cardOn?.() ?? false;
   deps.notify(
     {
       kind: "limited",
@@ -327,8 +411,15 @@ export async function handleLimitEdge(
       title: `Limited · ${deps.title(session)}`,
       body: limitedBody(found.kind, found.until, now),
     },
-    "limited"
+    "limited",
+    { recordOnly: card && !!deps.gather }
   );
+  if (card)
+    deps.gather?.(
+      { sessionId: session.id, title: deps.title(session) },
+      found.kind,
+      found.until
+    );
 }
 
 /**

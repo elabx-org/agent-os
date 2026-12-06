@@ -24,12 +24,13 @@ const DAY_MS = 24 * 60 * 60_000;
  *   5-hour limit reached ∙ resets 3pm
  *   Opus weekly limit reached ∙ resets Oct 9, 6pm
  *   Claude usage limit reached. Your limit will reset at 3pm (America/New_York).
+ *   You've reached your usage limit · resets in 2h 10m
  * Not "Approaching usage limit · resets at 10pm", which is only a warning.
  */
 const WHICH =
   "(?:(5-hour|session|weekly|week|(?:opus|sonnet)(?: weekly)?|usage) )";
 const HIT = new RegExp(
-  `\\byou(?:'|’)ve hit your ${WHICH}?limit\\b|\\b${WHICH}limit reached\\b|\\byou(?:'|’)re out of (?:extra )?usage\\b`,
+  `\\byou(?:'|’)ve (?:hit|reached) your ${WHICH}?limit\\b|\\b${WHICH}limit reached\\b|\\byou(?:'|’)re out of (?:extra )?usage\\b`,
   "i"
 );
 /*

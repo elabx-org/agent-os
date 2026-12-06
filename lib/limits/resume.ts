@@ -7,6 +7,12 @@
  * survives a server restart, so a resume goes once. The dispatcher sends a
  * resume only while flag `autoResume` is on, and only when the session is
  * ready (a permission or question on screen holds it).
+ *
+ * Labs' limitCard: the card's "Continue when it resets" switch is the same
+ * at_reset choice, allowed with autoResume off too. Its "continue" is due
+ * within CONTINUE_WINDOW_MS of the reset (lib/limits/card.ts continueAt);
+ * past that it is dropped, never typed late. Each change is recorded in the
+ * chat's history (lib/limits/continue-log.ts).
  */
 
 import type Database from "better-sqlite3";
@@ -18,6 +24,15 @@ import { serviceNow } from "../queue/dispatcher";
 import { queueStore, toQueueItem } from "../queue/store";
 import type { QueueItem } from "../queue/types";
 import { limitStore } from "./store";
+import {
+  CONTINUE_TEXT,
+  CONTINUE_WINDOW_MS,
+  continueAt,
+  continueStopWords,
+  type ContinueStop,
+} from "./card";
+import { logContinue, type ContinueLogHead } from "./continue-log";
+import { formatReset } from "../usage-reset";
 import {
   DEFAULT_RESUME_TEXT,
   RESUME_GRACE_MS,
@@ -76,6 +91,14 @@ export interface ResumeDeps {
   usage(): UsageResponse | null;
   /** Flag autoResume: off, Resume at reset is refused */
   resumeOn?(): boolean;
+  /**
+   * Labs' limitCard: Resume at reset (the card's switch) is allowed with
+   * autoResume off, its "continue" is due within the window and dropped
+   * past it
+   */
+  cardOn?(): boolean;
+  /** The chat's history line for a change (limitCard only) */
+  log?(sessionId: string, head: ContinueLogHead, body: string): void;
 }
 
 /** The scheduler on one connection (tests open their own) */
@@ -106,6 +129,13 @@ export function createResume(deps: ResumeDeps) {
          AND status = 'pending' AND not_before IS NOT NULL AND not_before < ?`
     ),
   };
+
+  const card = () => deps.cardOn?.() ?? false;
+  const note = (id: string, head: ContinueLogHead, body: string) => {
+    if (card()) deps.log?.(id, head, body);
+  };
+  const stopped = (id: string, stop: ContinueStop) =>
+    note(id, "Not continued", continueStopWords(stop));
 
   const reread = (id: string): Session | null =>
     (queries.getSession(db).get(id) as Session | undefined) ?? null;
@@ -143,10 +173,13 @@ export function createResume(deps: ResumeDeps) {
         (r) => r.not_before
       );
       return queue.enqueue(sessionId, {
-        text,
+        // limitCard: only ever the one fixed word, whatever was chosen before
+        text: card() ? CONTINUE_TEXT : text,
         kind: "resume",
         origin: "system",
-        notBefore: staggeredResumeAt(until, taken),
+        notBefore: card()
+          ? continueAt(until, taken)
+          : staggeredResumeAt(until, taken),
       });
     })();
   }
@@ -164,12 +197,25 @@ export function createResume(deps: ResumeDeps) {
     const allowed =
       state.limited || (request.when === "now" && state.policy !== null);
     if (!allowed) throw new NotLimitedError();
-    const text = request.text?.trim() ? request.text : DEFAULT_RESUME_TEXT;
+    // limitCard: its switch only ever types the one fixed word
+    const text =
+      card() && request.when === "reset"
+        ? CONTINUE_TEXT
+        : request.text?.trim()
+          ? request.text
+          : DEFAULT_RESUME_TEXT;
 
     switch (request.when) {
       case "reset": {
-        if (deps.resumeOn && !deps.resumeOn()) throw new AutoResumeOffError();
+        if (deps.resumeOn && !deps.resumeOn() && !card())
+          throw new AutoResumeOffError();
         limits.setPolicy(session.id, "at_reset", text);
+        if (state.policy !== "at_reset")
+          note(
+            session.id,
+            "Will continue",
+            willContinueWords(state.limitedUntil, now)
+          );
         // Unknown reset: resumeTick queues it once a source says
         const item =
           state.limitedUntil === null
@@ -204,6 +250,12 @@ export function createResume(deps: ResumeDeps) {
 
   /** Cancels a scheduled resume or a snooze: back to the card */
   function cancelResume(session: Session, now: number = Date.now()) {
+    if (session.resume_policy === "at_reset")
+      note(
+        session.id,
+        "Continue off",
+        "You turned off Continue when it resets"
+      );
     db.transaction(() => {
       dropPending(session.id);
       limits.setPolicy(session.id, null, null);
@@ -217,11 +269,21 @@ export function createResume(deps: ResumeDeps) {
    * ends a snooze whose reset has passed. Nothing is typed here
    */
   function resumeTick(now: number = Date.now()): void {
-    for (const r of s.stale.all(now - STALE_RESUME_MS) as SessionQueueRow[]) {
-      queue.cancelItem(r.session_id, r.id);
+    const late = card() ? CONTINUE_WINDOW_MS : STALE_RESUME_MS;
+    for (const r of s.stale.all(now - late) as SessionQueueRow[]) {
       const row = reread(r.session_id);
-      if (row?.resume_policy === "at_reset")
+      // limitCard: the window runs from the reset, not from when it was due
+      if (
+        card() &&
+        row?.limited_until != null &&
+        now <= row.limited_until + CONTINUE_WINDOW_MS
+      )
+        continue;
+      queue.cancelItem(r.session_id, r.id);
+      if (row?.resume_policy === "at_reset") {
         limits.setPolicy(r.session_id, null, null);
+        stopped(r.session_id, "late");
+      }
     }
     for (const row of limits.listLimited()) {
       const state = limitStateOf(row, now);
@@ -238,6 +300,12 @@ export function createResume(deps: ResumeDeps) {
         until = usage;
       }
       if (s.since.get(row.id, state.limitedAt ?? 0)) continue;
+      // limitCard: learnt too late to go inside the window
+      if (card() && now > until + CONTINUE_WINDOW_MS) {
+        limits.setPolicy(row.id, null, null);
+        stopped(row.id, "late");
+        continue;
+      }
       queueAtReset(row.id, until, state.resumeText || DEFAULT_RESUME_TEXT);
     }
   }
@@ -267,6 +335,20 @@ export function createResume(deps: ResumeDeps) {
 
 export type Resume = ReturnType<typeof createResume>;
 
+/** "AgentOS sends continue once when the limit resets at 6:00 pm" */
+function willContinueWords(until: number | null, now: number): string {
+  const at =
+    until === null
+      ? ""
+      : formatReset(new Date(until).toISOString(), {
+          style: "long",
+          now: new Date(now),
+        });
+  return at
+    ? `AgentOS sends "continue" once when the limit resets at ${at}`
+    : `AgentOS sends "continue" once when the limit resets`;
+}
+
 const live = () =>
   createResume({
     db: getDb(),
@@ -283,6 +365,8 @@ const live = () =>
       }
     },
     resumeOn: () => getFlags().autoResume,
+    cardOn: () => getFlags().limitCard,
+    log: logContinue,
   });
 
 /**
@@ -323,7 +407,8 @@ export function startResumeTicker(): void {
   shared.__agentosResumeTicker = true;
   setInterval(() => {
     try {
-      if (getFlags().autoResume) resumeTick();
+      const flags = getFlags();
+      if (flags.autoResume || flags.limitCard) resumeTick();
       else live().parkTick();
     } catch (error) {
       console.error("[resume] tick:", error);
