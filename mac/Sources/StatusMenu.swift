@@ -19,6 +19,10 @@ protocol StatusMenuHost: AnyObject {
   var notifier: Notifier? { get }
   var details: [String: SessionDetails] { get }
   var updater: AppUpdater? { get }
+  /// Phone approval… opens its window (ApprovalWindow.swift)
+  func showApproval()
+  /// Changes waiting that this Mac could approve, for the item's count
+  var approvalWaiting: Int { get }
 }
 
 /// A menu item's action, carried in representedObject
@@ -202,6 +206,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
       let watch = action(Strings.watchPanelMenu, #selector(toggleWatch))
       watch.state = host?.watching == true ? .on : .off
       rows.append(watch)
+    }
+    if snap.on {
+      // The Mac as a second approver: a native window, never the page
+      let waiting = host?.approvalWaiting ?? 0
+      let approval = action(
+        waiting > 0 ? Strings.phoneApprovalWaiting(waiting) : Strings.phoneApprovalMenu, #selector(phoneApproval))
+      approval.identifier = NSUserInterfaceItemIdentifier("phone-approval")
+      rows.append(approval)
     }
     rows.append(item(for: notificationsEntry(), topLevel: true))
     let keys = NSMenuItem(title: Strings.quickKeyMenu, action: nil, keyEquivalent: "")
@@ -395,6 +407,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
   @objc private func openApp() { host?.open(.home, activate: true) }
 
   @objc private func quickAsk() { host?.showQuickAsk() }
+
+  @objc private func phoneApproval() { host?.showApproval() }
 
   @objc private func toggleWatch() {
     host?.toggleWatch()

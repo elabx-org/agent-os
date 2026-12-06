@@ -202,7 +202,7 @@ function LostPhone() {
 }
 
 /**
- * Labs' phoneApproval: the iPhones that can approve owner changes, and the
+ * Labs' phoneApproval: the iPhones and Macs that can approve owner changes, and the
  * switch that makes those changes wait for one. Revoking and the switch go
  * through fetchAsUser, so they ask the phone themselves when they must
  */
@@ -249,7 +249,7 @@ function PhoneKeys() {
           label="Ask my iPhone first"
           hint={
             usable.length === 0
-              ? "Add your iPhone first, from the AgentOS app on it"
+              ? "Add your iPhone or Mac first, from the AgentOS app on it"
               : "Owner-only changes wait until you approve them on your iPhone"
           }
         >
@@ -268,10 +268,11 @@ function PhoneKeys() {
       </SettingGroup>
       {failed && <Note tone="error">{failed}</Note>}
       <LostPhone />
-      <Heading>Phones that can approve</Heading>
+      <Heading>Phones and Macs that can approve</Heading>
       {data.keys.length === 0 ? (
         <Note>
-          None yet. Adding your iPhone is done from the AgentOS app on it.
+          None yet. Add your iPhone from the AgentOS app on it, or your Mac from
+          the AgentOS Mac app (Phone approval… in its menu).
           {data.testKeys &&
             " This server takes test keys: scripts/approval-test-sign.mjs adds one."}
         </Note>
@@ -288,7 +289,8 @@ function PhoneKeys() {
                   {key.test && " (test key)"}
                 </span>
                 <span className="text-muted-foreground block text-[13px]">
-                  Added {when(key.createdAt)}
+                  {key.platform === "mac" ? "Mac" : "iPhone"} · Added{" "}
+                  {when(key.createdAt)}
                   {key.lastUsedAt
                     ? ` · Last used ${when(key.lastUsedAt)}`
                     : " · Not used yet"}
@@ -296,7 +298,7 @@ function PhoneKeys() {
                 </span>
                 {key.approvedBy === null && key.revokedAt === null && (
                   <span className="block text-[13px] text-amber-600 dark:text-amber-500">
-                    Added with your sign-in only, not approved on a phone
+                    Added with your sign-in only, not approved on a phone or Mac
                   </span>
                 )}
               </span>

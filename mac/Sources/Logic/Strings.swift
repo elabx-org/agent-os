@@ -373,7 +373,8 @@ enum Strings {
       quitAgentOS, fileMenu, newSession, closeWindow, editMenu, undo, redo, cut, copy, paste,
       pasteAndMatchStyle, selectAll, viewMenu, reloadPage, back, forward, enterFullScreen, windowMenu,
       minimize, zoom, appName, bringAllToFront, windowTitle(nil), aboutCredits("0.5.0"),
-    ] + toolbar + glance + stage2 + stage3 + alertDestructiveWords + offline + IconState.samples.map(tooltipFirst)
+    ] + toolbar + glance + stage2 + stage3 + approval + alertDestructiveWords + offline
+      + IconState.samples.map(tooltipFirst)
       + [tooltipFirst(.needsYou(1)), tooltipFirst(.working(3))]
   }
 

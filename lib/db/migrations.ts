@@ -1514,6 +1514,23 @@ const migrations: Migration[] = [
       `);
     }),
   },
+  {
+    id: 92,
+    name: "add_owner_keys_platform",
+    up: atomic((db) => {
+      // Phone approval, the Mac as a second approver: owner_keys.platform
+      // says what holds the key, 'iphone' (every key before this) or 'mac'
+      // (the AgentOS Mac app), so Settings can name it
+      const cols = db.prepare(`PRAGMA table_info(owner_keys)`).all() as {
+        name: string;
+      }[];
+      if (!cols.some((c) => c.name === "platform"))
+        db.exec(
+          `ALTER TABLE owner_keys ADD COLUMN platform TEXT NOT NULL DEFAULT 'iphone'
+             CHECK (platform IN ('iphone', 'mac'))`
+        );
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

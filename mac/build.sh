@@ -26,7 +26,8 @@ fail() { echo "build.sh: $*" >&2; exit 1; }
 # This Mac's own architecture: an Intel Mac (macOS 13 and later) builds and
 # runs its own copy, as the app did before this round
 SWIFTC=(xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macos13.0")
-FRAMEWORKS=(-framework AppKit -framework WebKit -framework UserNotifications -framework ServiceManagement -framework Security -framework Carbon)
+FRAMEWORKS=(-framework AppKit -framework WebKit -framework UserNotifications -framework ServiceManagement -framework Security -framework Carbon
+  -framework CryptoKit -framework LocalAuthentication)
 
 # --- Guards on the sources (R2) ---
 # Only Click.swift may make a Click.
@@ -55,6 +56,19 @@ if [ -f Sources/Notifier.swift ]; then
     }' Sources/Notifier.swift)
   [ -z "$bad" ] || fail "asUser( outside act() in $bad"
 fi
+
+# Phone approval: only the approval window signs, sends its changes or
+# takes its presses, and the page's side of the app never reaches it
+others=$(grep -ln 'OwnerKey\.sign(\|approvalSend(\|Clicks\.fromApproval(' Sources/*.swift \
+  | grep -v '^Sources/ApprovalWindow.swift$' | grep -v '^Sources/Backend.swift$' || true)
+[ -z "$others" ] || fail "phone approval is used outside ApprovalWindow.swift: $others"
+if grep -nE 'OwnerKey\.sign\(|Clicks\.' Sources/Backend.swift; then fail "Backend.swift must not sign or make a Click"; fi
+for f in Sources/CommandChannel.swift Sources/WebPane.swift Sources/Poller.swift; do
+  [ -f "$f" ] || continue
+  if grep -nE 'ApprovalCenter|ApprovalWindow|OwnerKey|approvalRead\(|approvalSend\(|showApproval' "$f"; then
+    fail "$f must not reach phone approval"
+  fi
+done
 
 if [ "$ACTION" = 1 ]; then
   [ -f Tests/ActionTest.swift ] || fail "Tests/ActionTest.swift is missing"

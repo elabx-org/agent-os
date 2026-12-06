@@ -1,11 +1,17 @@
 /**
- * Writes ios/App/ApprovalTables.swift from the server's own lists: the two
+ * Writes ios/App/ApprovalTables.swift, and the AgentOS Mac app's copy
+ * mac/Sources/Logic/ApprovalTables.swift, from the server's own lists: the two
  * word lists of lib/owner-approval/words.ts and the change templates of
  * lib/owner-approval/actions.ts. The app shows a change from these built-in
  * templates (never from text the server sends) and the same two words the
  * page shows, so they must match the server exactly:
- * tests/unit/owner-approval-ios-tables.test.ts fails when the Swift file
+ * tests/unit/owner-approval-ios-tables.test.ts fails when the Swift files
  * and the TypeScript lists drift apart.
+ *
+ * The Mac app also approves (the Mac as a second approver), so it gets the
+ * same canonical-bytes code: ios/App/ApprovalCanonical.swift is copied to
+ * mac/Sources/Logic/ApprovalCanonical.swift byte for byte, and the test
+ * fails when the two differ.
  *
  *   npx tsx ios/scripts/approval-tables.ts
  */
@@ -23,6 +29,23 @@ export const SWIFT_TABLES_PATH = path.join(
   "..",
   "App",
   "ApprovalTables.swift"
+);
+
+const MAC_LOGIC = path.join(__dirname, "..", "..", "mac", "Sources", "Logic");
+
+/** The Mac app's copy of the tables */
+export const MAC_TABLES_PATH = path.join(MAC_LOGIC, "ApprovalTables.swift");
+
+/** The canonical bytes, words and templates code, and the Mac's copy */
+export const SWIFT_CANONICAL_PATH = path.join(
+  __dirname,
+  "..",
+  "App",
+  "ApprovalCanonical.swift"
+);
+export const MAC_CANONICAL_PATH = path.join(
+  MAC_LOGIC,
+  "ApprovalCanonical.swift"
 );
 
 /** A Swift string literal */
@@ -80,6 +103,14 @@ ${templates}
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
-  fs.writeFileSync(SWIFT_TABLES_PATH, swiftTables());
-  console.log(`Wrote ${path.relative(process.cwd(), SWIFT_TABLES_PATH)}`);
+  const tables = swiftTables();
+  const canonical = fs.readFileSync(SWIFT_CANONICAL_PATH, "utf8");
+  for (const [file, text] of [
+    [SWIFT_TABLES_PATH, tables],
+    [MAC_TABLES_PATH, tables],
+    [MAC_CANONICAL_PATH, canonical],
+  ]) {
+    fs.writeFileSync(file, text);
+    console.log(`Wrote ${path.relative(process.cwd(), file)}`);
+  }
 }
