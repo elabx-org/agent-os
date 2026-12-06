@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { execFileSync } from "child_process";
 import { existsSync } from "fs";
 import { ownerOnly } from "@/lib/owner-only";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 function getClaudePath(): string {
   const home = process.env.HOME || "/config";
@@ -18,7 +19,7 @@ function getClaudePath(): string {
 
 // POST /api/plugins/marketplace - Add a marketplace. The user's alone
 // (Claude settings, Plugins): it changes what code Claude can load
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   const refused = ownerOnly(request);
   if (refused) return refused;
   try {
@@ -77,3 +78,5 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
+
+export const POST = ownerApproved(handlePost);

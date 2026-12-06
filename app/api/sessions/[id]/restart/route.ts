@@ -13,6 +13,8 @@ import { requireUser } from "@/lib/user-proof";
 import { isPaused } from "@/lib/handoff-types";
 import { isSettled } from "@/lib/settle-types";
 import { restartWithStoredMode } from "@/lib/apply-pending-mode";
+import { ownerApproved } from "@/lib/owner-approval/gate";
+import { restartAsk, spendPendingApproved } from "@/lib/owner-approval/raise";
 
 const execFileAsync = promisify(execFile);
 
@@ -40,7 +42,7 @@ async function midTurn(target: string): Promise<boolean> {
 // permission mode (which applies a pending full access). Refuses when the
 // conversation to resume can't be found. {whenIdle: true} refuses (409)
 // while Claude is mid-turn, so a pending full access never cuts one short.
-export async function POST(
+async function handlePost(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -108,5 +110,8 @@ export async function POST(
   if (!restarted.ok) {
     return NextResponse.json({ error: restarted.error }, { status: 409 });
   }
+  spendPendingApproved(id);
   return NextResponse.json({ session: restarted.session });
 }
+
+export const POST = ownerApproved(handlePost, { action: restartAsk });

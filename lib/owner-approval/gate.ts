@@ -88,9 +88,13 @@ export interface ApprovalNeeded {
 export interface OwnerApprovedOptions<R extends Request> {
   /**
    * The action, for a route outside actions.ts's table (the approval
-   * routes themselves); null: not Tier A this time
+   * routes themselves, and the ones that must read the server first:
+   * raise.ts); null: not Tier A this time
    */
-  action?: (request: R, body: unknown) => TierAAction | null;
+  action?: (
+    request: R,
+    body: unknown
+  ) => TierAAction | null | Promise<TierAAction | null>;
   /** Whether this one needs the phone; default: the mode is on */
   needed?: () => boolean;
 }
@@ -171,7 +175,7 @@ export function ownerApproved<R extends Request, A extends unknown[], T>(
     let action: TierAAction | null;
     try {
       action = options.action
-        ? options.action(request, body)
+        ? await options.action(request, body)
         : deriveAction(
             method,
             path,

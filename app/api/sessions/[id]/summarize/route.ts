@@ -14,6 +14,8 @@ import { sessionCwd } from "@/lib/transcript-locate";
 import { cdLine } from "@/lib/init-script";
 import { tmuxNameOf } from "@/lib/session-launch";
 import { sendText } from "@/lib/tmux-send";
+import { ownerApproved } from "@/lib/owner-approval/gate";
+import { summarizeAsk } from "@/lib/owner-approval/raise";
 
 const execFileAsync = promisify(execFile);
 
@@ -59,7 +61,7 @@ async function waitForClaudeReady(
 }
 
 // POST /api/sessions/[id]/summarize - Summarize and create fresh session
-export async function POST(
+async function handlePost(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -194,3 +196,5 @@ export async function POST(
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
+
+export const POST = ownerApproved(handlePost, { action: summarizeAsk });

@@ -13,6 +13,8 @@ import {
   parseProjectHooks,
   syncInstructionsFile,
 } from "@/lib/project-context";
+import { ownerApproved } from "@/lib/owner-approval/gate";
+import { projectPatchAsk } from "@/lib/owner-approval/raise";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -39,7 +41,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 }
 
 // PATCH /api/projects/[id] - Update a project
-export async function PATCH(request: NextRequest, { params }: RouteParams) {
+async function handlePatch(request: NextRequest, { params }: RouteParams) {
   try {
     const { id } = await params;
     const body = await request.json();
@@ -208,3 +210,5 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     );
   }
 }
+
+export const PATCH = ownerApproved(handlePatch, { action: projectPatchAsk });

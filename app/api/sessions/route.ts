@@ -36,6 +36,8 @@ import { machineById } from "@/lib/link/store";
 import { isRunning } from "@/lib/session-launch";
 import { safeBranch } from "@/lib/session-move-types";
 import { simChatsMarker } from "@/lib/sim/chat-marker";
+import { ownerApproved } from "@/lib/owner-approval/gate";
+import { newSessionAsk } from "@/lib/owner-approval/raise";
 
 // GET /api/sessions - List all sessions and groups
 export async function GET(request: NextRequest) {
@@ -114,7 +116,7 @@ function forMachine(body: Record<string, unknown>): Record<string, unknown> {
 }
 
 // POST /api/sessions - Create new session
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   const from = fromMachine(request);
   // One start from a machine at a time, so the running cap holds
   const release = from ? await startLock(from) : null;
@@ -477,3 +479,5 @@ export async function POST(request: NextRequest) {
     release?.();
   }
 }
+
+export const POST = ownerApproved(handlePost, { action: newSessionAsk });

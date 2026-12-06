@@ -3,12 +3,14 @@ import { getDb, queries, type Session } from "@/lib/db";
 import { requireUser } from "@/lib/user-proof";
 import { HandoffRefused, handoff } from "@/lib/handoff";
 import { isHandoffAgent, type HandoffResult } from "@/lib/handoff-types";
+import { ownerApproved } from "@/lib/owner-approval/gate";
+import { handoffAsk } from "@/lib/owner-approval/raise";
 
 // POST /api/sessions/[id]/handoff {agentType, model?, permissionMode?} -
 // HandoffResult. The user's only, and only between turns (409 busy). A new
 // session in the same folder gets this one's summary as its first message;
 // then this one is paused and its tmux ended. On failure it is untouched.
-export async function POST(
+async function handlePost(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -57,3 +59,5 @@ export async function POST(
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
+
+export const POST = ownerApproved(handlePost, { action: handoffAsk });

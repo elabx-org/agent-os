@@ -5,6 +5,7 @@ import type { StoreSource } from "@/lib/db/types";
 import { syncSource } from "@/lib/store-sync";
 import { runInBackground } from "@/lib/async-operations";
 import { ownerOnly } from "@/lib/owner-only";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 export async function GET() {
   try {
@@ -21,7 +22,7 @@ export async function GET() {
 // POST /api/store/sources - Add a repository the skill store syncs from.
 // The user's alone (Claude settings, Store): it decides where skills and
 // agents come from
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   const refused = ownerOnly(request);
   if (refused) return refused;
   try {
@@ -81,3 +82,5 @@ export async function DELETE(request: NextRequest) {
     );
   }
 }
+
+export const POST = ownerApproved(handlePost);

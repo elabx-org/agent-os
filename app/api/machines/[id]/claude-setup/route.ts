@@ -9,6 +9,7 @@ import { SETUP_KEY } from "@/lib/claude-setup/types";
 import { caller, userHeaders } from "@/lib/link/move";
 import { machinesOn } from "@/lib/link/server";
 import { requireUser } from "@/lib/user-proof";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 export const dynamic = "force-dynamic";
 
@@ -52,7 +53,7 @@ export async function GET(request: Request, { params }: Context) {
 // { back } takes the machine's versions here; { force } replaces the
 // machine's own versions;
 // { follow, skip } sets that machine's "keep matching". The user's call
-export async function POST(request: Request, { params }: Context) {
+async function handlePost(request: Request, { params }: Context) {
   const { id } = await params;
   if (!machinesOn() || !MACHINE.test(id)) {
     return NextResponse.json({ error: "No such machine" }, { status: 404 });
@@ -92,3 +93,5 @@ export async function POST(request: Request, { params }: Context) {
     return failed(error);
   }
 }
+
+export const POST = ownerApproved(handlePost);

@@ -15,6 +15,7 @@ import {
   removeAllowed,
 } from "@/lib/browser/settings";
 import { ALLOW_MAX } from "@/lib/browser/types";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +40,7 @@ function projectOf(
 //   {disallow: {host, projectId}} remove one
 // The owner's page with its fresh proof only: never a chat, never a linked
 // machine. 404 with Labs' Browser for chats off
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const guard = ownerGuard(request, "owner");
   if (guard) return guard.refuse;
   const read = await browserBody(request);
@@ -106,3 +107,5 @@ export async function POST(request: Request) {
     return browserFailed(error);
   }
 }
+
+export const POST = ownerApproved(handlePost);
