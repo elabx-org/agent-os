@@ -62,7 +62,7 @@ export async function worktreeFor(
   plan: Plan,
   task: PlanTask,
   projectPath: string
-): Promise<{ path: string; branch: string } | null> {
+): Promise<{ path: string; branch: string; fresh: boolean } | null> {
   if (task.machine || task.isolate === false) return null;
   const repo = expand(projectPath);
   const isGit = await isGitRepo(repo);
@@ -75,7 +75,8 @@ export async function worktreeFor(
   // Tried again: the worktree it had, when it is still there
   const had = store.worktreeOfTask(task.id);
   if (had) {
-    if (fs.existsSync(had.path)) return { path: had.path, branch: had.branch };
+    if (fs.existsSync(had.path))
+      return { path: had.path, branch: had.branch, fresh: false };
     store.dropWorktree(had.id);
   }
   let branch = branchFor(plan.id, task);
@@ -115,7 +116,7 @@ export async function worktreeFor(
     branch: made.branchName,
     baseCommit: made.baseBranch,
   });
-  return { path: made.worktreePath, branch: made.branchName };
+  return { path: made.worktreePath, branch: made.branchName, fresh: true };
 }
 
 export interface WorktreeCheck {

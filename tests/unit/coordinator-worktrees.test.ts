@@ -253,7 +253,11 @@ test("worktreeFor: a new worktree on its branch from the project's HEAD; reused 
   // After both: it never runs beside another, so the project's own folder
   assert.equal(await wt.worktreeFor(store, plan, c, repo), null);
   // Tried again: the same worktree
-  assert.deepEqual(await wt.worktreeFor(store, plan, a, repo), got);
+  assert.equal(got.fresh, true);
+  assert.deepEqual(await wt.worktreeFor(store, plan, a, repo), {
+    ...got,
+    fresh: false,
+  });
   // The task shows it
   const read = store.get(plan.id)!;
   assert.deepEqual(read.tasks[0].worktree, {

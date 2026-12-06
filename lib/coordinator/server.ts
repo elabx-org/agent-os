@@ -39,6 +39,8 @@ import {
   type WorkerLook,
 } from "./rules";
 import { coordStore } from "./store";
+import { setupWorktree } from "@/lib/env-setup";
+import { runInBackground } from "@/lib/async-operations";
 import { worktreeFor } from "./worktrees";
 import { LINE_MAX, type Delivered, type Plan, type PlanTask } from "./types";
 
@@ -212,6 +214,18 @@ async function startWorker(
       known?.working_directory ?? coordinator?.working_directory ?? "~";
     // Beside other workers: its own worktree and branch, made first
     const own = await worktreeFor(coordStore(getDb()), plan, task, folder);
+    // As a new session in a worktree: env files copied and the project's
+    // setup run (once its .agent-os.json is approved), in the background
+    if (own?.fresh) {
+      const made = own.path;
+      runInBackground(async () => {
+        await setupWorktree({
+          worktreePath: made,
+          sourcePath: folder.replace(/^~(?=$|\/)/, process.env.HOME || ""),
+          projectId: known?.id,
+        });
+      }, `setup-coordinator-worktree-${task.id}`);
+    }
     path = "/api/sessions";
     // As start_session sends it: Claude, never auto-approve, started now
     body = {
