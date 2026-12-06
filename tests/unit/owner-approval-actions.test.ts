@@ -16,6 +16,7 @@ import {
   copyFullAccessAction,
   cycleAction,
   fullAccessAction,
+  hooksAction,
   jobRuleAction,
   matchTierARoute,
   newFullAccessAction,
@@ -829,6 +830,57 @@ test("the gaps: the words of the routes that read the server first", () => {
     ),
     null
   );
+});
+
+test("the gaps: plugins, a project's hooks and an approving review", () => {
+  expect(
+    "claude.plugin",
+    "Let Claude load the plugin pr-tools@market (install)",
+    "POST",
+    "/api/plugins/pr-tools%40market",
+    { action: "install" }
+  );
+  assert.equal(
+    words("POST", "/api/plugins/pr-tools", { action: "enable" }),
+    "Let Claude load the plugin pr-tools (turn on)"
+  );
+  for (const action of ["uninstall", "disable", "nonsense"])
+    assert.equal(kind("POST", "/api/plugins/pr-tools", { action }), null);
+  assert.equal(kind("POST", "/api/plugins/sync", { action: "update" }), null);
+  // The marketplace route keeps its own kind
+  assert.equal(
+    kind("POST", "/api/plugins/marketplace", { repo: "a/b" }),
+    "claude.marketplace"
+  );
+  expect(
+    "pull.approve",
+    "Approve pull request #12 in app",
+    "POST",
+    "/api/git/pr/12/review",
+    { path: "/home/me/app", event: "APPROVE" }
+  );
+  for (const event of ["COMMENT", "REQUEST_CHANGES"])
+    assert.equal(
+      kind("POST", "/api/git/pr/12/review", { path: "/home/me/app", event }),
+      null
+    );
+  const one = hooksAction("AgentOS", ["npm test"]);
+  assert.ok(one);
+  assert.equal(
+    renderAction(one),
+    "Let AgentOS run “npm test” in its Claude chats"
+  );
+  seen.add(one.kind);
+  const rule = jobRuleAction(
+    "AgentOS",
+    { send: "ask", off: "wait" },
+    { send: "auto", off: "wait" }
+  );
+  assert.equal(
+    renderAction(hooksAction("AgentOS", ["a", "b"], rule)!),
+    "Let AgentOS run 2 new or changed commands in its Claude chats, and let its chats send work to other machines without asking"
+  );
+  assert.equal(hooksAction("AgentOS", []), null);
 });
 
 test("every kind is reached by a test above or the full-access hook", () => {

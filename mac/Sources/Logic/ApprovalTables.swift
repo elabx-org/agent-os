@@ -108,6 +108,8 @@ enum ApprovalTables {
         "machine.follow": "Keep {machine}'s Claude setup matching this server's",
         "project.jobRule": "Let chats in {project} {what}",
         "claude.mcpAdd": "Add the MCP server “{name}” to Claude, running {command}",
+        "claude.plugin": "Let Claude load the plugin {plugin} ({what})",
+        "project.hooks": "Let {project} run {what} in its Claude chats{also}",
         "claude.marketplace": "Add the plugin marketplace {repo}",
         "store.source": "Get skills and agents from {repo}",
         "browser.chats": "Let chats use a browser",

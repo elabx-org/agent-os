@@ -43,6 +43,8 @@ export const ACTION_KINDS = [
   "machine.follow",
   "project.jobRule",
   "claude.mcpAdd",
+  "claude.plugin",
+  "project.hooks",
   "claude.marketplace",
   "store.source",
   "browser.chats",
@@ -104,6 +106,8 @@ export const ACTION_TEMPLATES: Record<ActionKind, string> = {
   "project.jobRule": "Let chats in {project} {what}",
   "claude.mcpAdd": "Add the MCP server “{name}” to Claude, running {command}",
   "claude.marketplace": "Add the plugin marketplace {repo}",
+  "claude.plugin": "Let Claude load the plugin {plugin} ({what})",
+  "project.hooks": "Let {project} run {what} in its Claude chats{also}",
   "store.source": "Get skills and agents from {repo}",
   "browser.chats": "Let chats use a browser",
   "browser.allow": "Let chats' browsers open {host} {where}",
@@ -160,6 +164,8 @@ export const ACTION_NAMES: Record<ActionKind, string> = {
   "project.jobRule": "Project job rules loosened",
   "claude.mcpAdd": "MCP servers added",
   "claude.marketplace": "Plugin marketplaces added",
+  "claude.plugin": "Plugins installed, turned on or updated",
+  "project.hooks": "Project hooks added or changed",
   "store.source": "Skill sources added",
   "browser.chats": "Chats' browser turned on",
   "browser.allow": "Sites allowed for chats",
@@ -430,6 +436,12 @@ function pushChanges(body: unknown, before: PushBefore | null): string[] {
   return what;
 }
 
+const PLUGIN_WORDS: Record<string, string> = {
+  install: "install",
+  enable: "turn on",
+  update: "update",
+};
+
 const ROUTES: Route[] = [
   {
     method: "PUT",
@@ -557,6 +569,20 @@ const ROUTES: Route[] = [
       const number = Number(n);
       if (!repo || !Number.isInteger(number) || number < 1) return null;
       return { kind: "pull.merge", params: { repo, number } };
+    },
+  },
+  {
+    // A comment or a request for changes is not Tier A
+    method: "POST",
+    path: /^\/api\/git\/pr\/(\d{1,8})\/review$/,
+    body: true,
+    derive: ([n], body) => {
+      if (field(body, "event") !== "APPROVE") return null;
+      const folder = text(field(body, "path"));
+      const repo = folder ? baseName(folder) : null;
+      const number = Number(n);
+      if (!repo || !Number.isInteger(number) || number < 1) return null;
+      return { kind: "pull.approve", params: { repo, number } };
     },
   },
   {
@@ -785,6 +811,23 @@ const ROUTES: Route[] = [
       const repo = text(field(body, "repo"));
       return repo
         ? { kind: "claude.marketplace", params: { repo: cleanParam(repo) } }
+        : null;
+    },
+  },
+  {
+    // Uninstalling or turning one off takes code away: never asks
+    method: "POST",
+    path: /^\/api\/plugins\/([^/]+)$/,
+    body: true,
+    derive: ([raw], body) => {
+      const name = segment(raw);
+      if (!name || name === "marketplace" || name === "sync") return null;
+      const what = PLUGIN_WORDS[String(field(body, "action"))];
+      return what
+        ? {
+            kind: "claude.plugin",
+            params: { plugin: cleanParam(name), what },
+          }
         : null;
     },
   },
@@ -1052,6 +1095,36 @@ export function jobRuleAction(
     params: {
       project: cleanParam(project),
       what: cleanParam(what.join(", and "), PARAM_MAX * 2),
+    },
+  };
+}
+
+/**
+ * A project's hooks gaining or changing a command (`added`: each new or
+ * changed one's command), with a loosened job rule in the same save
+ */
+export function hooksAction(
+  project: string,
+  added: readonly string[],
+  jobRule: TierAAction | null = null
+): TierAAction | null {
+  if (!added.length) return null;
+  const what =
+    added.length === 1
+      ? `“${cleanParam(added[0], PARAM_MAX - 2)}”`
+      : `${added.length} new or changed commands`;
+  return {
+    kind: "project.hooks",
+    params: {
+      project: cleanParam(project),
+      what,
+      also:
+        jobRule && typeof jobRule.params.what === "string"
+          ? cleanParam(
+              `, and let its chats ${jobRule.params.what}`,
+              PARAM_MAX * 3
+            )
+          : "",
     },
   };
 }

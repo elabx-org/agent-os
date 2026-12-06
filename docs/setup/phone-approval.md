@@ -85,7 +85,10 @@ off, lowering a permission or removing an allowed thing never does.
 **What Claude loads**
 
 - Adding an MCP server
-- Adding a plugin marketplace
+- Installing, turning on or updating a plugin, and adding a plugin
+  marketplace
+- Adding or changing a project's hooks (commands that run in every Claude
+  chat of the project)
 - Adding a source of skills and agents
 - Keeping a machine's Claude setup matching this server's
 

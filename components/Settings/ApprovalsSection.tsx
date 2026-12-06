@@ -407,8 +407,9 @@ function HowItWorks() {
           ))}
         </ul>
         <p className="text-muted-foreground">
-          It can&apos;t yet stop a chat, or anyone at a terminal, that changes
-          AgentOS&apos;s own files directly.
+          Not covered yet: a signed-in browser can open a terminal, which runs
+          as AgentOS&apos;s own user, and a chat can change AgentOS&apos;s files
+          directly.
         </p>
       </div>
     </details>

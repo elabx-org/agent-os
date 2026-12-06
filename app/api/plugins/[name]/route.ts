@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { execSync } from "child_process";
 import { existsSync } from "fs";
+import { ownerOnly } from "@/lib/owner-only";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 interface RouteParams {
   params: Promise<{ name: string }>;
@@ -22,7 +24,12 @@ function getClaudePath(): string {
 const ALLOWED_ACTIONS = ["install", "uninstall", "enable", "disable", "update"] as const;
 type PluginAction = (typeof ALLOWED_ACTIONS)[number];
 
-export async function POST(request: NextRequest, { params }: RouteParams) {
+// POST /api/plugins/[name] {action} - install, uninstall, enable, disable
+// or update a Claude plugin. The user's alone (Claude settings, Plugins):
+// a plugin is code every later Claude session loads
+async function handlePost(request: NextRequest, { params }: RouteParams) {
+  const refused = ownerOnly(request);
+  if (refused) return refused;
   try {
     const { name } = await params;
     const body = await request.json();
@@ -66,3 +73,5 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
+
+export const POST = ownerApproved(handlePost);

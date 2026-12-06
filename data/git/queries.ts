@@ -30,9 +30,7 @@ export interface PRData {
 
 // --- Git Status ---
 
-async function fetchGitStatus(
-  workingDir: string
-): Promise<GitStatusResponse> {
+async function fetchGitStatus(workingDir: string): Promise<GitStatusResponse> {
   const res = await fetch(
     `/api/git/status?path=${encodeURIComponent(workingDir)}`
   );
@@ -248,7 +246,10 @@ async function fetchBranches(
   });
   const data = await res.json();
   if (data.error) throw new Error(data.error);
-  return { branches: data.branches || [], currentBranch: data.currentBranch || "" };
+  return {
+    branches: data.branches || [],
+    currentBranch: data.currentBranch || "",
+  };
 }
 
 export function useBranches(
@@ -533,13 +534,15 @@ export function useSubmitPRReview(workingDir: string, prNumber: number) {
       event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT";
       body?: string;
     }) => {
-      const res = await fetch(`/api/git/pr/${prNumber}/review`, {
+      // As the user: approving is theirs alone, and asks the phone with
+      // ask-first on
+      const res = await fetchAsUser(`/api/git/pr/${prNumber}/review`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: workingDir, event, body }),
       });
       const data = await res.json();
-      if (data.error) throw new Error(data.error);
+      if (data.error) throw new Error(refusalText(data));
       return data;
     },
     onSuccess: () => {

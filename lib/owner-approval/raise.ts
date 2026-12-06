@@ -14,6 +14,7 @@ import { getDb, queries, type Session } from "../db";
 import { backupRow } from "../backup/store";
 import { cleanShare, shareOf } from "../backup/share";
 import { parseJobRule } from "../jobs/types";
+import { parseProjectHooks } from "../project-hooks";
 import { machineById } from "../link/store";
 import { isPaused } from "../handoff-types";
 import { resolveProjectDefaults } from "../project-config";
@@ -31,6 +32,7 @@ import { isRunning } from "../session-launch";
 import {
   copyFullAccessAction,
   cycleAction,
+  hooksAction,
   jobRuleAction,
   newFullAccessAction,
   raiseAction,
@@ -269,19 +271,34 @@ export function takeAsk(request: Request, body: unknown): TierAAction | null {
   return takeSettingsAction(row.name);
 }
 
-/** PATCH /api/projects/[id] {jobRule}: only the direction that asks less */
+/**
+ * PATCH /api/projects/[id]: hooks that gain or change a command (they run
+ * in every Claude chat of the project), or a job rule that asks less.
+ * Removing hooks or tightening the rule never asks
+ */
 export function projectPatchAsk(
   request: Request,
   body: unknown
 ): TierAAction | null {
-  const raw = own(body, "jobRule");
-  if (raw === undefined || raw === null) return null;
   const id = segmentAfter(request, "projects");
   const project = id ? getProject(id) : undefined;
   if (!project) return null;
-  return jobRuleAction(
-    project.name,
-    parseJobRule(project.job_rule),
-    parseJobRule(raw)
+  const raw = own(body, "jobRule");
+  const rule =
+    raw === undefined || raw === null
+      ? null
+      : jobRuleAction(
+          project.name,
+          parseJobRule(project.job_rule),
+          parseJobRule(raw)
+        );
+  const hooks = own(body, "hooks");
+  if (hooks === undefined) return rule;
+  const had = new Set(
+    parseProjectHooks(project.hooks ?? null).map((h) => JSON.stringify(h))
   );
+  const added = parseProjectHooks(hooks)
+    .filter((h) => !had.has(JSON.stringify(h)))
+    .map((h) => h.command);
+  return hooksAction(project.name, added, rule) ?? rule;
 }

@@ -793,3 +793,140 @@ test("Claude's setup, the chats' browser and workers: the real routes ask, agent
     200
   );
 });
+
+test("plugins, a project's hooks and an approving review: owner-only, and adding asks", async () => {
+  askFirst(true);
+  const plugin = await import("../../app/api/plugins/[name]/route");
+  const pctx = (name: string) => ({ params: Promise.resolve({ name }) });
+  const pUrl = "/api/plugins/pr-tools";
+  assert.equal(
+    await summaryOf(
+      await plugin.POST(
+        req("POST", pUrl, await owner(), { action: "install" }) as never,
+        pctx("pr-tools")
+      )
+    ),
+    "Let Claude load the plugin pr-tools (install)"
+  );
+  for (const action of ["install", "uninstall"]) {
+    const res = (await plugin.POST(
+      req("POST", pUrl, await agent(), { action }) as never,
+      pctx("pr-tools")
+    )) as Response;
+    assert.equal(res.status, 403, action);
+  }
+  const sync = await import("../../app/api/plugins/sync/route");
+  assert.equal(
+    (await sync.POST(req("POST", "/api/plugins/sync", await agent(), {})))
+      .status,
+    403
+  );
+  // Removing or turning off: through the same table, never asks
+  const f = fake();
+  for (const action of ["uninstall", "disable"])
+    assert.equal(
+      (await f.call(req("POST", pUrl, await owner(), { action }))).status,
+      200
+    );
+
+  // A project's hooks
+  const { createProject } = await import("../../lib/projects");
+  const project = createProject({
+    name: "Hooked",
+    workingDirectory: tmp,
+    agentType: "claude",
+  });
+  const keep = { event: "Stop", command: "echo done" };
+  db.prepare("UPDATE projects SET hooks = ? WHERE id = ?").run(
+    JSON.stringify([keep]),
+    project.id
+  );
+  const proj = await import("../../app/api/projects/[id]/route");
+  const url = `/api/projects/${project.id}`;
+  const patch = async (headers: Record<string, string>, body: unknown) =>
+    (await proj.PATCH(
+      req("PATCH", url, headers, body) as never,
+      ctxOf(project.id)
+    )) as Response;
+  const added = [
+    keep,
+    { event: "PostToolUse", matcher: "Edit", command: "npm run lint" },
+  ];
+  assert.equal(
+    await summaryOf(await patch(await owner(), { hooks: added })),
+    "Let Hooked run “npm run lint” in its Claude chats"
+  );
+  // A changed command asks too
+  assert.equal(
+    await summaryOf(
+      await patch(await owner(), {
+        hooks: [{ event: "Stop", command: "rm -rf ~" }],
+      })
+    ),
+    "Let Hooked run “rm -rf ~” in its Claude chats"
+  );
+  // An agent: refused when the hooks change, as the job rule is
+  assert.equal((await patch(await agent(), { hooks: added })).status, 403);
+  assert.equal((await patch(await agent(), { hooks: [] })).status, 403);
+  // Unchanged hooks and other fields stay open to a chat's rename
+  assert.equal(
+    (await patch(await agent(), { hooks: [keep], name: "Hooked" })).status,
+    200
+  );
+  // Removing: the real route, at once
+  assert.equal((await patch(await owner(), { hooks: [] })).status, 200);
+  assert.equal(
+    (
+      db.prepare("SELECT hooks FROM projects WHERE id = ?").get(project.id) as {
+        hooks: string | null;
+      }
+    ).hooks,
+    null
+  );
+  // Ask-first off: adding goes straight on for the owner
+  askFirst(false);
+  assert.equal((await patch(await owner(), { hooks: added })).status, 200);
+  askFirst(true);
+
+  // An approving review is the owner's, and asks; a comment doesn't
+  const review = await import("../../app/api/git/pr/[number]/review/route");
+  const rctx = { params: Promise.resolve({ number: "12" }) };
+  const rUrl = "/api/git/pr/12/review";
+  assert.equal(
+    await summaryOf(
+      await review.POST(
+        req("POST", rUrl, await owner(), {
+          path: tmp,
+          event: "APPROVE",
+        }) as never,
+        rctx
+      )
+    ),
+    `Approve pull request #12 in ${path.basename(tmp)}`
+  );
+  assert.equal(
+    (
+      (await review.POST(
+        req("POST", rUrl, await agent(), {
+          path: tmp,
+          event: "APPROVE",
+        }) as never,
+        rctx
+      )) as Response
+    ).status,
+    403
+  );
+  // A comment goes on to the route (not a repository here: 400)
+  assert.equal(
+    (
+      (await review.POST(
+        req("POST", rUrl, await agent(), {
+          path: tmp,
+          event: "COMMENT",
+        }) as never,
+        rctx
+      )) as Response
+    ).status,
+    400
+  );
+});
