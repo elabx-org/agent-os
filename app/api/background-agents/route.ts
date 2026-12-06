@@ -4,6 +4,7 @@ import {
   cachedBackgroundAgents,
   startBackgroundAgent,
 } from "@/lib/claude-background";
+import { ownerDoor } from "@/lib/owner-doors-http";
 
 // GET /api/background-agents - Claude Code's background agents, newest first;
 // a session sent to the background carries its AgentOS session id
@@ -17,7 +18,7 @@ export async function GET() {
 }
 
 // POST /api/background-agents - start one: { cwd, prompt, model? }
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   const { cwd, prompt, model } = await request.json();
   if (typeof prompt !== "string" || !prompt.trim()) {
     return NextResponse.json({ error: "A task is required" }, { status: 400 });
@@ -48,3 +49,6 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const POST = ownerDoor(handlePost);

@@ -2,13 +2,14 @@ import { NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import os from "os";
+import { bodyPaths, ownerDoor } from "@/lib/owner-doors-http";
 
 /**
  * POST /api/files/copy
  * Server-side file copy: copies a file from source to destinationDir.
  * Body: { source: string, destinationDir: string }
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const { source, destinationDir } = await request.json();
 
@@ -63,3 +64,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Failed to copy file" }, { status: 500 });
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const POST = ownerDoor(
+  handlePost,
+  bodyPaths("source", "destinationDir")
+);

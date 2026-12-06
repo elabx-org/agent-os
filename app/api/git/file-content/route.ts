@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { execSync } from "child_process";
 import { expandPath } from "@/lib/git-status";
+import { ownerDoor, repoPaths } from "@/lib/owner-doors-http";
 
 /**
  * GET /api/git/file-content?path=...&file=...
  * Get file content from git HEAD (original version before changes)
  */
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
     const path = searchParams.get("path");
@@ -62,3 +63,6 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const GET = ownerDoor(handleGet, repoPaths);

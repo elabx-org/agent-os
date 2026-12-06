@@ -17,6 +17,7 @@ import {
   loadNewDraft,
   patchNewDraft,
 } from "@/stores/newSurface";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 export type RunAs = "session" | "background";
 
@@ -129,7 +130,7 @@ export function useNewForm({
     setStarting(true);
     setStartError(null);
     try {
-      const res = await fetch("/api/background-agents", {
+      const res = await fetchAsUser("/api/background-agents", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

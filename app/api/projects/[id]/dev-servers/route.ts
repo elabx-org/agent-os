@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getProject, addProjectDevServer } from "@/lib/projects";
+import { ownerDoor } from "@/lib/owner-doors-http";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
 }
 
 // POST /api/projects/[id]/dev-servers - Add a dev server config to a project
-export async function POST(request: NextRequest, { params }: RouteParams) {
+async function handlePost(request: NextRequest, { params }: RouteParams) {
   try {
     const { id } = await params;
     const project = getProject(id);
@@ -49,3 +50,6 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const POST = ownerDoor(handlePost);

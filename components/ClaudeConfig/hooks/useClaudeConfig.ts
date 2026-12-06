@@ -22,7 +22,7 @@ interface UseClaudeConfigOptions {
 
 async function listDir(path: string): Promise<FileNode[]> {
   try {
-    const res = await fetch(
+    const res = await fetchAsUser(
       `/api/files?path=${encodeURIComponent(path)}&recursive=true`
     );
     if (!res.ok) return [];
@@ -35,7 +35,7 @@ async function listDir(path: string): Promise<FileNode[]> {
 
 async function readFile(path: string): Promise<string | null> {
   try {
-    const res = await fetch(
+    const res = await fetchAsUser(
       `/api/files/content?path=${encodeURIComponent(path)}`
     );
     if (!res.ok) return null;
@@ -49,7 +49,7 @@ async function readFile(path: string): Promise<string | null> {
 
 async function writeFile(path: string, content: string): Promise<boolean> {
   try {
-    const res = await fetch("/api/files/content", {
+    const res = await fetchAsUser("/api/files/content", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ path, content }),

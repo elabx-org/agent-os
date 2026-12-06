@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isGitRepo, expandPath } from "@/lib/git-status";
 import { checkGhCli, getPRDiff } from "@/lib/pr";
+import { ownerDoor, repoPaths } from "@/lib/owner-doors-http";
 
 interface RouteParams {
   params: Promise<{ number: string }>;
 }
 
 // GET /api/git/pr/[number]/diff
-export async function GET(request: NextRequest, { params }: RouteParams) {
+async function handleGet(request: NextRequest, { params }: RouteParams) {
   try {
     const { number: numStr } = await params;
     const prNumber = parseInt(numStr, 10);
@@ -82,3 +83,6 @@ function extractFileDiff(fullDiff: string, filePath: string): string {
 
   return result.join("\n");
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const GET = ownerDoor(handleGet, repoPaths);

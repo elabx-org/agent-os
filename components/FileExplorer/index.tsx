@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/dialog";
 import type { FileNode } from "@/lib/file-utils";
 import { cn } from "@/lib/utils";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 interface FileExplorerProps {
   /** The session it shows: "Ask Claude about this file" quotes to it (M2b) */
@@ -148,7 +149,7 @@ export function FileExplorer({
         setFiles([]);
       }
       try {
-        const res = await fetch(
+        const res = await fetchAsUser(
           `/api/files?path=${encodeURIComponent(dir)}&git=1`
         );
         const data = await res.json();

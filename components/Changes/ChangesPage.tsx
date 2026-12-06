@@ -30,6 +30,7 @@ import {
   type ChangedFile,
 } from "./changes-list";
 import { PanelClose } from "@/components/ui/page-panel";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 export interface ChangesPageProps {
   /** The session beside it: Commit and Discard act on its folder */
@@ -49,7 +50,7 @@ async function fetchDiffText(
   const params = new URLSearchParams({ path: workingDir, file });
   if (which === "staged") params.set("staged", "true");
   if (which === "untracked") params.set("untracked", "true");
-  const res = await fetch(`/api/git/status?${params}`);
+  const res = await fetchAsUser(`/api/git/status?${params}`);
   const data = await res.json();
   if (!res.ok || data.error) throw new Error(data.error || "No diff");
   return data.diff ?? "";
@@ -89,7 +90,7 @@ async function fetchFileDiff(
 }
 
 async function postJson(url: string, body: unknown) {
-  const res = await fetch(url, {
+  const res = await fetchAsUser(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

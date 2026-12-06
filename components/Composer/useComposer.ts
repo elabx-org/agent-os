@@ -57,6 +57,7 @@ import {
 } from "./text";
 import { parseAttached, removeAtToken, toggleAttached } from "./attach-model";
 import { useRunDraft } from "./useRunDraft";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 export interface Suggestion {
   key: string;
@@ -308,7 +309,7 @@ export function useComposer({
     queries: images.map((path) => ({
       queryKey: ["image-meta", path],
       queryFn: async (): Promise<{ size: number } | null> => {
-        const res = await fetch(
+        const res = await fetchAsUser(
           `/api/files/image?meta=1&path=${encodeURIComponent(path)}`
         );
         return res.ok ? res.json() : null;

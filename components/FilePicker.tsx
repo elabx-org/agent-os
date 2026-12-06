@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import type { FileNode } from "@/lib/file-utils";
 import { uploadFileToTemp } from "@/lib/file-upload";
 import { useFileDrop } from "@/hooks/useFileDrop";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 interface FilePickerProps {
   /** Directory to upload/copy files into */
@@ -32,7 +33,7 @@ async function copyServerFile(
   source: string,
   destinationDir: string
 ): Promise<boolean> {
-  const res = await fetch("/api/files/copy", {
+  const res = await fetchAsUser("/api/files/copy", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ source, destinationDir }),
@@ -137,7 +138,9 @@ export function FilePicker({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/files?path=${encodeURIComponent(path)}`);
+      const res = await fetchAsUser(
+        `/api/files?path=${encodeURIComponent(path)}`
+      );
       const data = await res.json();
       if (data.error) {
         setError(data.error);

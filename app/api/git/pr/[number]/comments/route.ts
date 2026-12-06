@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isGitRepo, expandPath } from "@/lib/git-status";
 import { checkGhCli, getPRComments, addPRComment } from "@/lib/pr";
+import { ownerDoor, repoPaths } from "@/lib/owner-doors-http";
 
 interface RouteParams {
   params: Promise<{ number: string }>;
 }
 
 // GET /api/git/pr/[number]/comments
-export async function GET(request: NextRequest, { params }: RouteParams) {
+async function handleGet(request: NextRequest, { params }: RouteParams) {
   try {
     const { number: numStr } = await params;
     const prNumber = parseInt(numStr, 10);
@@ -54,7 +55,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 }
 
 // POST /api/git/pr/[number]/comments - Add a comment
-export async function POST(request: NextRequest, { params }: RouteParams) {
+async function handlePost(request: NextRequest, { params }: RouteParams) {
   try {
     const { number: numStr } = await params;
     const prNumber = parseInt(numStr, 10);
@@ -105,3 +106,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const GET = ownerDoor(handleGet, repoPaths);
+export const POST = ownerDoor(handlePost, repoPaths);

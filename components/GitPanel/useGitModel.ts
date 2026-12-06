@@ -29,6 +29,7 @@ import {
   commitTarget,
   onBaseBranch,
 } from "./git-format";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 export type AnyGitFile = GitFile | MultiRepoGitFile;
 
@@ -48,7 +49,7 @@ export function repoOf(file: AnyGitFile, fallback: string): string {
 }
 
 async function postJson(url: string, body: object) {
-  const res = await fetch(url, {
+  const res = await fetchAsUser(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

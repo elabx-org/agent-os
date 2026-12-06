@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { updateProjectDevServer, deleteProjectDevServer } from "@/lib/projects";
 import { queries, db, type ProjectDevServer } from "@/lib/db";
+import { ownerDoor } from "@/lib/owner-doors-http";
 
 interface RouteParams {
   params: Promise<{ id: string; dsId: string }>;
 }
 
 // PATCH /api/projects/[id]/dev-servers/[dsId] - Update a dev server config
-export async function PATCH(request: NextRequest, { params }: RouteParams) {
+async function handlePatch(request: NextRequest, { params }: RouteParams) {
   try {
     const { dsId } = await params;
 
@@ -44,7 +45,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 }
 
 // DELETE /api/projects/[id]/dev-servers/[dsId] - Delete a dev server config
-export async function DELETE(request: NextRequest, { params }: RouteParams) {
+async function handleDelete(request: NextRequest, { params }: RouteParams) {
   try {
     const { dsId } = await params;
 
@@ -68,3 +69,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const PATCH = ownerDoor(handlePatch);
+export const DELETE = ownerDoor(handleDelete);

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { stopServer } from "@/lib/dev-servers";
+import { ownerDoor } from "@/lib/owner-doors-http";
 
 // POST /api/dev-servers/[id]/stop - Stop a server
-export async function POST(
+async function handlePost(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -18,3 +19,6 @@ export async function POST(
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const POST = ownerDoor(handlePost);

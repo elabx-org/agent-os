@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { X, Server, Container, Loader2, Play, FolderOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Project, ProjectDevServer } from "@/lib/db";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 interface DetectedServer {
   type: "node" | "docker";
@@ -48,7 +49,7 @@ export function StartServerDialog({
   useEffect(() => {
     async function detect() {
       try {
-        const res = await fetch(
+        const res = await fetchAsUser(
           `/api/dev-servers/detect?projectId=${project.id}`
         );
         if (res.ok) {

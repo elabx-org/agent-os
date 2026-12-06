@@ -30,6 +30,7 @@ import type { AgentType } from "@/lib/providers";
 import type { DetectedDevServer } from "@/lib/projects";
 import { useCreateProject } from "@/data/projects";
 import { DirectoryPicker } from "@/components/DirectoryPicker";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 const RECENT_DIRS_KEY = "agentOS:recentDirectories";
 const MAX_RECENT_DIRS = 5;
@@ -104,7 +105,7 @@ export function NewProjectDialog({
 
     setCheckingDir(true);
     try {
-      const res = await fetch("/api/git/check", {
+      const res = await fetchAsUser("/api/git/check", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path }),

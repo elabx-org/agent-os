@@ -1,9 +1,10 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { DevServer } from "@/lib/db";
 import { devServerKeys } from "./keys";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 async function fetchDevServers(): Promise<DevServer[]> {
-  const res = await fetch("/api/dev-servers");
+  const res = await fetchAsUser("/api/dev-servers");
   if (!res.ok) throw new Error("Failed to fetch dev servers");
   const data = await res.json();
   return data.servers || [];
@@ -29,7 +30,7 @@ export function useStopDevServer() {
 
   return useMutation({
     mutationFn: async (serverId: string) => {
-      const res = await fetch(`/api/dev-servers/${serverId}/stop`, {
+      const res = await fetchAsUser(`/api/dev-servers/${serverId}/stop`, {
         method: "POST",
       });
       if (!res.ok) throw new Error("Failed to stop dev server");
@@ -46,7 +47,7 @@ export function useRestartDevServer() {
 
   return useMutation({
     mutationFn: async (serverId: string) => {
-      const res = await fetch(`/api/dev-servers/${serverId}/restart`, {
+      const res = await fetchAsUser(`/api/dev-servers/${serverId}/restart`, {
         method: "POST",
       });
       if (!res.ok) throw new Error("Failed to restart dev server");
@@ -63,7 +64,7 @@ export function useRemoveDevServer() {
 
   return useMutation({
     mutationFn: async (serverId: string) => {
-      const res = await fetch(`/api/dev-servers/${serverId}`, {
+      const res = await fetchAsUser(`/api/dev-servers/${serverId}`, {
         method: "DELETE",
       });
       if (!res.ok) throw new Error("Failed to remove dev server");
@@ -89,7 +90,7 @@ export function useCreateDevServer() {
 
   return useMutation({
     mutationFn: async (opts: CreateDevServerOptions) => {
-      const res = await fetch("/api/dev-servers", {
+      const res = await fetchAsUser("/api/dev-servers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(opts),

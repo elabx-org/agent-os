@@ -9,6 +9,7 @@ import {
   ChevronLeft,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 interface PRData {
   branch: string;
@@ -46,7 +47,7 @@ export function PRCreationModal({
   useEffect(() => {
     const fetchPRData = async () => {
       try {
-        const res = await fetch(
+        const res = await fetchAsUser(
           `/api/git/pr?path=${encodeURIComponent(workingDirectory)}`
         );
         const data = await res.json();
@@ -78,7 +79,7 @@ export function PRCreationModal({
     setError(null);
 
     try {
-      const res = await fetch("/api/git/pr", {
+      const res = await fetchAsUser("/api/git/pr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

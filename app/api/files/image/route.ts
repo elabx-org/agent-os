@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import { Readable } from "stream";
 import { trustedUploadDirs } from "@/lib/private-files";
+import { ownerDoor, queryPaths } from "@/lib/owner-doors-http";
 
 const TYPES: Record<string, string> = {
   png: "image/png",
@@ -88,7 +89,7 @@ function headers(found: { type: string; stat: fs.Stats }, etag: string) {
  * image files, only from the upload folder or the home folder (403 else).
  * With &meta=1, its size as JSON instead.
  */
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const found = resolve(params.get("path"));
   if ("error" in found)
@@ -110,9 +111,13 @@ export async function GET(request: NextRequest) {
   return new Response(stream, { headers: headers(found, etag) });
 }
 
-export async function HEAD(request: NextRequest) {
+async function handleHead(request: NextRequest) {
   const found = resolve(request.nextUrl.searchParams.get("path"));
   if ("error" in found) return new Response(null, { status: found.status });
   const etag = etagOf(found.stat);
   return new Response(null, { headers: headers(found, etag) });
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const GET = ownerDoor(handleGet, queryPaths("path"));
+export const HEAD = ownerDoor(handleHead, queryPaths("path"));

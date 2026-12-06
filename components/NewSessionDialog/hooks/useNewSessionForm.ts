@@ -16,6 +16,7 @@ import {
   generateFeatureName,
 } from "../NewSessionDialog.types";
 import type { BranchMode } from "../WorktreeSection";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 interface UseNewSessionFormOptions {
   open: boolean;
@@ -94,7 +95,7 @@ export function useNewSessionForm({
 
       setCheckingGit(true);
       try {
-        const res = await fetch("/api/git/check", {
+        const res = await fetchAsUser("/api/git/check", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ path }),

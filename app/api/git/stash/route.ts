@@ -5,12 +5,13 @@ import {
   getStashList,
   stashSave,
 } from "@/lib/git-status";
+import { ownerDoor, repoPaths } from "@/lib/owner-doors-http";
 
 /**
  * GET /api/git/stash?path=...
  * List all stashes
  */
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const path = request.nextUrl.searchParams.get("path");
     if (!path) {
@@ -42,7 +43,7 @@ export async function GET(request: NextRequest) {
  * POST /api/git/stash
  * Save current changes to stash
  */
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const body = await request.json();
     const { path: rawPath, message, includeUntracked } = body as {
@@ -75,3 +76,7 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const GET = ownerDoor(handleGet, repoPaths);
+export const POST = ownerDoor(handlePost, repoPaths);

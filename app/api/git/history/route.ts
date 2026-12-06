@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCommitHistory, resolveHistoryRef } from "@/lib/git-history";
 import { expandPath } from "@/lib/git-status";
+import { ownerDoor, repoPaths } from "@/lib/owner-doors-http";
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
     const rawPath = searchParams.get("path");
@@ -46,3 +47,6 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const GET = ownerDoor(handleGet, repoPaths);

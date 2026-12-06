@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAllServers, startServer } from "@/lib/dev-servers";
+import { ownerDoor } from "@/lib/owner-doors-http";
 
 // GET /api/dev-servers - List all servers with live status
 export async function GET() {
@@ -16,7 +17,7 @@ export async function GET() {
 }
 
 // POST /api/dev-servers - Start a new server
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const body = await request.json();
     const { projectId, type, name, command, workingDirectory, ports } = body;
@@ -46,3 +47,6 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const POST = ownerDoor(handlePost);

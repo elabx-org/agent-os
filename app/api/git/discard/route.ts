@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { discardChanges, isGitRepo, expandPath } from "@/lib/git-status";
+import { ownerDoor, repoPaths } from "@/lib/owner-doors-http";
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const body = await request.json();
     const { path: rawPath, file } = body as { path: string; file: string };
@@ -36,3 +37,6 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const POST = ownerDoor(handlePost, repoPaths);

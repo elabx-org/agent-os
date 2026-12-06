@@ -31,7 +31,7 @@ export interface PRData {
 // --- Git Status ---
 
 async function fetchGitStatus(workingDir: string): Promise<GitStatusResponse> {
-  const res = await fetch(
+  const res = await fetchAsUser(
     `/api/git/status?path=${encodeURIComponent(workingDir)}`
   );
   const data = await res.json();
@@ -69,7 +69,9 @@ function isNotRepo(error: unknown): boolean {
 // --- PR Status ---
 
 async function fetchPRData(workingDir: string): Promise<PRData | null> {
-  const res = await fetch(`/api/git/pr?path=${encodeURIComponent(workingDir)}`);
+  const res = await fetchAsUser(
+    `/api/git/pr?path=${encodeURIComponent(workingDir)}`
+  );
   const data = await res.json();
   if (data.error) return null;
   return data;
@@ -92,7 +94,7 @@ export function useStageFiles(workingDir: string) {
 
   return useMutation({
     mutationFn: async (files?: string[]) => {
-      const res = await fetch("/api/git/stage", {
+      const res = await fetchAsUser("/api/git/stage", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: workingDir, files }),
@@ -121,7 +123,7 @@ export function useCommitAndPush(workingDir: string) {
       push?: boolean;
     }) => {
       // Commit
-      const commitRes = await fetch("/api/git/commit", {
+      const commitRes = await fetchAsUser("/api/git/commit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -137,7 +139,7 @@ export function useCommitAndPush(workingDir: string) {
 
       // Push if requested
       if (push) {
-        const pushRes = await fetch("/api/git/push", {
+        const pushRes = await fetchAsUser("/api/git/push", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ path: workingDir }),
@@ -165,7 +167,7 @@ async function fetchCommitHistory(
   ref?: string
 ): Promise<CommitSummary[]> {
   const refParam = ref ? `&ref=${encodeURIComponent(ref)}` : "";
-  const res = await fetch(
+  const res = await fetchAsUser(
     `/api/git/history?path=${encodeURIComponent(workingDir)}&limit=${limit}${refParam}`
   );
   if (!res.ok) throw new Error("Failed to fetch commit history");
@@ -177,7 +179,7 @@ async function fetchCommitDetail(
   workingDir: string,
   hash: string
 ): Promise<CommitDetail> {
-  const res = await fetch(
+  const res = await fetchAsUser(
     `/api/git/history/${hash}?path=${encodeURIComponent(workingDir)}`
   );
   if (!res.ok) throw new Error("Failed to fetch commit detail");
@@ -190,7 +192,7 @@ async function fetchCommitFileDiff(
   hash: string,
   file: string
 ): Promise<string> {
-  const res = await fetch(
+  const res = await fetchAsUser(
     `/api/git/history/${hash}/diff?path=${encodeURIComponent(workingDir)}&file=${encodeURIComponent(file)}`
   );
   if (!res.ok) throw new Error("Failed to fetch commit file diff");
@@ -239,7 +241,7 @@ export function useCommitFileDiff(
 async function fetchBranches(
   workingDir: string
 ): Promise<{ branches: string[]; currentBranch: string }> {
-  const res = await fetch("/api/git/check", {
+  const res = await fetchAsUser("/api/git/check", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ path: workingDir }),
@@ -275,7 +277,7 @@ export function useCheckoutBranch(workingDir: string) {
       branch: string;
       force?: boolean;
     }) => {
-      const res = await fetch("/api/git/checkout", {
+      const res = await fetchAsUser("/api/git/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: workingDir, branch, force }),
@@ -300,7 +302,7 @@ async function fetchMultiRepoGitStatus(
   if (projectId) params.set("projectId", projectId);
   if (fallbackPath) params.set("fallbackPath", fallbackPath);
 
-  const res = await fetch(`/api/git/multi-status?${params}`);
+  const res = await fetchAsUser(`/api/git/multi-status?${params}`);
   const data = await res.json();
   if (data.error) throw new Error(data.error);
   return data;
@@ -326,7 +328,7 @@ export function useMultiRepoStageFiles(repoPath: string) {
 
   return useMutation({
     mutationFn: async (files?: string[]) => {
-      const res = await fetch("/api/git/stage", {
+      const res = await fetchAsUser("/api/git/stage", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: repoPath, files }),
@@ -349,7 +351,7 @@ export function useMultiRepoUnstageFiles(repoPath: string) {
 
   return useMutation({
     mutationFn: async (files?: string[]) => {
-      const res = await fetch("/api/git/unstage", {
+      const res = await fetchAsUser("/api/git/unstage", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: repoPath, files }),
@@ -370,7 +372,7 @@ export function useMultiRepoUnstageFiles(repoPath: string) {
 // --- Stash ---
 
 async function fetchStashList(workingDir: string): Promise<StashEntry[]> {
-  const res = await fetch(
+  const res = await fetchAsUser(
     `/api/git/stash?path=${encodeURIComponent(workingDir)}`
   );
   const data = await res.json();
@@ -399,7 +401,7 @@ export function useStashSave(workingDir: string) {
       message?: string;
       includeUntracked?: boolean;
     }) => {
-      const res = await fetch("/api/git/stash", {
+      const res = await fetchAsUser("/api/git/stash", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: workingDir, message, includeUntracked }),
@@ -426,7 +428,7 @@ export function useStashAction(workingDir: string) {
       index: number;
       action: "apply" | "pop" | "drop";
     }) => {
-      const res = await fetch(`/api/git/stash/${index}`, {
+      const res = await fetchAsUser(`/api/git/stash/${index}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: workingDir, action }),
@@ -450,7 +452,7 @@ async function fetchPRDetail(
   workingDir: string,
   prNumber: number
 ): Promise<PRDetail> {
-  const res = await fetch(
+  const res = await fetchAsUser(
     `/api/git/pr/${prNumber}?path=${encodeURIComponent(workingDir)}`
   );
   const data = await res.json();
@@ -462,7 +464,7 @@ async function fetchPRComments(
   workingDir: string,
   prNumber: number
 ): Promise<PRComment[]> {
-  const res = await fetch(
+  const res = await fetchAsUser(
     `/api/git/pr/${prNumber}/comments?path=${encodeURIComponent(workingDir)}`
   );
   const data = await res.json();
@@ -477,7 +479,7 @@ async function fetchPRDiff(
 ): Promise<string> {
   const params = new URLSearchParams({ path: workingDir });
   if (file) params.set("file", file);
-  const res = await fetch(`/api/git/pr/${prNumber}/diff?${params}`);
+  const res = await fetchAsUser(`/api/git/pr/${prNumber}/diff?${params}`);
   const data = await res.json();
   if (data.error) throw new Error(data.error);
   return data.diff || "";
@@ -589,7 +591,7 @@ export function useAddPRComment(workingDir: string, prNumber: number) {
 
   return useMutation({
     mutationFn: async (body: string) => {
-      const res = await fetch(`/api/git/pr/${prNumber}/comments`, {
+      const res = await fetchAsUser(`/api/git/pr/${prNumber}/comments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: workingDir, body }),
@@ -609,7 +611,7 @@ export function useAddPRComment(workingDir: string, prNumber: number) {
 // --- Pull, push, commit message (M2b) ---
 
 async function postGit<T>(url: string, body: object): Promise<T> {
-  const res = await fetch(url, {
+  const res = await fetchAsUser(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -662,7 +664,7 @@ export function useAutoFetch(workingDir: string, intervalSeconds: number) {
   return useQuery({
     queryKey: [...gitKeys.all, "auto-fetch", workingDir],
     queryFn: async () => {
-      await fetch("/api/git/fetch", {
+      await fetchAsUser("/api/git/fetch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: workingDir }),

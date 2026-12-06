@@ -29,6 +29,7 @@ import { closePage, openPage } from "@/stores/workspacePage";
 import { openNew } from "@/stores/newSurface";
 import type { BackgroundAgent } from "@/lib/claude-background";
 import { AgentCrumb, AgentDetail } from "./AgentDetail";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 const POLL_MS = 5000;
 
@@ -63,7 +64,7 @@ let timer: ReturnType<typeof setInterval> | undefined;
 /** Fetches the list now, e.g. right after starting one */
 export async function poll() {
   try {
-    const res = await fetch("/api/background-agents");
+    const res = await fetchAsUser("/api/background-agents");
     const data = await res.json();
     const all = (data.agents ?? []) as BackgroundAgent[];
     // Parked sessions are listed as the sessions they are

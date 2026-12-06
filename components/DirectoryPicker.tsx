@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { FileNode } from "@/lib/file-utils";
+import { fetchAsUser } from "@/lib/client/user-fetch";
 
 interface DirectoryPickerProps {
   open: boolean;
@@ -51,7 +52,9 @@ export function DirectoryPicker({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/files?path=${encodeURIComponent(path)}`);
+      const res = await fetchAsUser(
+        `/api/files?path=${encodeURIComponent(path)}`
+      );
       const data = await res.json();
       if (data.error) {
         setError(data.error);

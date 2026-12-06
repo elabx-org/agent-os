@@ -7,12 +7,13 @@ import {
   stashDrop,
   stashShow,
 } from "@/lib/git-status";
+import { ownerDoor, repoPaths } from "@/lib/owner-doors-http";
 
 /**
  * GET /api/git/stash/[index]?path=...
  * Show stash diff
  */
-export async function GET(
+async function handleGet(
   request: NextRequest,
   { params }: { params: Promise<{ index: string }> }
 ) {
@@ -56,7 +57,7 @@ export async function GET(
  * POST /api/git/stash/[index]
  * Apply, pop, or drop a stash
  */
-export async function POST(
+async function handlePost(
   request: NextRequest,
   { params }: { params: Promise<{ index: string }> }
 ) {
@@ -118,3 +119,7 @@ export async function POST(
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const GET = ownerDoor(handleGet, repoPaths);
+export const POST = ownerDoor(handlePost, repoPaths);

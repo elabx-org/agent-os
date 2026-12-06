@@ -6,6 +6,7 @@ import { WS_RECONNECT_BASE_DELAY, WS_RECONNECT_MAX_DELAY } from "../constants";
 import { typingElsewhere } from "@/lib/typing-elsewhere";
 import { clientLog } from "@/lib/client-log";
 import { canSendTerminalSize, pageInUse } from "@/lib/terminal-size";
+import { reprove } from "@/lib/client/user-fetch";
 
 export interface WebSocketCallbacks {
   /** replacedPty: a reconnect landed on a new PTY, so tmux must be re-attached */
@@ -195,7 +196,13 @@ export function createWebSocketConnection(
   };
 
   // Handler functions defined once and reused across reconnects
-  function handleOpen() {
+  // Sockets that got past the handshake: one refused before it opened may
+  // have carried a stale proof cookie (Labs' owner-only terminal, after a
+  // server restart), so the page fetches a fresh one before trying again
+  const opened = new WeakSet<WebSocket>();
+
+  function handleOpen(this: WebSocket) {
+    opened.add(this);
     clearHandshake();
     clientLog(
       `terminal socket open after ${Date.now() - connectStartedAt}ms${sessionId ? " (again)" : ""}`
@@ -328,6 +335,12 @@ export function createWebSocketConnection(
       currentDelay * 2,
       WS_RECONNECT_MAX_DELAY
     );
+    const refusedAtOnce =
+      event.target instanceof WebSocket &&
+      !opened.has(event.target) &&
+      Date.now() - connectStartedAt < HANDSHAKE_TIMEOUT_MS &&
+      navigator.onLine;
+    if (refusedAtOnce) void reprove();
     reconnectTimeoutRef.current = setTimeout(attemptReconnect, currentDelay);
   }
 

@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { getProjectRepositories, getProject } from "@/lib/projects";
 import { getMultiRepoGitStatus } from "@/lib/multi-repo-git";
 import { expandPath } from "@/lib/git-status";
+import { ownerDoor, type DoorPaths } from "@/lib/owner-doors-http";
 
 // GET /api/git/multi-status - Get aggregated git status for a project's repositories
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const projectId = searchParams.get("projectId");
@@ -45,3 +46,21 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+/** The folders it reads: the fallback, and the project's own and its repositories */
+function multiStatusPaths(request: NextRequest): DoorPaths {
+  const { searchParams } = new URL(request.url);
+  const projectId = searchParams.get("projectId");
+  const fallbackPath = searchParams.get("fallbackPath");
+  const paths: DoorPaths = fallbackPath ? [fallbackPath] : [];
+  if (projectId) {
+    const project = getProject(projectId);
+    if (!project) return [null];
+    paths.push(project.working_directory);
+    for (const repo of getProjectRepositories(projectId)) paths.push(repo.path);
+  }
+  return paths;
+}
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const GET = ownerDoor(handleGet, multiStatusPaths);

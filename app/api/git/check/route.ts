@@ -6,12 +6,13 @@ import {
   getCurrentBranch,
 } from "@/lib/git";
 import { expandPath } from "@/lib/git-status";
+import { ownerDoor, repoPaths } from "@/lib/owner-doors-http";
 
 /**
  * POST /api/git/check
  * Check if a path is a git repository and return branch info
  */
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   try {
     const body = await request.json();
     const { path: rawPath } = body;
@@ -55,3 +56,6 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const POST = ownerDoor(handlePost, repoPaths);

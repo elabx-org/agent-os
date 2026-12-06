@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db, queries, DevServer } from "@/lib/db";
 import { getServerStatus, removeServer } from "@/lib/dev-servers";
+import { ownerDoor } from "@/lib/owner-doors-http";
 
 // GET /api/dev-servers/[id] - Get single server with live status
 export async function GET(
@@ -33,7 +34,7 @@ export async function GET(
 }
 
 // DELETE /api/dev-servers/[id] - Stop and remove server
-export async function DELETE(
+async function handleDelete(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -49,3 +50,6 @@ export async function DELETE(
     );
   }
 }
+
+// Labs' owner-only terminal and files (lib/owner-doors.ts)
+export const DELETE = ownerDoor(handleDelete);
