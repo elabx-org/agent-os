@@ -27,6 +27,13 @@ export const CAP_SIM_POSE = "simpose1";
  */
 export const CAP_PIPE_SIM = "pipesim1";
 
+/**
+ * The Mac makes and deletes a chat's temporary simulator when the hub asks
+ * (/api/link/inbox/sim/temp/<op>, lib/sim/chat-temp.ts): the hub offers
+ * "A temporary simulator" only for a Mac that named it
+ */
+export const CAP_SIM_TEMP = "simtemp1";
+
 export interface SimWord {
   on: boolean;
   keepMinutes: 0 | 2 | 10 | 30;

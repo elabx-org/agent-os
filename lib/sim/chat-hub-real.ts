@@ -14,6 +14,8 @@ import { commandsOn } from "../link/store";
 import { serverNameOr } from "../server-name";
 import type { ChatHubDeps, HubKeptItem } from "./chat-hub";
 import { hubChatsOn } from "./hub-word";
+import { gateCall } from "./chat-grants";
+import { realGrantDeps } from "./chat-grants-real";
 
 export function realChatHubDeps(): ChatHubDeps {
   return {
@@ -39,6 +41,7 @@ export function realChatHubDeps(): ChatHubDeps {
     hasCap: (id, cap) => linkHub().hasCap(id, cap),
     commandsOn: (m) => commandsOn(m),
     chatsAllowed: (id) => hubChatsOn(id),
+    gate: (call) => gateCall(call, realGrantDeps()),
     run: (id) => {
       const view = commandView(id);
       if (!view) return null;

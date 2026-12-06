@@ -28,7 +28,12 @@ import {
   type Seal,
 } from "./seal";
 import { CAP_SIM, parseSimWord, sameSimWord, type SimWord } from "./sim-word";
-import { CAP_PIPE_SIM, CAP_SIM_CHATS, CAP_SIM_POSE } from "./sim-word";
+import {
+  CAP_PIPE_SIM,
+  CAP_SIM_CHATS,
+  CAP_SIM_POSE,
+  CAP_SIM_TEMP,
+} from "./sim-word";
 import { CAP_PULLS } from "./pulls-word";
 import {
   BIN_BODY,
@@ -659,6 +664,7 @@ export class LinkClient {
           ...(this.options.simHere?.() === false ? [] : [CAP_SIM_CHATS]),
           ...(this.options.simHere?.() === false ? [] : [CAP_PIPE_SIM]),
           ...(this.options.simHere?.() === false ? [] : [CAP_SIM_POSE]),
+          ...(this.options.simHere?.() === false ? [] : [CAP_SIM_TEMP]),
           CAP_PULLS,
         ],
         hubNonce,

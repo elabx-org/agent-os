@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ShimmeringLoader } from "@/components/ui/skeleton";
+import { SimChatAsks } from "./SimChatAsks";
 import { PanelClose } from "@/components/ui/page-panel";
 import { pagePad, useRunsLayout } from "@/components/Runs/layout";
 import {
@@ -216,10 +217,13 @@ const transient = (code: string) =>
 export function SimulatorPanel({
   variant,
   onClose,
+  session,
 }: {
   variant: SimVariant;
   /** The open Duo's page closes */
   onClose?: () => void;
+  /** The chat beside it (the dock's tab): only its question shows on top */
+  session?: string;
 }) {
   useEffect(() => loadSim(), []);
   const snap = useSnapshot(simStore);
@@ -1027,6 +1031,7 @@ export function SimulatorPanel({
     >
       {!touchUi && back}
       {header}
+      <SimChatAsks session={session} />
       {body}
       <ScreenshotSheet
         shot={shot}

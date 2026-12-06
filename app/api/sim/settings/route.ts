@@ -6,6 +6,8 @@ import { linkHub } from "@/lib/link/server";
 import { machineById } from "@/lib/link/store";
 import { ownerOnly } from "@/lib/owner-only";
 import { dropMachineUses } from "@/lib/sim/chat-hub";
+import { endMachineGrants } from "@/lib/sim/chat-grants";
+import { realGrantDeps } from "@/lib/sim/chat-grants-real";
 import {
   hubChatsOn,
   hubSimOn,
@@ -55,7 +57,13 @@ async function handlePost(request: Request): Promise<NextResponse> {
     const machine = machineById(machineId);
     if (machine?.status !== "approved") return refused("not_found", 404);
     setHubChats(machineId, chats);
-    if (!chats) dropMachineUses(machineId);
+    if (!chats) {
+      dropMachineUses(machineId);
+      // Every chat's grant there ends; temporary simulators are deleted
+      void endMachineGrants(machineId, realGrantDeps()).catch((error) =>
+        console.error("[sim] ending grants:", error)
+      );
+    }
     return json({ chats: hubChatsOn(machineId) });
   }
   if (

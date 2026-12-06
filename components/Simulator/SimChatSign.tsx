@@ -5,8 +5,11 @@ import { useSnapshot } from "valtio";
 import { useSimChatUses } from "@/data/simulator";
 import { useFlag } from "@/hooks/useFlags";
 import { useLayoutMode } from "@/hooks/useLayoutMode";
-import { CHAT_TEXT, signWords } from "@/lib/sim/client/chat-view";
-import type { SimChatUse } from "@/lib/sim/chat-types";
+import {
+  askSignWords,
+  signWords,
+  type SignOpen,
+} from "@/lib/sim/client/chat-view";
 import { cn } from "@/lib/utils";
 import {
   openSimulator,
@@ -27,9 +30,9 @@ function LiveDot() {
   );
 }
 
-function open(use: SimChatUse) {
-  setSimTarget(use.machineId);
-  setSimDevice(use.machineId, use.device);
+function open(to: SignOpen) {
+  setSimTarget(to.machineId);
+  if (to.device) setSimDevice(to.machineId, to.device);
   openSimulator();
 }
 
@@ -64,7 +67,10 @@ function SimChatSignOn({
   const newLook = useFlag("newLook");
   const mode = useLayoutMode();
   const { deskSign } = useSnapshot(simStore);
-  const words = signWords(data?.uses ?? [], data?.allowedMacs ?? 2);
+  // A chat waiting for the owner's answer first: only the owner can give it
+  const words =
+    askSignWords(data?.asks ?? []) ??
+    signWords(data?.uses ?? [], data?.allowedMacs ?? 2);
   if (!words) return null;
   if (variant === "pill" && mode === "desktop") return null;
 
@@ -159,9 +165,7 @@ function SimChatSignOn({
             </span>
           </span>
           <span className="text-muted-foreground truncate text-[13px]">
-            {words.pill
-              ? `Using ${words.open.deviceName} on ${words.open.machineName}`
-              : CHAT_TEXT.openSimulator}
+            {words.cardSub}
           </span>
         </span>
         <ChevronRight

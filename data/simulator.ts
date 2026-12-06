@@ -22,8 +22,11 @@ import {
 import {
   parseAllowedMacs,
   parseChatUses,
+  parseSignAsks,
   signPollMs,
+  type SignAsk,
 } from "@/lib/sim/client/chat-view";
+import type { SimAsksView } from "@/lib/sim/chat-types";
 import type {
   SimDevicesView,
   SimHere,
@@ -40,6 +43,8 @@ export const simKeys = {
   devices: (target: string) => [...simKeys.all, "devices", target] as const,
   usage: (target: string) => [...simKeys.all, "usage", target] as const,
   chats: () => [...simKeys.all, "chats"] as const,
+  asks: () => [...simKeys.all, "asks"] as const,
+  types: (target: string) => [...simKeys.all, "types", target] as const,
 };
 
 /** A refusal or a failure, with the route's own words when it had some */
@@ -275,6 +280,8 @@ export interface SimChatSignData {
   uses: SimChatUse[];
   /** null from an older hub, which doesn't say */
   allowedMacs: number | null;
+  /** Chats waiting for the owner to say which simulator they may use */
+  asks: SignAsk[];
 }
 
 /**
@@ -316,7 +323,11 @@ export function useSimChatUses() {
     queryKey: [...simKeys.chats(), marker],
     queryFn: async (): Promise<SimChatSignData> => {
       const v = await simJson<unknown>("hub", "/api/sim/chats", {});
-      return { uses: parseChatUses(v), allowedMacs: parseAllowedMacs(v) };
+      return {
+        uses: parseChatUses(v),
+        allowedMacs: parseAllowedMacs(v),
+        asks: parseSignAsks(v),
+      };
     },
     enabled,
     staleTime: SIGN_POLL_MS / 2,
@@ -326,4 +337,64 @@ export function useSimChatUses() {
   });
   // No chat uses one now: the sign goes, whatever was asked before
   return enabled ? q : { ...q, data: undefined };
+}
+
+/**
+ * Which simulator each chat may use (the hub's /api/sim/asks): the chats
+ * waiting for the owner's answer and what each may use now. Asked every
+ * 5 s while the simulator panel shows, never in the background
+ */
+export function useSimAsks(enabled = true) {
+  const sim = useFlag("simulator");
+  const machines = useFlag("machines");
+  const on = sim && machines;
+  return useQuery({
+    queryKey: simKeys.asks(),
+    queryFn: () => simJson<SimAsksView>("hub", "/api/sim/asks", { op: "list" }),
+    enabled: on && enabled,
+    staleTime: 2000,
+    retry: noRetry,
+    refetchInterval: on && enabled ? 5000 : false,
+    refetchIntervalInBackground: false,
+  });
+}
+
+/**
+ * The owner's answer to a chat's ask: a temporary simulator of a device
+ * type, one of theirs, or not now
+ */
+export function simAnswerAsk(
+  ask: string,
+  choice:
+    | { choice: "temp"; type: string }
+    | { choice: "device"; udid: string; name: string }
+    | { choice: "no" }
+) {
+  return simJson<{ ok: true }>("hub", "/api/sim/asks", {
+    op: "answer",
+    ask,
+    ...choice,
+  });
+}
+
+/** The owner's Stop on what a chat may use */
+export function simRevokeGrant(session: string, machineId: string) {
+  return simJson<{ ok: true; deleted?: boolean }>("hub", "/api/sim/asks", {
+    op: "revoke",
+    session,
+    machineId,
+  });
+}
+
+/** The device types a Mac can make a temporary simulator of */
+export function useSimTypes(place: SimPlace | null, enabled = true) {
+  const on = useFlag("simulator");
+  return useQuery({
+    queryKey: simKeys.types(place?.id ?? ""),
+    queryFn: () =>
+      simJson<{ types: string[] }>(place!, "/api/sim", { op: "types" }),
+    enabled: on && !!place && enabled,
+    staleTime: 5 * 60_000,
+    retry: noRetry,
+  });
 }

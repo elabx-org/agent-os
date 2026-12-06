@@ -24,7 +24,8 @@ import {
   thisMacName,
   watching,
 } from "@/lib/sim/sessions";
-import { listDevices } from "@/lib/sim/simctl";
+import { listDevices, simctl } from "@/lib/sim/simctl";
+import { chatSimTypes } from "@/lib/sim/chat-temp";
 import { ownStartedNow } from "@/lib/sim/started";
 import { appendUsage, readUsage, usageViews } from "@/lib/sim/usage";
 import { startDevice, stopDevice } from "@/lib/sim/device-ops";
@@ -33,12 +34,22 @@ import { setChatsOn } from "@/lib/sim/chat-switch";
 
 export const dynamic = "force-dynamic";
 
-const OPS = ["here", "check", "devices", "start", "stop", "usage", "chats"];
+const OPS = [
+  "here",
+  "check",
+  "devices",
+  "start",
+  "stop",
+  "usage",
+  "chats",
+  "types",
+];
 
 // POST /api/sim {op, udid?, client?} - this Mac's iOS Simulator for the
 // owner's own page: what it can do ("here"), its simulators ("devices"),
 // start and stop (one AgentOS started, or any when the owner's page says
-// `any` after asking them), "check" (build the helper again) and "usage". POST so the browser's Origin travels and requireUser
+// `any` after asking them), "check" (build the helper again), "usage" and
+// "types" (device types for a chat's temporary simulator). POST so the browser's Origin travels and requireUser
 // holds here and on the hub. Never a session's: refused to any agent and to
 // another machine's session (lib/sim/http.ts simRouteGuard)
 export async function POST(request: Request): Promise<NextResponse> {
@@ -87,6 +98,9 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
     case "usage":
       return json({ v: SIM_V, recent: usageViews(readUsage(dir), 20) });
+    case "types":
+      // The device types the owner may pick for a chat's temporary simulator
+      return json({ v: SIM_V, types: await chatSimTypes(simctl()) });
     case "chats": {
       // "Let chats use the simulator": kept here on the Mac, written only
       // from the owner's own page (simRouteGuard above). Off ends every

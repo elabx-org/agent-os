@@ -1484,6 +1484,36 @@ const migrations: Migration[] = [
       `);
     }),
   },
+  {
+    id: 91,
+    name: "create_sim_chat_grants",
+    up: atomic((db) => {
+      // Which simulator the owner let one chat use on one linked Mac
+      // (lib/sim/chat-grants.ts). kind 'temp': a throwaway AgentOS made on
+      // that Mac for this chat, named temp_name, deleted when the grant
+      // ends; 'device': one of the owner's own. state 'making' (the Mac was
+      // asked to make it, no answer yet), 'active', or 'ending' (it is to
+      // be deleted; kept until the Mac says it is gone). At most one
+      // making or active row per session and Mac (the code keeps it so)
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS sim_chat_grants (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          machine_id TEXT NOT NULL,
+          kind TEXT NOT NULL CHECK (kind IN ('temp', 'device')),
+          udid TEXT,
+          device_name TEXT NOT NULL,
+          device_type TEXT,
+          temp_name TEXT,
+          state TEXT NOT NULL CHECK (state IN ('making', 'active', 'ending')),
+          created_at INTEGER NOT NULL,
+          last_used_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_sim_chat_grants_session
+          ON sim_chat_grants(session_id, machine_id);
+      `);
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

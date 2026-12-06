@@ -297,6 +297,8 @@ export function signWords(
    * ("Toolbar fix" + " is using iPhone Air"); null with several uses
    */
   pill: NamedLine | null;
+  /** The home card's second line */
+  cardSub: string;
   /** The spoken name of the sign */
   aria: string;
   /** Which one a click opens: the newest */
@@ -313,6 +315,7 @@ export function signWords(
       head: first.title,
       sub: `Using ${first.deviceName}${onMac}`,
       pill: { name: first.title, tail: ` is using ${first.deviceName}` },
+      cardSub: `Using ${first.deviceName} on ${first.machineName}`,
       aria: `${first.title} is using ${first.deviceName} on ${first.machineName}. ${CHAT_TEXT.openSimulator}`,
       open: first,
     };
@@ -324,7 +327,81 @@ export function signWords(
     head: `${uses.length} chats`,
     sub: "Using simulators",
     pill: null,
+    cardSub: CHAT_TEXT.openSimulator,
     aria: `${line}. ${first.title} is using ${first.deviceName} on ${first.machineName}. ${CHAT_TEXT.openSimulator}`,
     open: first,
+  };
+}
+
+/** What a click on the sign opens: a Mac, and a simulator on it when known */
+export interface SignOpen {
+  machineId: string;
+  device?: string;
+}
+
+/** A chat waiting for the owner to say which simulator it may use */
+export interface SignAsk {
+  session: string;
+  title: string;
+  machineId: string;
+}
+
+/** The hub's asks on the sign's answer, field by field; [] from an older hub */
+export function parseSignAsks(v: unknown): SignAsk[] {
+  const asks = (v as { asks?: unknown } | null)?.asks;
+  if (!Array.isArray(asks)) return [];
+  const out: SignAsk[] = [];
+  for (const a of asks.slice(0, 10)) {
+    if (!a || typeof a !== "object") continue;
+    const r = a as Record<string, unknown>;
+    const title = clean(r.title, 60);
+    if (
+      typeof r.session !== "string" ||
+      !ID_RE.test(r.session) ||
+      typeof r.machineId !== "string" ||
+      !ID_RE.test(r.machineId) ||
+      !title
+    )
+      continue;
+    out.push({ session: r.session, title, machineId: r.machineId });
+  }
+  return out;
+}
+
+/**
+ * The sign's words while chats wait for the owner's answer: it comes before
+ * the uses, since only the owner can answer. null with none
+ */
+export function askSignWords(asks: readonly SignAsk[]):
+  | (Omit<NonNullable<ReturnType<typeof signWords>>, "open"> & {
+      open: SignOpen;
+    })
+  | null {
+  const first = asks[0];
+  if (!first) return null;
+  const open = { machineId: first.machineId };
+  if (asks.length === 1)
+    return {
+      line: `${first.title} asks which simulator it may use`,
+      where: null,
+      short: `${first.title} asks for a simulator`,
+      head: first.title,
+      sub: "Asks which simulator it may use",
+      pill: { name: first.title, tail: " asks for a simulator" },
+      cardSub: "Asks which simulator it may use",
+      aria: `${first.title} asks which simulator it may use. ${CHAT_TEXT.openSimulator} to answer.`,
+      open,
+    };
+  const line = `${asks.length} chats ask which simulator they may use`;
+  return {
+    line,
+    where: null,
+    short: line,
+    head: `${asks.length} chats`,
+    sub: "Ask which simulator they may use",
+    pill: null,
+    cardSub: "Ask which simulator they may use",
+    aria: `${line}. ${CHAT_TEXT.openSimulator} to answer.`,
+    open,
   };
 }
