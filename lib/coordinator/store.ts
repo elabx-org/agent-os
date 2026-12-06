@@ -1,6 +1,8 @@
 /**
  * Labs' Coordinator chats: tables coordinator_plans and coordinator_tasks
- * (migration 86), and coordinator_delivered (migration 89). A worker's start is claimed with a compare-and-set
+ * (migration 86), coordinator_delivered (migration 89), and
+ * coordinator_worktrees and coordinator_answers (migration 94). A worker's
+ * start is claimed with a compare-and-set
  * (queued to working, started_at and the plan's starts written) before
  * the chat is started, so two looks never start the same task and a
  * restart never starts one again. The runner's state changes are
@@ -22,11 +24,17 @@ import {
   type TaskPatch,
 } from "./rules";
 import {
+  ANSWERED_MS,
+  COORD_REFUSALS,
   DELIVER_KINDS,
+  FILE_KEEP_MS,
+  FILES_PER_TASK,
   PLAN_STATES,
   TASK_STATES,
+  type Answered,
   type CoordRefusal,
   type DeliverKind,
+  type KeptWorktree,
   type Plan,
   type PlanState,
   type PlanTask,
@@ -64,6 +72,9 @@ interface TaskRow {
   ended_at: number | null;
   state_at: number;
   seen_at?: number | null;
+  isolate?: number | null;
+  wt_branch?: string | null;
+  wt_path?: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -78,7 +89,66 @@ interface DeliveredDbRow {
   title_key: string;
   version: number;
   ref: string | null;
+  kept_id?: string | null;
+  size?: number | null;
+  file_type?: string | null;
   created_at: number;
+}
+
+interface WorktreeDbRow {
+  id: string;
+  plan_id: string;
+  session_id: string;
+  plan_title: string;
+  task_id: string;
+  task_title: string;
+  repo_path: string;
+  path: string;
+  branch: string;
+  base_commit: string;
+  state: string;
+  why: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+/** A task's worktree as the server keeps it */
+export interface WorktreeRow {
+  id: string;
+  planId: string;
+  sessionId: string;
+  planTitle: string;
+  taskId: string;
+  taskTitle: string;
+  repoPath: string;
+  path: string;
+  branch: string;
+  baseCommit: string;
+  state: "active" | "kept";
+  why: string | null;
+  createdAt: number;
+}
+
+const worktreeOf = (r: WorktreeDbRow): WorktreeRow => ({
+  id: r.id,
+  planId: r.plan_id,
+  sessionId: r.session_id,
+  planTitle: r.plan_title,
+  taskId: r.task_id,
+  taskTitle: r.task_title,
+  repoPath: r.repo_path,
+  path: r.path,
+  branch: r.branch,
+  baseCommit: r.base_commit,
+  state: r.state === "kept" ? "kept" : "active",
+  why: r.why,
+  createdAt: r.created_at,
+});
+
+/** A delivered file's copy, as the store hands it to the file store */
+export interface FileRef {
+  planId: string;
+  keptId: string;
 }
 
 function deps(raw: string): string[] {
@@ -114,6 +184,11 @@ function taskOf(r: TaskRow): PlanTask {
     endedAt: r.ended_at,
     stateAt: r.state_at,
     seenAt: r.seen_at ?? null,
+    isolate: r.isolate === 1 ? true : r.isolate === 0 ? false : null,
+    worktree:
+      r.wt_branch && r.wt_path
+        ? { branch: r.wt_branch, path: r.wt_path }
+        : null,
     updatedAt: r.updated_at,
   };
 }
@@ -129,6 +204,9 @@ const deliveredOf = (r: DeliveredDbRow): DeliveredRow => ({
   titleKey: r.title_key,
   version: r.version,
   ref: r.ref,
+  keptId: r.kept_id ?? null,
+  size: r.size ?? null,
+  fileType: r.file_type ?? null,
   createdAt: r.created_at,
 });
 
@@ -153,15 +231,20 @@ function planOf(r: PlanRow, tasks: PlanTask[]): Plan {
 
 const newPlanId = () => `plan_${randomBytes(6).toString("hex")}`;
 const newTaskId = () => `task_${randomBytes(6).toString("hex")}`;
-const newItemId = () => `dlv_${randomBytes(6).toString("hex")}`;
+export const newItemId = () => `dlv_${randomBytes(6).toString("hex")}`;
+const newWorktreeId = () => `cwt_${randomBytes(6).toString("hex")}`;
+const newAnswerId = () => `ans_${randomBytes(6).toString("hex")}`;
+
+const TASK_SELECT = `SELECT t.*, w.branch AS wt_branch, w.path AS wt_path
+  FROM coordinator_tasks t
+  LEFT JOIN coordinator_worktrees w
+    ON w.task_id = t.id AND w.plan_id = t.plan_id AND w.state = 'active'`;
 
 export function coordStore(db: Database.Database = getDb()) {
   const tasksOf = (planId: string): PlanTask[] =>
     (
       db
-        .prepare(
-          `SELECT * FROM coordinator_tasks WHERE plan_id = ? ORDER BY position`
-        )
+        .prepare(`${TASK_SELECT} WHERE t.plan_id = ? ORDER BY t.position`)
         .all(planId) as TaskRow[]
     ).map(taskOf);
 
@@ -187,8 +270,8 @@ export function coordStore(db: Database.Database = getDb()) {
     const ids = tasks.map(() => newTaskId());
     const insert = db.prepare(
       `INSERT INTO coordinator_tasks (id, plan_id, position, title, task_text,
-         machine, depends_on, state, state_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)`
+         machine, depends_on, isolate, state, state_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)`
     );
     tasks.forEach((t, i) => {
       const dependsOn = [
@@ -203,6 +286,7 @@ export function coordStore(db: Database.Database = getDb()) {
         t.text,
         t.machine,
         JSON.stringify(dependsOn),
+        t.isolate === null ? null : t.isolate ? 1 : 0,
         now,
         now,
         now
@@ -279,9 +363,7 @@ export function coordStore(db: Database.Database = getDb()) {
       const marks = sessionIds.map(() => "?").join(", ");
       return (
         db
-          .prepare(
-            `SELECT * FROM coordinator_tasks WHERE worker_session_id IN (${marks})`
-          )
+          .prepare(`${TASK_SELECT} WHERE t.worker_session_id IN (${marks})`)
           .all(...sessionIds) as TaskRow[]
       ).map(taskOf);
     },
@@ -408,9 +490,16 @@ export function coordStore(db: Database.Database = getDb()) {
           .run(state, why, now, planId).changes > 0
       );
     },
+    /**
+     * The plan, its tasks, what was delivered and answered. Its worktrees'
+     * rows stay: lib/coordinator/worktrees.ts removes or keeps each first
+     */
     remove(planId: string): void {
       db.transaction(() => {
         db.prepare(`DELETE FROM coordinator_delivered WHERE plan_id = ?`).run(
+          planId
+        );
+        db.prepare(`DELETE FROM coordinator_answers WHERE plan_id = ?`).run(
           planId
         );
         db.prepare(`DELETE FROM coordinator_tasks WHERE plan_id = ?`).run(
@@ -443,6 +532,8 @@ export function coordStore(db: Database.Database = getDb()) {
         if (patch.machine !== undefined) set("machine", patch.machine);
         if (patch.dependsOn !== undefined)
           set("depends_on", JSON.stringify(patch.dependsOn));
+        if (patch.isolate !== undefined)
+          set("isolate", patch.isolate === null ? null : patch.isolate ? 1 : 0);
         if (patch.result !== undefined) set("result", patch.result);
         if (patch.state === "queued") {
           // Tried again: a fresh worker, nothing of the last one kept
@@ -548,14 +639,42 @@ export function coordStore(db: Database.Database = getDb()) {
      * A worker's delivery for its task: the same title from the same task
      * is the next version. The refusal when a limit is reached
      */
+    /** Files (every version) a task delivered */
+    filesOfTask(taskId: string): number {
+      return (
+        db
+          .prepare(
+            `SELECT COUNT(*) AS n FROM coordinator_delivered
+             WHERE task_id = ? AND kind = 'file'`
+          )
+          .get(taskId) as { n: number }
+      ).n;
+    },
     deliver(
       task: Pick<PlanTask, "id" | "planId">,
       sessionId: string,
       input: DeliverInput,
-      now = Date.now()
+      now = Date.now(),
+      file?: { id: string; keptId: string; size: number; type: string }
     ): { row: DeliveredRow } | { refuse: CoordRefusal } {
       return db.transaction(() => {
         const key = titleKey(input.title);
+        if (input.kind === "file") {
+          const { f } = db
+            .prepare(
+              `SELECT COUNT(*) AS f FROM coordinator_delivered
+               WHERE task_id = ? AND kind = 'file'`
+            )
+            .get(task.id) as { f: number };
+          if (f >= FILES_PER_TASK)
+            return {
+              refuse: {
+                status: 409,
+                code: "too_many_files",
+                error: COORD_REFUSALS.tooManyFiles,
+              },
+            };
+        }
         const { n } = db
           .prepare(
             `SELECT COUNT(*) AS n FROM coordinator_delivered WHERE plan_id = ?`
@@ -570,7 +689,7 @@ export function coordStore(db: Database.Database = getDb()) {
         const refusal = deliverRoom(n, c);
         if (refusal) return { refuse: refusal };
         const row: DeliveredDbRow = {
-          id: newItemId(),
+          id: file?.id ?? newItemId(),
           plan_id: task.planId,
           task_id: task.id,
           session_id: sessionId,
@@ -579,12 +698,16 @@ export function coordStore(db: Database.Database = getDb()) {
           title_key: key,
           version: v + 1,
           ref: input.ref,
+          kept_id: file?.keptId ?? null,
+          size: file?.size ?? null,
+          file_type: file?.type ?? null,
           created_at: now,
         };
         db.prepare(
           `INSERT INTO coordinator_delivered (id, plan_id, task_id, session_id,
-             kind, title, title_key, version, ref, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             kind, title, title_key, version, ref, kept_id, size, file_type,
+             created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(
           row.id,
           row.plan_id,
@@ -595,17 +718,34 @@ export function coordStore(db: Database.Database = getDb()) {
           row.title_key,
           row.version,
           row.ref,
+          row.kept_id,
+          row.size,
+          row.file_type,
           row.created_at
         );
         touch(task.planId, now);
         return { row: deliveredOf(row) };
       })();
     },
+    /** One version, when the plan has it */
+    deliveredOne(planId: string, itemId: string): DeliveredRow | null {
+      const row = db
+        .prepare(
+          `SELECT * FROM coordinator_delivered WHERE id = ? AND plan_id = ?`
+        )
+        .get(itemId, planId) as DeliveredDbRow | undefined;
+      return row ? deliveredOf(row) : null;
+    },
     /**
      * Removes a delivered item (every version of it) named by any of its
-     * versions' ids; false when the plan has no such item
+     * versions' ids: the file copies its versions had, or null when the
+     * plan has no such item
      */
-    removeDelivered(planId: string, itemId: string, now = Date.now()): boolean {
+    removeDelivered(
+      planId: string,
+      itemId: string,
+      now = Date.now()
+    ): FileRef[] | null {
       return db.transaction(() => {
         const hit = db
           .prepare(
@@ -615,14 +755,180 @@ export function coordStore(db: Database.Database = getDb()) {
           .get(itemId, planId) as
           | { task_id: string; title_key: string }
           | undefined;
-        if (!hit) return false;
+        if (!hit) return null;
+        const files = (
+          db
+            .prepare(
+              `SELECT kept_id FROM coordinator_delivered
+               WHERE plan_id = ? AND task_id = ? AND title_key = ?
+                 AND kept_id IS NOT NULL`
+            )
+            .all(planId, hit.task_id, hit.title_key) as { kept_id: string }[]
+        ).map((r) => ({ planId, keptId: r.kept_id }));
         db.prepare(
           `DELETE FROM coordinator_delivered
            WHERE plan_id = ? AND task_id = ? AND title_key = ?`
         ).run(planId, hit.task_id, hit.title_key);
         touch(planId, now);
-        return true;
+        return files;
       })();
+    },
+    /**
+     * Files delivered before `now - FILE_KEEP_MS` lose their copy: their
+     * rows stay (the page says it was removed), the copies to remove are
+     * returned
+     */
+    expireFiles(now = Date.now()): FileRef[] {
+      return db.transaction(() => {
+        const rows = db
+          .prepare(
+            `SELECT plan_id, kept_id FROM coordinator_delivered
+             WHERE kind = 'file' AND kept_id IS NOT NULL AND created_at <= ?`
+          )
+          .all(now - FILE_KEEP_MS) as { plan_id: string; kept_id: string }[];
+        db.prepare(
+          `UPDATE coordinator_delivered SET kept_id = NULL
+           WHERE kind = 'file' AND kept_id IS NOT NULL AND created_at <= ?`
+        ).run(now - FILE_KEEP_MS);
+        return rows.map((r) => ({ planId: r.plan_id, keptId: r.kept_id }));
+      })();
+    },
+    /** Whether a plan with this id exists */
+    planExists(planId: string): boolean {
+      return !!db
+        .prepare(`SELECT 1 FROM coordinator_plans WHERE id = ?`)
+        .get(planId);
+    },
+    // ---- worktrees ----
+    addWorktree(
+      w: Omit<WorktreeRow, "id" | "state" | "why" | "createdAt">,
+      now = Date.now()
+    ): WorktreeRow {
+      const id = newWorktreeId();
+      db.prepare(
+        `INSERT INTO coordinator_worktrees (id, plan_id, session_id, plan_title,
+           task_id, task_title, repo_path, path, branch, base_commit, state,
+           why, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NULL, ?, ?)`
+      ).run(
+        id,
+        w.planId,
+        w.sessionId,
+        w.planTitle,
+        w.taskId,
+        w.taskTitle,
+        w.repoPath,
+        w.path,
+        w.branch,
+        w.baseCommit,
+        now,
+        now
+      );
+      return { ...w, id, state: "active", why: null, createdAt: now };
+    },
+    /** The active worktree a task's worker was given, if any */
+    worktreeOfTask(taskId: string): WorktreeRow | null {
+      const row = db
+        .prepare(
+          `SELECT * FROM coordinator_worktrees
+           WHERE task_id = ? AND state = 'active'
+           ORDER BY created_at DESC LIMIT 1`
+        )
+        .get(taskId) as WorktreeDbRow | undefined;
+      return row ? worktreeOf(row) : null;
+    },
+    worktreesOfPlan(planId: string): WorktreeRow[] {
+      return (
+        db
+          .prepare(
+            `SELECT * FROM coordinator_worktrees
+             WHERE plan_id = ? AND state = 'active' ORDER BY created_at`
+          )
+          .all(planId) as WorktreeDbRow[]
+      ).map(worktreeOf);
+    },
+    worktree(id: string): WorktreeRow | null {
+      const row = db
+        .prepare(`SELECT * FROM coordinator_worktrees WHERE id = ?`)
+        .get(id) as WorktreeDbRow | undefined;
+      return row ? worktreeOf(row) : null;
+    },
+    /** Kept after its plan went, because it held work */
+    keepWorktree(id: string, why: string, now = Date.now()): void {
+      db.prepare(
+        `UPDATE coordinator_worktrees SET state = 'kept', why = ?,
+           updated_at = ? WHERE id = ?`
+      ).run(why, now, id);
+    },
+    dropWorktree(id: string): void {
+      db.prepare(`DELETE FROM coordinator_worktrees WHERE id = ?`).run(id);
+    },
+    /** Kept worktrees, newest first; one coordinator chat's when named */
+    keptWorktrees(sessionId?: string): KeptWorktree[] {
+      const rows = (
+        sessionId
+          ? db
+              .prepare(
+                `SELECT * FROM coordinator_worktrees
+                 WHERE state = 'kept' AND session_id = ?
+                 ORDER BY created_at DESC LIMIT 100`
+              )
+              .all(sessionId)
+          : db
+              .prepare(
+                `SELECT * FROM coordinator_worktrees WHERE state = 'kept'
+                 ORDER BY created_at DESC LIMIT 100`
+              )
+              .all()
+      ) as WorktreeDbRow[];
+      return rows.map((r) => ({
+        id: r.id,
+        planTitle: r.plan_title,
+        taskTitle: r.task_title,
+        branch: r.branch,
+        path: r.path,
+        why: r.why,
+        createdAt: r.created_at,
+      }));
+    },
+    // ---- the owner's answers from the Work panel ----
+    addAnswer(
+      a: { planId: string; taskId: string; question: string; choice: string },
+      now = Date.now()
+    ): void {
+      db.prepare(
+        `INSERT INTO coordinator_answers (id, plan_id, task_id, question,
+           choice, at) VALUES (?, ?, ?, ?, ?, ?)`
+      ).run(newAnswerId(), a.planId, a.taskId, a.question, a.choice, now);
+    },
+    /** The last day's answers in a plan, newest first */
+    answered(planId: string, now = Date.now()): Answered[] {
+      return (
+        db
+          .prepare(
+            `SELECT id, task_id, question, choice, at FROM coordinator_answers
+             WHERE plan_id = ? AND at > ? ORDER BY at DESC LIMIT 100`
+          )
+          .all(planId, now - ANSWERED_MS) as {
+          id: string;
+          task_id: string;
+          question: string;
+          choice: string;
+          at: number;
+        }[]
+      ).map((r) => ({
+        id: r.id,
+        taskId: r.task_id,
+        question: r.question,
+        choice: r.choice,
+        at: r.at,
+      }));
+    },
+    /** Answers older than `before` are forgotten */
+    pruneAnswers(before: number): number {
+      return db
+        .prepare(`DELETE FROM coordinator_answers WHERE at < ?`)
+        .run(before).changes;
     },
     /** A queued task that can't start where it is */
     stopQueued(taskId: string, why: string, now = Date.now()): boolean {

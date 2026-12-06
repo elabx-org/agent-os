@@ -535,6 +535,7 @@ export function AskCard({
   strict,
   noOpen,
   bare,
+  via,
 }: {
   session: Session;
   title: string;
@@ -546,12 +547,14 @@ export function AskCard({
   noOpen?: boolean;
   /** Inside another card: drop its own edge and padding */
   bare?: boolean;
+  /** "work": the Work panel's card, so its answers show in Answered */
+  via?: "work";
 }) {
   const { data: prompt, isLoading: promptLoading } = useSessionPrompt(
     session.id,
     { pollMs }
   );
-  const { answer, answering, error } = useAnswerPrompt(session.id);
+  const { answer, answering, error } = useAnswerPrompt(session.id, via);
   // Classified as the server's guard does: unclear means permission. Until
   // the context is in, it's neither card
   const { context, loading: contextLoading } = useReplyContextState(
@@ -601,6 +604,7 @@ export function AskCard({
           large={detail}
           onOpen={noOpen ? undefined : onOpen}
           fingerprint={fingerprint}
+          via={via}
         />
       )}
 

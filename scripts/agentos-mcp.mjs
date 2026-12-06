@@ -2272,7 +2272,7 @@ server.registerTool(
 // ---- coordinator chats (Labs' Coordinator chats, app/api/coordinator) ----
 
 const COORD_RULE =
-  "AgentOS starts each task as its own worker chat (a Claude session) on this server or a linked machine, a few at a time, in the plan's order; a task with `after` waits until those tasks are done. Every worker asks before it acts: only the owner answers their permission requests and questions, in AgentOS. You and the workers can't, so when a task needs the owner, tell them and carry on with other work. Only the owner pauses, stops or deletes a plan or changes its slots.";
+  "AgentOS starts each task as its own worker chat (a Claude session) on this server or a linked machine, a few at a time, in the plan's order; a task with `after` waits until those tasks are done. Every worker asks before it acts: only the owner answers their permission requests and questions, in AgentOS. You and the workers can't, so when a task needs the owner, tell them and carry on with other work. Only the owner pauses, stops or deletes a plan or changes its slots. A task on this server that can run beside another starts in its own git worktree on its own branch (coord/<plan>/<task>; `isolate` true or false decides it), so workers never edit the same checkout; nothing is merged for you: list_plan says each worker's branch and folder, so a later task can be asked to bring them together.";
 
 const COORD_OFF =
   "Coordinator chats are off in AgentOS (Settings, Labs). Tell the user instead of retrying.";
@@ -2350,6 +2350,9 @@ async function planOut(plan) {
       worker: t.worker
         ? { session_id: t.worker.sessionId, name: t.worker.name || undefined }
         : undefined,
+      branch: t.worktree?.branch || undefined,
+      folder: t.worktree?.path || undefined,
+      isolate: t.isolate ?? undefined,
       result: t.result || undefined,
     })),
   };
@@ -2376,6 +2379,12 @@ const TASK_SHAPE = z.object({
     .describe(
       "Tasks that must be done first: their numbers in the plan (1 is the first) or ids. Only tasks above it"
     ),
+  isolate: z
+    .boolean()
+    .optional()
+    .describe(
+      "Its worker gets its own git worktree and branch (true) or works in the project's folder (false). Default: its own when the project is a git repository and it can run beside another task. This server only"
+    ),
 });
 
 async function tasksBody(tasks) {
@@ -2386,6 +2395,7 @@ async function tasksBody(tasks) {
       ...(t.text ? { text: t.text } : {}),
       machine: await coordMachine(t.machine),
       ...(t.after?.length ? { after: t.after } : {}),
+      ...(typeof t.isolate === "boolean" ? { isolate: t.isolate } : {}),
     });
   }
   return out;
@@ -2488,6 +2498,10 @@ server.registerTool(
       text: z.string().max(4000).optional(),
       machine: z.string().optional(),
       after: z.array(z.union([z.number().int().min(1), z.string()])).optional(),
+      isolate: z
+        .boolean()
+        .optional()
+        .describe("While queued: its own git worktree (true) or not (false)"),
       state: z.enum(["queued", "done"]).optional(),
       result: z
         .string()
@@ -2497,40 +2511,55 @@ server.registerTool(
       remove: z.boolean().optional(),
     },
   },
-  tool(async ({ task, title, text, machine, after, state, result, remove }) => {
-    await coordHere();
-    const plan = await ownPlan();
-    const hit =
-      typeof task === "number"
-        ? plan.tasks[task - 1]
-        : plan.tasks.find((t) => t.id === task);
-    if (!hit) throw new Error(`No task ${task} in the plan`);
-    const body = {
-      ...(title === undefined ? {} : { title }),
-      ...(text === undefined ? {} : { text }),
-      ...(machine === undefined
-        ? {}
-        : { machine: await coordMachine(machine) }),
-      ...(after === undefined ? {} : { after }),
-      ...(state === undefined ? {} : { state }),
-      ...(result === undefined ? {} : { result }),
-      ...(remove ? { remove: true } : {}),
-    };
-    const { plan: next } = await coordApi(
-      `/api/coordinator/${plan.id}/tasks/${hit.id}`,
-      { method: "PATCH", body }
-    );
-    return planOut(next);
-  })
+  tool(
+    async ({
+      task,
+      title,
+      text,
+      machine,
+      after,
+      isolate,
+      state,
+      result,
+      remove,
+    }) => {
+      await coordHere();
+      const plan = await ownPlan();
+      const hit =
+        typeof task === "number"
+          ? plan.tasks[task - 1]
+          : plan.tasks.find((t) => t.id === task);
+      if (!hit) throw new Error(`No task ${task} in the plan`);
+      const body = {
+        ...(title === undefined ? {} : { title }),
+        ...(text === undefined ? {} : { text }),
+        ...(machine === undefined
+          ? {}
+          : { machine: await coordMachine(machine) }),
+        ...(after === undefined ? {} : { after }),
+        ...(isolate === undefined ? {} : { isolate }),
+        ...(state === undefined ? {} : { state }),
+        ...(result === undefined ? {} : { result }),
+        ...(remove ? { remove: true } : {}),
+      };
+      const { plan: next } = await coordApi(
+        `/api/coordinator/${plan.id}/tasks/${hit.id}`,
+        { method: "PATCH", body }
+      );
+      return planOut(next);
+    }
+  )
 );
 
 server.registerTool(
   "deliver",
   {
     description:
-      "For a worker chat of a coordinator's plan: hand the owner something this task made, so it shows under Delivered in the plan's Work panel. A page is its https link (a page you published shows there on its own); a note is text. Delivering the same title again from this task adds its next version. Files can't be delivered yet: commit them, or publish a page. Only workers on the user's server can deliver for now.",
+      "For a worker chat of a coordinator's plan: hand the owner something this task made, so it shows under Delivered in the plan's Work panel. A page is its https link (a page you published shows there on its own); a note is text; a file is its path inside your own working folder (at most 25 MB, 20 files per task; links out of the folder and .git are refused), copied and kept for 14 days. Delivering the same title again from this task adds its next version. Only workers on the user's server can deliver for now.",
     inputSchema: {
-      kind: z.enum(["page", "note"]).describe("page: a link; note: text"),
+      kind: z
+        .enum(["page", "note", "file"])
+        .describe("page: a link; note: text; file: a file in your folder"),
       title: z
         .string()
         .min(1)
@@ -2544,9 +2573,16 @@ server.registerTool(
         .optional()
         .describe("A page's https link (kind page)"),
       note: z.string().max(4000).optional().describe("The note (kind note)"),
+      path: z
+        .string()
+        .max(1000)
+        .optional()
+        .describe(
+          "The file's path, relative to your working folder (kind file)"
+        ),
     },
   },
-  tool(async ({ kind, title, url, note }) => {
+  tool(async ({ kind, title, url, note, path }) => {
     if (await hubInfo())
       throw new Error(
         "Delivering works only for worker chats on the user's server for now. Say what you made in your last message instead."
@@ -2558,6 +2594,7 @@ server.registerTool(
         title,
         ...(url === undefined ? {} : { url }),
         ...(note === undefined ? {} : { note }),
+        ...(path === undefined ? {} : { path }),
       },
     });
     return {

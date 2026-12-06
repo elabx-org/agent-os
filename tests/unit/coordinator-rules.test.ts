@@ -64,6 +64,8 @@ function task(
     endedAt: null,
     stateAt: 0,
     seenAt: null,
+    isolate: null,
+    worktree: null,
     updatedAt: 0,
     ...extra,
   };
@@ -569,7 +571,7 @@ test("a worker that can't be read on an online machine stops after a while", () 
   );
 });
 
-test("deliverInput: a page's https link or a note; files not yet", () => {
+test("deliverInput: a page's https link, a note, or a file's path", () => {
   const page = deliverInput({
     kind: "page",
     title: " Pose  check ",
@@ -604,8 +606,27 @@ test("deliverInput: a page's https link or a note; files not yet", () => {
   );
   assert.equal(deliverInput({ kind: "note", title: "x", note: "" }).ok, false);
   const file = deliverInput({ kind: "file", title: "App", path: "build/a" });
-  assert.equal(file.ok, false);
-  if (!file.ok) assert.match(file.refusal.error, /Files can't be delivered/);
+  assert.deepEqual(file, {
+    ok: true,
+    value: { kind: "file", title: "App", ref: "build/a" },
+  });
+  for (const p of [
+    "",
+    "  ",
+    42,
+    undefined,
+    ".git/config",
+    "a/.git/HEAD",
+    "a\\.git\\HEAD",
+    "a\u0000b",
+    "a\nb",
+    "x".repeat(1001),
+  ])
+    assert.equal(
+      deliverInput({ kind: "file", title: "App", path: p }).ok,
+      false,
+      JSON.stringify(p)
+    );
   assert.equal(deliverInput({ kind: "page", url: "https://x.y" }).ok, false);
   assert.equal(deliverInput({ kind: "zip", title: "x" }).ok, false);
   assert.equal(deliverInput("nope").ok, false);
@@ -635,6 +656,9 @@ test("groupDelivered: one item per task and title, newest version on top", () =>
     titleKey: titleKey(title),
     version,
     ref: kind === "page" ? `https://x.y/${id}` : `note ${id}`,
+    keptId: null,
+    size: null,
+    fileType: null,
     createdAt,
   });
   const items = groupDelivered([

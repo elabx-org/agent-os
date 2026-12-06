@@ -87,7 +87,7 @@ export const WORKER_LOST_MS = 10 * 60_000;
 /** How often a worker's last good read is written down */
 export const SEEN_EVERY_MS = 60_000;
 
-/** What a worker can deliver: a page (a link) or a note. Files: not yet */
+/** What a worker can deliver: a page (a link), a note, or a file */
 export type DeliverKind = "page" | "file" | "note";
 export const DELIVER_KINDS: readonly DeliverKind[] = ["page", "file", "note"];
 /** Delivered items one plan holds, every version counted */
@@ -96,6 +96,17 @@ export const DELIVERED_MAX = 200;
 export const VERSIONS_MAX = 20;
 export const NOTE_MAX = 4000;
 export const URL_MAX = 2000;
+/** One delivered file */
+export const FILE_MAX = 25 * 1024 * 1024;
+/** Files (every version counted) one task may deliver */
+export const FILES_PER_TASK = 20;
+/** A delivered file's copy is kept this long, then swept */
+export const FILE_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
+export const FILE_PATH_MAX = 1000;
+/** Answers shown under Needs you: the last day's */
+export const ANSWERED_MS = 24 * 60 * 60 * 1000;
+/** Answers are forgotten after this */
+export const ANSWERS_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** One task as the page and the tools read it */
 export interface PlanTask {
@@ -123,6 +134,14 @@ export interface PlanTask {
   stateAt: number;
   /** The last time its worker chat could be read (written once a minute) */
   seenAt: number | null;
+  /**
+   * Its own git worktree: true always, false never, null decided when it
+   * starts (yes on this server when the project is a git repository and it
+   * can run beside another task)
+   */
+  isolate: boolean | null;
+  /** The worktree and branch its worker was given, once it started */
+  worktree: { branch: string; path: string } | null;
   updatedAt: number;
 }
 
@@ -144,6 +163,21 @@ export interface Plan {
   tasks: PlanTask[];
 }
 
+/** How a delivered file is shown: a picture, text, or only downloaded */
+export type FileShow = "image" | "text" | "other";
+
+/** A delivered file, as the page sees it */
+export interface DeliveredFile {
+  /** The name it downloads as */
+  name: string;
+  /** Where it was in the worker's folder */
+  path: string;
+  size: number;
+  show: FileShow;
+  /** Its copy is gone (swept after 14 days) */
+  gone: boolean;
+}
+
 /** One version a worker sent with the deliver tool */
 export interface DeliveredVersion {
   id: string;
@@ -152,6 +186,8 @@ export interface DeliveredVersion {
   url: string | null;
   /** A note's text */
   note: string | null;
+  /** A file */
+  file: DeliveredFile | null;
   createdAt: number;
 }
 
@@ -169,6 +205,8 @@ export interface Delivered {
   url: string | null;
   /** The newest version's text (a note) */
   note: string | null;
+  /** The newest version's file */
+  file: DeliveredFile | null;
   title: string;
   versions: number;
   sessionId: string;
@@ -185,10 +223,40 @@ export interface PlansResponse {
   plans: Plan[];
 }
 
+/** One answer the owner gave a worker from the Work panel */
+export interface Answered {
+  id: string;
+  taskId: string;
+  /** What was asked, in one line */
+  question: string;
+  /** The option chosen */
+  choice: string;
+  at: number;
+}
+
 /** GET /api/coordinator/[id] */
 export interface PlanResponse {
   plan: Plan;
   delivered: Delivered[];
+  /** The last day's answers, newest first */
+  answered: Answered[];
+}
+
+/** A worktree kept after its plan was deleted, because it held work */
+export interface KeptWorktree {
+  id: string;
+  planTitle: string;
+  taskTitle: string;
+  branch: string;
+  path: string;
+  /** Why it was kept */
+  why: string | null;
+  createdAt: number;
+}
+
+/** GET /api/coordinator/worktrees */
+export interface KeptWorktreesResponse {
+  worktrees: KeptWorktree[];
 }
 
 /** Who is asking: the owner's page, or a chat through the MCP tools */
@@ -209,6 +277,8 @@ export interface TaskInput {
   machine: string | null;
   /** Ids of tasks already in the plan, or 1-based places in this list */
   after: (string | number)[];
+  /** Its own git worktree: true, false, or null to decide when it starts */
+  isolate: boolean | null;
 }
 
 export const COORD_REFUSALS = {
@@ -230,8 +300,13 @@ export const COORD_REFUSALS = {
   workersOnly:
     "Only a plan's worker chat delivers, for its own task, with the deliver tool.",
   notStarted: "This task hasn't started, so there's nothing to deliver yet.",
-  noFiles:
-    "Files can't be delivered yet. Deliver a page (its https link) or a note.",
+  fileOutside:
+    "Deliver a file from your own working folder: a path inside it, not a link out of it.",
+  fileMissing: "There's no such file in your working folder.",
+  fileTooBig: `A delivered file is at most ${FILE_MAX / (1024 * 1024)} MB.`,
+  tooManyFiles: `One task delivers at most ${FILES_PER_TASK} files, every version counted.`,
+  fileGone: "That file's copy was removed after 14 days.",
+  worktreeGone: "There's no such kept worktree.",
   tooManyDelivered: `A plan holds at most ${DELIVERED_MAX} delivered items. Ask the owner to remove some.`,
   tooManyVersions: `One item keeps at most ${VERSIONS_MAX} versions. Give the new one another title.`,
   itemGone: "There's no such delivered item in this plan.",

@@ -11,6 +11,7 @@ import { sentences } from "@/lib/reply-context";
 import {
   COORD_REFUSALS,
   DELIVERED_MAX,
+  FILE_PATH_MAX,
   DONE_GRACE_MS,
   HERE,
   LINE_MAX,
@@ -32,7 +33,9 @@ import {
   type CoordActor,
   type CoordRefusal,
   type Delivered,
+  type DeliveredFile,
   type DeliverKind,
+  type FileShow,
   type Plan,
   type PlanTask,
   type TaskInput,
@@ -116,7 +119,17 @@ export function taskInputOf(v: unknown): Result<TaskInput> {
     }
     after = [...new Set(after)];
   }
-  return { ok: true, value: { title, text, machine: machine.value, after } };
+  if (
+    v.isolate !== undefined &&
+    v.isolate !== null &&
+    typeof v.isolate !== "boolean"
+  )
+    return bad("isolate is true or false.");
+  const isolate = typeof v.isolate === "boolean" ? v.isolate : null;
+  return {
+    ok: true,
+    value: { title, text, machine: machine.value, after, isolate },
+  };
 }
 
 /** A task ready to be stored: its place and the places it follows */
@@ -128,6 +141,8 @@ export interface NewTask {
   dependsOnIds: string[];
   /** 0-based places in the same new list */
   dependsOnNew: number[];
+  /** Its own git worktree: true, false, or null (decided when it starts) */
+  isolate: boolean | null;
 }
 
 /**
@@ -172,6 +187,7 @@ export function tasksOf(
       machine: read.value.machine,
       dependsOnIds: [...new Set(ids)],
       dependsOnNew: [...new Set(fresh)],
+      isolate: read.value.isolate,
     });
   }
   return { ok: true, value: out };
@@ -277,6 +293,7 @@ export interface TaskPatch {
   text?: string;
   machine?: string | null;
   dependsOn?: string[];
+  isolate?: boolean | null;
   /** queued: try it again; done: the coordinator (or owner) says it is */
   state?: "queued" | "done";
   result?: string;
@@ -300,7 +317,8 @@ export function taskPatch(
     body.title !== undefined ||
     body.text !== undefined ||
     body.machine !== undefined ||
-    body.after !== undefined;
+    body.after !== undefined ||
+    body.isolate !== undefined;
   if (editing && task.state !== "queued")
     return refuse(409, "not_queued", COORD_REFUSALS.notQueued);
   if (body.title !== undefined) {
@@ -317,6 +335,11 @@ export function taskPatch(
     const m = machineOf(body.machine);
     if (!m) return bad(COORD_REFUSALS.machine);
     out.machine = m.value;
+  }
+  if (body.isolate !== undefined) {
+    if (body.isolate !== null && typeof body.isolate !== "boolean")
+      return bad("isolate is true or false.");
+    out.isolate = body.isolate;
   }
   if (body.after !== undefined) {
     if (!Array.isArray(body.after) || body.after.length > TASKS_MAX)
@@ -631,7 +654,7 @@ export function workerPrompt(
 export interface DeliverInput {
   kind: DeliverKind;
   title: string;
-  /** A page's https link, or a note's text */
+  /** A page's https link, a note's text, or a file's path as sent */
   ref: string;
 }
 
@@ -655,9 +678,25 @@ function pageUrlOf(v: unknown): string | null {
   }
 }
 
+// eslint-disable-next-line no-control-regex
+const PATH_BAD = /[\u0000-\u001f\u007f]/;
+
+/**
+ * A file's path as sent: one line, at most FILE_PATH_MAX, never into a
+ * .git folder. Where it really is (inside the worker's folder, no link out)
+ * is the server's to check (lib/coordinator/files.ts)
+ */
+export function filePathOf(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const text = v.trim();
+  if (!text || text.length > FILE_PATH_MAX || PATH_BAD.test(text)) return null;
+  if (text.split(/[\\/]/).some((p) => p === ".git")) return null;
+  return text;
+}
+
 /**
  * POST /api/coordinator/deliver: { kind, title, url? (a page), note? (a
- * note) }. A file isn't kept yet: refused with what to send instead
+ * note), path? (a file in the worker's own folder) }
  */
 export function deliverInput(body: unknown): Result<DeliverInput> {
   if (!isObject(body)) return bad();
@@ -666,7 +705,14 @@ export function deliverInput(body: unknown): Result<DeliverInput> {
     return bad(
       `A delivered item needs a title of 1 to ${TITLE_MAX} characters.`
     );
-  if (body.kind === "file") return bad(COORD_REFUSALS.noFiles);
+  if (body.kind === "file") {
+    const file = filePathOf(body.path);
+    if (!file)
+      return bad(
+        `A file is delivered as its path in your working folder, at most ${FILE_PATH_MAX} characters, never inside .git.`
+      );
+    return { ok: true, value: { kind: "file", title, ref: file } };
+  }
   if (body.kind === "page") {
     const url = pageUrlOf(body.url);
     if (!url)
@@ -682,7 +728,7 @@ export function deliverInput(body: unknown): Result<DeliverInput> {
       return bad(`A note is 1 to ${NOTE_MAX} characters.`);
     return { ok: true, value: { kind: "note", title, ref: note } };
   }
-  return bad("kind is page or note.");
+  return bad("kind is page, note or file.");
 }
 
 /** Whether one more version fits: the plan's and the item's limits */
@@ -715,7 +761,51 @@ export interface DeliveredRow {
   titleKey: string;
   version: number;
   ref: string | null;
+  /** A file: its copy's id in the plan's store (null once swept) */
+  keptId: string | null;
+  size: number | null;
+  /** A file: its sniffed type (lib/coordinator/files.ts) */
+  fileType: string | null;
   createdAt: number;
+}
+
+/** How a stored type is shown: only a few image types as pictures */
+export function fileShowOf(type: string | null): FileShow {
+  if (
+    type === "image/png" ||
+    type === "image/jpeg" ||
+    type === "image/gif" ||
+    type === "image/webp"
+  )
+    return "image";
+  if (type === "text/plain") return "text";
+  return "other";
+}
+
+/**
+ * The name a delivered file downloads as: the path's last part, with
+ * anything but plain characters made "_"
+ */
+export function fileNameOf(filePath: string): string {
+  const last = filePath.split(/[\\/]/).filter(Boolean).pop() ?? "";
+  let name = last.replace(/[^A-Za-z0-9._ ()+,@-]/g, "_");
+  if (name.startsWith(".")) name = `_${name.slice(1)}`;
+  if (name.length > 120) name = name.slice(-120);
+  return name.replace(/^[_.]*$/, "") ? name : "file";
+}
+
+/** A file row as the page sees it */
+export function fileView(
+  r: Pick<DeliveredRow, "kind" | "ref" | "size" | "fileType" | "keptId">
+): DeliveredFile | null {
+  if (r.kind !== "file") return null;
+  return {
+    name: fileNameOf(r.ref ?? ""),
+    path: r.ref ?? "",
+    size: r.size ?? 0,
+    show: fileShowOf(r.fileType),
+    gone: !r.keptId,
+  };
 }
 
 /**
@@ -737,6 +827,7 @@ export function groupDelivered(rows: readonly DeliveredRow[]): Delivered[] {
     const view = (r: DeliveredRow) => ({
       url: r.kind === "page" ? r.ref : null,
       note: r.kind === "note" ? r.ref : null,
+      file: fileView(r),
     });
     out.push({
       key,
@@ -758,4 +849,86 @@ export function groupDelivered(rows: readonly DeliveredRow[]): Delivered[] {
     });
   }
   return out.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+// ---- workers in their own worktrees ----
+
+/** The plan's short id: "plan_3f9a0c1b2d4e" → "3f9a0c" */
+export const planShort = (planId: string) =>
+  planId.replace(/^plan_/, "").slice(0, 6);
+
+/** "Fix the toolbar height!" → "fix-the-toolbar-height", at most 40 */
+export function taskSlug(title: string, position: number): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/, "");
+  return slug || `task-${position + 1}`;
+}
+
+/** A worker's branch: coord/<plan short id>/<task slug>, "-2" on a clash */
+export function branchFor(
+  planId: string,
+  task: Pick<PlanTask, "title" | "position">,
+  n = 1
+): string {
+  const base = `coord/${planShort(planId)}/${taskSlug(task.title, task.position)}`;
+  return n > 1 ? `${base}-${n}` : base;
+}
+
+/** Every task `id` waits for, through the tasks those wait for */
+function ancestors(
+  id: string,
+  byId: Map<string, Pick<PlanTask, "id" | "dependsOn">>
+): Set<string> {
+  const out = new Set<string>();
+  const todo = [...(byId.get(id)?.dependsOn ?? [])];
+  while (todo.length) {
+    const next = todo.pop()!;
+    if (out.has(next)) continue;
+    out.add(next);
+    todo.push(...(byId.get(next)?.dependsOn ?? []));
+  }
+  return out;
+}
+
+/**
+ * Whether the task can ever run while another of the plan's tasks runs:
+ * the plan has two slots or more and some other task neither waits for it
+ * nor is waited for by it
+ */
+export function canOverlap(
+  task: Pick<PlanTask, "id">,
+  plan: { slots: number; tasks: readonly Pick<PlanTask, "id" | "dependsOn">[] }
+): boolean {
+  if (plan.slots < 2) return false;
+  const byId = new Map(plan.tasks.map((t) => [t.id, t]));
+  const mine = ancestors(task.id, byId);
+  return plan.tasks.some(
+    (t) =>
+      t.id !== task.id && !mine.has(t.id) && !ancestors(t.id, byId).has(task.id)
+  );
+}
+
+/**
+ * Whether a task's worker starts in its own worktree: never on a linked
+ * machine or when the task says no; when it says yes, the project must be
+ * a git repository ("no_git" then); left open, yes in a git repository
+ * when it can run beside another task
+ */
+export function wantsWorktree(
+  task: Pick<PlanTask, "id" | "machine" | "isolate">,
+  plan: { slots: number; tasks: readonly Pick<PlanTask, "id" | "dependsOn">[] },
+  isGit: boolean
+): boolean | "no_git" {
+  if (task.machine || task.isolate === false) return false;
+  if (task.isolate === true) return isGit ? true : "no_git";
+  return isGit && canOverlap(task, plan);
+}
+
+/** What a worker in its own worktree is told, after its task */
+export function worktreeNote(branch: string): string {
+  return `[You work in your own git worktree, on the branch ${branch}, so other workers never edit the same files. Commit your work on this branch. Nothing is merged for you: the owner, or a later task, brings it together.]`;
 }

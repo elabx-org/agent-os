@@ -1,13 +1,17 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Check,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
+  Download,
   ExternalLink,
+  File as FileIcon,
   FileText,
+  GitBranch,
+  Image as ImageIcon,
   Layers,
   Loader,
   Minus,
@@ -17,27 +21,36 @@ import {
   Square,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ImageViewer } from "@/components/ImageViewer";
 import { PanelClose } from "@/components/ui/page-panel";
 import { pagePad, useRunsLayout } from "@/components/Runs/layout";
 import { openOnMachine } from "@/components/Machines/useOtherMachinesNow";
 import { AskCard } from "@/components/Notifications/NeedsYouPage";
 import {
+  deliveredFile,
+  downloadDelivered,
+  useKeptWorktrees,
   usePlan,
   usePlanAct,
   usePlanOf,
   useRemoveDelivered,
+  useRemoveWorktree,
 } from "@/data/coordinator";
 import { useMachines, useTabMachineId } from "@/data/machines";
 import { PROMPT_POLL_SLOW_MS } from "@/data/prompts/queries";
 import { useSessionsQuery } from "@/data/sessions/queries";
 import { useViewport } from "@/hooks/useViewport";
 import { requestOpenSession } from "@/lib/bg-send";
+import { sizeText } from "@/lib/commands/keep";
 import { countTasks, countsLine, sizeLine } from "@/lib/coordinator/rules";
 import {
   SLOTS_MAX,
   SLOTS_MIN,
+  type Answered,
   type Delivered,
+  type DeliveredFile,
   type DeliveredVersion,
+  type KeptWorktree,
   type Plan,
   type PlanTask,
   type TaskState,
@@ -47,6 +60,7 @@ import { HUB_TARGET } from "@/lib/machine-marker";
 import { runNav } from "@/lib/nav-actions";
 import { serverNameOr } from "@/lib/server-name";
 import { cn } from "@/lib/utils";
+import { mobileNavActions } from "@/stores/mobileNav";
 
 export type WorkPanelVariant = "dock" | "beside" | "page";
 
@@ -187,15 +201,51 @@ function useOpenWorker() {
   };
 }
 
+/**
+ * Opens a worker's Changes (the session's own view of its folder, here its
+ * worktree): only for a worker on this server with the tab here
+ */
+function useOpenChanges() {
+  const tab = useTabMachineId();
+  const { data } = useSessionsQuery();
+  return (task: PlanTask): (() => void) | null => {
+    if (!task.worktree || !task.worker || task.machine || tab) return null;
+    const s = data?.sessions.find((x) => x.id === task.worker!.sessionId);
+    if (!s) return null;
+    return () => {
+      requestOpenSession(s);
+      mobileNavActions.requestViewMode("git", s.id);
+    };
+  };
+}
+
+/** The task's branch, when its worker has its own worktree */
+function BranchLine({ branch }: { branch: string }) {
+  return (
+    <span
+      data-work-branch={branch}
+      className="text-muted-foreground flex min-w-0 items-center gap-1 text-[12px]"
+    >
+      <GitBranch aria-hidden className="h-3 w-3 flex-none" />
+      <span className="min-w-0 truncate" title={branch}>
+        {branch}
+      </span>
+    </span>
+  );
+}
+
 /** One task: its title, where and who, and when */
 function TaskRow({
   task,
   meta,
   open,
+  changes,
 }: {
   task: PlanTask;
   meta: string;
   open: (() => void) | null;
+  /** Opens its worker's Changes (a done task with its own worktree) */
+  changes?: (() => void) | null;
 }) {
   const when =
     task.state === "queued"
@@ -225,7 +275,7 @@ function TaskRow({
   );
   const row =
     "nx-touch:min-h-11 flex min-h-10 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left";
-  return open ? (
+  const main = open ? (
     <button
       type="button"
       data-work-task={task.state}
@@ -238,6 +288,22 @@ function TaskRow({
   ) : (
     <div data-work-task={task.state} className={row}>
       {body}
+    </div>
+  );
+  if (!task.worktree) return main;
+  return (
+    <div className="flex min-w-0 flex-col">
+      {main}
+      <div className="flex min-w-0 items-center gap-2 pr-2 pl-[38px]">
+        <span className="min-w-0 flex-1">
+          <BranchLine branch={task.worktree.branch} />
+        </span>
+        {changes && (
+          <Btn tone="quiet" onClick={changes} className="flex-none px-2">
+            Open changes
+          </Btn>
+        )}
+      </div>
     </div>
   );
 }
@@ -294,6 +360,7 @@ function NeedsCard({
             {where}
             {task.stateAt ? ` · ${ago(task.stateAt)}` : ""}
           </p>
+          {task.worktree && <BranchLine branch={task.worktree.branch} />}
           {/* Answered here, the card below says what it asks */}
           {task.line && !session && (
             <p className="mt-1 text-[13px] [overflow-wrap:anywhere]">
@@ -312,6 +379,7 @@ function NeedsCard({
             bare
             strict
             noOpen
+            via="work"
             onOpen={open ?? (() => {})}
           />
         </div>
@@ -330,30 +398,125 @@ function NeedsCard({
   );
 }
 
-/** A page's link or a note's text, one version */
+/** A file's icon by how it is shown */
+function FileMark({ file }: { file: DeliveredFile }) {
+  const Icon =
+    file.show === "image"
+      ? ImageIcon
+      : file.show === "text"
+        ? FileText
+        : FileIcon;
+  return (
+    <Icon aria-hidden className="text-muted-foreground h-4 w-4 flex-none" />
+  );
+}
+
+/** "Report.pdf · 48.2 MB", or that its copy went */
+function fileLine(file: DeliveredFile): string {
+  return file.gone
+    ? `${file.name} · removed after 14 days`
+    : `${file.name} · ${sizeText(file.size)}`;
+}
+
+/**
+ * Opens one delivered file's version: a picture in the image viewer, text
+ * under it, anything else downloads
+ */
+function useFileOpen(planId: string) {
+  const [picture, setPicture] = useState<{
+    url: string;
+    name: string;
+    size: number;
+  } | null>(null);
+  const [text, setText] = useState<{ id: string; text: string } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(
+    () => () => {
+      if (picture) URL.revokeObjectURL(picture.url);
+    },
+    [picture]
+  );
+  const download = async (id: string) => {
+    setBusy(id);
+    try {
+      await downloadDelivered(planId, id);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "It didn't download.");
+    } finally {
+      setBusy(null);
+    }
+  };
+  const open = async (id: string, file: DeliveredFile) => {
+    if (file.gone) return;
+    if (file.show === "other") return download(id);
+    if (file.show === "text" && text?.id === id) return setText(null);
+    setBusy(id);
+    try {
+      const blob = await deliveredFile(planId, id);
+      if (file.show === "image") {
+        if (!blob.type.startsWith("image/")) throw new Error("Not a picture");
+        setPicture({
+          url: URL.createObjectURL(blob),
+          name: file.name,
+          size: file.size,
+        });
+      } else setText({ id, text: await blob.text() });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "It didn't open.");
+    } finally {
+      setBusy(null);
+    }
+  };
+  const viewer = picture && (
+    <ImageViewer
+      path={picture.name}
+      src={picture.url}
+      name={picture.name}
+      size={picture.size}
+      onClose={() => setPicture(null)}
+    />
+  );
+  return { open, download, text, busy, viewer };
+}
+
+/** A page's link, a note's text or a file, one version */
 function VersionLine({
   label,
-  url,
-  note,
+  version,
+  files,
 }: {
   label: string;
-  url: string | null;
-  note: string | null;
+  version: DeliveredVersion;
+  files: ReturnType<typeof useFileOpen>;
 }) {
+  const { url, note, file } = version;
+  const line =
+    "nx-touch:min-h-11 hover:bg-secondary flex min-h-9 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-[13px] pointer-coarse:min-h-11";
   if (url)
     return (
-      <a
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="nx-touch:min-h-11 hover:bg-secondary flex min-h-9 min-w-0 items-center gap-2 rounded-lg px-2 text-[13px] pointer-coarse:min-h-11"
-      >
+      <a href={url} target="_blank" rel="noopener noreferrer" className={line}>
         <span className="min-w-0 flex-1 truncate">{label}</span>
         <ExternalLink
           aria-hidden
           className="text-muted-foreground h-3.5 w-3.5 flex-none"
         />
       </a>
+    );
+  if (file)
+    return (
+      <div className="flex min-w-0 flex-col">
+        <button
+          type="button"
+          disabled={file.gone || files.busy === version.id}
+          onClick={() => void files.open(version.id, file)}
+          className={cn(line, "disabled:opacity-60")}
+        >
+          <span className="min-w-0 flex-1 truncate">
+            {label} · {fileLine(file)}
+          </span>
+        </button>
+        {files.text?.id === version.id && <TextBox text={files.text.text} />}
+      </div>
     );
   return (
     <div className="px-2 py-1 text-[13px]">
@@ -365,29 +528,48 @@ function VersionLine({
   );
 }
 
+/** A delivered text file, in place: scrolls, never wider than the panel */
+function TextBox({ text }: { text: string }) {
+  return (
+    <pre
+      data-work-text=""
+      className="bg-secondary text-foreground/90 mx-2 mb-1 max-h-72 overflow-auto rounded-lg px-2.5 py-2 text-[12px] [overflow-wrap:anywhere] whitespace-pre-wrap"
+    >
+      {text}
+    </pre>
+  );
+}
+
 /**
- * One delivered item: a page opens in a new tab, a note opens in place.
- * Earlier versions and Remove (the owner's, for what a worker sent) sit
- * under it
+ * One delivered item: a page opens in a new tab, a note opens in place, a
+ * file shows (a picture or text) or downloads. Earlier versions and Remove
+ * (the owner's, for what a worker sent) sit under it
  */
 function DeliveredRow({
   item,
   task,
   onRemove,
+  files,
 }: {
   item: Delivered;
   task?: PlanTask;
   onRemove: ((itemId: string) => Promise<void>) | null;
+  files: ReturnType<typeof useFileOpen>;
 }) {
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const from = task ? `From ${task.title}` : "From a worker";
-  const meta = `${from} · ${ago(item.updatedAt)}`;
+  const file = item.file;
+  const meta = [file ? fileLine(file) : null, from, ago(item.updatedAt)]
+    .filter(Boolean)
+    .join(" · ");
   const page = !!item.url;
   const head = (
     <>
-      {page ? null : (
+      {file ? (
+        <FileMark file={file} />
+      ) : page ? null : (
         <FileText
           aria-hidden
           className="text-muted-foreground h-4 w-4 flex-none"
@@ -409,6 +591,13 @@ function DeliveredRow({
           aria-hidden
           className="text-muted-foreground h-4 w-4 flex-none"
         />
+      ) : file ? (
+        file.show === "other" && !file.gone ? (
+          <Download
+            aria-hidden
+            className="text-muted-foreground h-4 w-4 flex-none"
+          />
+        ) : null
       ) : (
         <ChevronRight
           aria-hidden
@@ -421,10 +610,13 @@ function DeliveredRow({
     </>
   );
   const row =
-    "nx-touch:min-h-11 hover:bg-secondary flex min-h-10 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left pointer-coarse:min-h-11";
-  const more = item.earlier.length > 0 || !!onRemove;
+    "nx-touch:min-h-11 hover:bg-secondary flex min-h-10 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left pointer-coarse:min-h-11 disabled:opacity-60";
+  const more =
+    item.earlier.length > 0 ||
+    !!onRemove ||
+    (!!file && file.show !== "other" && !file.gone);
   return (
-    <div data-work-delivered={item.kind} className="flex flex-col">
+    <div data-work-delivered={item.kind} className="flex min-w-0 flex-col">
       {page ? (
         <a
           href={item.url!}
@@ -434,6 +626,20 @@ function DeliveredRow({
         >
           {head}
         </a>
+      ) : file && item.itemId ? (
+        <button
+          type="button"
+          disabled={file.gone || files.busy === item.itemId}
+          aria-label={
+            file.show === "other"
+              ? `Download ${file.name}`
+              : `Open ${file.name}`
+          }
+          onClick={() => void files.open(item.itemId!, file)}
+          className={row}
+        >
+          {head}
+        </button>
       ) : (
         <button
           type="button"
@@ -444,13 +650,25 @@ function DeliveredRow({
           {head}
         </button>
       )}
-      {!page && open && item.note && (
+      {!page && !file && open && item.note && (
         <p className="text-foreground/90 px-2 pb-1 text-[13px] [overflow-wrap:anywhere] whitespace-pre-wrap">
           {item.note}
         </p>
       )}
+      {file && item.itemId && files.text?.id === item.itemId && (
+        <TextBox text={files.text.text} />
+      )}
       {more && (
         <div className="flex flex-wrap items-center gap-1 pl-2">
+          {file && item.itemId && file.show !== "other" && !file.gone && (
+            <Btn
+              tone="quiet"
+              disabled={files.busy === item.itemId}
+              onClick={() => void files.download(item.itemId!)}
+            >
+              Download
+            </Btn>
+          )}
           {item.earlier.length > 0 && (
             <Btn tone="quiet" onClick={() => setOpen((v) => !v)}>
               {open
@@ -490,18 +708,143 @@ function DeliveredRow({
         </div>
       )}
       {open && item.earlier.length > 0 && (
-        <div className="flex flex-col gap-0.5 pl-4">
+        <div className="flex min-w-0 flex-col gap-0.5 pl-4">
           {item.earlier.map((v: DeliveredVersion) => (
             <VersionLine
               key={v.id}
               label={`v${v.version} · ${ago(v.createdAt)}`}
-              url={v.url}
-              note={v.note}
+              version={v}
+              files={files}
             />
           ))}
         </div>
       )}
     </div>
+  );
+}
+
+/** "14:09" today, else "Tue 14:09" */
+function clock(at: number): string {
+  const d = new Date(at);
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString()
+    ? time
+    : `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
+}
+
+/**
+ * The last day's answers from this panel, collapsed: what was chosen, for
+ * which question and task, and when
+ */
+function AnsweredGroup({
+  answered,
+  titleOf,
+}: {
+  answered: Answered[];
+  titleOf: (taskId: string) => string;
+}) {
+  const [open, setOpen] = useState(false);
+  if (answered.length === 0) return null;
+  return (
+    <div data-work-answered={answered.length} className="flex flex-col">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="nx-touch:min-h-11 hover:bg-secondary text-muted-foreground flex min-h-9 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-[12px] font-semibold pointer-coarse:min-h-11"
+      >
+        <span className="flex-1">Answered · {answered.length}</span>
+        <ChevronRight
+          aria-hidden
+          className={cn(
+            "h-4 w-4 flex-none transition-transform",
+            open && "rotate-90"
+          )}
+        />
+      </button>
+      {open &&
+        answered.map((a) => (
+          <div
+            key={a.id}
+            data-work-answer-row=""
+            className="flex min-w-0 flex-col px-2 py-1.5"
+          >
+            <p className="min-w-0 truncate text-[13px]" title={a.question}>
+              <span className="font-medium">{a.choice}</span>{" "}
+              <span className="text-muted-foreground">{a.question}</span>
+            </p>
+            <p className="text-muted-foreground truncate text-[12px]">
+              {titleOf(a.taskId)} · {clock(a.at)}
+            </p>
+          </div>
+        ))}
+    </div>
+  );
+}
+
+/**
+ * Worktrees kept after this chat's plans were deleted, because they held
+ * work: each with Remove, the owner's alone
+ */
+function KeptWorktrees({ sessionId }: { sessionId: string }) {
+  const { data } = useKeptWorktrees(sessionId);
+  const remove = useRemoveWorktree();
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const list = data?.worktrees ?? [];
+  if (list.length === 0) return null;
+  return (
+    <section data-work-kept="" className="flex min-w-0 flex-col gap-0.5">
+      <GroupHead label="Kept worktrees" count={list.length} />
+      <p className="text-muted-foreground px-2 text-[12px]">
+        Their plans were deleted, but these held work, so they stay until you
+        remove them.
+      </p>
+      {list.map((w: KeptWorktree) => (
+        <div key={w.id} className="flex min-w-0 flex-col px-2 py-1.5">
+          <BranchLine branch={w.branch} />
+          <p className="text-muted-foreground truncate text-[12px]">
+            {[w.taskTitle, w.why].filter(Boolean).join(" · ")}
+          </p>
+          {confirm === w.id ? (
+            <div className="mt-1 flex flex-col gap-1">
+              <p className="text-muted-foreground text-[12px]">
+                Its folder goes, with any changes that aren&apos;t committed.
+                Its branch stays if it has commits.
+              </p>
+              <div className="flex flex-wrap gap-1">
+                <Btn
+                  tone="primary"
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    void remove(w.id)
+                      .then((line) => {
+                        if (line) toast.error(line);
+                      })
+                      .finally(() => {
+                        setBusy(false);
+                        setConfirm(null);
+                      });
+                  }}
+                >
+                  Remove the folder
+                </Btn>
+                <Btn tone="quiet" onClick={() => setConfirm(null)}>
+                  Cancel
+                </Btn>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-0.5 flex">
+              <Btn tone="quiet" onClick={() => setConfirm(w.id)}>
+                Remove
+              </Btn>
+            </div>
+          )}
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -555,7 +898,9 @@ export function WorkPanel({
   const act = usePlanAct();
   const removeDelivered = useRemoveDelivered();
   const openWorker = useOpenWorker();
+  const openChanges = useOpenChanges();
   const answerHere = useAnswerHere();
+  const files = useFileOpen(summary?.id ?? "");
   const { data: machines } = useMachines();
   const tab = useTabMachineId();
   const [busy, setBusy] = useState(false);
@@ -651,6 +996,7 @@ export function WorkPanel({
     const running = plan.state === "running";
     const status = planStatus(plan);
     const delivered = data?.delivered ?? [];
+    const answered = data?.answered ?? [];
 
     body = (
       <>
@@ -698,6 +1044,12 @@ export function WorkPanel({
                 />
               );
             })}
+            <AnsweredGroup answered={answered} titleOf={titleOf} />
+          </section>
+        )}
+        {needs.length === 0 && answered.length > 0 && (
+          <section className="flex flex-col">
+            <AnsweredGroup answered={answered} titleOf={titleOf} />
           </section>
         )}
 
@@ -738,6 +1090,7 @@ export function WorkPanel({
                 task={t}
                 meta={[where(t), t.result].filter(Boolean).join(" · ")}
                 open={openWorker(t)}
+                changes={openChanges(t)}
               />
             ))}
           </section>
@@ -826,6 +1179,7 @@ export function WorkPanel({
                 key={d.key}
                 item={d}
                 task={plan.tasks.find((t) => t.id === d.taskId)}
+                files={files}
                 onRemove={
                   d.itemId
                     ? async (itemId) => {
@@ -911,6 +1265,8 @@ export function WorkPanel({
     >
       {header}
       {body}
+      <KeptWorktrees sessionId={session.id} />
+      {files.viewer}
     </div>
   );
 }

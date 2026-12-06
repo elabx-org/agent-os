@@ -57,6 +57,8 @@ export interface PermissionCardProps {
    * another one
    */
   fingerprint?: string | null;
+  /** "work": the Work panel's card, so the answer shows in its Answered */
+  via?: "work";
 }
 
 // Without the hook's time, attempts this recent count as on this request
@@ -91,11 +93,12 @@ export function PermissionCard({
   large,
   onOpen,
   fingerprint,
+  via,
 }: PermissionCardProps) {
   const { tool, prompt } = permission;
   const card = variant === "card";
   const menu = !!prompt?.menu;
-  const { answer, answering, error } = useAnswerPrompt(session.id);
+  const { answer, answering, error } = useAnswerPrompt(session.id, via);
 
   const [lookback] = useState(() => Date.now() - LOOKBACK_MS);
   const since = tool?.at ? tool.at - HOOK_SLACK_MS : lookback;
