@@ -5,6 +5,7 @@ import {
   CAP_SIM_CHATS,
   CAP_SIM_POSE,
   CAP_SIM_TEMP,
+  CAP_PIPE_TURN,
 } from "../../lib/link/sim-word";
 import { CAP_PULLS } from "../../lib/link/pulls-word";
 import assert from "node:assert/strict";
@@ -400,6 +401,7 @@ test("up: the machine hears what it may ask, at welcome and when it changes", as
       CAP_PIPE_SIM,
       CAP_SIM_POSE,
       CAP_SIM_TEMP,
+      CAP_PIPE_TURN,
       CAP_PULLS,
     ])
   );

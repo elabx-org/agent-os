@@ -34,6 +34,12 @@ export const CAP_PIPE_SIM = "pipesim1";
  */
 export const CAP_SIM_TEMP = "simtemp1";
 
+/**
+ * The Mac takes a screenshots step's "orientation" (lib/pipelines/sim-run.ts):
+ * the hub sends a step that turns the simulator only to a Mac that named it
+ */
+export const CAP_PIPE_TURN = "pipeturn1";
+
 export interface SimWord {
   on: boolean;
   keepMinutes: 0 | 2 | 10 | 30;

@@ -24,6 +24,7 @@ import {
   simStepWords,
   simTask,
   simWireOf,
+  turnsSimulator,
 } from "../../lib/pipelines/sim-steps";
 import { runSimStep, type SimRunDeps } from "../../lib/pipelines/sim-run";
 import {
@@ -533,7 +534,9 @@ test("a run that ended while it was being made makes nothing", async () => {
 
 // ---- the step on the Mac ----
 
-function stepRig(o: { chat?: boolean; chatsOn?: boolean } = {}) {
+function stepRig(
+  o: { chat?: boolean; chatsOn?: boolean; turns?: boolean } = {}
+) {
   const r = rig();
   const cwd = path.join(r.root, "copy");
   const app = path.join(cwd, "build", "App.app");
@@ -555,7 +558,12 @@ function stepRig(o: { chat?: boolean; chatsOn?: boolean } = {}) {
     chatsOn: () => o.chatsOn ?? false,
     usage: (l) => usage.push(l),
     sleep: async () => {},
+    orient: async (udid, how) => {
+      turned.push(`${udid} ${how}`);
+      return o.turns ?? true;
+    },
   };
+  const turned: string[] = [];
   const said: string[] = [];
   const run = (step: Record<string, unknown>, idx: number) => {
     const p = parse([step]);
@@ -577,7 +585,7 @@ function stepRig(o: { chat?: boolean; chatsOn?: boolean } = {}) {
       deps
     );
   };
-  return { ...r, cwd, usage, said, run };
+  return { ...r, cwd, usage, said, turned, run };
 }
 
 test("install then screenshots: opened, one PNG per shot where kept files are", async () => {
@@ -667,6 +675,63 @@ test("a link to a scheme the app doesn't declare isn't opened", async () => {
   });
 });
 
+test("a shot's orientation: checked, said in words, turned before the shot", async () => {
+  const bad = parse([
+    {
+      name: "Shots",
+      uses: "screenshots",
+      shots: [{ name: "Wide", orientation: "sideways" }],
+    },
+  ]);
+  assert.ok(!bad.ok);
+  const step = {
+    name: "Shots",
+    uses: "screenshots",
+    shots: [
+      { name: "Wide", orientation: "landscape-left" },
+      { name: "Tall", orientation: "portrait", wait_seconds: 3 },
+      { name: "As is" },
+    ],
+  };
+  const p = parse([step]);
+  assert.ok(p.ok);
+  assert.deepEqual(p.def.steps[0].shots?.[0], {
+    name: "Wide",
+    orientation: "landscape-left",
+  });
+  assert.equal(
+    simStepWords(p.def.steps[0]),
+    "Takes 3 screenshots of the temporary simulator: Wide (held turned left), Tall (held upright), As is."
+  );
+  // Through the wire and back: the same step
+  const wire = simWireOf(p.def.steps[0], {
+    id: RUN,
+    idx: 1,
+    chat: false,
+    title: "Check #4",
+  })!;
+  assert.deepEqual(cleanSimWire(JSON.parse(JSON.stringify(wire))), wire);
+  assert.equal(turnsSimulator(wire), true);
+  assert.equal(turnsSimulator({ shots: [{ name: "x" }] }), false);
+  const r = stepRig();
+  assert.deepEqual(await r.run(INSTALL, 0), { ok: true });
+  assert.deepEqual(await r.run(step, 1), { ok: true });
+  const udid = readRecords(r.dir)[0].udid;
+  assert.deepEqual(r.turned, [`${udid} landscape-left`, `${udid} portrait`]);
+  assert.ok(r.said.includes("AgentOS: Holding the simulator turned left"));
+  assert.equal(
+    simDoingWords(["AgentOS: Holding the simulator upright"]),
+    "Holding the simulator upright"
+  );
+  // devicectl refuses: the step fails and says which shot
+  const no = stepRig({ turns: false });
+  assert.deepEqual(await no.run(INSTALL, 0), { ok: true });
+  assert.deepEqual(await no.run(step, 1), {
+    ok: false,
+    error: SIM_WORDS.turn_failed("Wide"),
+  });
+});
+
 // ---- the step as a command run: its state file, like the wrapper's ----
 
 test("a simulator step writes its run's state the way the wrapper does, and stops", async () => {
@@ -694,6 +759,7 @@ test("a simulator step writes its run's state the way the wrapper does, and stop
       chatsOn: () => false,
       usage: () => {},
       sleep: async () => {},
+      orient: async () => true,
     };
     const id = "cmd_0000000000a1";
     await startSimStep({ id, limit_ms: 60_000 }, wire, r.cwd, undefined, deps);

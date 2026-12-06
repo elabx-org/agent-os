@@ -85,7 +85,20 @@ export interface ShotDef {
   wait_seconds?: number;
   /** A link opened in the simulator first: http, https or the app's own scheme */
   open_url?: string;
+  /**
+   * How the simulator is held for it: turned through Xcode's devicectl
+   * first. Left out, it stays as it is
+   */
+  orientation?: ShotOrientation;
 }
+
+/** How a screenshots step's simulator is held for one shot */
+export const SHOT_ORIENTATIONS = [
+  "portrait",
+  "landscape-left",
+  "landscape-right",
+] as const;
+export type ShotOrientation = (typeof SHOT_ORIENTATIONS)[number];
 
 /** One step as the file holds it */
 export interface PipelineStepDef {
@@ -311,6 +324,8 @@ export const PIPELINE_REFUSALS = {
   shot_name: `A screenshot's name is 1 to ${SHOT_NAME_MAX} letters, digits, spaces and . , - _ ( ).`,
   shot_names: "Two screenshots can't have the same name.",
   shot_wait: `"wait_seconds" is a whole number of seconds from 0 to ${SHOT_WAIT_MAX}.`,
+  shot_orientation:
+    '"orientation" is portrait, landscape-left or landscape-right.',
   open_url: `"open_url" is an http or https link, or a link in the app's own scheme (such as myapp://settings), at most ${OPEN_URL_MAX} characters.`,
   minutes: `A time limit is a whole number of minutes from ${MINUTES_MIN} to ${MINUTES_MAX}.`,
   keep_going: '"keepGoing" is true or false.',

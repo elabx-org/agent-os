@@ -22,6 +22,7 @@ import {
   PIPELINE_REFUSALS as R,
   PL_ID,
   SHOT_NAME_MAX,
+  SHOT_ORIENTATIONS,
   SHOT_WAIT_DEFAULT,
   SHOT_WAIT_MAX,
   SHOTS_MAX,
@@ -30,6 +31,7 @@ import {
   type PipelineStepDef,
   type ReservedKind,
   type ShotDef,
+  type ShotOrientation,
 } from "./types";
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -41,7 +43,7 @@ const FIELDS: Record<ReservedKind, readonly string[]> = {
   screenshots: ["shots"],
 };
 const ALL_FIELDS = ["app", "device", "bundle_id", "shots"];
-const SHOT_KEYS = ["name", "wait_seconds", "open_url"];
+const SHOT_KEYS = ["name", "wait_seconds", "open_url", "orientation"];
 
 const DEVICE_CHARS = /^[\p{L}\p{N}][\p{L}\p{N} ().,+\-'’]*$/u;
 const SHOT_CHARS = /^[\p{L}\p{N}][\p{L}\p{N} .,\-_()]*$/u;
@@ -207,6 +209,11 @@ function cleanShots(v: unknown): SimFieldsCheck {
       if (!url) return fail(R.open_url, "shots");
       shot.open_url = url;
     }
+    if (raw.orientation !== undefined) {
+      if (!(SHOT_ORIENTATIONS as readonly unknown[]).includes(raw.orientation))
+        return fail(R.shot_orientation, "shots");
+      shot.orientation = raw.orientation as ShotOrientation;
+    }
     shots.push(shot);
   }
   return { ok: true, fields: { shots } };
@@ -259,6 +266,7 @@ export function serializeSimFields(
       )
         o.wait_seconds = shot.wait_seconds;
       if (shot.open_url !== undefined) o.open_url = shot.open_url;
+      if (shot.orientation !== undefined) o.orientation = shot.orientation;
       return o;
     });
   return out;
@@ -299,12 +307,27 @@ export function simStepWords(s: PipelineStepDef): string {
     }.`;
   const shots = s.shots ?? [];
   const list = shots
-    .map((shot) =>
-      shot.open_url ? `${shot.name} (opens ${shot.open_url} first)` : shot.name
-    )
+    .map((shot) => {
+      const first = [
+        shot.orientation ? `held ${ORIENTATION_WORDS[shot.orientation]}` : "",
+        shot.open_url ? `opens ${shot.open_url} first` : "",
+      ].filter(Boolean);
+      return first.length ? `${shot.name} (${first.join(", ")})` : shot.name;
+    })
     .join(", ");
   return `Takes ${plural(shots.length, "screenshot", "screenshots")} of the temporary simulator: ${list}.`;
 }
+
+/** A shot's orientation, in words */
+export const ORIENTATION_WORDS: Record<ShotOrientation, string> = {
+  portrait: "upright",
+  "landscape-left": "turned left",
+  "landscape-right": "turned right",
+};
+
+/** The step holds a shot that turns the simulator (a Mac must name CAP_PIPE_TURN) */
+export const turnsSimulator = (w: Pick<SimWire, "shots">) =>
+  (w.shots ?? []).some((s) => s.orientation !== undefined);
 
 /** Short, for a row: "Installs App.app", "Takes 3 screenshots" */
 export function simStepShort(s: PipelineStepDef): string {
@@ -503,6 +526,8 @@ export const SIM_PROGRESS = {
   opening: (bundle: string) => `Opening ${bundle}`,
   opened: (bundle: string) => `Opened ${bundle}`,
   shot: (n: number, of: number, name: string) => `Shot ${n} of ${of}: ${name}`,
+  turning: (how: ShotOrientation) =>
+    `Holding the simulator ${ORIENTATION_WORDS[how]}`,
   took: (n: number) => `Took ${plural(n, "screenshot", "screenshots")}`,
 } as const;
 
@@ -514,6 +539,7 @@ const PROGRESS = [
   /^Opening [^\n]{1,160}$/,
   /^Opened [^\n]{1,160}$/,
   /^Shot \d{1,2} of \d{1,2}: [^\n]{1,40}$/,
+  /^Holding the simulator (upright|turned left|turned right)$/,
   /^Took \d{1,2} screenshots?$/,
 ];
 
@@ -571,6 +597,10 @@ export const SIM_WORDS = {
     `The simulator didn't open the link for ${name}.`,
   shot_failed: (name: string) =>
     `The simulator didn't give the screenshot ${name}.`,
+  turn_failed: (name: string) =>
+    `The simulator couldn't be turned for ${name}: Xcode's devicectl refused. Leave out "orientation", or check Xcode on the Mac.`,
+  no_turn: (m: string) =>
+    `${m} needs to update AgentOS before a screenshot can turn the simulator. It updates itself within a few minutes.`,
   timeout: "It took longer than its time limit.",
   stopped: "It was stopped.",
   failed: "Something went wrong on the Mac. Run it again.",

@@ -1430,7 +1430,7 @@ const PIPELINE_FILES_RULE =
 const PIPELINE_COPY =
   "All the steps of one run share ONE copy of this chat's code, taken when the run starts (unsaved files included), never your folder: a step sees every file the steps before it wrote, so a build step's output is there for the steps after it (only a machine on an older AgentOS gives each step a fresh copy). $AGENTOS_CACHE also keeps build output between runs.";
 const PIPELINE_SIM =
-  'Simulator steps (on a linked Mac only): uses "install-in-simulator" with app (the .app an earlier step built, as a path inside the code, e.g. build/App.app), device (a simulator device type, e.g. "iPhone Air") and optionally bundle_id: the run makes its OWN temporary simulator of that type on the Mac, installs the app and opens it; it is deleted when the run ends, and the user\'s own simulators are never used. uses "screenshots" with shots (1 to 10, each {name, wait_seconds 0-30 (default 2), open_url optional: an http/https link or the app\'s own scheme}): pictures of that same simulator, kept with the run; it fails if no install-in-simulator step ran earlier in the run. They need commands allowed and iOS Simulator on for that Mac, and for a run a chat starts, the user\'s "Let chats use the simulator" for that Mac. They count toward the Mac\'s "most at once" simulators.';
+  'Simulator steps (on a linked Mac only): uses "install-in-simulator" with app (the .app an earlier step built, as a path inside the code, e.g. build/App.app), device (a simulator device type, e.g. "iPhone Air") and optionally bundle_id: the run makes its OWN temporary simulator of that type on the Mac, installs the app and opens it; it is deleted when the run ends, and the user\'s own simulators are never used. uses "screenshots" with shots (1 to 10, each {name, wait_seconds 0-30 (default 2), open_url optional: an http/https link or the app\'s own scheme, orientation optional: portrait, landscape-left or landscape-right}): pictures of that same simulator, kept with the run; it fails if no install-in-simulator step ran earlier in the run. They need commands allowed and iOS Simulator on for that Mac, and for a run a chat starts, the user\'s "Let chats use the simulator" for that Mac. They count toward the Mac\'s "most at once" simulators.';
 
 /** A step as a chat writes it, as the file holds it */
 function stepDef(step) {
@@ -1632,6 +1632,12 @@ server.registerTool(
                     .optional()
                     .describe(
                       "A link opened in the simulator first: http, https or the app's own scheme"
+                    ),
+                  orientation: z
+                    .enum(["portrait", "landscape-left", "landscape-right"])
+                    .optional()
+                    .describe(
+                      "How the simulator is held for it, turned through Xcode's devicectl first; left out, it stays as it is"
                     ),
                 })
               )

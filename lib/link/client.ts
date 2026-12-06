@@ -33,6 +33,7 @@ import {
   CAP_SIM_CHATS,
   CAP_SIM_POSE,
   CAP_SIM_TEMP,
+  CAP_PIPE_TURN,
 } from "./sim-word";
 import { CAP_PULLS } from "./pulls-word";
 import {
@@ -665,6 +666,7 @@ export class LinkClient {
           ...(this.options.simHere?.() === false ? [] : [CAP_PIPE_SIM]),
           ...(this.options.simHere?.() === false ? [] : [CAP_SIM_POSE]),
           ...(this.options.simHere?.() === false ? [] : [CAP_SIM_TEMP]),
+          ...(this.options.simHere?.() === false ? [] : [CAP_PIPE_TURN]),
           CAP_PULLS,
         ],
         hubNonce,
