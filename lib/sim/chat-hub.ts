@@ -41,6 +41,7 @@ import {
   type SimChatsView,
 } from "./chat-types";
 import { CHAT_IDLE_MS } from "./drive";
+import type { GateResult } from "./chat-grants";
 import { CAP_SIM_POSE } from "../link/sim-word";
 import { UDID_RE } from "./protocol";
 
@@ -92,6 +93,19 @@ export interface ChatHubDeps {
   /** The owner let chats use this Mac, on the hub's side (the Mac checks its own) */
   chatsAllowed(machineId: string): boolean;
   run(id: string): HubRun | null;
+  /**
+   * Which simulator the owner let this chat use on this Mac
+   * (lib/sim/chat-grants.ts gateCall): its UDID and name, or the refusal
+   * (an ask left for the owner when none waits)
+   */
+  gate(call: {
+    session: string;
+    title: string;
+    machineId: string;
+    machineName: string;
+    op: ChatOp;
+    named: string;
+  }): GateResult;
   call(
     machineId: string,
     op: ChatOp,
@@ -183,6 +197,11 @@ function noteUse(u: SimChatUse): void {
     const oldest = [...r.uses.values()].sort((a, b) => a.last - b.last)[0];
     if (oldest) r.uses.delete(oldest.session);
   }
+}
+
+/** A chat's grant on this Mac ended: its use ends on the sign at once */
+export function dropChatUse(session: string, machineId: string): void {
+  dropUse(session, machineId);
 }
 
 function dropUse(session: string, machineId?: string): void {
@@ -755,6 +774,21 @@ export async function hubChatCall(
     return refusal("chats_off", {}, ctx);
   }
 
+  // Only the simulator the owner said this chat may use: never one it
+  // picked itself. The device goes down the link by its UDID
+  const title = cleanTitle(deps.sessionName(session));
+  const gate = deps.gate({
+    session,
+    title,
+    machineId: m.id,
+    machineName: m.name,
+    op,
+    named,
+  });
+  if (!gate.ok) return { status: gate.status, body: gate.body };
+  const granted = { udid: gate.udid, name: gate.name };
+  ctx.device = gate.name;
+
   // One device per chat, across Macs
   const use = r.uses.get(session);
   if (
@@ -773,7 +807,7 @@ export async function hubChatCall(
     );
 
   // Install: a run this chat started on this Mac, and the app it kept
-  let send: ChatArgs = args;
+  let send: ChatArgs = op === "list" ? args : { ...args, device: granted.udid };
   if (op === "install") {
     const run = args.run ? deps.run(args.run) : null;
     if (
@@ -787,12 +821,11 @@ export async function hubChatCall(
     if ("code" in pick) return refusal(pick.code, pick.params ?? {}, ctx);
     if (!deps.commandsOn(m)) return refusal("commands_off", {}, ctx);
     send = {
-      device: args.device,
+      device: granted.udid,
       install: { run: args.run!, ...pick.item },
     };
   }
 
-  const title = cleanTitle(deps.sessionName(session));
   const payload = Buffer.from(
     JSON.stringify({ v: 1, chat: { session, title }, hub, ...send })
   );
@@ -823,6 +856,7 @@ export async function hubChatCall(
     m,
     ctx,
     now: deps.now(),
+    granted: granted.udid,
   });
 }
 
@@ -830,7 +864,15 @@ function readReply(
   op: ChatOp,
   args: ChatArgs,
   reply: MacReply,
-  o: { session: string; title: string; m: HubMachine; ctx: Ctx; now: number }
+  o: {
+    session: string;
+    title: string;
+    m: HubMachine;
+    ctx: Ctx;
+    now: number;
+    /** The only simulator this chat may see or touch */
+    granted: string;
+  }
 ): ChatHubAnswer {
   const { m, ctx } = o;
   const generic = refusal("generic", {}, ctx);
@@ -883,7 +925,20 @@ function readReply(
   if (op === "list") {
     const list = readList(v);
     if (!list) return generic;
-    return { status: 200, body: { machine: m.name, ...list } };
+    // Only the one the owner gave this chat: the rest are none of its business
+    const simulators = list.simulators.filter((s) => s.id === o.granted);
+    return {
+      status: 200,
+      body: {
+        machine: m.name,
+        ...list,
+        simulators,
+        note:
+          simulators.length > 0
+            ? "This is the simulator the owner let this chat use. Use only this one."
+            : "The simulator the owner gave this chat isn't on this Mac any more. Tell the owner.",
+      },
+    };
   }
   const d = readDone(v);
   if (!d) return generic;

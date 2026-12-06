@@ -202,7 +202,62 @@ export interface SimChatsView {
    * chat can use one, so the page stops asking (absent from older hubs)
    */
   allowedMacs?: number;
+  /** Chats waiting for the owner to say which simulator they may use */
+  asks?: { session: string; title: string; machineId: string }[];
 }
+
+// ---------- which simulator a chat may use: the owner's answer ----------
+
+/**
+ * A chat asked to use a simulator on a Mac and the owner hasn't said which
+ * one yet (POST /api/sim/asks, op "list"). Only the owner's page sees it
+ */
+export interface SimChatAsk {
+  id: string;
+  session: string;
+  title: string;
+  machineId: string;
+  machineName: string;
+  /** What it wants, in words: "tap and take screenshots" */
+  want: string;
+  /** The simulator it named, if it named one (never chosen by it) */
+  named?: string;
+  at: number;
+}
+
+/** What the owner let one chat use on one Mac */
+export interface SimChatGrant {
+  session: string;
+  title: string;
+  machineId: string;
+  machineName: string;
+  kind: "temp" | "device";
+  /** null while a temporary one is being made */
+  udid: string | null;
+  deviceName: string;
+  /** A temporary one's device type ("iPhone Duo") */
+  deviceType?: string;
+  state: "making" | "active" | "ending";
+  since: number;
+  last: number;
+}
+
+export interface SimAsksView {
+  v: 1;
+  asks: SimChatAsk[];
+  grants: SimChatGrant[];
+}
+
+/** "Not now": the chat may ask again only after this */
+export const ASK_NOT_NOW_MS = 10 * 60_000;
+/** An ask nobody answered is dropped after this (the chat may ask again) */
+export const ASK_TTL_MS = 60 * 60_000;
+/** A temporary simulator nobody used for this long is deleted */
+export const TEMP_IDLE_MS = 30 * 60_000;
+/** Asks held at most, across chats */
+export const ASKS_MAX = 50;
+/** A device type's name, as the owner picks it for a temporary simulator */
+export const DEVICE_TYPE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 ().,-]{0,59}$/;
 
 /** The Mac's "here" answer, the switch's part (SimHere.chats) */
 export interface SimChatsHere {

@@ -43,6 +43,8 @@ function deps(o: Partial<ChatHubDeps> & { reply?: MacReply } = {}) {
     commandsOn: () => true,
     chatsAllowed: () => true,
     run: () => null,
+    // The owner gave this chat the iPhone Duo
+    gate: () => ({ ok: true, udid: UDID, name: "iPhone Duo" }),
     call: async (_m, op, body) => {
       calls.push({ op, body: JSON.parse(body.toString()) });
       return (
@@ -128,7 +130,8 @@ test("hub: pose goes down the link as given, and the answer says the new size", 
     v: 1,
     chat: { session: "s_duo", title: "Duo check" },
     hub: "Unraid",
-    device: "iPhone Duo",
+    // The granted simulator, by its UDID
+    device: UDID,
     pose: "open",
   });
 });
@@ -338,21 +341,32 @@ test("list: held_by in words, never another chat's id or name; never_used only w
     null
   );
   assert.equal(heldBy(null, false), null);
-  // Through the hub, as the chat reads it
-  const { d } = deps({
-    reply: json(200, {
-      most: 2,
-      running: 1,
-      simulators: [
-        sim({ usedBy: "another chat" }),
-        sim({ udid: UDID2, running: false, neverUsed: true }),
-      ],
-    }),
+  // Through the hub, as the chat reads it: only the one the owner gave it
+  const reply = json(200, {
+    most: 2,
+    running: 1,
+    simulators: [
+      sim({ usedBy: "another chat" }),
+      sim({ udid: UDID2, running: false, neverUsed: true }),
+    ],
   });
+  const { d } = deps({ reply });
   const r = await hubChatCall("s", { op: "list", machine: "Mac Studio" }, d);
   const sims = r.body.simulators as Record<string, unknown>[];
+  assert.equal(sims.length, 1);
   assert.equal(sims[0].held_by, "another chat");
-  assert.equal(sims[1].never_used, true);
-  assert.equal(sims[1].held_by, null);
   assert.doesNotMatch(JSON.stringify(r.body), /s_other|Duo check/);
+  const other = deps({
+    reply,
+    gate: () => ({ ok: true, udid: UDID2, name: "iPhone Duo" }),
+  });
+  const r2 = await hubChatCall(
+    "s",
+    { op: "list", machine: "Mac Studio" },
+    other.d
+  );
+  const sims2 = r2.body.simulators as Record<string, unknown>[];
+  assert.equal(sims2.length, 1);
+  assert.equal(sims2[0].never_used, true);
+  assert.equal(sims2[0].held_by, null);
 });

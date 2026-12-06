@@ -67,11 +67,12 @@ import {
   SIM_COMMAND,
   simKeep,
   simOfTask,
+  turnsSimulator,
   simTask,
   SIM_WORDS,
   type SimWire,
 } from "../pipelines/sim-steps";
-import { CAP_PIPE_SIM } from "../link/sim-word";
+import { CAP_PIPE_SIM, CAP_PIPE_TURN } from "../link/sim-word";
 import { liveRunFor, runRow as pipelineRunRow } from "../pipelines/store";
 import {
   PIPELINE_REFUSALS,
@@ -880,6 +881,13 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
     const sim = simOfTask(row.task);
     if (sim && (!space || linkHub().hasCap(machine.id, CAP_PIPE_SIM) !== true))
       throw new Error(SIM_WORDS.no_sim(machine.name));
+    // One that turns the simulator: never to a Mac that would refuse the field
+    if (
+      sim &&
+      turnsSimulator(sim) &&
+      linkHub().hasCap(machine.id, CAP_PIPE_TURN) !== true
+    )
+      throw new Error(SIM_WORDS.no_turn(machine.name));
     const noCode = !!space && (space.mode !== "make" || space.home === true);
     const cwd = noCode ? null : codeFolder(parseJson<CodeFrom>(row.code_from));
     if (!noCode && (!cwd || !fs.existsSync(cwd))) {

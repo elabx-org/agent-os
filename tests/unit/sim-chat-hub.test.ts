@@ -53,6 +53,8 @@ function deps(o: Partial<ChatHubDeps> & { reply?: MacReply } = {}) {
     commandsOn: (m) => m.agents === 1 && m.commands === 1,
     chatsAllowed: () => true,
     run: () => null,
+    // The owner gave this chat the iPhone Air
+    gate: () => ({ ok: true, udid: UDID, name: "iPhone Air" }),
     call: async (machineId, op, body, limits) => {
       calls.push({ machineId, op, body: JSON.parse(body.toString()), limits });
       return (
@@ -80,7 +82,8 @@ test("hub: a tap goes down the link with the chat's name; the answer is written 
     v: 1,
     chat: { session: "s_toolbar", title: "Toolbar fix" },
     hub: "Unraid",
-    device: "iPhone Air",
+    // The granted simulator, by its UDID
+    device: UDID,
     x: 120,
     y: 300,
   });

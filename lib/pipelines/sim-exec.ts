@@ -111,6 +111,17 @@ async function realDeps(): Promise<SimRunDeps> {
     chatsOn: () => chats.chatsOn(sims.dir),
     usage: (line) => usage.appendUsage(sims.dir, line),
     sleep: abortableSleep,
+    orient: async (udid, how) => {
+      const { setOrientation } = await import("../sim/displays");
+      return setOrientation(
+        udid,
+        how === "portrait"
+          ? "turn-portrait"
+          : how === "landscape-left"
+            ? "turn-left"
+            : "turn-right"
+      );
+    },
   };
 }
 

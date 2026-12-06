@@ -27,7 +27,7 @@ import {
   urlScheme,
   type SimWire,
 } from "./sim-steps";
-import { SHOT_WAIT_DEFAULT } from "./types";
+import { SHOT_WAIT_DEFAULT, type ShotOrientation } from "./types";
 import { isBundleId } from "../sim/chat-types";
 import {
   appSchemes,
@@ -51,6 +51,11 @@ export interface SimRunDeps {
   usage(line: UsageLine): void;
   /** Waits, or ends early when stopped */
   sleep(ms: number, signal: AbortSignal): Promise<void>;
+  /**
+   * Holds a simulator this way through Xcode's devicectl
+   * (lib/sim/displays.ts setOrientation); true when it did
+   */
+  orient(udid: string, how: ShotOrientation): Promise<boolean>;
 }
 
 export type SimStepResult = { ok: true } | { ok: false; error: string };
@@ -257,6 +262,12 @@ export async function runSimStep(
           if (said) input.say(said);
           return { ok: false, error: SIM_WORDS.url_failed(shot.name) };
         }
+      }
+      if (shot.orientation) {
+        step(SIM_PROGRESS.turning(shot.orientation));
+        if (!(await deps.orient(rec.udid, shot.orientation).catch(() => false)))
+          return { ok: false, error: SIM_WORDS.turn_failed(shot.name) };
+        check();
       }
       await deps.sleep((shot.wait_seconds ?? SHOT_WAIT_DEFAULT) * 1000, signal);
       check();

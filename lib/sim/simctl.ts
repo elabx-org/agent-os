@@ -1,7 +1,8 @@
 /**
  * The few `xcrun simctl` calls AgentOS makes: list, boot, wait for boot,
  * shut down, and a screenshot; for a pipeline's temporary simulator
- * (lib/sim/run-sims.ts) also the runtimes, create, delete and openurl. Every one is execFile with fixed arguments
+ * (lib/sim/run-sims.ts) and a chat's (lib/sim/chat-temp.ts) also the
+ * runtimes, create, delete and openurl. Every one is execFile with fixed arguments
  * and a timeout, never a shell, and every UDID it is given was checked
  * against UDID_RE (the routes also check it is on this Mac's own list).
  * What simctl prints is read as data: capped and validated.
@@ -63,7 +64,7 @@ export interface Simctl {
   runtimes?(): Promise<SimRuntime[]>;
   /** Makes a simulator (a pipeline run's own); its UDID on stdout */
   create?(name: string, typeId: string, runtimeId: string): Promise<RunResult>;
-  /** Deletes a simulator (only ever a pipeline run's own) */
+  /** Deletes a simulator (only ever a pipeline run's or a chat's temporary one) */
   remove?(udid: string): Promise<RunResult>;
   /** Opens a link in a booted simulator */
   openUrl?(udid: string, url: string): Promise<RunResult>;
@@ -99,6 +100,16 @@ const DEVICE_TYPE_ID =
  * It never starts with "-", so simctl never reads it as an option
  */
 export const TEMP_SIM_NAME = /^AgentOS run [0-9a-f]{6,12} [0-9a-f]{4}$/;
+
+/**
+ * A chat's temporary simulator's name, made when the owner chose "A
+ * temporary simulator" for it (lib/sim/chat-temp.ts): "AgentOS chat 1a2b3c 9f8e"
+ */
+export const CHAT_SIM_NAME = /^AgentOS chat [0-9a-f]{6,12} [0-9a-f]{4}$/;
+
+/** A name AgentOS may give a simulator it makes */
+const madeName = (name: string) =>
+  TEMP_SIM_NAME.test(name) || CHAT_SIM_NAME.test(name);
 
 /**
  * `xcrun simctl list runtimes --json` as data: available iOS runtimes, each
@@ -482,7 +493,7 @@ export function realSimctl(
     },
     create: async (name, typeId, runtimeId) => {
       if (
-        !TEMP_SIM_NAME.test(name) ||
+        !madeName(name) ||
         !DEVICE_TYPE_ID.test(typeId) ||
         !runtimeLabel(runtimeId)
       )
@@ -623,7 +634,7 @@ export function fakeSimctl(fake: FakeSim, bootMs = 300): Simctl {
       });
     },
     async create(name, typeId, runtimeId) {
-      if (!TEMP_SIM_NAME.test(name) || !DEVICE_TYPE_ID.test(typeId))
+      if (!madeName(name) || !DEVICE_TYPE_ID.test(typeId))
         return fail("Invalid device type");
       const label = runtimeLabel(runtimeId);
       if (!label) return fail("Invalid runtime");
