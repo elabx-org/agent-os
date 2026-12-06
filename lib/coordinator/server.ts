@@ -20,6 +20,7 @@
 import { readScreenPrompt } from "@/lib/agent-origin";
 import { getFlag } from "@/lib/flags";
 import type { PermissionPrompt } from "@/lib/permission-prompt";
+import type { AskAnswer, AskQuestionSpec } from "@/lib/ask-screen";
 import { getDb, queries, type Session } from "@/lib/db";
 import { machineById } from "@/lib/link/store";
 import { HUB_TARGET, MACHINE_HEADER } from "@/lib/machine-marker";
@@ -415,7 +416,9 @@ export function questionLine(prompt: PermissionPrompt): string {
   const text =
     first(prompt.question) && !/^do you want to/i.test(first(prompt.question))
       ? first(prompt.question)
-      : [first(prompt.title), first(prompt.detail)].filter(Boolean).join(": ");
+      : [first(prompt.title), first(prompt.detail) || first(prompt.description)]
+          .filter(Boolean)
+          .join(": ");
   return clip(text || "A question", LINE_MAX);
 }
 
@@ -432,17 +435,60 @@ export function recordWorkAnswer(
   choice: string,
   now = Date.now()
 ): boolean {
-  if (!getFlag("coordinator")) return false;
-  const task = workerTask(sessionId);
-  if (!task) return false;
-  coordStore(getDb()).addAnswer(
-    {
-      planId: task.planId,
-      taskId: task.id,
-      question: questionLine(prompt),
-      choice: clip(choice, 120) || "Answered",
-    },
+  return recordWorkLines(
+    sessionId,
+    [{ question: questionLine(prompt), choice }],
     now
   );
+}
+
+/** Answers' lines in the plan's Answered, when the chat is a worker here */
+export function recordWorkLines(
+  sessionId: string,
+  lines: readonly { question: string; choice: string }[],
+  now = Date.now()
+): boolean {
+  if (!getFlag("coordinator") || lines.length === 0) return false;
+  const task = workerTask(sessionId);
+  if (!task) return false;
+  const store = coordStore(getDb());
+  for (const l of lines)
+    store.addAnswer(
+      {
+        planId: task.planId,
+        taskId: task.id,
+        question: clip(l.question, LINE_MAX) || "A question",
+        choice: clip(l.choice, 120) || "Answered",
+      },
+      now
+    );
   return true;
+}
+
+/**
+ * The lines an answer to Claude's question screen (POST /ask) records:
+ * each question, and the labels picked, read from the worker's own
+ * transcript; your own words are only "Your own answer", never their text.
+ * Null when the chat isn't a plan's worker here
+ */
+export async function workAskLines(
+  session: Session,
+  questions: readonly AskQuestionSpec[],
+  answers: readonly AskAnswer[]
+): Promise<{ question: string; choice: string }[] | null> {
+  if (!getFlag("coordinator") || !workerTask(session.id)) return null;
+  const context = await sessionReplyContext(session).catch(() => null);
+  const asked = context?.kind === "ask" ? (context.questions ?? []) : [];
+  return questions.map((q, i) => {
+    const known = asked.find((a) => a.question === q.question) ?? asked[i];
+    const a = answers[i];
+    const labels = (a?.picks ?? []).map(
+      (n) => known?.options[n]?.label ?? `Option ${n + 1}`
+    );
+    if (a?.other?.trim()) labels.push("Your own answer");
+    return {
+      question: known?.question || q.question || "A question",
+      choice: labels.join(", ") || "Answered",
+    };
+  });
 }

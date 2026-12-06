@@ -26,6 +26,7 @@ import { PanelClose } from "@/components/ui/page-panel";
 import { pagePad, useRunsLayout } from "@/components/Runs/layout";
 import { openOnMachine } from "@/components/Machines/useOtherMachinesNow";
 import { AskCard } from "@/components/Notifications/NeedsYouPage";
+import { AskCard as QuestionCard } from "@/components/ReplyContext/AskCard";
 import {
   deliveredFile,
   downloadDelivered,
@@ -39,6 +40,7 @@ import {
 import { useMachines, useTabMachineId } from "@/data/machines";
 import { PROMPT_POLL_SLOW_MS } from "@/data/prompts/queries";
 import { useSessionsQuery } from "@/data/sessions/queries";
+import { useReplyContextState } from "@/hooks/useReplyContext";
 import { useViewport } from "@/hooks/useViewport";
 import { requestOpenSession } from "@/lib/bg-send";
 import { sizeText } from "@/lib/commands/keep";
@@ -345,6 +347,16 @@ function NeedsCard({
   elsewhere: string | null;
   pollMs?: number;
 }) {
+  // Claude's question screen (AskUserQuestion, one or several questions):
+  // the chat's own question card, which answers through POST /ask
+  const { context } = useReplyContextState(session?.id, !!session);
+  const questions =
+    session &&
+    context?.kind === "ask" &&
+    context.toolName === "AskUserQuestion" &&
+    context.questions?.length
+      ? context.questions
+      : null;
   return (
     <div
       data-work-needs={task.id}
@@ -369,7 +381,17 @@ function NeedsCard({
           )}
         </div>
       </div>
-      {session && (
+      {session && questions && (
+        <div data-work-question={task.id} className="-mx-1 min-w-0">
+          <QuestionCard
+            sessionId={session.id}
+            questions={questions}
+            maxHeight={480}
+            via="work"
+          />
+        </div>
+      )}
+      {session && !questions && (
         <div data-work-answer={task.id}>
           <AskCard
             session={session}
