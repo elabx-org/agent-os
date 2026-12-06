@@ -90,7 +90,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
     NSLayoutConstraint.activate([
       pane.leadingAnchor.constraint(equalTo: backdrop.leadingAnchor),
       pane.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
-      pane.topAnchor.constraint(equalTo: top),
+      // The glass test: the page runs up under the toolbar (updateGlassInset)
+      pane.topAnchor.constraint(equalTo: Self.glassTest ? backdrop.topAnchor : top),
       pane.bottomAnchor.constraint(equalTo: backdrop.bottomAnchor),
     ])
     if !window.setFrameUsingName(autosaveName) { window.center() }
@@ -107,6 +108,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
     toolbar.allowsUserCustomization = false
     if #available(macOS 13.0, *) { toolbar.centeredItemIdentifiers = [Self.viewsItem] }
     window.toolbar = toolbar
+    if Self.glassTest {
+      glassWatch = window.observe(\.contentLayoutRect, options: [.new]) { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.updateGlassInset() }
+      }
+      updateGlassInset()
+    }
     pane.onChange = { [weak self] in self?.titleChanged() }
     pane.onState = { [weak self] _ in self?.stateChanged() }
     stateChanged()
@@ -136,6 +143,50 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
   }
 
   required init?(coder: NSCoder) { fatalError("not used") }
+
+  // MARK: The glass test
+
+  /// The look this launch asked for: AGENTOS_MAC_LOOK, else `defaults write
+  /// com.agentos.mac look glass`. Read once.
+  static let askedLook = MacLook.resolve(
+    env: ProcessInfo.processInfo.environment["AGENTOS_MAC_LOOK"],
+    defaults: UserDefaults.standard.string(forKey: "look"))
+
+  /// The glass test is on: asked for, and macOS 26 or later. Otherwise the
+  /// window is exactly the standard one.
+  static let glassTest: Bool = {
+    guard askedLook == .glass else { return false }
+    if #available(macOS 26.0, *) { return true }
+    return false
+  }()
+
+  /// What the window shows, for the state dump
+  static var look: MacLook { glassTest ? .glass : .standard }
+
+  private var glassWatch: NSKeyValueObservation?
+
+  /// The page runs up under the toolbar; WebKit is told the toolbar's band
+  /// covers its top, so the page lays out below it, anything scrolled passes
+  /// under the toolbar's glass and WebKit draws the system's edge effect there
+  private func updateGlassInset() {
+    guard Self.glassTest, let window else { return }
+    if #available(macOS 26.0, *) {
+      let band = max(0, window.frame.height - window.contentLayoutRect.maxY)
+      let web = pane.webView
+      guard web.obscuredContentInsets.top != band else { return }
+      web.obscuredContentInsets = NSEdgeInsets(top: band, left: 0, bottom: 0, right: 0)
+    }
+  }
+
+  /// The inset WebKit was given (the glass test only), for the state dump
+  var glassInsetTop: Double? {
+    guard Self.glassTest else { return nil }
+    if #available(macOS 26.0, *) { return Double(pane.webView.obscuredContentInsets.top) }
+    return nil
+  }
+
+  func windowDidResize(_ notification: Notification) { updateGlassInset() }
+  func windowDidEnterFullScreen(_ notification: Notification) { updateGlassInset() }
 
   private func titleChanged() {
     let shown = ToolbarModel.title(pane.state, pageTitle: pane.webView.title)
@@ -285,6 +336,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
       "inspector": state?.inspector ?? false,
       "dark": state?.dark ?? false,
       "seeThrough": !(pane.webView.value(forKey: "drawsBackground") as? Bool ?? true),
+      "glassInsetTop": glassInsetTop ?? NSNull() as Any,
     ]
   }
 
@@ -425,6 +477,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
   }
 
   func windowDidExitFullScreen(_ notification: Notification) {
+    updateGlassInset()
     guard pendingHide else { return }
     pendingHide = false
     hide()

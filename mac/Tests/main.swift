@@ -106,6 +106,21 @@ equal("channel args number last", LaunchMode.channelArguments(["abc", 2] as [Any
 equal("channel args not a list", LaunchMode.channelArguments("abc"), nil)
 equal("channel args NSArray", LaunchMode.channelArguments(NSArray(array: ["x"])), ["x"])
 
+// MARK: MacLook (the glass test's launch switch)
+
+equal("look absent", MacLook.resolve(env: nil, defaults: nil), .standard)
+equal("look env glass", MacLook.resolve(env: "glass", defaults: nil), .glass)
+equal("look env standard", MacLook.resolve(env: "standard", defaults: nil), .standard)
+equal("look env spaced and capitalised", MacLook.resolve(env: " Glass\n", defaults: nil), .glass)
+equal("look env unknown", MacLook.resolve(env: "liquid", defaults: nil), .standard)
+equal("look env blank falls to defaults", MacLook.resolve(env: "  ", defaults: "glass"), .glass)
+equal("look defaults glass", MacLook.resolve(env: nil, defaults: "glass"), .glass)
+equal("look defaults unknown", MacLook.resolve(env: nil, defaults: "1"), .standard)
+equal("look env wins over defaults", MacLook.resolve(env: "standard", defaults: "glass"), .standard)
+equal("look env glass over defaults standard", MacLook.resolve(env: "glass", defaults: "standard"), .glass)
+equal("look unknown env wins over defaults", MacLook.resolve(env: "on", defaults: "glass"), .standard)
+equal("look raw values", [MacLook.standard.rawValue, MacLook.glass.rawValue], ["standard", "glass"])
+
 // MARK: WindowMemory
 
 equal("memory drops session", WindowMemory.sanitize(path: "/?session=abc"), "/")
