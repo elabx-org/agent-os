@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { execSync } from "child_process";
 import { ownerOnly } from "@/lib/owner-only";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 /**
  * POST /api/claude-cli
@@ -11,7 +12,7 @@ import { ownerOnly } from "@/lib/owner-only";
  * The user's alone (Claude settings, MCP servers): an MCP server added at
  * user scope runs in every later Claude session, so no session may add one
  */
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   const refused = ownerOnly(request);
   if (refused) return refused;
   try {
@@ -100,3 +101,5 @@ export async function POST(request: NextRequest) {
 function shellEscape(s: string): string {
   return `'${s.replace(/'/g, "'\\''")}'`;
 }
+
+export const POST = ownerApproved(handlePost);

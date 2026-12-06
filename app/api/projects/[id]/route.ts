@@ -13,6 +13,8 @@ import {
   parseProjectHooks,
   syncInstructionsFile,
 } from "@/lib/project-context";
+import { ownerApproved } from "@/lib/owner-approval/gate";
+import { projectPatchAsk } from "@/lib/owner-approval/raise";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -39,7 +41,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 }
 
 // PATCH /api/projects/[id] - Update a project
-export async function PATCH(request: NextRequest, { params }: RouteParams) {
+async function handlePatch(request: NextRequest, { params }: RouteParams) {
   try {
     const { id } = await params;
     const body = await request.json();
@@ -86,7 +88,23 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       }
     }
 
-    if (hooks !== undefined) {
+    // What runs in every Claude chat of the project is the user's to say:
+    // a session can't give itself commands that run on its own events
+    const hooksChanged =
+      hooks !== undefined &&
+      JSON.stringify(parseProjectHooks(hooks)) !==
+        JSON.stringify(parseProjectHooks(getProject(id)?.hooks ?? null));
+    if (hooksChanged) {
+      const proof = requireUser(request);
+      if (!proof.ok) {
+        return NextResponse.json(
+          { error: "user_only", reason: proof.reason },
+          { status: 403 }
+        );
+      }
+    }
+
+    if (hooksChanged) {
       const list = parseProjectHooks(hooks);
       const { getDb } = await import("@/lib/db");
       getDb()
@@ -208,3 +226,5 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     );
   }
 }
+
+export const PATCH = ownerApproved(handlePatch, { action: projectPatchAsk });

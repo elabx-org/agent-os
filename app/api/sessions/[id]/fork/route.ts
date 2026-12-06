@@ -7,13 +7,15 @@ import {
   requester,
 } from "@/lib/permission-guard";
 import { capForAgent, effectiveMode } from "@/lib/permission-mode";
+import { ownerApproved } from "@/lib/owner-approval/gate";
+import { forkAsk } from "@/lib/owner-approval/raise";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
 }
 
 // POST /api/sessions/[id]/fork - Fork a session
-export async function POST(request: NextRequest, { params }: RouteParams) {
+async function handlePost(request: NextRequest, { params }: RouteParams) {
   try {
     const { id: parentId } = await params;
 
@@ -111,3 +113,5 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     );
   }
 }
+
+export const POST = ownerApproved(handlePost, { action: forkAsk });

@@ -1,13 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isGitRepo, expandPath } from "@/lib/git-status";
 import { checkGhCli, submitPRReview } from "@/lib/pr";
+import { ownerOnly } from "@/lib/owner-only";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
 interface RouteParams {
   params: Promise<{ number: string }>;
 }
 
-// POST /api/git/pr/[number]/review - Submit a review
-export async function POST(request: NextRequest, { params }: RouteParams) {
+// POST /api/git/pr/[number]/review - Submit a review. Approving is the
+// user's alone, as approving from Pull requests is; a comment or a request for
+// changes is anyone's
+async function handlePost(request: NextRequest, { params }: RouteParams) {
   try {
     const { number: numStr } = await params;
     const prNumber = parseInt(numStr, 10);
@@ -40,6 +44,11 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
+    if (event === "APPROVE") {
+      const refused = ownerOnly(request);
+      if (refused) return refused;
+    }
+
     const expanded = expandPath(path);
     if (!isGitRepo(expanded)) {
       return NextResponse.json(
@@ -69,3 +78,5 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     );
   }
 }
+
+export const POST = ownerApproved(handlePost);

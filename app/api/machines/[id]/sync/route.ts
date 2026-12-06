@@ -5,6 +5,8 @@ import { sweepMachine, syncView } from "@/lib/backup/hub-send";
 import { cleanShare, setMachineShare } from "@/lib/backup/share";
 import { OWN_PROOF_HEADER, ownProof } from "@/lib/link/own-proof";
 import { machineById } from "@/lib/link/store";
+import { ownerApproved } from "@/lib/owner-approval/gate";
+import { syncAsk } from "@/lib/owner-approval/raise";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +42,7 @@ export async function GET(request: Request, { params }: Context) {
 
 // PUT /api/machines/[id]/sync { level, projects } - which of this server's
 // sessions the machine gets copies of. The user's alone
-export async function PUT(request: Request, { params }: Context) {
+async function handlePut(request: Request, { params }: Context) {
   const no = ownerWrite(request);
   if (no) return no;
   const { id } = await params;
@@ -69,3 +71,5 @@ export async function POST(request: Request, { params }: Context) {
   if (machine.backup === 1) askMachine(machine.id);
   return NextResponse.json(syncView(machine), { headers: noStore });
 }
+
+export const PUT = ownerApproved(handlePut, { action: syncAsk });

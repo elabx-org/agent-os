@@ -52,14 +52,21 @@ export function usePluginAction() {
       name: string;
       action: "install" | "uninstall" | "enable" | "disable" | "update";
     }) => {
-      const res = await fetch(`/api/plugins/${encodeURIComponent(name)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
-      });
+      // As the user: plugins are theirs alone, and adding code asks the
+      // phone with ask-first on
+      const res = await fetchAsUser(
+        `/api/plugins/${encodeURIComponent(name)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        }
+      );
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || `Failed to ${action} plugin`);
+        throw new Error(
+          data.error ? refusalText(data) : `Failed to ${action} plugin`
+        );
       }
       return res.json();
     },
@@ -74,10 +81,12 @@ export function useSyncMarketplaces() {
 
   return useMutation({
     mutationFn: async () => {
-      const res = await fetch("/api/plugins/sync", { method: "POST" });
+      const res = await fetchAsUser("/api/plugins/sync", { method: "POST" });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "Failed to sync marketplaces");
+        throw new Error(
+          data.error ? refusalText(data) : "Failed to sync marketplaces"
+        );
       }
       return res.json();
     },

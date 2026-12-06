@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ownerOnly } from "@/lib/owner-only";
 import { execSync } from "child_process";
 import { existsSync } from "fs";
 
@@ -15,7 +16,11 @@ function getClaudePath(): string {
   return "claude";
 }
 
-export async function POST() {
+// POST /api/plugins/sync - refreshes the added marketplaces' lists. The
+// user's alone, as adding one is; it installs nothing
+export async function POST(request: Request) {
+  const refused = ownerOnly(request);
+  if (refused) return refused;
   try {
     const claude = getClaudePath();
     execSync(`${claude} plugin marketplace update`, {

@@ -4,6 +4,8 @@ import { promisify } from "util";
 import { queries, getDb, type Session } from "@/lib/db";
 import { forgetRetried, recordRefusal } from "@/lib/agent-actions";
 import { requireUser } from "@/lib/user-proof";
+import { ownerApproved } from "@/lib/owner-approval/gate";
+import { keysAsk } from "@/lib/owner-approval/raise";
 
 const execFileAsync = promisify(execFile);
 
@@ -20,7 +22,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // POST /api/sessions/[id]/keys {key, times?} - Shift+Tab, Esc, Esc Esc or Up
 // Shift+Tab changes the permission mode: the user's alone (requireUser)
-export async function POST(
+async function handlePost(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -69,3 +71,5 @@ export async function POST(
     );
   }
 }
+
+export const POST = ownerApproved(handlePost, { action: keysAsk });

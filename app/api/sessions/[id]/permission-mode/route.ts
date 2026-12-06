@@ -34,7 +34,11 @@ import {
   applyModeLive,
   readLiveMode,
 } from "@/lib/permission-mode-live";
-import { ownerApproved } from "@/lib/owner-approval/gate";
+import { approvedByKey, ownerApproved } from "@/lib/owner-approval/gate";
+import {
+  forgetPendingApproved,
+  notePendingApproved,
+} from "@/lib/owner-approval/raise";
 
 function getSession(id: string): Session | null {
   return (queries.getSession(getDb()).get(id) as Session | undefined) ?? null;
@@ -128,6 +132,7 @@ async function handlePost(
   if (who.by === "agent") {
     // Lowering, stored only: never keys in another session for an agent
     recordAllowed(request, audit);
+    forgetPendingApproved(id);
     queries
       .updateSessionPermissionMode(getDb())
       .run(mode, null, mode === "bypassPermissions" ? 1 : 0, id);
@@ -202,6 +207,10 @@ async function handlePost(
   queries
     .updateSessionPermissionMode(getDb())
     .run(mode, pending, mode === "bypassPermissions" ? 1 : 0, id);
+  // Approved on the phone and waiting for a restart: that restart is this
+  // same change, so it doesn't ask again (lib/owner-approval/raise.ts)
+  if (pending && approvedByKey(request)) notePendingApproved(id, pending);
+  else forgetPendingApproved(id);
   if (mode === "bypassPermissions" && current !== mode) {
     announceFullAccess(session);
   }

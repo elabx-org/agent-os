@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { ownerRead, ownerWrite } from "@/lib/backup/owner";
 import { TakeRefused, startTake, takeJob } from "@/lib/backup/takeover";
+import { ownerApproved } from "@/lib/owner-approval/gate";
+import { takeAsk } from "@/lib/owner-approval/raise";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +11,7 @@ type Context = { params: Promise<{ id: string; session: string }> };
 // POST /api/machines/[id]/backups/[session]/take {settingsOk?} - TakeJob:
 // continues the copy on this server (the machine is offline). The user's
 // alone. 409 with the reason when it can't
-export async function POST(request: Request, { params }: Context) {
+async function handlePost(request: Request, { params }: Context) {
   const no = ownerWrite(request);
   if (no) return no;
   const { id, session } = await params;
@@ -44,3 +46,5 @@ export async function GET(request: Request, { params }: Context) {
   }
   return NextResponse.json(job, { headers: { "Cache-Control": "no-store" } });
 }
+
+export const POST = ownerApproved(handlePost, { action: takeAsk });

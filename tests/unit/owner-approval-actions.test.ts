@@ -13,8 +13,16 @@ import {
   PARAM_MAX,
   cleanParam,
   deriveAction,
+  copyFullAccessAction,
+  cycleAction,
   fullAccessAction,
+  hooksAction,
+  jobRuleAction,
   matchTierARoute,
+  newFullAccessAction,
+  raiseAction,
+  shareAction,
+  takeSettingsAction,
   renderAction,
   type ActionContext,
   type ActionKind,
@@ -659,6 +667,220 @@ test("the approval routes' own kinds have their words", () => {
     assert.equal(renderAction(action), text);
     seen.add(action.kind);
   }
+});
+
+test("the gaps: Claude's setup, the chats' browser, workers and keep matching", () => {
+  expect(
+    "claude.mcpAdd",
+    "Add the MCP server “github” to Claude, running npx -y @mcp/github",
+    "POST",
+    "/api/claude-cli",
+    {
+      action: "mcp-add",
+      args: { name: "github", command: "npx", cmdArgs: ["-y", "@mcp/github"] },
+    }
+  );
+  // Removing one never asks
+  assert.equal(
+    kind("POST", "/api/claude-cli", {
+      action: "mcp-remove",
+      args: { name: "github" },
+    }),
+    null
+  );
+  assert.equal(
+    kind("POST", "/api/claude-cli", { action: "mcp-add", args: {} }),
+    null
+  );
+  expect(
+    "claude.marketplace",
+    "Add the plugin marketplace someone/plugins",
+    "POST",
+    "/api/plugins/marketplace",
+    { repo: "someone/plugins" }
+  );
+  assert.equal(kind("DELETE", "/api/plugins/marketplace", null), null);
+  expect(
+    "store.source",
+    "Get skills and agents from someone/skills",
+    "POST",
+    "/api/store/sources",
+    { repo: "someone/skills", type: "skills" }
+  );
+  assert.equal(kind("DELETE", "/api/store/sources?id=custom-1"), null);
+  const b = "/api/browser/settings";
+  expect("browser.chats", "Let chats use a browser", "POST", b, {
+    chats: true,
+  });
+  expect(
+    "browser.noSandbox",
+    "Run the chats' browser without Chrome's sandbox",
+    "POST",
+    b,
+    { noSandbox: true }
+  );
+  expect(
+    "browser.chrome",
+    "Use /opt/chrome/chrome as the chats' browser",
+    "POST",
+    b,
+    { chromePath: "/opt/chrome/chrome" }
+  );
+  expect(
+    "browser.allow",
+    "Let chats' browsers open example.com in AgentOS",
+    "POST",
+    b,
+    { allow: { host: "example.com", projectId: "p1" } }
+  );
+  assert.equal(
+    words("POST", b, { allow: { host: "example.com", projectId: null } }),
+    "Let chats' browsers open example.com in every project"
+  );
+  // Turning off, the sandbox back on, the usual Chrome, removing a site
+  for (const body of [
+    { chats: false },
+    { noSandbox: false },
+    { chromePath: null },
+    { disallow: { host: "example.com", projectId: null } },
+    { chats: true, noSandbox: true },
+  ])
+    assert.equal(kind("POST", b, body), null, JSON.stringify(body));
+  expect(
+    "session.newFullAccess",
+    "Start a worker for Fix the login with full access",
+    "POST",
+    "/api/orchestrate/spawn",
+    { conductorSessionId: "s1", task: "x", workingDirectory: "~" }
+  );
+  expect(
+    "machine.follow",
+    "Keep Mac Studio's Claude setup matching this server's",
+    "POST",
+    "/api/machines/m_0123456789ab/claude-setup",
+    { follow: true }
+  );
+  for (const body of [{ follow: false }, { keys: ["skill:a"] }, { back: true }])
+    assert.equal(
+      kind("POST", "/api/machines/m_0123456789ab/claude-setup", body),
+      null
+    );
+});
+
+test("the gaps: the words of the routes that read the server first", () => {
+  const cases: [ReturnType<typeof newFullAccessAction> | null, string][] = [
+    [newFullAccessAction("Fix it"), "Start Fix it with full access"],
+    [newFullAccessAction(undefined), "Start a new session with full access"],
+    [
+      copyFullAccessAction("s1", ctx),
+      "Start a new session from Fix the login, with full access",
+    ],
+    [
+      raiseAction("s1", "bypassPermissions", ctx),
+      "Give Fix the login full access",
+    ],
+    [raiseAction("s1", "auto", ctx), "Raise Fix the login to “Auto”"],
+    [
+      cycleAction("s1", ctx),
+      "Press Shift+Tab in Fix the login, which can turn on full access",
+    ],
+    [
+      takeSettingsAction("Old chat"),
+      "Continue Old chat here with Claude settings that run commands",
+    ],
+    [
+      shareAction("Mac Studio", { level: "all", projects: [] }),
+      "Give Mac Studio copies of every project's sessions",
+    ],
+    [
+      shareAction(
+        "Mac Studio",
+        { level: "some", projects: ["p1"] },
+        (id) => NAMES[`project:${id}`] ?? null
+      ),
+      "Give Mac Studio copies of the sessions of AgentOS",
+    ],
+    [
+      shareAction("Mac Studio", { level: "some", projects: ["p1", "p2"] }),
+      "Give Mac Studio copies of the sessions of 2 projects",
+    ],
+    [
+      jobRuleAction(
+        "AgentOS",
+        { send: "ask", off: "wait" },
+        { send: "auto", off: "actions" }
+      ),
+      "Let chats in AgentOS send work to other machines without asking, and use GitHub Actions when a machine is off",
+    ],
+  ];
+  for (const [action, text] of cases) {
+    assert.ok(action, text);
+    assert.equal(renderAction(action), text);
+    seen.add(action.kind);
+  }
+  // Lowering, or nothing more: never
+  assert.equal(raiseAction("s1", "manual", ctx), null);
+  assert.equal(raiseAction("s1", "nonsense", ctx), null);
+  assert.equal(shareAction("Mac", { level: "none", projects: [] }), null);
+  assert.equal(
+    jobRuleAction(
+      "AgentOS",
+      { send: "auto", off: "actions" },
+      { send: "ask", off: "wait" }
+    ),
+    null
+  );
+});
+
+test("the gaps: plugins, a project's hooks and an approving review", () => {
+  expect(
+    "claude.plugin",
+    "Let Claude load the plugin pr-tools@market (install)",
+    "POST",
+    "/api/plugins/pr-tools%40market",
+    { action: "install" }
+  );
+  assert.equal(
+    words("POST", "/api/plugins/pr-tools", { action: "enable" }),
+    "Let Claude load the plugin pr-tools (turn on)"
+  );
+  for (const action of ["uninstall", "disable", "nonsense"])
+    assert.equal(kind("POST", "/api/plugins/pr-tools", { action }), null);
+  assert.equal(kind("POST", "/api/plugins/sync", { action: "update" }), null);
+  // The marketplace route keeps its own kind
+  assert.equal(
+    kind("POST", "/api/plugins/marketplace", { repo: "a/b" }),
+    "claude.marketplace"
+  );
+  expect(
+    "pull.approve",
+    "Approve pull request #12 in app",
+    "POST",
+    "/api/git/pr/12/review",
+    { path: "/home/me/app", event: "APPROVE" }
+  );
+  for (const event of ["COMMENT", "REQUEST_CHANGES"])
+    assert.equal(
+      kind("POST", "/api/git/pr/12/review", { path: "/home/me/app", event }),
+      null
+    );
+  const one = hooksAction("AgentOS", ["npm test"]);
+  assert.ok(one);
+  assert.equal(
+    renderAction(one),
+    "Let AgentOS run “npm test” in its Claude chats"
+  );
+  seen.add(one.kind);
+  const rule = jobRuleAction(
+    "AgentOS",
+    { send: "ask", off: "wait" },
+    { send: "auto", off: "wait" }
+  );
+  assert.equal(
+    renderAction(hooksAction("AgentOS", ["a", "b"], rule)!),
+    "Let AgentOS run 2 new or changed commands in its Claude chats, and let its chats send work to other machines without asking"
+  );
+  assert.equal(hooksAction("AgentOS", []), null);
 });
 
 test("every kind is reached by a test above or the full-access hook", () => {

@@ -375,6 +375,47 @@ function PhoneKeys() {
   );
 }
 
+/** What it stops, one line each (docs/phone-approval.md says more) */
+const STOPS = [
+  "A chat tricked by something it read asks to merge or turn on full access: your iPhone shows the change, and you tap Deny.",
+  "A chat tries to raise its own powers: it waits for your Face ID.",
+  "Someone using your signed-in browser can look, but merging, deleting sessions and machine switches still need your iPhone.",
+  "Only the exact change you pressed is approved: the two words on the page and on your iPhone must match.",
+];
+
+/** "How this works", closed until tapped */
+function HowItWorks() {
+  return (
+    <details className="group mt-1 mr-[var(--settings-gutter-r,20px)] mb-2 ml-[calc(var(--settings-gutter-l,20px)+4px)]">
+      <summary className="text-primary flex min-h-[44px] cursor-pointer list-none items-center gap-1.5 text-[15px] [&::-webkit-details-marker]:hidden">
+        <span
+          aria-hidden
+          className="inline-block transition-transform group-open:rotate-90"
+        >
+          ›
+        </span>
+        How this works
+      </summary>
+      <div className="flex flex-col gap-2 pb-2 text-[13px]">
+        <p>
+          So only you can do the owner-only things in AgentOS, even if a chat
+          misbehaves or your sign-in is stolen.
+        </p>
+        <ul className="text-muted-foreground flex list-disc flex-col gap-1 pl-4">
+          {STOPS.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+        <p className="text-muted-foreground">
+          Not covered yet: a signed-in browser can open a terminal, which runs
+          as AgentOS&apos;s own user, and a chat can change AgentOS&apos;s files
+          directly.
+        </p>
+      </div>
+    </details>
+  );
+}
+
 /**
  * Settings → Phone approval, while Labs' phoneApprovalLog or phoneApproval
  * is on (lib/owner-approval): the enrolled iPhones and the switch
@@ -398,6 +439,7 @@ export function ApprovalsSection() {
 
   return (
     <div className="flex flex-col pb-4">
+      <HowItWorks />
       {phone ? (
         <PhoneKeys />
       ) : (

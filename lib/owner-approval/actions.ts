@@ -35,6 +35,22 @@ export const ACTION_KINDS = [
   "project.fullAccess",
   "session.fullAccess",
   "session.raise",
+  "session.newFullAccess",
+  "session.copyFullAccess",
+  "session.cycle",
+  "backup.takeSettings",
+  "machine.share",
+  "machine.follow",
+  "project.jobRule",
+  "claude.mcpAdd",
+  "claude.plugin",
+  "project.hooks",
+  "claude.marketplace",
+  "store.source",
+  "browser.chats",
+  "browser.allow",
+  "browser.noSandbox",
+  "browser.chrome",
   "push.destination",
   "sessions.killAll",
   "session.delete",
@@ -78,6 +94,25 @@ export const ACTION_TEMPLATES: Record<ActionKind, string> = {
   "project.fullAccess": "Let new chats in {project} start with full access",
   "session.fullAccess": "Give {session} full access",
   "session.raise": "Raise {session} to “{mode}”",
+  "session.newFullAccess": "Start {session} with full access",
+  "session.copyFullAccess":
+    "Start a new session from {session}, with full access",
+  "session.cycle":
+    "Press Shift+Tab in {session}, which can turn on full access",
+  "backup.takeSettings":
+    "Continue {session} here with Claude settings that run commands",
+  "machine.share": "Give {machine} copies of {what}",
+  "machine.follow": "Keep {machine}'s Claude setup matching this server's",
+  "project.jobRule": "Let chats in {project} {what}",
+  "claude.mcpAdd": "Add the MCP server “{name}” to Claude, running {command}",
+  "claude.marketplace": "Add the plugin marketplace {repo}",
+  "claude.plugin": "Let Claude load the plugin {plugin} ({what})",
+  "project.hooks": "Let {project} run {what} in its Claude chats{also}",
+  "store.source": "Get skills and agents from {repo}",
+  "browser.chats": "Let chats use a browser",
+  "browser.allow": "Let chats' browsers open {host} {where}",
+  "browser.noSandbox": "Run the chats' browser without Chrome's sandbox",
+  "browser.chrome": "Use {path} as the chats' browser",
   "push.destination": "Change where phone notifications go: {what}",
   "sessions.killAll": "Kill all sessions",
   "session.delete": "Delete session {session}",
@@ -120,6 +155,22 @@ export const ACTION_NAMES: Record<ActionKind, string> = {
   "project.fullAccess": "Projects given full access",
   "session.fullAccess": "Full access given",
   "session.raise": "Permissions raised",
+  "session.newFullAccess": "Sessions started with full access",
+  "session.copyFullAccess": "Full access carried to a new session",
+  "session.cycle": "Shift+Tab with full access in reach",
+  "backup.takeSettings": "Copies continued with their settings",
+  "machine.share": "Copies given to a machine",
+  "machine.follow": "Machines kept matching",
+  "project.jobRule": "Project job rules loosened",
+  "claude.mcpAdd": "MCP servers added",
+  "claude.marketplace": "Plugin marketplaces added",
+  "claude.plugin": "Plugins installed, turned on or updated",
+  "project.hooks": "Project hooks added or changed",
+  "store.source": "Skill sources added",
+  "browser.chats": "Chats' browser turned on",
+  "browser.allow": "Sites allowed for chats",
+  "browser.noSandbox": "Browser sandbox turned off",
+  "browser.chrome": "Browser program changed",
   "push.destination": "Notification destinations",
   "sessions.killAll": "All sessions killed",
   "session.delete": "Sessions deleted",
@@ -385,6 +436,12 @@ function pushChanges(body: unknown, before: PushBefore | null): string[] {
   return what;
 }
 
+const PLUGIN_WORDS: Record<string, string> = {
+  install: "install",
+  enable: "turn on",
+  update: "update",
+};
+
 const ROUTES: Route[] = [
   {
     method: "PUT",
@@ -512,6 +569,20 @@ const ROUTES: Route[] = [
       const number = Number(n);
       if (!repo || !Number.isInteger(number) || number < 1) return null;
       return { kind: "pull.merge", params: { repo, number } };
+    },
+  },
+  {
+    // A comment or a request for changes is not Tier A
+    method: "POST",
+    path: /^\/api\/git\/pr\/(\d{1,8})\/review$/,
+    body: true,
+    derive: ([n], body) => {
+      if (field(body, "event") !== "APPROVE") return null;
+      const folder = text(field(body, "path"));
+      const repo = folder ? baseName(folder) : null;
+      const number = Number(n);
+      if (!repo || !Number.isInteger(number) || number < 1) return null;
+      return { kind: "pull.approve", params: { repo, number } };
     },
   },
   {
@@ -691,6 +762,130 @@ const ROUTES: Route[] = [
     },
   },
   {
+    // Owner-started workers skip permission prompts (lib/orchestration.ts);
+    // the gate only asks for the owner's page, which is when they do
+    method: "POST",
+    path: /^\/api\/orchestrate\/spawn$/,
+    body: true,
+    derive: (_m, body, ctx) => {
+      const conductor = text(field(body, "conductorSessionId"));
+      return {
+        kind: "session.newFullAccess",
+        params: {
+          session: conductor
+            ? cleanParam(`a worker for ${nameOf(ctx, "session", conductor)}`)
+            : "a worker session",
+        },
+      };
+    },
+  },
+  {
+    // An MCP server added runs in every later Claude chat it is scoped to
+    method: "POST",
+    path: /^\/api\/claude-cli$/,
+    body: true,
+    derive: (_m, body) => {
+      if (field(body, "action") !== "mcp-add") return null;
+      const args = field(body, "args");
+      const name = text(field(args, "name"));
+      const command = text(field(args, "command"));
+      if (!name || !command) return null;
+      const rest = field(args, "cmdArgs");
+      const words = [
+        command,
+        ...(Array.isArray(rest)
+          ? rest.filter((a): a is string => typeof a === "string")
+          : []),
+      ].join(" ");
+      return {
+        kind: "claude.mcpAdd",
+        params: { name: cleanParam(name), command: cleanParam(words) },
+      };
+    },
+  },
+  {
+    method: "POST",
+    path: /^\/api\/plugins\/marketplace$/,
+    body: true,
+    derive: (_m, body) => {
+      const repo = text(field(body, "repo"));
+      return repo
+        ? { kind: "claude.marketplace", params: { repo: cleanParam(repo) } }
+        : null;
+    },
+  },
+  {
+    // Uninstalling or turning one off takes code away: never asks
+    method: "POST",
+    path: /^\/api\/plugins\/([^/]+)$/,
+    body: true,
+    derive: ([raw], body) => {
+      const name = segment(raw);
+      if (!name || name === "marketplace" || name === "sync") return null;
+      const what = PLUGIN_WORDS[String(field(body, "action"))];
+      return what
+        ? {
+            kind: "claude.plugin",
+            params: { plugin: cleanParam(name), what },
+          }
+        : null;
+    },
+  },
+  {
+    method: "POST",
+    path: /^\/api\/store\/sources$/,
+    body: true,
+    derive: (_m, body) => {
+      const repo = text(field(body, "repo"));
+      return repo && text(field(body, "type"))
+        ? { kind: "store.source", params: { repo: cleanParam(repo) } }
+        : null;
+    },
+  },
+  {
+    // One change at a time; turning things off or removing a site never asks
+    method: "POST",
+    path: /^\/api\/browser\/settings$/,
+    body: true,
+    derive: (_m, body, ctx): TierAAction | null => {
+      if (!isObj(body) || Object.keys(body).length !== 1) return null;
+      if (isOn(body, "chats")) return { kind: "browser.chats", params: {} };
+      if (isOn(body, "noSandbox"))
+        return { kind: "browser.noSandbox", params: {} };
+      const path = text(field(body, "chromePath"));
+      if (path)
+        return { kind: "browser.chrome", params: { path: cleanParam(path) } };
+      const allow = field(body, "allow");
+      const host = text(field(allow, "host"));
+      if (!host) return null;
+      const project = text(field(allow, "projectId"));
+      return {
+        kind: "browser.allow",
+        params: {
+          host: cleanParam(host),
+          where: project
+            ? cleanParam(`in ${nameOf(ctx, "project", project)}`)
+            : "in every project",
+        },
+      };
+    },
+  },
+  {
+    // "Keep matching": this server's skills, commands, agents and plugins
+    // go on to the machine by themselves from then on
+    method: "POST",
+    path: /^\/api\/machines\/([^/]+)\/claude-setup$/,
+    body: true,
+    derive: ([raw], body, ctx) => {
+      const id = segment(raw);
+      if (!id || !isOn(body, "follow")) return null;
+      return {
+        kind: "machine.follow",
+        params: { machine: nameOf(ctx, "machine", id) },
+      };
+    },
+  },
+  {
     method: "POST",
     path: /^\/api\/todos\/([^/]+)\/start$/,
     body: false,
@@ -775,6 +970,161 @@ export function fullAccessAction(
     kind: "session.fullAccess",
     params: {
       session: cleanParam(found && found.trim() ? found : "a new session"),
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The routes that read the server before they can tell (raise.ts): their
+// words, built here so the page, the phone and the tests share them
+
+/** A session's name as the owner knows it, or `fallback` */
+function sessionWords(
+  ctx: ActionContext,
+  id: string | null,
+  fallback: string
+): string {
+  if (!id) return fallback;
+  let found: string | null = null;
+  try {
+    found = ctx.name?.("session", id) ?? null;
+  } catch {
+    found = null;
+  }
+  return cleanParam(found && found.trim() ? found : fallback);
+}
+
+/** A new session that starts with full access, by the name it was given */
+export function newFullAccessAction(name: unknown): TierAAction {
+  const given = text(name);
+  return {
+    kind: "session.newFullAccess",
+    params: { session: given ? cleanParam(given) : "a new session" },
+  };
+}
+
+/** A fork, a fresh start from a summary or a handoff that keeps full access */
+export function copyFullAccessAction(
+  fromId: string,
+  ctx: ActionContext = {}
+): TierAAction {
+  return {
+    kind: "session.copyFullAccess",
+    params: { session: sessionWords(ctx, fromId, "a session") },
+  };
+}
+
+/**
+ * A session going up to `mode` (a restart that applies its stored mode):
+ * full access in its own words, any other raise as the mode route says it
+ */
+export function raiseAction(
+  sessionId: string,
+  mode: string,
+  ctx: ActionContext = {}
+): TierAAction | null {
+  const to = sessionMode(mode);
+  if (!to || to === "manual") return null;
+  const session = sessionWords(ctx, sessionId, "a session");
+  return to === "bypassPermissions"
+    ? { kind: "session.fullAccess", params: { session } }
+    : {
+        kind: "session.raise",
+        params: { session, mode: SESSION_MODE_LABELS[to] },
+      };
+}
+
+/** Shift+Tab in a session whose cycle has full access in it */
+export function cycleAction(
+  sessionId: string,
+  ctx: ActionContext = {}
+): TierAAction {
+  return {
+    kind: "session.cycle",
+    params: { session: sessionWords(ctx, sessionId, "a session") },
+  };
+}
+
+/** Continuing a machine's copy here with the settings it carries */
+export function takeSettingsAction(sessionName: string | null): TierAAction {
+  return {
+    kind: "backup.takeSettings",
+    params: {
+      session: cleanParam(
+        sessionName && sessionName.trim() ? sessionName : "a session"
+      ),
+    },
+  };
+}
+
+/** A machine given copies of more of this server's sessions */
+export function shareAction(
+  machine: string,
+  share: { level: string; projects: readonly string[] },
+  projectName: (id: string) => string | null = () => null
+): TierAAction | null {
+  let what: string;
+  if (share.level === "all") what = "every project's sessions";
+  else if (share.level === "some" && share.projects.length) {
+    const names = share.projects.map((id) => projectName(id) ?? id);
+    what =
+      names.length === 1
+        ? `the sessions of ${names[0]}`
+        : `the sessions of ${names.length} projects`;
+  } else return null;
+  return {
+    kind: "machine.share",
+    params: { machine: cleanParam(machine), what: cleanParam(what) },
+  };
+}
+
+/** A project's job rule, only in the direction that asks less */
+export function jobRuleAction(
+  project: string,
+  before: { send: string; off: string },
+  after: { send: string; off: string }
+): TierAAction | null {
+  const what: string[] = [];
+  if (before.send === "ask" && after.send === "auto")
+    what.push("send work to other machines without asking");
+  if (before.off === "wait" && after.off === "actions")
+    what.push("use GitHub Actions when a machine is off");
+  if (!what.length) return null;
+  return {
+    kind: "project.jobRule",
+    params: {
+      project: cleanParam(project),
+      what: cleanParam(what.join(", and "), PARAM_MAX * 2),
+    },
+  };
+}
+
+/**
+ * A project's hooks gaining or changing a command (`added`: each new or
+ * changed one's command), with a loosened job rule in the same save
+ */
+export function hooksAction(
+  project: string,
+  added: readonly string[],
+  jobRule: TierAAction | null = null
+): TierAAction | null {
+  if (!added.length) return null;
+  const what =
+    added.length === 1
+      ? `“${cleanParam(added[0], PARAM_MAX - 2)}”`
+      : `${added.length} new or changed commands`;
+  return {
+    kind: "project.hooks",
+    params: {
+      project: cleanParam(project),
+      what,
+      also:
+        jobRule && typeof jobRule.params.what === "string"
+          ? cleanParam(
+              `, and let its chats ${jobRule.params.what}`,
+              PARAM_MAX * 3
+            )
+          : "",
     },
   };
 }

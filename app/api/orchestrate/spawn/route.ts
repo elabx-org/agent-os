@@ -3,8 +3,9 @@ import { spawnWorker } from "@/lib/orchestration";
 import { isAgentOrigin } from "@/lib/agent-origin";
 import { agentActor, recordAgentAction } from "@/lib/agent-actions";
 import { requireUser } from "@/lib/user-proof";
+import { ownerApproved } from "@/lib/owner-approval/gate";
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = await request.json();
     const {
@@ -59,3 +60,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = ownerApproved(handlePost);
