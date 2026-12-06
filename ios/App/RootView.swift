@@ -28,6 +28,8 @@ struct RootView: View {
         .sheet(isPresented: $model.showingServer) {
             ServerSheet(model: model)
         }
+        // Phone approval: from the More menu, Server, a notice or agentos://approve
+        .modifier(ApprovalPresenter(approval: model.approval, accent: model.accentColor))
         // The app's theme, not the phone's: Default light stays light in dark mode
         .preferredColorScheme(model.scheme)
         .overlay {
@@ -37,6 +39,11 @@ struct RootView: View {
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             model.lock.phaseChanged(to: phase)
+            if phase == .active { model.approval.becameActive() }
+        }
+        // Nothing of phone approval shows over the lock; it comes back after
+        .onChange(of: model.lock.locked) { _, locked in
+            if locked { model.approval.locked() } else { model.approval.unlocked() }
         }
     }
 }
@@ -237,6 +244,7 @@ struct ColumnMoreMenu: View {
             Divider()
             Button("Reload", systemImage: "arrow.clockwise") { model.reload() }
             Button("Server", systemImage: "server.rack") { model.showingServer = true }
+            Button("Phone approval", systemImage: "checkmark.shield") { model.approval.present() }
         } label: {
             Label(item.label, systemImage: item.symbolName)
         }

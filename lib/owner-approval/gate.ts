@@ -26,6 +26,7 @@ import {
 } from "./actions";
 import { PATH_MAX } from "./canonical";
 import { actionContext } from "./context";
+import { noticeChallenge } from "./notice";
 import {
   createChallenge,
   getMode,
@@ -238,6 +239,10 @@ export function ownerApproved<R extends Request, A extends unknown[], T>(
         },
         429
       );
+    // The owner's phone hears of it (ntfy or Apple, as Settings has them)
+    void noticeChallenge(made.challenge.id, now).catch((error) =>
+      console.error("[owner-approval] notice", error)
+    );
     const answer: ApprovalNeeded = {
       error: "approval_needed",
       id: made.challenge.id,

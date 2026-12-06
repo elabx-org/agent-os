@@ -147,6 +147,9 @@ export function ApprovalHost() {
             {note ?? `${minutes}:${seconds} left`}
           </span>
         </div>
+        <p className="text-muted-foreground text-center text-[13px]">
+          Open AgentOS on your iPhone and tap Phone approval
+        </p>
         <DialogFooter>
           <Button
             variant="secondary"

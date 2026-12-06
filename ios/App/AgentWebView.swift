@@ -92,7 +92,7 @@ struct AgentWebContainer: UIViewRepresentable {
             for navigationAction: WKNavigationAction,
             windowFeatures: WKWindowFeatures
         ) -> WKWebView? {
-            guard let url = navigationAction.request.url else { return nil }
+            guard let url = navigationAction.request.url, !Self.isApprovalLink(url) else { return nil }
             MainActor.assumeIsolated {
                 if Self.isWeb(url) { showInSafari(url, from: webView) } else { UIApplication.shared.open(url) }
             }
@@ -107,8 +107,11 @@ struct AgentWebContainer: UIViewRepresentable {
             decidePolicyFor navigationAction: WKNavigationAction,
             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
         ) {
-            guard let url = navigationAction.request.url,
-                  navigationAction.targetFrame?.isMainFrame == true else { return decisionHandler(.allow) }
+            guard let url = navigationAction.request.url else { return decisionHandler(.allow) }
+            // Phone approval's link opens only from the system (a notice):
+            // the page, or a frame in it, can't open it, even with a tap
+            if Self.isApprovalLink(url) { return decisionHandler(.cancel) }
+            guard navigationAction.targetFrame?.isMainFrame == true else { return decisionHandler(.allow) }
             if !Self.isWeb(url) && !Self.staysInPage(url) {
                 decisionHandler(.cancel)
                 MainActor.assumeIsolated { UIApplication.shared.open(url) }
@@ -121,6 +124,11 @@ struct AgentWebContainer: UIViewRepresentable {
                 return
             }
             decisionHandler(.allow)
+        }
+
+        /// agentos://approve, in any case
+        private static func isApprovalLink(_ url: URL) -> Bool {
+            url.scheme?.lowercased() == "agentos" && url.host()?.lowercased() == "approve"
         }
 
         /// What SFSafariViewController can show

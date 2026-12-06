@@ -14,6 +14,8 @@ export interface PushMessage {
     | "settled"
     // A session on a linked machine started or messaged one here
     | "fromMachine"
+    // An owner change waits for the owner's iPhone (lib/owner-approval/notice.ts)
+    | "approval"
     | "test";
   title: string;
   body: string;
@@ -28,11 +30,13 @@ export interface PushMessage {
   machineId?: string;
   /** A safety notice a snooze never quiets (Full access switched on) */
   alwaysTell?: boolean;
+  /** The phone approval challenge it is about (opens it in the iOS app) */
+  approvalId?: string;
 }
 
 /** Kinds that want an answer, so they ring louder */
 export function isUrgent(kind: PushMessage["kind"]): boolean {
-  return kind === "needsYou" || kind === "agentNeedsYou";
+  return kind === "needsYou" || kind === "agentNeedsYou" || kind === "approval";
 }
 
 export interface SendReport {
