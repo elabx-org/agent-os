@@ -237,8 +237,8 @@ export function PermissionCard({
     // Open sits after the answers
     const question = !row.some((o) => o.kind === "allow" || o.kind === "deny");
     return (
-      <div className="grid gap-1.5">
-        <div className="mt-1 flex gap-2">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
+        <div className="mt-1 flex min-w-0 gap-2">
           {row.map((option, i) => (
             <button
               key={`${option.index}-${option.label}`}
