@@ -18,7 +18,8 @@ export const DEVICE_MAX = 60;
  * allowed/refused: what the owner's guard decided (slice 0). The steps of
  * an approval (slice 1, migration 88): asked (held for the phone),
  * approved (signed, with the key), denied, expired, spent (the request
- * repeated and done), and the keys and the mode: enrolled, revoked, mode
+ * repeated and done), and the keys and the mode: enrolled, revoked, mode;
+ * and a lost-phone reset started, cancelled or done: reset (migration 90)
  */
 export const APPROVAL_OUTCOMES = [
   "allowed",
@@ -31,6 +32,7 @@ export const APPROVAL_OUTCOMES = [
   "enrolled",
   "revoked",
   "mode",
+  "reset",
 ] as const;
 
 export type ApprovalOutcome = (typeof APPROVAL_OUTCOMES)[number];

@@ -34,6 +34,7 @@ import { startPipelines } from "./pipelines/hub";
 import { startAutomationsLoop } from "./automations/loop";
 import { startCoordinatorLoop } from "./coordinator/loop";
 import { startUsageLoop } from "./usage/loop";
+import { startResetLoop } from "./owner-approval/reset-notice";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Settled sessions keep their turn snapshots this long (M8) */
@@ -86,6 +87,9 @@ export function startTickers(): void {
   // Labs' Usage (lib/usage/loop.ts): this server's own transcripts into
   // hourly totals, on the hub and on a linked machine; no timer while off
   startUsageLoop();
+  // Phone approval's lost-phone reset (lib/owner-approval/reset.ts): its
+  // notices, and completing it at its time; nothing while the flag is off
+  startResetLoop();
 
   // Copies of sessions (lib/backup): a machine sends them once its hub
   // allows it; the hub settles take-overs a restart cut off and packs

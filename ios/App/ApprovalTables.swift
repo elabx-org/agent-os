@@ -112,5 +112,8 @@ enum ApprovalTables {
         "approval.revoke": "Stop {device} approving owner changes",
         "approval.on": "Ask your iPhone before owner changes",
         "approval.off": "Stop asking your iPhone before owner changes{also}",
+        "approval.resetStart": "Start a phone approval reset: it completes {when}",
+        "approval.resetCancel": "Cancel the phone approval reset",
+        "approval.resetDone": "Phone approval was reset: ask-first is off and every phone was removed",
     ]
 }

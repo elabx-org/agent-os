@@ -213,7 +213,7 @@ export function ownerApproved<R extends Request, A extends unknown[], T>(
         {
           error: "approval_unavailable",
           message:
-            "No iPhone can approve this. A lost phone needs the recovery step, which is not built yet",
+            "No iPhone can approve this. If your phone is lost, start a reset in Settings, Phone approval",
         },
         423
       );

@@ -8,6 +8,13 @@ import { useFlag } from "@/hooks/useFlags";
 import { fetchAsUser, refusalText } from "@/lib/client/user-fetch";
 import type { ApprovalLogView } from "@/app/api/approvals/log/route";
 import type { ApprovalKeysView } from "@/app/api/approvals/keys/route";
+import {
+  cancelApprovalReset,
+  leftText,
+  RESET_QUERY_KEY,
+  spanText,
+  useApprovalReset,
+} from "@/components/ApprovalResetBanner";
 import { SettingGroup, SettingRow } from "./SettingGroup";
 
 /** The section's grey heading above its card (.t-sec) */
@@ -69,6 +76,132 @@ function useKeys() {
 }
 
 /**
+ * "Lost your phone?": starts the 24-hour reset (lib/owner-approval/reset.ts)
+ * after an in-page confirm, and while one waits, the time left and Cancel
+ */
+function LostPhone() {
+  const queryClient = useQueryClient();
+  const { query, pending, leftMs } = useApprovalReset();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const wait = spanText(query.data?.durationMs ?? 24 * 3_600_000);
+
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: RESET_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: ["approvals-keys"] });
+    void queryClient.invalidateQueries({ queryKey: ["approvals-log"] });
+  };
+
+  const start = async () => {
+    setBusy(true);
+    setFailed(null);
+    try {
+      const res = await fetchAsUser("/api/approvals/reset", { method: "POST" });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setFailed(refusalText(body));
+      }
+    } catch {
+      setFailed("Couldn't reach the server");
+    } finally {
+      setBusy(false);
+      setConfirming(false);
+      refresh();
+    }
+  };
+
+  const cancel = async () => {
+    setBusy(true);
+    setFailed(await cancelApprovalReset());
+    setBusy(false);
+    refresh();
+  };
+
+  if (query.isLoading) return null;
+  if (query.error) return <Note tone="error">{query.error.message}</Note>;
+  // Ask-first off: nothing to reset
+  if (!pending && query.data?.mode !== "on") return null;
+
+  return (
+    <>
+      <Heading>Lost your phone?</Heading>
+      {pending ? (
+        <SettingGroup className="my-0">
+          <SettingRow
+            as="div"
+            label={`Reset completes in ${leftText(leftMs)}`}
+            hint={
+              <>
+                Started {when(pending.startedAt)}
+                {pending.startedBy && ` from ${pending.startedBy}`}. Until then
+                ask-first stays on. Then it turns off and all phones are
+                removed.
+              </>
+            }
+          >
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={cancel}
+            >
+              Cancel reset
+            </Button>
+          </SettingRow>
+        </SettingGroup>
+      ) : (
+        <SettingGroup className="my-0">
+          <SettingRow
+            as="div"
+            label="Reset phone approval"
+            hint={`If the phone that approves changes is lost, start a reset here. Every device gets a notice now and again before it completes. After ${wait}, ask-first turns off and all phones are removed, so you can add a new one. Any signed-in device can cancel it.`}
+          >
+            {!confirming && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() => setConfirming(true)}
+              >
+                Start reset
+              </Button>
+            )}
+          </SettingRow>
+          {confirming && (
+            <div className="flex flex-col gap-2.5 px-3.5 py-3">
+              <p className="text-[15px]">
+                Start the reset? In {wait}, ask-first turns off and every phone
+                is removed, unless someone cancels it first.
+              </p>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setConfirming(false)}
+                >
+                  Not now
+                </Button>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  disabled={busy}
+                  onClick={start}
+                >
+                  Start reset
+                </Button>
+              </div>
+            </div>
+          )}
+        </SettingGroup>
+      )}
+      {failed && <Note tone="error">{failed}</Note>}
+    </>
+  );
+}
+
+/**
  * Labs' phoneApproval: the iPhones that can approve owner changes, and the
  * switch that makes those changes wait for one. Revoking and the switch go
  * through fetchAsUser, so they ask the phone themselves when they must
@@ -82,6 +215,7 @@ function PhoneKeys() {
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["approvals-keys"] });
     void queryClient.invalidateQueries({ queryKey: ["approvals-log"] });
+    void queryClient.invalidateQueries({ queryKey: RESET_QUERY_KEY });
   };
 
   const send = async (url: string, init: RequestInit) => {
@@ -132,11 +266,8 @@ function PhoneKeys() {
           />
         </SettingRow>
       </SettingGroup>
-      <Note>
-        Turn this on only after enrolling. A lost phone needs the recovery step,
-        which is not built yet.
-      </Note>
       {failed && <Note tone="error">{failed}</Note>}
+      <LostPhone />
       <Heading>Phones that can approve</Heading>
       {data.keys.length === 0 ? (
         <Note>

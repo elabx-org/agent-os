@@ -12,6 +12,7 @@ import {
   ownerWrite,
   smallJson,
 } from "@/lib/owner-approval/http";
+import { cancelReset } from "@/lib/owner-approval/reset";
 import { getMode, setMode, usableKeys } from "@/lib/owner-approval/store";
 
 export const dynamic = "force-dynamic";
@@ -78,6 +79,10 @@ async function put(request: Request) {
     if (modeNeedsPhone() && !keyId)
       return answer({ error: "This needs your iPhone" }, 428);
     setMode(db, mode, Date.now(), { keyId, asker: askerOf(request) });
+    // Turned off with the phone in hand: a waiting lost-phone reset has
+    // nothing left to do, and must not remove the phones later
+    if (mode === "off")
+      cancelReset(db, { now: Date.now(), asker: askerOf(request) });
     return answer({ mode });
   } catch (error) {
     console.error("[approvals]", error);

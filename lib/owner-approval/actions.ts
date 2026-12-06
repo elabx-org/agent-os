@@ -47,6 +47,9 @@ export const ACTION_KINDS = [
   "approval.revoke",
   "approval.on",
   "approval.off",
+  "approval.resetStart",
+  "approval.resetCancel",
+  "approval.resetDone",
 ] as const;
 
 export type ActionKind = (typeof ACTION_KINDS)[number];
@@ -87,6 +90,10 @@ export const ACTION_TEMPLATES: Record<ActionKind, string> = {
   "approval.revoke": "Stop {device} approving owner changes",
   "approval.on": "Ask your iPhone before owner changes",
   "approval.off": "Stop asking your iPhone before owner changes{also}",
+  "approval.resetStart": "Start a phone approval reset: it completes {when}",
+  "approval.resetCancel": "Cancel the phone approval reset",
+  "approval.resetDone":
+    "Phone approval was reset: ask-first is off and every phone was removed",
 };
 
 /** A short name for each kind, for the counts in Settings */
@@ -125,6 +132,9 @@ export const ACTION_NAMES: Record<ActionKind, string> = {
   "approval.revoke": "Phones removed from approval",
   "approval.on": "Phone approval turned on",
   "approval.off": "Phone approval turned off",
+  "approval.resetStart": "Phone approval resets started",
+  "approval.resetCancel": "Phone approval resets cancelled",
+  "approval.resetDone": "Phone approval resets done",
 };
 
 export type ActionParams = Record<string, string | number>;

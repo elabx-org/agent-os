@@ -643,6 +643,18 @@ test("the approval routes' own kinds have their words", () => {
       { kind: "approval.on", params: {} },
       "Ask your iPhone before owner changes",
     ],
+    [
+      { kind: "approval.resetStart", params: { when: "in 24 hours" } },
+      "Start a phone approval reset: it completes in 24 hours",
+    ],
+    [
+      { kind: "approval.resetCancel", params: {} },
+      "Cancel the phone approval reset",
+    ],
+    [
+      { kind: "approval.resetDone", params: {} },
+      "Phone approval was reset: ask-first is off and every phone was removed",
+    ],
   ] as const) {
     assert.equal(renderAction(action), text);
     seen.add(action.kind);
