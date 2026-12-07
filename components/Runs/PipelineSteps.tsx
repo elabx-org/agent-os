@@ -1,7 +1,12 @@
 "use client";
 
 import type { StepMark } from "@/lib/pipelines/changes";
-import { keepWords, linesWord, stepFacts } from "@/lib/pipelines/screen";
+import {
+  keepWords,
+  linesWord,
+  reportWords,
+  stepFacts,
+} from "@/lib/pipelines/screen";
 import type { PipelineStepDef } from "@/lib/pipelines/types";
 import { cn } from "@/lib/utils";
 
@@ -41,6 +46,7 @@ export function PipelineSteps({
           f.limit,
           f.keepGoing ? "Keeps going if it fails" : null,
           keepWords(f.keep),
+          reportWords(f.report),
         ].filter(Boolean);
         return (
           <li
@@ -74,8 +80,16 @@ export function PipelineSteps({
               {f.command !== null ? (
                 <pre className={CODE_BOX}>{f.command}</pre>
               ) : (
-                <p className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[14px]">
+                <p className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-sm)] text-[14px] [overflow-wrap:anywhere]">
                   {f.note}
+                </p>
+              )}
+              {f.text !== null && (
+                <p
+                  data-testid="pipeline-step-text"
+                  className="bg-nx-b1 border-border nx-desk:text-[length:var(--nx-fs-sm)] w-full min-w-0 rounded-[10px] border px-3 py-2 text-[14px] [overflow-wrap:anywhere] whitespace-pre-wrap"
+                >
+                  {f.text}
                 </p>
               )}
               {meta.length > 0 && (

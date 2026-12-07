@@ -273,6 +273,27 @@ export async function stopPipeline(id: string): Promise<RunView> {
   return run;
 }
 
+/**
+ * The owner's answer to a run's approve step (`id` is its pl_ id). An
+ * approval names the run's pipeline and project, as phone approval shows it
+ */
+export async function answerApproveStep(
+  id: string,
+  input: {
+    step: number;
+    answer: "approve" | "reject";
+    file: string;
+    project: string;
+  }
+): Promise<RunView> {
+  const { run } = await json<{ run: RunView }>(
+    `/api/pipeline-runs/${q(id)}`,
+    send("POST", input)
+  );
+  markRunsFresh();
+  return run;
+}
+
 // ---- the second slice: run again from a step, and a linked machine's own projects ----
 
 /**
