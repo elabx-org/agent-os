@@ -31,6 +31,7 @@ export const ACTION_KINDS = [
   "pull.autofix",
   "pipeline.approve",
   "pipeline.new",
+  "pipeline.trigger",
   "project.trust",
   "project.fullAccess",
   "session.fullAccess",
@@ -92,6 +93,8 @@ export const ACTION_TEMPLATES: Record<ActionKind, string> = {
   "pull.autofix": "Turn on auto-fix for pull request #{number} in {repo}",
   "pipeline.approve": "Approve pipeline “{file}” in {project}",
   "pipeline.new": "Save and approve a new pipeline in {project}",
+  "pipeline.trigger":
+    "Let pipeline “{file}” in {project} run by itself: {what}",
   "project.trust": "Trust the setup steps and scripts of {project}",
   "project.fullAccess": "Let new chats in {project} start with full access",
   "session.fullAccess": "Give {session} full access",
@@ -155,6 +158,7 @@ export const ACTION_NAMES: Record<ActionKind, string> = {
   "pull.autofix": "Auto-fix turned on",
   "pipeline.approve": "Pipelines approved",
   "pipeline.new": "New pipelines",
+  "pipeline.trigger": "Pipeline triggers turned on",
   "project.trust": "Projects trusted",
   "project.fullAccess": "Projects given full access",
   "session.fullAccess": "Full access given",
@@ -239,6 +243,26 @@ export function cleanParam(value: string, max = PARAM_MAX): string {
   return chars.length > max
     ? chars.slice(0, max - 1).join("") + "…"
     : chars.join("");
+}
+
+/**
+ * A pipeline trigger turned on, changed while on, or its runs an hour
+ * raised (lib/pipelines/triggers-hub.ts reads which): what it will do,
+ * e.g. "when main is pushed". Turning one off or removing it never asks
+ */
+export function triggerAction(
+  file: string,
+  project: string,
+  what: string
+): TierAAction {
+  return {
+    kind: "pipeline.trigger",
+    params: {
+      file: cleanParam(file),
+      project: cleanParam(project),
+      what: cleanParam(what, PARAM_MAX * 2),
+    },
+  };
 }
 
 /** The template with its parameters, as the owner will read it */

@@ -96,6 +96,7 @@ enum ApprovalTables {
         "pull.autofix": "Turn on auto-fix for pull request #{number} in {repo}",
         "pipeline.approve": "Approve pipeline “{file}” in {project}",
         "pipeline.new": "Save and approve a new pipeline in {project}",
+        "pipeline.trigger": "Let pipeline “{file}” in {project} run by itself: {what}",
         "project.trust": "Trust the setup steps and scripts of {project}",
         "project.fullAccess": "Let new chats in {project} start with full access",
         "session.fullAccess": "Give {session} full access",

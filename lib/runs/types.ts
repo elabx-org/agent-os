@@ -123,6 +123,16 @@ export interface RunView {
   project: { id: string; name: string } | null;
   /** null: not from a chat */
   startedBy: { sessionId: string; name: string } | null;
+  /**
+   * A pipeline trigger started it (Labs' Pipeline triggers): "schedule",
+   * "push to main abc1234", "pull request #12"
+   */
+  trigger?: {
+    kind: "schedule" | "push" | "pull_request";
+    text: string;
+    pr?: number;
+    sha?: string;
+  } | null;
   actions: {
     open: RunOpen | null;
     cancel: RunAction | null;

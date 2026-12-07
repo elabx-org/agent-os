@@ -18,6 +18,11 @@ import { jobToRun } from "../runs/sources/jobs";
 import type { RunView } from "../runs/types";
 import { serverNameOr } from "../server-name";
 import { commandsHere } from "../commands/switch";
+import { viewOf as pipelineView } from "../pipelines/hub";
+import { pipelinesOn } from "../pipelines/on";
+import { stepRows } from "../pipelines/store";
+import { readSource } from "../pipelines/triggers";
+import { triggeredRunsFor } from "../pipelines/triggers-hub";
 import { onKeys, viewFor } from "./autofix";
 import { memory, TTL, writeRecords, type PullsMemory } from "./cache";
 import { buildArgs, GH_LIMITS, runGh, type GhResult } from "./gh";
@@ -343,12 +348,46 @@ async function readThreads(
   });
 }
 
-/** Runs the hub sent (jobs and command runs) on this commit, or its chat's latest */
-function localRuns(headSha: string, chatId: string | null): PullLocal {
+/**
+ * Runs the hub sent (jobs and command runs) on this commit, or its chat's
+ * latest; first, pipeline runs a trigger started for this pull request's
+ * commit (Labs' Pipeline triggers), whose steps then aren't listed again
+ */
+function localRuns(
+  headSha: string,
+  chatId: string | null,
+  number: number
+): PullLocal {
   if (!getFlag("runs")) return { state: "off" };
-  const rows = recentJobs("sent", { kind: "any", limit: 200 });
+  const projectNames = new Map(getAllProjects().map((p) => [p.id, p.name]));
+  const h = hub();
+  const runs: LocalRun[] = [];
+  const steps = new Set<string>();
+  if (pipelinesOn()) {
+    for (const row of triggeredRunsFor(headSha.toLowerCase())) {
+      const source = readSource(row.source);
+      // Its own pull request's, or a push of the same commit
+      if (source?.pr !== undefined && source.pr !== number) continue;
+      const run = pipelineView(row.id, { hub: h, projectNames });
+      if (!run) continue;
+      for (const s of stepRows(row.id)) if (s.cmd_id) steps.add(s.cmd_id);
+      runs.push({
+        id: run.id,
+        title: run.title,
+        machine: run.machine.name,
+        state: run.state,
+        startedAt: run.startedAt,
+        durationMs: run.durationMs,
+        unsaved: 0,
+        ...(source ? { trigger: source.text } : {}),
+      });
+    }
+  }
+  const rows = recentJobs("sent", { kind: "any", limit: 200 }).filter(
+    (r) => !steps.has(r.id)
+  );
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const { match, ids } = localRunsFor(
+  const found = localRunsFor(
     rows.map((r) => ({
       id: r.id,
       head: codeOf(r)?.head ?? null,
@@ -358,10 +397,9 @@ function localRuns(headSha: string, chatId: string | null): PullLocal {
     headSha,
     chatId
   );
-  const projectNames = new Map(getAllProjects().map((p) => [p.id, p.name]));
-  const h = hub();
-  const runs: LocalRun[] = [];
-  for (const id of ids) {
+  const match = runs.length ? "commit" : found.match;
+  for (const id of found.ids) {
+    if (runs.length >= 5) break;
     const row = byId.get(id)!;
     let run: RunView | null = null;
     if (row.kind === "command") {
@@ -425,7 +463,7 @@ export async function pullView(
     blockers: b.blockers,
     cleanMerge: b.cleanMerge,
     threads: threadCounts,
-    local: localRuns(pull.headSha, pull.chat?.sessionId ?? null),
+    local: localRuns(pull.headSha, pull.chat?.sessionId ?? null, pull.number),
     ...prStateOf(v.state),
     fromAgentOS: writeRecords(slug, n),
     autofix: viewFor(autofixFacts(pull, prStateOf(v.state).prState)),

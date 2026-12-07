@@ -34,6 +34,14 @@ export function codeFolder(from: CodeFrom | null): string | null {
     : null;
 }
 
+/** A project's run at a fixed commit (a pipeline trigger's): that commit */
+export const commitOf = (from: CodeFrom | null): string | null =>
+  from?.kind === "project" &&
+  typeof from.commit === "string" &&
+  /^[0-9a-f]{40}$/.test(from.commit)
+    ? from.commit
+    : null;
+
 /** Starts one waiting run here; false when the switch is off */
 export function startHere(row: JobRow): boolean {
   if (!commandsHere()) return false;
@@ -51,11 +59,14 @@ export function startHere(row: JobRow): boolean {
       logPath: logPath(row.id),
       kept: async () => {
         await ensureLogsRoot();
-        const cwd = codeFolder(parseJson<CodeFrom>(row.code_from));
+        const from = parseJson<CodeFrom>(row.code_from);
+        const cwd = codeFolder(from);
         if (!cwd || !fs.existsSync(cwd)) {
           throw new Error("That chat or project's folder is gone.");
         }
-        const packed = await packCode(cwd, row.id);
+        const packed = await packCode(cwd, row.id, {
+          commit: commitOf(from),
+        });
         top = packed.top;
         const code = cleanCode(packed.wire);
         if (!code) throw new Error("Its code couldn't be read.");

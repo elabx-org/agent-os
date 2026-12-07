@@ -14,6 +14,7 @@ import {
   type PipelineRunInput,
 } from "../pipeline-steps";
 import type { RunView } from "../types";
+import { readSource } from "../../pipelines/triggers";
 
 function codeFromOf(raw: string): CodeFrom | null {
   try {
@@ -22,11 +23,30 @@ function codeFromOf(raw: string): CodeFrom | null {
       (v.kind === "session" || v.kind === "project") &&
       typeof v.id === "string" &&
       typeof v.name === "string"
-      ? { kind: v.kind, id: v.id, name: v.name }
+      ? {
+          kind: v.kind,
+          id: v.id,
+          name: v.name,
+          ...(typeof v.commit === "string" && /^[0-9a-f]{40}$/.test(v.commit)
+            ? { commit: v.commit }
+            : {}),
+        }
       : null;
   } catch {
     return null;
   }
+}
+
+function triggerOf(raw: string | null | undefined): RunView["trigger"] {
+  const s = readSource(raw);
+  return s
+    ? {
+        kind: s.kind,
+        text: s.text,
+        ...(s.pr !== undefined ? { pr: s.pr } : {}),
+        ...(s.sha !== undefined ? { sha: s.sha } : {}),
+      }
+    : null;
 }
 
 export function pipelineToRun(
@@ -77,6 +97,7 @@ export function pipelineToRun(
           id: row.project_id,
           name: projectNames.get(row.project_id) ?? "Project",
         },
+    trigger: triggerOf(row.source),
     startedBy:
       row.via === "chat" && row.origin_session
         ? { sessionId: row.origin_session, name: row.origin_name ?? "A chat" }

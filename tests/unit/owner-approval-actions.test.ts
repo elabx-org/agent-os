@@ -23,6 +23,7 @@ import {
   raiseAction,
   shareAction,
   takeSettingsAction,
+  triggerAction,
   renderAction,
   type ActionContext,
   type ActionKind,
@@ -908,6 +909,15 @@ test("Labs' AI accounts: adding one and removing one ask; renaming never", () =>
   assert.equal(kind("PATCH", "/api/ai-accounts/work", { label: "W" }), null);
   assert.equal(kind("POST", "/api/ai-accounts/work/sign-in-session"), null);
   assert.equal(kind("GET", "/api/ai-accounts"), null);
+});
+
+test("Pipeline triggers: turning one on asks, in plain words", () => {
+  const action = triggerAction("ci", "AgentOS", "When main is pushed");
+  assert.equal(
+    renderAction(action),
+    "Let pipeline “ci” in AgentOS run by itself: When main is pushed"
+  );
+  seen.add(action.kind);
 });
 
 test("every kind is reached by a test above or the full-access hook", () => {

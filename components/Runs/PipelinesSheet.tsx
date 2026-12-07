@@ -25,6 +25,7 @@ import {
   usePipelineAt,
   usePipelinesAt,
 } from "@/data/pipelines";
+import { useFlag } from "@/hooks/useFlags";
 import { useViewport } from "@/hooks/useViewport";
 import { changesSince } from "@/lib/pipelines/changes";
 import { hasCommandSteps, parsePipeline } from "@/lib/pipelines/format";
@@ -67,6 +68,7 @@ import {
 } from "./PipelineConfirm";
 import { PipelineEditor } from "./PipelineEditor";
 import { PipelineSteps } from "./PipelineSteps";
+import { PipelineTriggers } from "./PipelineTriggers";
 import { ChangeList, DiffText, Disclosure, FileText } from "./PipelineText";
 
 const LABEL =
@@ -672,6 +674,7 @@ function OneView({
   onChanged: () => void;
 }) {
   const one = usePipelineAt(place, project, file, true);
+  const triggersOn = useFlag("pipelineTriggers");
   const [approving, setApproving] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   if (one.isPending) return <Rows />;
@@ -811,6 +814,15 @@ function OneView({
       <Disclosure label="See the file" touch={touch}>
         <FileText text={full.text} />
       </Disclosure>
+
+      {triggersOn && place.kind === "hub" && (
+        <PipelineTriggers
+          project={project}
+          file={item.file}
+          touch={touch}
+          onOpenRun={onOpenRun}
+        />
+      )}
 
       {full.earlier.length > 0 && (
         <EarlierRuns

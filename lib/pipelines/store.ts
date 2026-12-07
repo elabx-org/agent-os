@@ -63,8 +63,9 @@ export function insertRun(
     db.prepare(
       `INSERT INTO pipeline_runs (id, project_id, file, number, name, hash, text,
          machine_id, code_from, via, origin_session, origin_name, allowed_by,
-         state, created_at, again_of, home, project_name, space, from_step)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)`
+         state, created_at, again_of, home, project_name, space, from_step,
+         source, trigger_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       run.id,
       run.project_id,
@@ -84,7 +85,9 @@ export function insertRun(
       home,
       run.project_name ?? null,
       run.space ?? null,
-      run.from_step ?? null
+      run.from_step ?? null,
+      run.source ?? null,
+      run.trigger_id ?? null
     );
     const step = db.prepare(
       `INSERT INTO pipeline_steps (run_id, idx, state, name, carried_cmd) VALUES (?, ?, ?, ?, ?)`

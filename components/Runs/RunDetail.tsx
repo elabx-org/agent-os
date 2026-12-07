@@ -170,7 +170,9 @@ function AboutRun({
             <Field label="Now">{run.detail}</Field>
           )}
           <Field label="Started by">
-            {run.startedBy ? (
+            {run.trigger ? (
+              run.trigger.text
+            ) : run.startedBy ? (
               onOpenChat ? (
                 <button
                   type="button"

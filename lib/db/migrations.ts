@@ -1643,6 +1643,66 @@ const migrations: Migration[] = [
         db.exec(`ALTER TABLE sessions ADD COLUMN ai_account TEXT`);
     }),
   },
+  {
+    id: 96,
+    name: "pipeline_triggers",
+    up: atomic((db) => {
+      // Labs' "Pipeline triggers" (lib/pipelines/triggers*.ts): the owner's
+      // triggers of a saved pipeline, kept here only, never in the project
+      // file. seen: the heads last read (branch or pull request -> commit);
+      // pending: commits seen but not run yet. pipeline_trigger_caps: the
+      // owner's runs-an-hour for a pipeline. pipeline_runs.source: what
+      // started a triggered run (JSON); trigger_counted: its end was counted
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS pipeline_triggers (
+          id TEXT PRIMARY KEY,
+          project_id TEXT NOT NULL,
+          file TEXT NOT NULL,
+          kind TEXT NOT NULL CHECK (kind IN ('schedule', 'push', 'pull_request')),
+          spec TEXT NOT NULL,
+          enabled INTEGER NOT NULL DEFAULT 0,
+          armed_at INTEGER,
+          next_at INTEGER,
+          wait_why TEXT,
+          seen TEXT,
+          primed INTEGER NOT NULL DEFAULT 0,
+          pending TEXT,
+          busy_at INTEGER,
+          fired_at INTEGER,
+          last_run TEXT,
+          failures INTEGER NOT NULL DEFAULT 0,
+          paused_why TEXT,
+          last_line TEXT,
+          poll_error TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_pipeline_triggers_file
+          ON pipeline_triggers(project_id, file);
+        CREATE TABLE IF NOT EXISTS pipeline_trigger_caps (
+          project_id TEXT NOT NULL,
+          file TEXT NOT NULL,
+          per_hour INTEGER NOT NULL,
+          PRIMARY KEY (project_id, file)
+        );
+      `);
+      const cols = db.prepare(`PRAGMA table_info(pipeline_runs)`).all() as {
+        name: string;
+      }[];
+      const has = (name: string) => cols.some((c) => c.name === name);
+      if (!has("source"))
+        db.exec(`ALTER TABLE pipeline_runs ADD COLUMN source TEXT`);
+      if (!has("trigger_id"))
+        db.exec(`ALTER TABLE pipeline_runs ADD COLUMN trigger_id TEXT`);
+      if (!has("trigger_counted"))
+        db.exec(
+          `ALTER TABLE pipeline_runs ADD COLUMN trigger_counted INTEGER`
+        );
+      db.exec(
+        `CREATE INDEX IF NOT EXISTS idx_pipeline_runs_trigger ON pipeline_runs(trigger_id, created_at)`
+      );
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

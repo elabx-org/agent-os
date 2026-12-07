@@ -54,7 +54,7 @@ import {
   parseKeep,
   type KeptRecord,
 } from "./keep";
-import { codeFolder, startHere } from "./local";
+import { codeFolder, commitOf, startHere } from "./local";
 import { appendAt, logSize, logsRoot, readTail, sweepLogs } from "./log-store";
 import { tailLines } from "./log-text";
 import { logMetaOf, resumeRuns, stopRun, sweepRuns } from "./runner";
@@ -335,8 +335,11 @@ export interface NewCommand {
   title?: unknown;
   /** Minutes; 30 by default, 1 to 180 */
   limitMinutes?: unknown;
-  /** The user's: whose code, a chat's or a project's */
-  code?: { session?: unknown; project?: unknown } | null;
+  /**
+   * The user's: whose code, a chat's or a project's; a project's at a fixed
+   * commit (a pipeline trigger's run, already in its repository)
+   */
+  code?: { session?: unknown; project?: unknown; commit?: unknown } | null;
   /** Files or folders to keep when it ends (lib/commands/keep.ts) */
   keep?: unknown;
   via: CommandVia;
@@ -373,7 +376,15 @@ function codeFrom(input: NewCommand, chat: Session | null): CodeFrom {
   if (typeof project === "string" && ID.test(project)) {
     const p = getProject(project);
     if (p && !p.is_uncategorized) {
-      return { kind: "project", id: p.id, name: p.name };
+      const commit = input.code?.commit;
+      return {
+        kind: "project",
+        id: p.id,
+        name: p.name,
+        ...(typeof commit === "string" && /^[0-9a-f]{40}$/.test(commit)
+          ? { commit }
+          : {}),
+      };
     }
   }
   throw new CommandRefused(COMMAND_REFUSALS.no_code, 404);
@@ -559,7 +570,9 @@ export function runCommandAgain(id: string): CommandRun {
     title: row.title,
     limitMinutes: (row.limit_ms ?? 0) / 60_000,
     code:
-      from?.kind === "project" ? { project: from.id } : { session: from?.id },
+      from?.kind === "project"
+        ? { project: from.id, commit: from.commit }
+        : { session: from?.id },
     keep: parseKeep(row.keep),
     via: "again",
   });
@@ -889,13 +902,14 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
     )
       throw new Error(SIM_WORDS.no_turn(machine.name));
     const noCode = !!space && (space.mode !== "make" || space.home === true);
-    const cwd = noCode ? null : codeFolder(parseJson<CodeFrom>(row.code_from));
+    const from = parseJson<CodeFrom>(row.code_from);
+    const cwd = noCode ? null : codeFolder(from);
     if (!noCode && (!cwd || !fs.existsSync(cwd))) {
       throw new Error("That chat or project's folder is gone.");
     }
     const packed = noCode
       ? { top: null, code: null, wire: { repo: null }, refs: [] as string[] }
-      : await packCode(cwd, id);
+      : await packCode(cwd, id, { commit: commitOf(from) });
     top = packed.top;
     updateJob(id, "sent", {
       code: packed.code ? JSON.stringify(packed.code) : null,

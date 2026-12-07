@@ -32,6 +32,7 @@ import { recoverTakes } from "./backup/takeover";
 import { abilities } from "./abilities";
 import { startPipelines } from "./pipelines/hub";
 import { startAutomationsLoop } from "./automations/loop";
+import { startTriggersLoop } from "./pipelines/triggers-loop";
 import { startCoordinatorLoop } from "./coordinator/loop";
 import { startUsageLoop } from "./usage/loop";
 import { startResetLoop } from "./owner-approval/reset-notice";
@@ -147,6 +148,9 @@ export function startTickers(): void {
     startPipelines().catch((error) =>
       console.error("[tickers] pipelines:", error)
     );
+    // Pipeline triggers (lib/pipelines/triggers-loop.ts): no timer while
+    // Labs' Pipeline triggers is off
+    startTriggersLoop();
     // Labs' Automations and goals (lib/automations/loop.ts): no timer at
     // all while the flag is off; a Labs save starts or stops it
     startAutomationsLoop();

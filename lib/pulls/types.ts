@@ -146,6 +146,8 @@ export interface LocalRun {
   durationMs: number | null;
   /** Unsaved files that went with the commit (0 when none) */
   unsaved: number;
+  /** A pipeline run a trigger started: "pull request #12", "push to main abc1234" */
+  trigger?: string;
 }
 
 export type PullLocal =
