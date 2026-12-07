@@ -27,6 +27,7 @@ export function useLookFlags() {
   const pullRequests = parseFlags(data).pullRequests;
   const todos = parseFlags(data).todos;
   const automations = parseFlags(data).automations;
+  const coordinator = parseFlags(data).coordinator;
 
   // Until the flags arrive (or if they never do), the shell follows what the
   // boot script decided, so the grey look and the new sidebar always come
@@ -58,6 +59,11 @@ export function useLookFlags() {
   useEffect(() => {
     placesStore.automations = automations;
   }, [automations]);
+
+  // Labs' Coordinator chats: the Library place and its page
+  useEffect(() => {
+    placesStore.coordinator = coordinator;
+  }, [coordinator]);
 
   useEffect(() => {
     // Until the flags load, what the boot script set stays (no flash)

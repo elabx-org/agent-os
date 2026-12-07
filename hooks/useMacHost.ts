@@ -78,6 +78,7 @@ const PAGE_TITLE: Record<WorkspacePageKind, string> = {
   automations: "Automations",
   browser: "Browser",
   work: "Work",
+  library: "Library",
   chatRuns: "Runs",
 };
 

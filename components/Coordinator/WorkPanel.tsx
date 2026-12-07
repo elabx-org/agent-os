@@ -13,6 +13,7 @@ import {
   GitBranch,
   Image as ImageIcon,
   Layers,
+  Library,
   Loader,
   Minus,
   Pause,
@@ -33,6 +34,7 @@ import {
   useKeptWorktrees,
   usePlan,
   usePlanAct,
+  usePlanById,
   usePlanOf,
   useRemoveDelivered,
   useRemoveWorktree,
@@ -63,6 +65,7 @@ import { runNav } from "@/lib/nav-actions";
 import { serverNameOr } from "@/lib/server-name";
 import { cn } from "@/lib/utils";
 import { mobileNavActions } from "@/stores/mobileNav";
+import { openPage } from "@/stores/workspacePage";
 
 export type WorkPanelVariant = "dock" | "beside" | "page";
 
@@ -870,6 +873,21 @@ function KeptWorktrees({ sessionId }: { sessionId: string }) {
   );
 }
 
+/** The Delivered group's way to the Library, filtered to this plan */
+function LibraryLink({ planId }: { planId: string }) {
+  return (
+    <button
+      type="button"
+      data-work-library={planId}
+      onClick={() => openPage({ kind: "library", planId })}
+      className="text-muted-foreground hover:bg-secondary nx-touch:min-h-11 inline-flex min-h-8 items-center gap-1.5 self-start rounded-lg px-2 text-[12px] font-medium pointer-coarse:min-h-11"
+    >
+      <Library aria-hidden className="h-3.5 w-3.5" />
+      All its files in the Library
+    </button>
+  );
+}
+
 function Empty({ title, line }: { title: string; line?: string }) {
   return (
     <div className="flex flex-col items-center gap-1 px-4 py-8 text-center">
@@ -902,20 +920,30 @@ function planStatus(plan: Plan): string | null {
  * workers delivered. Every waiting question links to its worker's chat,
  * where the owner answers it: no one else can. The dock's tab (desktop
  * and the Mac app), the open Duo's right page, and a page on the phone and
- * the closed Duo
+ * the closed Duo. planId: that plan's board (the Library's "Open board"),
+ * else the chat's running or newest plan
  */
 export function WorkPanel({
   session,
   variant,
   onClose,
+  planId,
 }: {
   session: Session;
   variant: WorkPanelVariant;
   onClose?: () => void;
+  planId?: string;
 }) {
   const layout = useRunsLayout();
   const { isTouch } = useViewport();
-  const summary = usePlanOf(session.id);
+  const latest = usePlanOf(session.id);
+  const asked = usePlanById(planId);
+  // The plan asked for, only when it is this chat's
+  const summary = planId
+    ? asked && asked.sessionId === session.id
+      ? asked
+      : null
+    : latest;
   const { data, error } = usePlan(summary?.id ?? null);
   const act = usePlanAct();
   const removeDelivered = useRemoveDelivered();
@@ -1196,6 +1224,7 @@ export function WorkPanel({
         {delivered.length > 0 && (
           <section className="flex flex-col gap-0.5">
             <GroupHead label="Delivered" count={delivered.length} />
+            {delivered.some((d) => d.file) && <LibraryLink planId={plan.id} />}
             {delivered.map((d) => (
               <DeliveredRow
                 key={d.key}

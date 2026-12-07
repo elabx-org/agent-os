@@ -108,6 +108,13 @@ export const PAGES: { [K in WorkspacePageKind]: ComponentType<PageProps<K>> } =
       () => import("@/components/Coordinator/WorkPage").then((m) => m.WorkPage),
       { ssr: false }
     ),
+    library: dynamic(
+      () =>
+        import("@/components/Coordinator/LibraryPage").then(
+          (m) => m.LibraryPage
+        ),
+      { ssr: false }
+    ),
     chatRuns: dynamic(
       () => import("@/components/Dock/RunPage").then((m) => m.RunPage),
       { ssr: false }

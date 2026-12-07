@@ -157,6 +157,7 @@ function MoreMenu({ shown, ...props }: MoreProps) {
   const { runs } = useSnapshot(placesStore);
   const { available: simulator } = useSnapshot(simStore);
   const { pullRequests, todos, automations } = useSnapshot(placesStore);
+  const { coordinator, newLook } = useSnapshot(placesStore);
   // Labs' Pull requests: how many need you, from the server's last count
   const pullCount = usePullCount()?.needYou ?? 0;
   const actions = useSnapshot(sessionActionsStore);
@@ -192,6 +193,7 @@ function MoreMenu({ shown, ...props }: MoreProps) {
     pullRequests,
     todos,
     automations,
+    library: coordinator && newLook,
     preview: previewPort !== null,
     wide,
     session: {

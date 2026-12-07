@@ -34,7 +34,11 @@ export type WorkspacePage =
   | { kind: "browser"; sessionId: string }
   // Labs' Coordinator chats: one coordinator's Work (the phone, the closed
   // Duo, the desktop without the dock)
-  | { kind: "work"; sessionId: string }
+  // planId: that plan's board (else the chat's running or newest plan)
+  | { kind: "work"; sessionId: string; planId?: string }
+  // Labs' Coordinator chats: the Library, everything the plans' workers
+  // delivered (planId: filtered to that plan)
+  | { kind: "library"; planId?: string }
   // Labs' Runs: one chat's runs, the dock's Run tab as a page (the phone,
   // the Duo, the desktop without the dock)
   | { kind: "chatRuns"; sessionId: string };

@@ -25,6 +25,7 @@ export function openPlace(place: Place): void {
   if (place.needs === "pullRequests" && !placesStore.pullRequests) return;
   if (place.needs === "todos" && !placesStore.todos) return;
   if (place.needs === "automations" && !placesStore.automations) return;
+  if (place.needs === "library" && !placesStore.coordinator) return;
   closeSettings();
   // Already there (the list, not a run's detail): nothing to push
   const page = workspacePageStore.page;
@@ -41,6 +42,9 @@ export function openPlace(place: Place): void {
     page.automationId
   )
     return openPage({ kind: "automations" });
+  // The Library filtered to one plan: the whole Library is the place
+  if (page?.kind === "library" && place.page === "library" && page.planId)
+    return openPage({ kind: "library" });
   if (page?.kind === place.page && !("runId" in page && page.runId)) return;
   openPage({ kind: place.page } as Parameters<typeof openPage>[0]);
 }
