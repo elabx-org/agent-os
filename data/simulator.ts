@@ -165,6 +165,11 @@ export function useSimDevices(
   });
 }
 
+/** A Mac's simulators once, outside the panel (a run step's Watch) */
+export function simDevices(place: SimPlace) {
+  return simJson<SimDevicesView>(place, "/api/sim", { op: "devices" });
+}
+
 export function simStart(place: SimPlace, udid: string, client: string) {
   return simJson<{ state: string }>(place, "/api/sim", {
     op: "start",

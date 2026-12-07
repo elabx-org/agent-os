@@ -165,6 +165,9 @@ export function pipelineStepFacts(
       line: line ? clipTo(line, LINE_MAX) : null,
       carriedFrom: s.state === "carried" ? (input.carriedNumber ?? null) : null,
       progress,
+      ...(def && (isSimStep(def) || extraKind(def) === "poses")
+        ? { usesSimulator: true }
+        : {}),
       ...(def?.agent !== undefined ? { task: def.agent } : {}),
       ...(def?.approve !== undefined
         ? {
