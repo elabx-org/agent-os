@@ -149,9 +149,9 @@ export function SimRecordingLine({
     <div
       role="status"
       data-sim-recording=""
-      className="flex min-w-0 flex-none items-center justify-center gap-3"
+      className="flex min-w-0 flex-none flex-wrap items-center justify-center gap-x-3 gap-y-1.5"
     >
-      <span className="flex items-center gap-1.5 text-[13px] font-medium tabular-nums">
+      <span className="flex items-center gap-1.5 text-[13px] font-medium whitespace-nowrap tabular-nums">
         <span
           aria-hidden
           className="bg-destructive h-2 w-2 flex-none rounded-full motion-safe:animate-pulse"
