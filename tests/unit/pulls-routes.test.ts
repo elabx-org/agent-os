@@ -841,8 +841,8 @@ describe("approve, merge and the confirm sheet", () => {
       const b = s.body as import("../../lib/pulls/types").PullSheet;
       assert.equal(
         gh.ghCallCount() - before,
-        3,
-        "view, threads and the repository"
+        4,
+        "view, threads, the open list and the repository"
       );
       assert.equal(b.state, "ok");
       assert.equal(b.headSha, head(401));
@@ -858,6 +858,7 @@ describe("approve, merge and the confirm sheet", () => {
         permission: "write",
       });
       assert.equal(b.stop, null);
+      assert.equal(b.waits, null, "it goes into no open pull request's branch");
       assert.equal(b.commits, 1);
       assert.equal(b.mergeable, "yes");
       assert.equal(fs.existsSync(writes), false, "a sheet sends nothing");
@@ -946,6 +947,58 @@ describe("approve, merge and the confirm sheet", () => {
       const failing = await post("merge", mergeBody(415, { failing: 1 }), o);
       assert.equal(failing.body.state, "done");
       assert.equal(lines().length, 2);
+    });
+    test("a stack merges bottom first: the sheet stops the others and says which goes first", async () => {
+      const o = await owner();
+      const top = await sheet(422, "merge", o);
+      assert.equal(top.body.state, "ok");
+      assert.deepEqual(top.body.waits, { below: 421, bottom: 420 });
+      assert.equal(top.body.stop.reason, "stacked");
+      assert.equal(
+        top.body.stop.line,
+        "It goes into the branch of #421, which isn't merged yet. Merge the bottom of the stack, #420, first."
+      );
+      const middle = await sheet(421, "merge", o);
+      assert.deepEqual(middle.body.waits, { below: 420, bottom: 420 });
+      assert.equal(
+        middle.body.stop.line,
+        "It goes into the branch of #420, which isn't merged yet. Merge #420 first."
+      );
+      const bottom = await sheet(420, "merge", o);
+      assert.equal(bottom.body.waits, null);
+      assert.equal(bottom.body.stop, null);
+      // Approve isn't about the order: no list read, no stop
+      const approve = await sheet(422, "approve", o);
+      assert.equal(approve.body.stop, null);
+      assert.equal("waits" in approve.body, false);
+      assert.equal(fs.existsSync(writes), false, "a sheet sends nothing");
+    });
+    test("a merge into an open pull request's branch is refused after a fresh read, nothing sent", async () => {
+      const o = await owner();
+      const r = await post("merge", mergeBody(422, { base: "sync/send" }), o);
+      assert.equal(r.status, 200);
+      assert.equal(r.body.state, "refused");
+      assert.equal(r.body.reason, "stacked");
+      assert.equal(r.body.sent, false);
+      assert.equal(
+        r.body.line,
+        "It goes into the branch of #421, which isn't merged yet, so nothing was sent. Merge the bottom of the stack, #420, first."
+      );
+      assert.equal(lines().length, 0);
+      const ok = await post("merge", mergeBody(420), o);
+      assert.equal(ok.body.state, "done");
+      assert.deepEqual(lines(), [
+        [
+          "pr",
+          "merge",
+          "420",
+          "-R",
+          SLUG,
+          "--squash",
+          "--match-head-commit",
+          head(420),
+        ],
+      ]);
     });
   });
 

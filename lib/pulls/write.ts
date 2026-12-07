@@ -6,7 +6,8 @@
  * state the page showed (lib/pulls/thread-rules.ts). Before anything is sent
  * the pull request is read again, fresh, and must still be exactly what
  * the confirm sheet showed: the same head commit, base, state, draft,
- * conflicts, fork and failing checks. Then one fixed gh call, pinned to
+ * conflicts, fork and failing checks; and a merge must not go into another
+ * open pull request's branch (a stack merges bottom first). Then one fixed gh call, pinned to
  * that commit at GitHub too. One write at a time, at most 10 in 10
  * minutes. Each is logged in one line with no repository, number, branch
  * or gh's own words. Only the two POST routes import this file. Server
@@ -23,7 +24,8 @@ import {
 import { buildArgs, GH_LIMITS, runGh, runGhWrite } from "./gh";
 import { buildWriteArgs, WRITE_LIMITS } from "./gh-write";
 import { parseRepoSettings, parseThreads, parseView, safeJson } from "./parse";
-import { exactBase } from "./sheet";
+import { exactBase, freshWait } from "./sheet";
+import type { MergeWait } from "./stacks";
 import { viewer } from "./server";
 import {
   THREAD_WINDOW_MS,
@@ -67,7 +69,8 @@ function refused(
   action: WriteAction,
   reason: WriteRefusal,
   base: string,
-  status = 200
+  status = 200,
+  wait: MergeWait | null = null
 ): WriteAnswer {
   console.error(`[pulls] gh ${action} refused before sending: ${reason}`);
   return {
@@ -76,7 +79,7 @@ function refused(
       state: "refused",
       action,
       reason,
-      line: writeLine(action, { state: "refused", reason }, base),
+      line: writeLine(action, { state: "refused", reason }, base, wait),
       sent: false,
     },
   };
@@ -144,6 +147,9 @@ async function guardedWrite(
     args = buildWriteArgs.approve(slug, n, body.head);
   } else {
     const m = body as MergeBody;
+    // A stack merges bottom first: the open list, read again now
+    const wait = await freshWait(slug, fresh.pull);
+    if (wait) return refused(action, "stacked", base, 200, wait);
     const s = await runGh(buildArgs.repo(slug, base), GH_LIMITS.repo);
     const settings = s.ok ? parseRepoSettings(safeJson(s.out)) : null;
     if (!settings) return refused(action, "repo_unread", base);

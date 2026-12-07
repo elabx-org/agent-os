@@ -7,6 +7,7 @@
 
 import type { ParsedView, RepoSettings } from "./parse";
 import { isBranchName } from "./slug";
+import type { MergeWait } from "./stacks";
 import type {
   ApproveBody,
   MergeBody,
@@ -64,6 +65,8 @@ export interface SheetFacts {
   signIn?: boolean;
   /** Approve only: AgentOS already approved this exact head commit */
   approvedHere?: boolean;
+  /** Merge only: the open pull request it goes into (lib/pulls/stacks.ts) */
+  waits?: MergeWait | null;
 }
 
 /** Why the sheet can't offer the write at all; null when it can */
@@ -75,6 +78,8 @@ export function sheetStop(f: SheetFacts): WriteRefusal | null {
     if (sameLogin(f.viewer, f.author)) return "own_pull";
     return f.approvedHere ? "already_approved" : null;
   }
+  // A stack merges bottom first: never into an open pull request's branch
+  if (f.waits) return "stacked";
   if (f.conflicts) return "conflicts";
   if (!isBranchName(f.base)) return "odd_base";
   if (!f.settings) return "repo_unread";
