@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ChevronLeft, ChevronRight, MessageSquare } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageSquare, Zap } from "lucide-react";
 import { codeLine } from "@/lib/commands/screen-text";
 import type { JobState } from "@/lib/jobs/types";
 import {
@@ -110,6 +110,13 @@ function StartedBy({
   onOpenChat: (() => void) | null;
   touch: boolean;
 }) {
+  if (run.trigger)
+    return (
+      <span className="flex min-w-0 items-center gap-1">
+        <Zap aria-hidden className="h-3.5 w-3.5 flex-none" />
+        <span className="truncate">{`Started by: ${run.trigger.text}`}</span>
+      </span>
+    );
   if (!run.startedBy)
     return run.source === "command" ? <span>Started by you</span> : null;
   return (
@@ -166,7 +173,7 @@ export function FactsLine({
     : null;
   const parts: ReactNode[] = [];
   const by = <StartedBy run={run} onOpenChat={onOpenChat} touch={touch} />;
-  if (run.startedBy || run.source === "command") parts.push(by);
+  if (run.trigger || run.startedBy || run.source === "command") parts.push(by);
   if (code) parts.push(<span className="truncate">{code}</span>);
   parts.push(
     <span className="flex min-w-0 items-center gap-1">

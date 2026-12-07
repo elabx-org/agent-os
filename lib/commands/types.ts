@@ -83,6 +83,11 @@ export interface CodeFrom {
   kind: "session" | "project";
   id: string;
   name: string;
+  /**
+   * A project's run at this exact commit (a pipeline trigger's push or pull
+   * request): a clean checkout of it, never the folder's unsaved files
+   */
+  commit?: string;
 }
 
 /** What is known of a run's output (machine_jobs.log_meta) */

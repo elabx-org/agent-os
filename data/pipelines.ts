@@ -34,6 +34,11 @@ import {
   type MachinePipelinesState,
 } from "@/lib/runs/machine-pipelines";
 import type { RunView } from "@/lib/runs/types";
+import type {
+  TriggerSpec,
+  TriggerView,
+  TriggersResponse,
+} from "@/lib/pipelines/triggers";
 import { placesStore } from "@/stores/places";
 import { useMachines } from "./machines";
 import { markRunsFresh } from "./runs";
@@ -43,6 +48,8 @@ export const pipelineKeys = {
   list: (project: string) => [...pipelineKeys.all, "list", project] as const,
   one: (project: string, file: string) =>
     [...pipelineKeys.all, "one", project, file] as const,
+  triggers: (project: string, file: string) =>
+    [...pipelineKeys.all, "triggers", project, file] as const,
 };
 
 /** A refusal in words; `conflict` when the file changed since it was opened */
@@ -158,6 +165,70 @@ export const editPipeline = (
     `/api/pipelines/${q(file)}`,
     send("PUT", { project, def, baseHash })
   ).then((b) => b.item);
+
+// ---- triggers (Labs' Pipeline triggers): the owner's only ----
+
+const triggersPath = (project: string, file: string, id?: string) =>
+  `/api/pipelines/${q(file)}/triggers?project=${q(project)}${id ? `&id=${q(id)}` : ""}`;
+
+/** A pipeline's triggers, asked only while its page is open and the flag is on */
+export function usePipelineTriggers(
+  project: string | null,
+  file: string | null,
+  open: boolean
+) {
+  const { runs } = useSnapshot(placesStore);
+  return useQuery({
+    queryKey: pipelineKeys.triggers(project ?? "", file ?? ""),
+    queryFn: () => json<TriggersResponse>(triggersPath(project!, file!)),
+    enabled: runs && open && !!project && !!file,
+    staleTime: 2000,
+    retry: false,
+    refetchInterval: open ? 15_000 : false,
+    refetchOnWindowFocus: open,
+  });
+}
+
+/** A new trigger, on unless `on` is false (turning it on may ask your iPhone) */
+export const addPipelineTrigger = (
+  project: string,
+  file: string,
+  trigger: TriggerSpec,
+  on = true
+) =>
+  json<{ trigger: TriggerView }>(
+    `/api/pipelines/${q(file)}/triggers`,
+    send("POST", { project, trigger, on })
+  ).then((b) => b.trigger);
+
+/** Turned on or off, or changed */
+export const changePipelineTrigger = (
+  project: string,
+  file: string,
+  id: string,
+  change: { on?: boolean; trigger?: TriggerSpec }
+) =>
+  json<{ trigger: TriggerView }>(
+    `/api/pipelines/${q(file)}/triggers`,
+    send("PATCH", { project, id, ...change })
+  ).then((b) => b.trigger);
+
+export const removePipelineTrigger = (
+  project: string,
+  file: string,
+  id: string
+) => json<{ ok: true }>(triggersPath(project, file, id), { method: "DELETE" });
+
+/** The pipeline's triggered runs an hour */
+export const setPipelineTriggerCap = (
+  project: string,
+  file: string,
+  perHour: number
+) =>
+  json<{ perHour: number }>(
+    `/api/pipelines/${q(file)}/triggers`,
+    send("PATCH", { project, perHour })
+  ).then((b) => b.perHour);
 
 /** Approves the version that was shown */
 export const approvePipeline = (project: string, file: string, hash: string) =>

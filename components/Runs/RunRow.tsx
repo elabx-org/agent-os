@@ -1,6 +1,6 @@
 "use client";
 
-import { Laptop, MessageSquare, Server, User } from "lucide-react";
+import { Laptop, MessageSquare, Server, User, Zap } from "lucide-react";
 import { HUB_TARGET } from "@/lib/machine-marker";
 import {
   SOURCE_SHORT,
@@ -26,6 +26,7 @@ export function durationCell(run: RunView, now: number): string {
 }
 
 const from = (run: RunView) =>
+  (run.trigger ? `Started by: ${run.trigger.text}` : null) ??
   run.startedBy?.name ??
   // A command the person started from Runs
   (run.source === "command" ? "You" : "Not from a chat");
@@ -89,7 +90,9 @@ export function RunRow({
               {run.where}
             </span>
             <span aria-hidden>·</span>
-            {run.source === "command" && !run.startedBy ? (
+            {run.trigger ? (
+              <Zap aria-hidden className="h-3 w-3 flex-none" />
+            ) : run.source === "command" && !run.startedBy ? (
               // The person started it themselves, not a chat
               <User aria-hidden className="h-3 w-3 flex-none" />
             ) : (

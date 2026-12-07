@@ -449,30 +449,50 @@ export interface PackedCode {
 
 /**
  * The code in `cwd` as it is now: its commit, and a snapshot of its unsaved
- * files kept under refs/agent-os/jobs/<id> (a job's or a command run's)
+ * files kept under refs/agent-os/jobs/<id> (a job's or a command run's).
+ * `commit`: that commit instead (it must be in the repository already),
+ * as it is, with no unsaved files: a clean checkout of it where it runs
  */
 export async function packCode(
   cwd: string | null,
-  id: string
+  id: string,
+  { commit = null }: { commit?: string | null } = {}
 ): Promise<PackedCode> {
   const top = cwd && fs.existsSync(cwd) ? await toplevel(cwd) : null;
   if (!cwd || !top)
     return { top: null, code: null, wire: { repo: null }, refs: [] };
+  if (commit !== null && !/^[0-9a-f]{40}$/.test(commit))
+    throw new Error("That commit isn't one AgentOS can run.");
   try {
     const refs: string[] = [];
-    const head = (await git(["rev-parse", "HEAD"], { cwd: top })).trim();
-    const snapshot = await snapshotForMove(cwd, id, {
-      ref: `${refsOf(id)}/snap`,
-      label: `job-${id}`,
-    });
+    const head = commit
+      ? (
+          await git(
+            ["rev-parse", "--verify", "--quiet", `${commit}^{commit}`],
+            {
+              cwd: top,
+            }
+          ).catch(() => {
+            throw new Error(
+              `Commit ${commit.slice(0, 7)} isn't in the project's repository.`
+            );
+          })
+        ).trim()
+      : (await git(["rev-parse", "HEAD"], { cwd: top })).trim();
+    const snapshot = commit
+      ? null
+      : await snapshotForMove(cwd, id, {
+          ref: `${refsOf(id)}/snap`,
+          label: `job-${id}`,
+        });
     await git(["update-ref", `${refsOf(id)}/head`, head], { cwd: top });
     refs.push(`${refsOf(id)}/head`);
-    const unsaved = snapshot.paths.length;
-    if (unsaved > 0) refs.push(snapshot.ref);
+    const unsaved = snapshot?.paths.length ?? 0;
+    if (snapshot && unsaved > 0) refs.push(snapshot.ref);
     const repo = await repoOfFolder(cwd);
     return {
       top,
-      code: { head, unsaved, skipped: snapshot.skipped.length },
+      code: { head, unsaved, skipped: snapshot?.skipped.length ?? 0 },
       wire: {
         repo: {
           name: repo?.name ?? path.basename(top),
@@ -481,7 +501,7 @@ export async function packCode(
         },
         head,
         snapshot:
-          unsaved > 0
+          snapshot && unsaved > 0
             ? {
                 commit: snapshot.commit,
                 tree: snapshot.tree,

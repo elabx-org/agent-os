@@ -471,6 +471,11 @@ export interface PipelineRunRow {
   space_told?: number | null;
   /** The run that took its kept copy */
   space_taken?: string | null;
+  /** Migration 96: what started a triggered run (JSON TriggerSource); null: not a trigger */
+  source?: string | null;
+  trigger_id?: string | null;
+  /** 1: its end was counted towards its trigger's failures */
+  trigger_counted?: number | null;
 }
 
 export type StepRowState =

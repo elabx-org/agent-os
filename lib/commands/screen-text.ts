@@ -67,12 +67,16 @@ export const firstReady = (targets: readonly TargetFacts[]) =>
 
 /** "The chat's code at a1b2c3d, with 3 unsaved files" */
 export function codeLine(
-  from: Pick<CodeFrom, "kind"> | null,
+  from: (Pick<CodeFrom, "kind"> & Partial<Pick<CodeFrom, "commit">>) | null,
   code: JobCode | null,
   state: JobState
 ): string {
   const whose =
-    from?.kind === "project" ? "The project's code" : "The chat's code";
+    from?.kind === "project"
+      ? from.commit && !code
+        ? `The project's code at ${from.commit.slice(0, 7)}`
+        : "The project's code"
+      : "The chat's code";
   if (!code) {
     if (state === "queued" || state === "sending")
       return `${whose}, copied when it starts`;

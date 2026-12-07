@@ -8,7 +8,8 @@
  * chat's identity (or the owner's), so every command-run guard applies to
  * every step; nothing here runs a program itself. The runner's ticker runs
  * only while a pipeline run is live and Pipelines is on. Nothing runs by
- * itself: no triggers, no schedules. Hub only. Server only.
+ * itself here: a trigger's run starts only through startTriggered, called
+ * by lib/pipelines/triggers-hub.ts. Hub only. Server only.
  */
 
 import { here } from "../backup/peer";
@@ -92,6 +93,7 @@ import {
 import { linkHub } from "../link/server";
 import { createHash } from "crypto";
 import * as store from "./store";
+import { TRIGGER_WORDS, type TriggerSource } from "./triggers";
 import {
   LIVE_MAX,
   LIVE_PER_CHAT,
@@ -382,7 +384,9 @@ export function save(
   input: SaveInput,
   edit: boolean
 ): { slug: string; read: FileRead; hash: string } {
-  const clean = cleanPipelineInput(input.def);
+  // Triggers are never part of the file: the owner sets them on their own
+  // (lib/pipelines/triggers-hub.ts), so any in a body are left out
+  const clean = cleanPipelineInput(withoutTriggers(input.def));
   if (!clean.ok)
     throw new PipelineRefused(clean.error, 400, { field: clean.field });
   const text = serializePipeline(clean.def);
@@ -420,6 +424,14 @@ export function save(
   const read = readOne(folder, slug).file;
   if (!read) throw new PipelineRefused(R.write_failed, 500);
   return { slug, read, hash: wrote.hash };
+}
+
+function withoutTriggers(def: unknown): unknown {
+  if (!def || typeof def !== "object" || Array.isArray(def)) return def;
+  if (!Object.prototype.hasOwnProperty.call(def, "triggers")) return def;
+  const { triggers: _left, ...rest } = def as Record<string, unknown>;
+  void _left;
+  return rest;
 }
 
 /** The owner's save: written to the project's folder, and that version approved */
@@ -511,6 +523,8 @@ interface Begin {
   carried?: readonly (string | null)[];
   /** The earlier run whose kept copy this run takes */
   takes?: string | null;
+  /** A trigger's run: what started it, and the trigger */
+  source?: TriggerSource | null;
 }
 
 /** One copy for all the steps where the machine can; else main's fresh copy per step */
@@ -569,6 +583,8 @@ function insertRunOf(
       project_name: b.projectName ?? null,
       space: b.space ?? spaceOfTarget(b.target),
       from_step: from,
+      source: b.source ? JSON.stringify(b.source) : null,
+      trigger_id: b.source?.triggerId ?? null,
     },
     b.def.steps.map((s, i) => ({
       // A step that names only its simulator kind runs nothing
@@ -909,6 +925,61 @@ export function startHome(
   );
 }
 
+/**
+ * A trigger's start (lib/pipelines/triggers-hub.ts), the owner's by their
+ * trigger: only while Pipeline triggers is on, only a project on this
+ * server, and only when the file as it is now is a version the owner
+ * approved. `commit`: the pushed commit or the pull request's head, run as
+ * it is (a clean checkout of it on the machine, never the folder's
+ * unsaved files); null: the project's code as it is now (a schedule)
+ */
+export function startTriggered(
+  t: {
+    project: string;
+    file: string;
+    source: TriggerSource;
+    commit: string | null;
+  },
+  ctx: ViewContext,
+  now = Date.now()
+): RunView {
+  if (!pipelinesOn() || !getFlag("pipelineTriggers"))
+    throw new PipelineRefused("not_found", 404);
+  const project = ownerProject(t.project);
+  const slug = slugOf(t.file);
+  const { read, def, text } = runnable(projectFolder(project), slug);
+  if (!store.isApproved(project.id, slug, read.hash))
+    throw new PipelineRefused(TRIGGER_WORDS.notApproved, 409);
+  if (t.commit !== null && !/^[0-9a-f]{40}$/.test(t.commit))
+    throw new PipelineRefused(R.couldnt_start, 409);
+  const target = machineFor(def, true);
+  if (liveTotal() >= LIVE_MAX) throw new PipelineRefused(R.all_live, 429);
+  return begin(
+    {
+      project,
+      slug,
+      name: def.name,
+      hash: read.hash,
+      text,
+      def,
+      target,
+      codeFrom: {
+        kind: "project",
+        id: project.id,
+        name: project.name,
+        ...(t.commit ? { commit: t.commit } : {}),
+      },
+      via: "user",
+      session: null,
+      allowedBy: "approved",
+      againOf: null,
+      source: t.source,
+    },
+    ctx,
+    now
+  );
+}
+
 /** A chat's start: only where it may already run commands, and only an approved version or its own */
 export function startChat(
   sessionId: string,
@@ -1203,7 +1274,7 @@ function startStep(row: PipelineRunRow, index: number, now: number): void {
         row.via === "chat"
           ? null
           : codeFrom?.kind === "project"
-            ? { project: codeFrom.id }
+            ? { project: codeFrom.id, commit: codeFrom.commit }
             : { session: codeFrom?.id },
       via: row.via,
       ...(row.space === "shared" ? { space: spaceAskOf(row, def, index) } : {}),
@@ -1287,7 +1358,7 @@ function startSimStep(
 /** Whose code a step of an owner's run gets */
 function codeOf(
   row: PipelineRunRow
-): { project: string } | { session: unknown } {
+): { project: string; commit?: string } | { session: unknown } {
   let codeFrom: CodeFrom | null = null;
   try {
     codeFrom = JSON.parse(row.code_from) as CodeFrom;
@@ -1295,7 +1366,7 @@ function codeOf(
     codeFrom = null;
   }
   return codeFrom?.kind === "project"
-    ? { project: codeFrom.id }
+    ? { project: codeFrom.id, commit: codeFrom.commit }
     : { session: codeFrom?.id };
 }
 

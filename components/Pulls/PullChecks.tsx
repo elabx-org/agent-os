@@ -235,6 +235,7 @@ export function LocalRuns({ view, touch }: { view: PullView; touch: boolean }) {
         <ul className="flex flex-col">
           {runs.map((r) => {
             const meta = [
+              r.trigger ? `Started by ${r.trigger}` : null,
               r.machine,
               runStateWord(r.state),
               r.durationMs === null ? null : durationText(r.durationMs),

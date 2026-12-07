@@ -34,6 +34,7 @@ export const FLAG_NAMES = [
   "limitCard",
   "ownerDoors",
   "accounts",
+  "pipelineTriggers",
 ] as const;
 
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -123,6 +124,10 @@ export const FLAG_DEFAULTS: Flags = {
   // pick one per chat, carry a chat on under another at its limit. Off:
   // every chat runs under Claude's own config as before
   accounts: false,
+  // A saved pipeline runs by itself on a schedule, a push or a pull
+  // request (lib/pipelines/triggers*.ts). Needs Pipelines. Off: nothing
+  // fires and the Triggers block isn't shown
+  pipelineTriggers: false,
 };
 
 export const FLAGS_PREFERENCE_KEY = "flags";
@@ -278,6 +283,10 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   accounts: {
     label: "Several AI accounts",
     hint: "Add more than one Claude sign-in, pick one per chat, and carry a chat on under another when it reaches its usage limit. Chats share their history and memory across accounts",
+  },
+  pipelineTriggers: {
+    label: "Pipeline triggers",
+    hint: "A saved pipeline can run by itself on a schedule, when a branch is pushed or when a pull request changes. Only you add and turn on triggers, and only a version you approved runs. Needs Pipelines",
   },
 };
 
