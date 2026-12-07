@@ -11,6 +11,7 @@
  */
 
 import { FLAG_LABELS, FLAG_NAMES } from "../flag-names";
+import { replyProblem } from "../pulls/thread-rules";
 
 export const ACTION_KINDS = [
   "labs.flagOn",
@@ -29,6 +30,9 @@ export const ACTION_KINDS = [
   "pull.approve",
   "pull.merge",
   "pull.autofix",
+  "pull.reply",
+  "pull.resolve",
+  "pull.unresolve",
   "pipeline.approve",
   "pipeline.new",
   "pipeline.trigger",
@@ -91,6 +95,12 @@ export const ACTION_TEMPLATES: Record<ActionKind, string> = {
   "pull.approve": "Approve pull request #{number} in {repo}",
   "pull.merge": "Merge pull request #{number} in {repo}",
   "pull.autofix": "Turn on auto-fix for pull request #{number} in {repo}",
+  "pull.reply":
+    "Post this reply as you on pull request #{number} in {repo}, on {file}: {text}",
+  "pull.resolve":
+    "Resolve the review thread on {file} in pull request #{number} in {repo}",
+  "pull.unresolve":
+    "Reopen the review thread on {file} in pull request #{number} in {repo}",
   "pipeline.approve": "Approve pipeline “{file}” in {project}",
   "pipeline.new": "Save and approve a new pipeline in {project}",
   "pipeline.trigger":
@@ -156,6 +166,9 @@ export const ACTION_NAMES: Record<ActionKind, string> = {
   "pull.approve": "Pull requests approved",
   "pull.merge": "Pull requests merged",
   "pull.autofix": "Auto-fix turned on",
+  "pull.reply": "Replies posted on pull requests",
+  "pull.resolve": "Review threads resolved",
+  "pull.unresolve": "Review threads reopened",
   "pipeline.approve": "Pipelines approved",
   "pipeline.new": "New pipelines",
   "pipeline.trigger": "Pipeline triggers turned on",
@@ -587,6 +600,37 @@ const ROUTES: Route[] = [
       if (!isOn(body, "on")) return null;
       const pull = pullParams(field(body, "repo"), field(body, "number"));
       return pull ? { kind: "pull.autofix", params: pull } : null;
+    },
+  },
+  {
+    // The reply is shown exactly as it will be posted: one the route would
+    // refuse (empty, too long, hidden characters) is never asked about
+    method: "POST",
+    path: /^\/api\/pulls\/thread$/,
+    body: true,
+    derive: (_m, body) => {
+      // Every number the route takes (it allows more than pullParams)
+      const repo = field(body, "repo");
+      const number = field(body, "number");
+      if (typeof repo !== "string" || !REPO_SLUG.test(repo)) return null;
+      if (typeof number !== "number" || !Number.isSafeInteger(number))
+        return null;
+      if (number < 1) return null;
+      const pull = { repo: cleanParam(repo), number };
+      const where = field(body, "path");
+      if (typeof where !== "string" || !where) return null;
+      const file = cleanParam(where, PARAM_MAX * 2);
+      const action = field(body, "action");
+      if (action === "reply") {
+        const reply = field(body, "text");
+        if (typeof reply !== "string" || replyProblem(reply)) return null;
+        return { kind: "pull.reply", params: { ...pull, file, text: reply } };
+      }
+      if (action === "resolve")
+        return { kind: "pull.resolve", params: { ...pull, file } };
+      if (action === "unresolve")
+        return { kind: "pull.unresolve", params: { ...pull, file } };
+      return null;
     },
   },
   {

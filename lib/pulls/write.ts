@@ -1,6 +1,9 @@
 /**
- * Approve and merge, the only writes AgentOS makes to GitHub, for the
- * owner's page only (the routes' pullsWriteGuard). Before anything is sent
+ * Approve, merge, and a reply, resolve or reopen on a review thread: the
+ * only writes AgentOS makes to GitHub, for the owner's page only (the
+ * routes' pullsWriteGuard). A thread write first reads the threads again,
+ * fresh, and the thread must still be there, on the same file, in the
+ * state the page showed (lib/pulls/thread-rules.ts). Before anything is sent
  * the pull request is read again, fresh, and must still be exactly what
  * the confirm sheet showed: the same head commit, base, state, draft,
  * conflicts, fork and failing checks. Then one fixed gh call, pinned to
@@ -19,14 +22,26 @@ import {
 } from "./cache";
 import { buildArgs, GH_LIMITS, runGh, runGhWrite } from "./gh";
 import { buildWriteArgs, WRITE_LIMITS } from "./gh-write";
-import { parseRepoSettings, parseView, safeJson } from "./parse";
+import { parseRepoSettings, parseThreads, parseView, safeJson } from "./parse";
 import { exactBase } from "./sheet";
 import { viewer } from "./server";
+import {
+  THREAD_WINDOW_MS,
+  threadDoneLine,
+  threadFailedLine,
+  threadGate,
+  threadMismatch,
+  threadRefusedLine,
+} from "./thread-rules";
 import {
   slugKey,
   type ApproveBody,
   type MergeBody,
+  type PullThreadResult,
   type PullWriteResult,
+  type ThreadAction,
+  type ThreadBody,
+  type ThreadRefusal,
   type WriteAction,
   type WriteRefusal,
   type WriteRecord,
@@ -203,4 +218,103 @@ export function mergePull(
   known: ReadonlyMap<string, string>
 ): Promise<WriteAnswer> {
   return write("merge", body, known);
+}
+
+export interface ThreadAnswer {
+  status: number;
+  body: PullThreadResult | { error: string };
+}
+
+function threadRefused(
+  action: ThreadAction,
+  reason: ThreadRefusal,
+  status = 200
+): ThreadAnswer {
+  console.error(
+    `[pulls] gh thread ${action} refused before sending: ${reason}`
+  );
+  return {
+    status,
+    body: {
+      state: "refused",
+      action,
+      reason,
+      line: threadRefusedLine(reason),
+      sent: false,
+    },
+  };
+}
+
+/**
+ * The thread route, after the guard and the body check: a reply, resolve
+ * or reopen of one review thread, after a fresh read of the threads
+ */
+export async function threadWrite(
+  body: ThreadBody,
+  known: ReadonlyMap<string, string>
+): Promise<ThreadAnswer> {
+  const slug = knownSlug(body.repo, known);
+  if (!slug)
+    return {
+      status: 404,
+      body: { error: "Not one of your projects' repositories" },
+    };
+  const mem = memory();
+  const gate = threadGate(mem, Date.now());
+  if (gate)
+    return threadRefused(body.action, gate, gate === "busy" ? 409 : 429);
+  mem.writing = true;
+  try {
+    return await guardedThreadWrite(mem, body, slug);
+  } finally {
+    mem.writing = false;
+  }
+}
+
+async function guardedThreadWrite(
+  mem: PullsMemory,
+  body: ThreadBody,
+  slug: string
+): Promise<ThreadAnswer> {
+  const { action, number: n } = body;
+  // Fresh: never the cache
+  const r = await runGh(buildArgs.threads(slug, n), GH_LIMITS.threads);
+  const read = r.ok ? parseThreads(safeJson(r.out)) : null;
+  if (!read) return threadRefused(action, "read_failed");
+  const mismatch = threadMismatch(read.threads, body);
+  if (mismatch) return threadRefused(action, mismatch);
+  const args =
+    action === "reply"
+      ? buildWriteArgs.reply(body.thread, body.text ?? "")
+      : action === "resolve"
+        ? buildWriteArgs.resolve(body.thread)
+        : buildWriteArgs.unresolve(body.thread);
+  const now = Date.now();
+  mem.threadTimes = [
+    ...mem.threadTimes.filter((t) => now - t < THREAD_WINDOW_MS),
+    now,
+  ];
+  const w = await runGhWrite(args, WRITE_LIMITS.thread);
+  // Done, or its outcome unknown: the threads and the counts are read again
+  if (w.ok || w.problem === "timeout") dropAfterWrite(slug, n);
+  if (w.ok) {
+    console.log(`[pulls] gh thread ${action}: ok`);
+    return {
+      status: 200,
+      body: { state: "done", action, line: threadDoneLine(action) },
+    };
+  }
+  console.error(
+    `[pulls] gh thread ${action}: ${w.problem}${w.http ? ` (HTTP ${w.http})` : ""}`
+  );
+  return {
+    status: 200,
+    body: {
+      state: "failed",
+      action,
+      reason: w.problem,
+      line: threadFailedLine(w.problem),
+      sent: true,
+    },
+  };
 }
