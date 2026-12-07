@@ -161,6 +161,36 @@ export async function fetchRef(
   return sha;
 }
 
+/**
+ * "Run checks" on a pull request's page: what a pull request trigger does,
+ * by hand. Fetches refs/pull/<n>/head from origin into
+ * refs/agent-os/pulls/<n> of the project's repository (kept so the commit
+ * stays while a run takes it), and says which commit it is now
+ */
+export async function fetchPullHead(dir: string, n: number): Promise<string> {
+  if (!Number.isInteger(n) || n < 1 || n > 999_999_999)
+    throw new Error("That isn't a pull request number");
+  const local = `refs/agent-os/pulls/${n}`;
+  try {
+    await git(
+      [
+        "fetch",
+        "--no-tags",
+        "--quiet",
+        "origin",
+        `+refs/pull/${n}/head:${local}`,
+      ],
+      dir
+    );
+  } catch (error) {
+    throw new Error(plain(error));
+  }
+  const sha = (await git(["rev-parse", "--verify", local], dir)).trim();
+  if (!/^[0-9a-f]{40}$/.test(sha))
+    throw new Error("The commit couldn't be read");
+  return sha;
+}
+
 /** The project's own last commit (a schedule runs it, never unsaved files) */
 export async function localHead(dir: string): Promise<string> {
   let sha = "";

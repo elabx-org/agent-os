@@ -93,7 +93,7 @@ import {
 import { linkHub } from "../link/server";
 import { createHash } from "crypto";
 import * as store from "./store";
-import { TRIGGER_WORDS, type TriggerSource } from "./triggers";
+import { sourceText, TRIGGER_WORDS, type TriggerSource } from "./triggers";
 import {
   LIVE_MAX,
   LIVE_PER_CHAT,
@@ -584,7 +584,7 @@ function insertRunOf(
       space: b.space ?? spaceOfTarget(b.target),
       from_step: from,
       source: b.source ? JSON.stringify(b.source) : null,
-      trigger_id: b.source?.triggerId ?? null,
+      trigger_id: b.source?.triggerId || null,
     },
     b.def.steps.map((s, i) => ({
       // A step that names only its simulator kind runs nothing
@@ -974,6 +974,78 @@ export function startTriggered(
       allowedBy: "approved",
       againOf: null,
       source: t.source,
+    },
+    ctx,
+    now
+  );
+}
+
+/**
+ * "Run checks" on a pull request's page (lib/pulls/run-checks.ts), the
+ * owner's: what a pull request trigger starts, by hand. Only while Runs
+ * and Pipelines are on, only a project on this server, only a saved
+ * version the owner approved, and only the bytes the owner was shown
+ * (`hash`). `commit`: the pull request's head, fetched into the project's
+ * repository, run as a clean checkout of it on the pipeline's machine
+ */
+export function startForPull(
+  t: {
+    project: string;
+    file: string;
+    hash: string;
+    commit: string;
+    pr: number;
+  },
+  ctx: ViewContext,
+  now = Date.now()
+): RunView {
+  if (!pipelinesOn()) throw new PipelineRefused("not_found", 404);
+  const project = ownerProject(t.project);
+  const slug = slugOf(t.file);
+  const { read, def, text } = runnable(projectFolder(project), slug);
+  if (t.hash !== read.hash)
+    throw new PipelineRefused(R.changed, 409, { conflict: "changed" });
+  if (!store.isApproved(project.id, slug, read.hash))
+    throw new PipelineRefused(
+      `“${def.name}” isn't approved as it is now. Approve it on the project's Pipelines page first.`,
+      409
+    );
+  if (!/^[0-9a-f]{40}$/.test(t.commit))
+    throw new PipelineRefused(R.couldnt_start, 409);
+  if (!Number.isInteger(t.pr) || t.pr < 1)
+    throw new PipelineRefused(R.couldnt_start, 409);
+  const target = machineFor(def, true);
+  if (liveTotal() >= LIVE_MAX) throw new PipelineRefused(R.all_live, 429);
+  const source: TriggerSource = {
+    kind: "pull_request",
+    text: "",
+    // No trigger: it never counts towards a trigger's cap or failures
+    triggerId: "",
+    sha: t.commit,
+    pr: t.pr,
+    by: "owner",
+  };
+  source.text = sourceText(source);
+  return begin(
+    {
+      project,
+      slug,
+      name: def.name,
+      hash: read.hash,
+      text,
+      def,
+      target,
+      codeFrom: {
+        kind: "project",
+        id: project.id,
+        name: project.name,
+        commit: t.commit,
+      },
+      via: "user",
+      session: null,
+      allowedBy: "approved",
+      againOf: null,
+      source,
     },
     ctx,
     now

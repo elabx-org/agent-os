@@ -3,9 +3,10 @@
  * already signed in on this server, started with a fixed argument list and
  * no shell, a time limit and a cap on what it prints. runGh only reads:
  * every argument list is checked against the few read shapes below before
- * anything starts. runGhWrite, at the end, runs only the two writes of
- * lib/pulls/gh-write.ts (approve and merge), checked by their own
- * allowlist, and only lib/pulls/write.ts calls it. Server only.
+ * anything starts. runGhWrite, at the end, runs only the writes of
+ * lib/pulls/gh-write.ts (approve, merge, and a review thread's reply,
+ * resolve or reopen), checked by their own allowlist, and only
+ * lib/pulls/write.ts calls it. Server only.
  *
  * One test seam: AGENTOS_FAKE_GH_DIR (set only by the test rig and the unit
  * tests, never by a request) points the reader at a folder of recorded
@@ -120,6 +121,10 @@ export const buildArgs = {
     if (!JOB_ID.test(jobId)) throw new Error("pulls: not a job");
     return ["api", `repos/${checkSlug(slug)}/actions/jobs/${jobId}/logs`];
   },
+  job: (slug: string, jobId: string): string[] => {
+    if (!JOB_ID.test(jobId)) throw new Error("pulls: not a job");
+    return ["api", `repos/${checkSlug(slug)}/actions/jobs/${jobId}`];
+  },
   repo: (slug: string, base: string): string[] => {
     const [owner, name] = checkSlug(slug).split("/");
     if (!isBranchName(base)) throw new Error("pulls: not a branch");
@@ -156,7 +161,7 @@ const NUMBER_ARG = /^[1-9][0-9]{0,8}$/;
 
 function apiPathAllowed(p: string): boolean {
   const m =
-    /^repos\/([^/]+\/[^/]+)\/(?:commits\/[0-9a-f]{40}\/check-runs\?per_page=100&filter=latest|actions\/jobs\/[0-9]{1,20}\/logs)$/.exec(
+    /^repos\/([^/]+\/[^/]+)\/(?:commits\/[0-9a-f]{40}\/check-runs\?per_page=100&filter=latest|actions\/jobs\/[0-9]{1,20}(?:\/logs)?)$/.exec(
       p
     );
   return !!m && isRepoSlug(m[1]);
@@ -306,6 +311,7 @@ export function callKind(args: string[]): string {
     return "approve";
   if (/\/check-runs\?/.test(args[1] ?? "")) return "checkRuns";
   if (/\/logs$/.test(args[1] ?? "")) return "log";
+  if (/\/actions\/jobs\/\d+$/.test(args[1] ?? "")) return "job";
   return "api";
 }
 
@@ -580,6 +586,12 @@ export const GH_LIMITS = {
     capBytes: 512 * 1024,
     keep: "tail",
     failOnOverflow: false,
+  },
+  job: {
+    timeoutMs: 15_000,
+    capBytes: 512 * 1024,
+    keep: "head",
+    failOnOverflow: true,
   },
   repo: {
     timeoutMs: 15_000,

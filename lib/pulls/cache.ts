@@ -168,6 +168,8 @@ export interface PullsMemory {
   writing: boolean;
   /** When the recent writes were sent */
   writeTimes: number[];
+  /** When the recent replies, resolves and reopens were sent */
+  threadTimes: number[];
   /** Linked machines' answers (lib/pulls/machines.ts), by machine id */
   machineWords: TtlCache<unknown>;
 }
@@ -189,6 +191,7 @@ export function newMemory(clock: Clock = Date.now): PullsMemory {
     writes: new TtlCache(200, clock),
     writing: false,
     writeTimes: [],
+    threadTimes: [],
     machineWords: new TtlCache(20, clock),
   };
 }

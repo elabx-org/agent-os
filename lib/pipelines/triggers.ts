@@ -219,13 +219,17 @@ export interface TriggerSource {
   pr?: number;
   /** A schedule's slot */
   due?: number;
+  /** The owner pressed "Run checks" on the pull request's page (no trigger) */
+  by?: "owner";
 }
 
 export const sha7 = (sha: string) => sha.slice(0, 7);
 
 export function sourceText(
-  s: Pick<TriggerSource, "kind" | "sha" | "branch" | "pr">
+  s: Pick<TriggerSource, "kind" | "sha" | "branch" | "pr" | "by">
 ): string {
+  if (s.by === "owner" && s.kind === "pull_request")
+    return `you, for pull request #${s.pr ?? "?"}`;
   switch (s.kind) {
     case "schedule":
       return "schedule";
@@ -254,6 +258,7 @@ export function readSource(
     if (typeof v.pr === "number" && Number.isInteger(v.pr) && v.pr > 0)
       out.pr = v.pr;
     if (typeof v.due === "number") out.due = v.due;
+    if (v.by === "owner") out.by = "owner";
     out.text = sourceText(out);
     return out;
   } catch {

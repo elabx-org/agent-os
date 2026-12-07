@@ -1,24 +1,48 @@
 /**
- * The only two things AgentOS ever writes to GitHub: an approving review
- * pinned to one commit, and a merge that GitHub refuses if the head moved.
- * Each is one fixed gh argument list built here and matched byte for byte
- * by assertWriteAllowed, an allowlist kept apart from the read one in
- * gh.ts: a read shape can never pass here, and a write shape never passes
- * there. Pure apart from types.
+ * The only things AgentOS ever writes to GitHub: an approving review
+ * pinned to one commit, a merge that GitHub refuses if the head moved, and
+ * on a review thread a reply, resolve or reopen. Each is one fixed gh
+ * argument list built here and matched byte for byte by
+ * assertWriteAllowed, an allowlist kept apart from the read one in gh.ts:
+ * a read shape can never pass here, and a write shape never passes there.
+ * Pure apart from types.
  *
  * Approve: the REST reviews call with commit_id and event APPROVE (gh pr
  * review can't name a commit). Merge: gh pr merge with --match-head-commit;
  * never --auto, never --admin, --delete-branch only when the owner ticked it.
+ * Threads: one of three fixed GraphQL mutations, every value a -f field
+ * (a plain string to gh: never "@file", never a number), the reply's text
+ * as one argument, never through a shell.
  */
 
+import { replyProblem } from "./thread-rules";
 import {
   isRepoSlug,
   MERGE_METHODS,
   PR_NUMBER_MAX,
   SHA,
+  THREAD_ID,
   type MergeMethod,
   type WriteProblem,
 } from "./types";
+
+/** Reply in a review thread, as the signed-in user */
+export const REPLY_MUTATION =
+  "mutation($threadId:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$threadId,body:$body}){comment{id}}}";
+
+/** Resolve a review thread */
+export const RESOLVE_MUTATION =
+  "mutation($threadId:ID!){resolveReviewThread(input:{threadId:$threadId}){thread{id isResolved}}}";
+
+/** Reopen (unresolve) a review thread */
+export const UNRESOLVE_MUTATION =
+  "mutation($threadId:ID!){unresolveReviewThread(input:{threadId:$threadId}){thread{id isResolved}}}";
+
+function checkThread(id: string): string {
+  if (typeof id !== "string" || !THREAD_ID.test(id))
+    throw new Error("pulls: not a review thread");
+  return id;
+}
 
 const validNumber = (n: number) =>
   Number.isInteger(n) && n >= 1 && n <= PR_NUMBER_MAX;
@@ -67,6 +91,35 @@ export const buildWriteArgs = {
       ...(deleteBranch === true ? ["--delete-branch"] : []),
     ];
   },
+  reply: (thread: string, text: string): string[] => {
+    if (replyProblem(text)) throw new Error("pulls: not a reply");
+    return [
+      "api",
+      "graphql",
+      "-f",
+      `query=${REPLY_MUTATION}`,
+      "-f",
+      `threadId=${checkThread(thread)}`,
+      "-f",
+      `body=${text}`,
+    ];
+  },
+  resolve: (thread: string): string[] => [
+    "api",
+    "graphql",
+    "-f",
+    `query=${RESOLVE_MUTATION}`,
+    "-f",
+    `threadId=${checkThread(thread)}`,
+  ],
+  unresolve: (thread: string): string[] => [
+    "api",
+    "graphql",
+    "-f",
+    `query=${UNRESOLVE_MUTATION}`,
+    "-f",
+    `threadId=${checkThread(thread)}`,
+  ],
 };
 
 // Refused anywhere in a write list (belt and braces: the shapes leave no
@@ -116,12 +169,27 @@ export function assertWriteAllowed(args: readonly unknown[]): void {
   const refuse = (why: string): never => {
     throw new Error(`pulls: gh write refused (${why})`);
   };
-  if (!Array.isArray(args) || (args.length !== 8 && args.length !== 9))
+  if (
+    !Array.isArray(args) ||
+    (args.length !== 6 && args.length !== 8 && args.length !== 9)
+  )
     refuse("shape");
+  // The reply's text, alone, may hold new lines (checked by replyProblem)
+  const replyAt =
+    args[0] === "api" &&
+    args[1] === "graphql" &&
+    args[3] === `query=${REPLY_MUTATION}`
+      ? 7
+      : -1;
   args.forEach((a, i) => {
     if (typeof a !== "string") refuse("type");
     const s = a as string;
-    if (s.includes("\0") || /[\r\n]/.test(s)) refuse("control");
+    if (s.includes("\0")) refuse("control");
+    if (i === replyAt) {
+      if (!s.startsWith("body=") || replyProblem(s.slice(5))) refuse("control");
+      return;
+    }
+    if (/[\r\n]/.test(s)) refuse("control");
     if (
       REFUSED.has(s) ||
       s.startsWith("--admin") ||
@@ -148,6 +216,20 @@ export function assertWriteAllowed(args: readonly unknown[]): void {
         if (!m || !isRepoSlug(m[1])) return false;
         const sha = a[5]?.startsWith("commit_id=") ? a[5].slice(10) : "";
         return same(a, buildWriteArgs.approve(m[1], Number(m[2]), sha));
+      }
+      if (a[0] === "api" && a[1] === "graphql") {
+        const id = a[5]?.startsWith("threadId=") ? a[5].slice(9) : "";
+        if (a[3] === `query=${REPLY_MUTATION}`)
+          return (
+            a.length === 8 &&
+            a[7]?.startsWith("body=") &&
+            same(a, buildWriteArgs.reply(id, a[7].slice(5)))
+          );
+        if (a[3] === `query=${RESOLVE_MUTATION}`)
+          return a.length === 6 && same(a, buildWriteArgs.resolve(id));
+        if (a[3] === `query=${UNRESOLVE_MUTATION}`)
+          return a.length === 6 && same(a, buildWriteArgs.unresolve(id));
+        return false;
       }
       if (a[0] === "pr" && a[1] === "merge") {
         if (!NUMBER_ARG.test(a[2] ?? "")) return false;
@@ -176,6 +258,12 @@ export const WRITE_LIMITS = {
   },
   merge: {
     timeoutMs: 60_000,
+    capBytes: 64 * 1024,
+    keep: "head",
+    failOnOverflow: false,
+  },
+  thread: {
+    timeoutMs: 30_000,
     capBytes: 64 * 1024,
     keep: "head",
     failOnOverflow: false,

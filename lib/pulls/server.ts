@@ -306,7 +306,7 @@ export function pullCount(): PullCountResponse {
     : { known: false, needYou: 0, review: 0, failing: 0, at: null };
 }
 
-type ViewRead =
+export type ViewRead =
   | { ok: true; view: ParsedView }
   | { ok: false; problem: GhProblem };
 
@@ -348,12 +348,17 @@ async function readThreads(
   });
 }
 
+/** One pull request as GitHub said it, from the short-lived copy */
+export function viewOf(slug: string, n: number): Promise<ViewRead> {
+  return readView(memory(), slug, n);
+}
+
 /**
  * Runs the hub sent (jobs and command runs) on this commit, or its chat's
  * latest; first, pipeline runs a trigger started for this pull request's
  * commit (Labs' Pipeline triggers), whose steps then aren't listed again
  */
-function localRuns(
+export function localRuns(
   headSha: string,
   chatId: string | null,
   number: number

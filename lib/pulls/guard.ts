@@ -154,8 +154,15 @@ export function writeSignIn(): boolean {
  */
 export function pullsWriteGuard(
   request: Request,
-  /** false: the owner's sign-in isn't asked for (turning auto-fix off) */
-  { signIn = true }: { signIn?: boolean } = {}
+  {
+    signIn = true,
+    max = WRITE_BODY_MAX,
+  }: {
+    /** false: the owner's sign-in isn't asked for (turning auto-fix off) */
+    signIn?: boolean;
+    /** The largest body taken, in bytes (a reply's text is longer) */
+    max?: number;
+  } = {}
 ): NextResponse | null {
   if (!getFlag("pullRequests")) {
     resetPulls();
@@ -195,7 +202,7 @@ export function pullsWriteGuard(
     );
   }
   const length = request.headers.get("content-length");
-  if (length !== null && !(Number(length) <= WRITE_BODY_MAX)) {
+  if (length !== null && !(Number(length) <= max)) {
     return NextResponse.json(
       { error: "Too large" },
       { status: 413, headers: NO_STORE }

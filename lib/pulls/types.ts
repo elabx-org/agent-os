@@ -439,3 +439,124 @@ export interface PullMachineNote {
   /** asking: no answer yet, one is on its way */
   state: "ok" | "old" | "offline" | "no_answer" | "asking";
 }
+
+// Review threads: reply, resolve and reopen (third slice)
+
+export type ThreadAction = "reply" | "resolve" | "unresolve";
+export const THREAD_ACTIONS: readonly ThreadAction[] = [
+  "reply",
+  "resolve",
+  "unresolve",
+];
+
+/** A review thread's GraphQL id, as GitHub gives it ("PRRT_…") */
+export const THREAD_ID = /^[A-Za-z0-9][A-Za-z0-9_=+/-]{3,199}$/;
+
+/** The longest reply, in characters */
+export const REPLY_MAX = 4000;
+
+/** The largest body the thread route takes, in bytes */
+export const THREAD_BODY_MAX = 32 * 1024;
+
+/** What the thread route takes: exactly these keys */
+export interface ThreadBody {
+  repo: string;
+  number: number;
+  /** The thread's id, from the threads read */
+  thread: string;
+  /** The file it is on, as the page showed it: must still be so */
+  path: string;
+  action: ThreadAction;
+  /** The reply, exactly as it will be posted; null for resolve and reopen */
+  text: string | null;
+}
+
+/** Refused before anything was sent */
+export type ThreadRefusal =
+  | "unknown_thread"
+  | "path_changed"
+  | "already_resolved"
+  | "not_resolved"
+  | "read_failed"
+  | "busy"
+  | "too_many"
+  | "empty"
+  | "too_long"
+  | "hidden_chars";
+
+export type PullThreadResult =
+  | { state: "done"; action: ThreadAction; line: string }
+  | {
+      state: "refused";
+      action: ThreadAction;
+      reason: ThreadRefusal;
+      line: string;
+      sent: false;
+    }
+  | {
+      state: "failed";
+      action: ThreadAction;
+      reason: WriteProblem;
+      line: string;
+      sent: true;
+    };
+
+// Run checks on a machine, and why local and GitHub checks differ
+
+/** One saved, approved pipeline "Run checks" can start */
+export interface RunChecksPipeline {
+  project: { id: string; name: string };
+  /** The file's slug */
+  file: string;
+  name: string;
+  /** sha256 of the bytes approved and shown */
+  hash: string;
+  machine: { name: string; id: string | null };
+  /** Why it can't start there now, in words; null when it can */
+  why: string | null;
+}
+
+export type PullPipelinesResponse =
+  | {
+      state: "ok";
+      headSha: string;
+      /** From a fork: nothing is offered */
+      fork: boolean;
+      open: boolean;
+      pipelines: RunChecksPipeline[];
+      /** Saved pipelines that aren't approved (as they are now) */
+      notApproved: number;
+      /** The projects behind the repository on this server */
+      projects: { id: string; name: string }[];
+      /** The last pick, by project id */
+      last: Record<string, string>;
+    }
+  /** Runs or Pipelines is off in Labs */
+  | { state: "off" }
+  | { state: GhProblem };
+
+/** What POST /api/pulls/run-checks takes: exactly these keys */
+export interface RunChecksBody {
+  repo: string;
+  number: number;
+  /** The head commit the page showed */
+  head: string;
+  project: string;
+  file: string;
+  /** The pipeline's bytes the page showed */
+  hash: string;
+}
+
+export type RunChecksResult =
+  | { state: "started"; runId: string; line: string }
+  | { state: "refused"; line: string };
+
+export type PullDifferResponse =
+  | {
+      state: "ok";
+      /** Both sides ended on this commit and one passed, one failed */
+      differ: boolean;
+      lines: string[];
+      local: { id: string; title: string; machine: string } | null;
+    }
+  | { state: GhProblem };

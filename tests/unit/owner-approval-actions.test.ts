@@ -374,6 +374,66 @@ test("pull requests: approve, merge (both routes), auto-fix on only", () => {
   assert.equal(kind("POST", "/api/git/pr/7/merge", {}), null);
 });
 
+test("pull requests: a thread's reply shows its exact text; resolve and reopen ask too", () => {
+  const thread = {
+    repo: "elabx-org/agent-os",
+    number: 286,
+    thread: "PRRT_kwDOAbc",
+    path: "app/page.tsx",
+  };
+  const reply =
+    "Fixed in 4a1b2c3.\n\n- memoised `foldTop()`\n- **no** other change";
+  expect(
+    "pull.reply",
+    `Post this reply as you on pull request #286 in elabx-org/agent-os, on app/page.tsx: ${reply}`,
+    "POST",
+    "/api/pulls/thread",
+    { ...thread, action: "reply", text: reply }
+  );
+  expect(
+    "pull.resolve",
+    "Resolve the review thread on app/page.tsx in pull request #286 in elabx-org/agent-os",
+    "POST",
+    "/api/pulls/thread",
+    { ...thread, action: "resolve", text: null }
+  );
+  expect(
+    "pull.unresolve",
+    "Reopen the review thread on app/page.tsx in pull request #286 in elabx-org/agent-os",
+    "POST",
+    "/api/pulls/thread",
+    { ...thread, action: "unresolve", text: null }
+  );
+  // The text is a parameter exactly as sent, new lines and all
+  const action = deriveAction("POST", "/api/pulls/thread", {
+    ...thread,
+    action: "reply",
+    text: reply,
+  });
+  assert.equal(action?.params.text, reply);
+  // A number past pullParams' cap still asks (the route takes it)
+  assert.equal(
+    kind("POST", "/api/pulls/thread", {
+      ...thread,
+      number: 123_456_789,
+      action: "resolve",
+      text: null,
+    }),
+    "pull.resolve"
+  );
+  // What the route refuses anyway is never asked: no phone for nothing
+  for (const bad of [
+    { ...thread, action: "reply", text: "   " },
+    { ...thread, action: "reply", text: "a\u202eb" },
+    { ...thread, action: "reply", text: "x".repeat(4001) },
+    { ...thread, action: "reply", text: 7 },
+    { ...thread, action: "delete", text: null },
+    { ...thread, path: "", action: "resolve", text: null },
+    { ...thread, repo: "no slash", action: "resolve", text: null },
+  ])
+    assert.equal(kind("POST", "/api/pulls/thread", bad), null);
+});
+
 test("pipelines and projects", () => {
   expect(
     "pipeline.approve",
