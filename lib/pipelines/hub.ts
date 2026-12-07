@@ -15,6 +15,7 @@
 import { here } from "../backup/peer";
 import {
   commandView,
+  testsAwaited,
   CommandRefused,
   createCommand,
   findCommandTarget,
@@ -91,6 +92,24 @@ import {
   simWireOf,
 } from "./sim-steps";
 import { linkHub } from "../link/server";
+import { CAP_PIPE_AGENT } from "../link/protocol";
+import { CAP_PIPE_POSE } from "../link/sim-word";
+import {
+  AGENT_COMMAND,
+  AGENT_WORDS,
+  APPROVE_WORDS,
+  POSES_COMMAND,
+  POSES_MINUTES,
+  POSE_WORDS,
+  agentWireOf,
+  approveUntil,
+  isAgentStep,
+  isApproveStep,
+  isPoseStep,
+  poseWireOf,
+  reportAskOf,
+  unsettablePoses,
+} from "./extra-steps";
 import { createHash } from "crypto";
 import * as store from "./store";
 import { sourceText, TRIGGER_WORDS, type TriggerSource } from "./triggers";
@@ -214,6 +233,60 @@ export function simWhyNot(target: CommandTarget, chat: boolean): string | null {
   });
 }
 
+/** A pipeline with a step that needs the run's simulator */
+const needsSim = (def: Pick<PipelineDef, "steps">) =>
+  hasSimSteps(def) || def.steps.some(isPoseStep);
+
+/**
+ * Why a pipeline's agent steps can't run on this target now; null when
+ * they can: a linked machine whose "agents" switch is on, on an AgentOS
+ * that runs them
+ */
+export function agentWhyNot(target: CommandTarget): string | null {
+  const m = target.machine;
+  if (!m) return AGENT_WORDS.not_linked;
+  if (m.agents !== 1) return AGENT_WORDS.agents_off(m.name);
+  if (
+    linkHub().hasCap(m.id, CAP_PIPE_AGENT) !== true ||
+    linkHub().hasCap(m.id, CAP_PIPELINES) !== true
+  )
+    return AGENT_WORDS.old(m.name);
+  return null;
+}
+
+/** Why a pipeline's screenshots in each pose can't be taken there; null when they can */
+export function poseWhyNot(
+  def: Pick<PipelineDef, "steps">,
+  target: CommandTarget,
+  chat: boolean
+): string | null {
+  const steps = def.steps.filter(isPoseStep);
+  if (steps.length === 0) return null;
+  for (const s of steps) {
+    const cant = unsettablePoses(s.screenshots!);
+    if (cant.length) return POSE_WORDS.cant_set(cant);
+  }
+  const sim = simWhyNot(target, chat);
+  if (sim) return sim;
+  const m = target.machine;
+  if (!m || linkHub().hasCap(m.id, CAP_PIPE_POSE) !== true)
+    return POSE_WORDS.old(target.name);
+  return null;
+}
+
+/** Why the agent and pose steps of a pipeline can't run there; null when they can */
+export function extraWhyNot(
+  def: Pick<PipelineDef, "steps">,
+  target: CommandTarget,
+  chat: boolean
+): string | null {
+  if (def.steps.some(isAgentStep)) {
+    const no = agentWhyNot(target);
+    if (no) return no;
+  }
+  return poseWhyNot(def, target, chat);
+}
+
 const machineNameOf = (id: string) =>
   id === HERE
     ? here().name
@@ -258,7 +331,8 @@ function itemOf(
       why: def
         ? target
           ? (whyNotCommand(target, user) ??
-            (hasSimSteps(def) ? simWhyNot(target, !user) : null))
+            (hasSimSteps(def) ? simWhyNot(target, !user) : null) ??
+            extraWhyNot(def, target, !user))
           : R.no_machine(machineName)
         : null,
       ...(target ? { copy: spaceOfTarget(target) } : {}),
@@ -636,8 +710,9 @@ function simCheck(
   target: CommandTarget,
   chat: boolean
 ): void {
-  if (!hasSimSteps(def)) return;
-  const no = simWhyNot(target, chat);
+  const no =
+    (hasSimSteps(def) ? simWhyNot(target, chat) : null) ??
+    extraWhyNot(def, target, chat);
   if (no) throw new PipelineRefused(no, 409);
 }
 
@@ -761,7 +836,7 @@ export async function startAgainFrom(
     failedStep: row.failed_step,
     // A run with simulator steps never starts again part way: its
     // temporary simulator went with it
-    steps: def.steps.map(() => ({ reserved: hasSimSteps(def) })),
+    steps: def.steps.map(() => ({ reserved: needsSim(def) })),
     outcomes: steps.map((s) =>
       outcomeOf(s, s.cmd_id ? commandView(s.cmd_id) : null)
     ),
@@ -1135,6 +1210,57 @@ export async function stopRun(
   return viewOf(row.id, ctx)!;
 }
 
+/**
+ * The owner answers an approve step on the run page: approved, the run
+ * goes on; rejected, it fails with "You rejected it". The owner only (the
+ * route refuses every chat), only a step that is asking now, and an
+ * approval names the run's own pipeline and project (what phone approval
+ * shows the owner, lib/owner-approval/actions.ts)
+ */
+export function answerApprove(
+  id: unknown,
+  body: { step: unknown; answer: unknown; file?: unknown; project?: unknown },
+  ctx: ViewContext,
+  now = Date.now()
+): RunView {
+  const row =
+    typeof id === "string" && PL_ID.test(id) ? store.runRow(id) : null;
+  if (!row) throw new PipelineRefused(R.no_run, 404);
+  if (body.answer !== "approve" && body.answer !== "reject")
+    throw new PipelineRefused(APPROVE_WORDS.which, 400);
+  const idx = body.step;
+  const step =
+    typeof idx === "number" && Number.isInteger(idx)
+      ? store.stepRows(row.id).find((s) => s.idx === idx)
+      : undefined;
+  if (row.state !== "running" || !step || step.state !== "asking")
+    throw new PipelineRefused(APPROVE_WORDS.not_asking, 409, {
+      conflict: "not_asking",
+    });
+  if (
+    body.answer === "approve" &&
+    (body.file !== row.file || body.project !== row.project_id)
+  )
+    throw new PipelineRefused(APPROVE_WORDS.changed, 409, {
+      conflict: "changed",
+    });
+  const done = store.answerStep(
+    row.id,
+    step.idx,
+    body.answer === "approve"
+      ? { approved: true }
+      : { approved: false, error: APPROVE_WORDS.rejected },
+    now
+  );
+  if (!done)
+    throw new PipelineRefused(APPROVE_WORDS.not_asking, 409, {
+      conflict: "not_asking",
+    });
+  advance(row, now);
+  ensureTicker();
+  return viewOf(row.id, ctx)!;
+}
+
 /** The run ends first (no next step can be claimed), then its step in flight is stopped */
 async function stopWith(
   row: PipelineRunRow,
@@ -1229,7 +1355,9 @@ function viewOfRow(
     steps.every((s) => {
       if (!s.cmd_id) return true;
       const c = commandView(s.cmd_id);
-      return !c || (isOver(c.state) && c.log.final);
+      return (
+        !c || (isOver(c.state) && c.log.final && !testsAwaited(s.cmd_id, now))
+      );
     });
   if (settled) {
     if (views.size >= VIEWS_MAX) views.clear();
@@ -1279,6 +1407,25 @@ function moveOf(
     };
   }
   let lastEndAt = row.created_at;
+  // An approve step nobody answered in time fails the run
+  for (const s of steps) {
+    const step = def.steps[s.idx];
+    if (
+      s.state === "asking" &&
+      step &&
+      approveUntil(s.started_at ?? now, step) <= now &&
+      store.answerStep(
+        row.id,
+        s.idx,
+        { approved: false, error: APPROVE_WORDS.timeout },
+        now
+      )
+    ) {
+      s.state = "refused";
+      s.error = APPROVE_WORDS.timeout;
+      s.ended_at = now;
+    }
+  }
   const outcomes = steps.map((s) => {
     const cmd = s.cmd_id ? commandView(s.cmd_id) : null;
     if (cmd && isOver(cmd.state)) {
@@ -1326,6 +1473,12 @@ function startStep(row: PipelineRunRow, index: number, now: number): void {
   const step = def?.steps[index];
   if (!def || !step) return;
   if (isSimStep(step)) return startSimStep(row, def, index, now);
+  if (isApproveStep(step)) {
+    store.askStep(row.id, index, now);
+    return;
+  }
+  if (isAgentStep(step)) return startAgentStep(row, def, index, now);
+  if (isPoseStep(step)) return startPoseStep(row, def, index, now);
   if (step.run === undefined) return;
   if (!store.claimStep(row.id, index, now)) return;
   let codeFrom: CodeFrom | null = null;
@@ -1349,7 +1502,9 @@ function startStep(row: PipelineRunRow, index: number, now: number): void {
             ? { project: codeFrom.id, commit: codeFrom.commit }
             : { session: codeFrom?.id },
       via: row.via,
-      ...(row.space === "shared" ? { space: spaceAskOf(row, def, index) } : {}),
+      ...(row.space === "shared"
+        ? { space: spaceAskOf(row, def, index), report: reportAskOf(step) }
+        : {}),
     });
     store.setStepCmd(row.id, index, run.id);
   } catch (error) {
@@ -1427,6 +1582,115 @@ function startSimStep(
   }
 }
 
+/**
+ * Starts an agent step: one command run in the run's one copy of the code,
+ * which the machine does itself (lib/pipelines/agent-run.ts), as a job-like
+ * Claude session. Checked again here first
+ */
+function startAgentStep(
+  row: PipelineRunRow,
+  def: PipelineDef,
+  index: number,
+  now: number
+): void {
+  const step = def.steps[index];
+  if (!store.claimStep(row.id, index, now)) return;
+  const target = findCommandTarget(row.machine_id);
+  const chat = row.via === "chat";
+  const why = !target
+    ? R.no_machine(machineNameOf(row.machine_id))
+    : (agentWhyNot(target) ??
+      (row.space !== "shared" ? AGENT_WORDS.old(target.name) : null));
+  const wire = agentWireOf(step, {
+    id: row.id,
+    idx: index,
+    chat,
+    title: `${def.name} #${row.number} · ${step.name}`,
+  });
+  if (why || !wire) {
+    store.refuseStep(row.id, index, why ?? R.couldnt_start, now);
+    return;
+  }
+  makeStepRun(row, index, now, {
+    chat: chat ? (row.origin_session ?? "") : undefined,
+    machine: row.machine_id,
+    command: AGENT_COMMAND,
+    title: cleanTitle(`${def.name} · ${step.name}`),
+    limitMinutes: stepMinutes(step),
+    keep: step.keep,
+    code: chat ? null : codeOf(row),
+    via: row.via,
+    space: spaceAskOf(row, def, index),
+    agent: wire,
+    report: reportAskOf(step),
+  });
+}
+
+/** Starts a screenshots step in each pose, the way a simulator step starts */
+function startPoseStep(
+  row: PipelineRunRow,
+  def: PipelineDef,
+  index: number,
+  now: number
+): void {
+  const step = def.steps[index];
+  if (!store.claimStep(row.id, index, now)) return;
+  const target = findCommandTarget(row.machine_id);
+  const chat = row.via === "chat";
+  const why = !target
+    ? R.no_machine(machineNameOf(row.machine_id))
+    : row.space !== "shared"
+      ? SIM_WORDS.no_sim(target.name)
+      : poseWhyNot({ steps: [step] }, target, chat);
+  const wire = poseWireOf(step, {
+    id: row.id,
+    idx: index,
+    chat,
+    title: `${def.name} #${row.number}`,
+  });
+  if (why || !wire) {
+    store.refuseStep(row.id, index, why ?? R.couldnt_start, now);
+    return;
+  }
+  makeStepRun(row, index, now, {
+    chat: chat ? (row.origin_session ?? "") : undefined,
+    machine: row.machine_id,
+    command: POSES_COMMAND,
+    title: cleanTitle(`${def.name} · ${step.name}`),
+    limitMinutes: POSES_MINUTES,
+    code: chat ? null : codeOf(row),
+    via: row.via,
+    space: spaceAskOf(row, def, index),
+    poses: wire,
+  });
+}
+
+/** A claimed step's command run, made and recorded; its refusal recorded on the step */
+function makeStepRun(
+  row: PipelineRunRow,
+  index: number,
+  now: number,
+  input: Parameters<typeof createCommand>[0]
+): void {
+  try {
+    const run = createCommand(input);
+    store.setStepCmd(row.id, index, run.id);
+  } catch (error) {
+    store.refuseStep(
+      row.id,
+      index,
+      error instanceof CommandRefused
+        ? error.message === "not_found"
+          ? "Runs is off."
+          : error.message
+        : "It couldn't start.",
+      now
+    );
+    if (!(error instanceof CommandRefused))
+      console.error("[pipelines] step:", error);
+  }
+}
+
 /** Whose code a step of an owner's run gets */
 function codeOf(
   row: PipelineRunRow
@@ -1452,7 +1716,8 @@ function spaceAskOf(
     idx: index,
     fromStep: row.from_step ?? null,
     againOf: row.again_of,
-    reserved: def.steps.map((s) => isPlaceholder(s)),
+    // An approve step makes no copy: the next step that runs does
+    reserved: def.steps.map((s) => isPlaceholder(s) || isApproveStep(s)),
   });
   return {
     run: row.id,

@@ -17,6 +17,15 @@ import {
   type SimWire,
 } from "./sim-steps";
 import {
+  AGENT_COMMAND,
+  POSES_COMMAND,
+  POSES_MINUTES,
+  poseKeep,
+  samePoseStep,
+  type AgentWire,
+  type PoseWire,
+} from "./extra-steps";
+import {
   KEEP_FOR_AGAIN_MS,
   PIPELINE_REFUSALS as R,
   PL_ID,
@@ -157,10 +166,17 @@ export function spaceCheck(
       if (open >= SPACES_OPEN_MAX) return no(429, R.space_full);
       return { ok: true };
     case "use":
+      // A copy set aside while its run waited a long time (an approve
+      // step nobody answered for a while) is still its run's to go on in
       if (
         !record ||
         record.id !== wire.id ||
-        record.state !== "live" ||
+        !(
+          record.state === "live" ||
+          (record.state === "kept" &&
+            record.keep_until !== null &&
+            record.keep_until > now)
+        ) ||
         record.key !== key
       )
         return no(409, R.space_gone);
@@ -217,6 +233,10 @@ export function homeCheck({
     keep: readonly string[];
     /** A simulator step: it must be that version's step, field for field */
     sim?: SimWire | null;
+    /** An agent step: that version's task, word for word */
+    agent?: AgentWire | null;
+    /** Screenshots in each pose: that version's step, field for field */
+    poses?: PoseWire | null;
   };
 }): Check {
   if (!flagsOn) return no(403, R.home_off);
@@ -227,6 +247,32 @@ export function homeCheck({
   const parsed = parsePipeline(approvedText);
   if (!parsed.ok) return no(403, R.home_unapproved);
   const step = parsed.def.steps[idx];
+  if (run.agent) {
+    const w = run.agent;
+    if (
+      !step ||
+      step.agent === undefined ||
+      step.agent !== w.task ||
+      w.idx !== idx ||
+      run.command !== AGENT_COMMAND ||
+      stepMinutes(step) * 60_000 !== run.limitMs ||
+      !sameList(step.keep ?? [], run.keep)
+    )
+      return no(403, R.home_mismatch);
+    return { ok: true };
+  }
+  if (run.poses) {
+    const w = run.poses;
+    if (
+      !samePoseStep(w, step) ||
+      w.idx !== idx ||
+      run.command !== POSES_COMMAND ||
+      run.limitMs !== POSES_MINUTES * 60_000 ||
+      !sameList(poseKeep(w), run.keep)
+    )
+      return no(403, R.home_mismatch);
+    return { ok: true };
+  }
   if (run.sim) {
     const w = run.sim;
     if (

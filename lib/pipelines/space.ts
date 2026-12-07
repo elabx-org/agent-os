@@ -216,11 +216,21 @@ export async function enterSpace(
   now = Date.now()
 ): Promise<{ cwd: string; cache: string }> {
   const r = spaces.spaceRecord(spaceId);
-  if (!r || r.state !== "live") throw new SpaceRefused(R.space_gone);
+  // Set aside while its run waited for the owner: in use again
+  const resting =
+    r?.state === "kept" && r.keep_until !== null && r.keep_until > now;
+  if (!r || (r.state !== "live" && !resting))
+    throw new SpaceRefused(R.space_gone);
   if (busyOf(r, now, row.id).going) throw new SpaceRefused(R.space_busy);
   if (!r.cache) throw new SpaceRefused(R.space_gone);
   const { cwd } = await provenFolders(r);
-  spaces.setSpace(spaceId, { used_at: now });
+  spaces.setSpace(
+    spaceId,
+    resting
+      ? { state: "live", keep_until: null, used_at: now }
+      : { used_at: now },
+    resting ? ["kept"] : undefined
+  );
   return { cwd, cache: r.cache };
 }
 

@@ -20,7 +20,12 @@ import {
   newStep,
   ownerProblem,
   removeStep,
-  reservedTitle,
+  EDIT_KINDS,
+  EDIT_KIND_WORDS,
+  hoursOptions,
+  hoursShortText,
+  isEditKind,
+  keptTitle,
   simFormWords,
   toForm,
   type PipelineForm,
@@ -401,10 +406,13 @@ function StepCard({
   onRemove: () => void;
 }) {
   const id = useId();
-  const reserved = step.kind !== "command";
+  const reserved = !isEditKind(step.kind);
   const nameProblem = problem("name", step.name);
   const runProblem = problem("run", step.run);
   const keepProblem = problem("keep", step.keepText);
+  const taskProblem = problem("agent", step.task);
+  const questionProblem = problem("approve", step.question);
+  const reportProblem = problem("report", step.report);
   return (
     <li
       aria-label={`Step ${index + 1}`}
@@ -437,17 +445,41 @@ function StepCard({
       {reserved ? (
         <div className="flex min-w-0 flex-col gap-1">
           <p className="nx-desk:text-[length:var(--nx-fs)] text-[15px] [overflow-wrap:anywhere]">
-            {step.name || reservedTitle(step.kind as "screenshots")}
+            {step.name || keptTitle(step.kind)}
           </p>
-          <p className={HINT}>
-            {step.name &&
-            step.name !== reservedTitle(step.kind as "screenshots")
-              ? `${reservedTitle(step.kind as "screenshots")}. ${simFormWords(step)}`
+          <p className={cn(HINT, "[overflow-wrap:anywhere]")}>
+            {step.name && step.name !== keptTitle(step.kind)
+              ? `${keptTitle(step.kind)}. ${simFormWords(step)}`
               : simFormWords(step)}
           </p>
         </div>
       ) : (
         <>
+          <div
+            role="radiogroup"
+            aria-label="What this step does"
+            data-testid="pipeline-step-kind"
+            className="seg bg-foreground/[0.06] flex w-full"
+          >
+            {EDIT_KINDS.map((k) => (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={step.kind === k}
+                data-kind={k}
+                onClick={() => onChange({ kind: k })}
+                className={cn(
+                  "nx-desk:h-[28px] nx-desk:text-[length:var(--nx-fs-sm)] focus-visible:ring-ring h-[38px] min-w-0 flex-1 rounded-full px-1.5 text-[14px] whitespace-nowrap focus-visible:ring-2 focus-visible:outline-none",
+                  step.kind === k
+                    ? "bg-background font-semibold shadow-sm"
+                    : "text-muted-foreground"
+                )}
+              >
+                {EDIT_KIND_WORDS[k]}
+              </button>
+            ))}
+          </div>
           <label className="flex min-w-0 flex-col gap-1.5">
             <span className={LABEL}>Name</span>
             <input
@@ -466,96 +498,228 @@ function StepCard({
               </span>
             )}
           </label>
-          <label className="flex min-w-0 flex-col gap-1.5">
-            <span className={LABEL}>Command</span>
-            <textarea
-              value={step.run}
-              onChange={(e) => onChange({ run: e.target.value })}
-              rows={2}
-              placeholder="The command, as you would type it"
-              autoCapitalize="off"
-              autoCorrect="off"
-              autoComplete="off"
-              spellCheck={false}
-              aria-invalid={runProblem ? true : undefined}
-              aria-describedby={runProblem ? `${id}-run` : undefined}
-              className={cn(
-                AREA,
-                "max-h-[calc(8lh+1rem)] min-h-[calc(2lh+1rem)]",
-                text16
-              )}
-            />
-            {runProblem && (
-              <span id={`${id}-run`} role="status" className={PROBLEM}>
-                {runProblem}
-              </span>
-            )}
-          </label>
-          <fieldset className="flex min-w-0 flex-col gap-1.5">
-            <legend className={cn(LABEL, "mb-1.5")}>Time limit</legend>
-            <div
-              role="radiogroup"
-              aria-label="Time limit"
-              className="seg bg-foreground/[0.06] flex w-full"
-            >
-              {limitOptions(step.minutes).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  role="radio"
-                  aria-checked={step.minutes === m}
-                  aria-label={limitOptionText(m)}
-                  onClick={() => onChange({ minutes: m })}
-                  className={cn(
-                    "nx-desk:h-[28px] nx-desk:text-[length:var(--nx-fs-sm)] focus-visible:ring-ring h-[38px] min-w-0 flex-1 rounded-full px-1.5 text-[14px] whitespace-nowrap focus-visible:ring-2 focus-visible:outline-none",
-                    step.minutes === m
-                      ? "bg-background font-semibold shadow-sm"
-                      : "text-muted-foreground"
-                  )}
+          {step.kind === "approve" ? (
+            <>
+              <label className="flex min-w-0 flex-col gap-1.5">
+                <span className={LABEL}>Question</span>
+                <input
+                  value={step.question}
+                  onChange={(e) => onChange({ question: e.target.value })}
+                  maxLength={300}
+                  placeholder="Ship this build to TestFlight?"
+                  autoComplete="off"
+                  data-testid="pipeline-step-question"
+                  aria-invalid={questionProblem ? true : undefined}
+                  aria-describedby={
+                    questionProblem ? `${id}-approve` : `${id}-approve-hint`
+                  }
+                  className={cn(FIELD, touch ? "text-[16px]" : "text-[15px]")}
+                />
+                {questionProblem ? (
+                  <span id={`${id}-approve`} role="status" className={PROBLEM}>
+                    {questionProblem}
+                  </span>
+                ) : (
+                  <span id={`${id}-approve-hint`} className={HINT}>
+                    The run waits here until you approve or reject it on the run
+                    page. Only you can answer.
+                  </span>
+                )}
+              </label>
+              <fieldset className="flex min-w-0 flex-col gap-1.5">
+                <legend className={cn(LABEL, "mb-1.5")}>
+                  Fail the run if nobody answers in
+                </legend>
+                <div
+                  role="radiogroup"
+                  aria-label="Wait for an answer"
+                  className="seg bg-foreground/[0.06] flex w-full"
                 >
-                  {limitShortText(m)}
-                </button>
-              ))}
-            </div>
-          </fieldset>
-          <label className="flex min-h-[38px] min-w-0 cursor-pointer items-center gap-3">
-            <span className="nx-desk:text-[length:var(--nx-fs)] min-w-0 flex-1 text-[15px]">
-              Keep going if this step fails
-            </span>
-            <Switch
-              checked={step.keepGoing}
-              onCheckedChange={(on) => onChange({ keepGoing: on })}
-            />
-          </label>
-          <label className="flex min-w-0 flex-col gap-1.5">
-            <span className={LABEL}>Files to keep when it ends (optional)</span>
-            <textarea
-              value={step.keepText}
-              onChange={(e) => onChange({ keepText: e.target.value })}
-              rows={1}
-              placeholder="A path, such as build/App.app"
-              autoCapitalize="off"
-              autoCorrect="off"
-              autoComplete="off"
-              spellCheck={false}
-              aria-invalid={keepProblem ? true : undefined}
-              aria-describedby={keepProblem ? `${id}-keep` : `${id}-keep-hint`}
-              className={cn(
-                AREA,
-                "max-h-[calc(5lh+1rem)] min-h-[calc(1lh+1rem)]",
-                text16
+                  {hoursOptions(step.hours).map((h) => (
+                    <button
+                      key={h}
+                      type="button"
+                      role="radio"
+                      aria-checked={step.hours === h}
+                      onClick={() => onChange({ hours: h })}
+                      className={cn(
+                        "nx-desk:h-[28px] nx-desk:text-[length:var(--nx-fs-sm)] focus-visible:ring-ring h-[38px] min-w-0 flex-1 rounded-full px-1 text-[13px] whitespace-nowrap focus-visible:ring-2 focus-visible:outline-none",
+                        step.hours === h
+                          ? "bg-background font-semibold shadow-sm"
+                          : "text-muted-foreground"
+                      )}
+                    >
+                      {hoursShortText(h)}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+            </>
+          ) : (
+            <>
+              {step.kind === "agent" ? (
+                <label className="flex min-w-0 flex-col gap-1.5">
+                  <span className={LABEL}>Task for Claude</span>
+                  <textarea
+                    value={step.task}
+                    onChange={(e) => onChange({ task: e.target.value })}
+                    rows={3}
+                    maxLength={4000}
+                    placeholder="Fix the failing tests, then say what you changed."
+                    data-testid="pipeline-step-task"
+                    aria-invalid={taskProblem ? true : undefined}
+                    aria-describedby={
+                      taskProblem ? `${id}-agent` : `${id}-agent-hint`
+                    }
+                    className={cn(
+                      AREA,
+                      "max-h-[calc(10lh+1rem)] min-h-[calc(3lh+1rem)] font-sans",
+                      text16
+                    )}
+                  />
+                  {taskProblem ? (
+                    <span id={`${id}-agent`} role="status" className={PROBLEM}>
+                      {taskProblem}
+                    </span>
+                  ) : (
+                    <span id={`${id}-agent-hint`} className={HINT}>
+                      Claude works in the run&apos;s copy of the code on the
+                      pipeline&apos;s machine, the way a job does there. Its
+                      answer is this step&apos;s output.
+                    </span>
+                  )}
+                </label>
+              ) : (
+                <label className="flex min-w-0 flex-col gap-1.5">
+                  <span className={LABEL}>Command</span>
+                  <textarea
+                    value={step.run}
+                    onChange={(e) => onChange({ run: e.target.value })}
+                    rows={2}
+                    placeholder="The command, as you would type it"
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-invalid={runProblem ? true : undefined}
+                    aria-describedby={runProblem ? `${id}-run` : undefined}
+                    className={cn(
+                      AREA,
+                      "max-h-[calc(8lh+1rem)] min-h-[calc(2lh+1rem)]",
+                      text16
+                    )}
+                  />
+                  {runProblem && (
+                    <span id={`${id}-run`} role="status" className={PROBLEM}>
+                      {runProblem}
+                    </span>
+                  )}
+                </label>
               )}
-            />
-            {keepProblem ? (
-              <span id={`${id}-keep`} role="status" className={PROBLEM}>
-                {keepProblem}
-              </span>
-            ) : (
-              <span id={`${id}-keep-hint`} className={HINT}>
-                One per line, relative to the code. Up to 5.
-              </span>
-            )}
-          </label>
+              <fieldset className="flex min-w-0 flex-col gap-1.5">
+                <legend className={cn(LABEL, "mb-1.5")}>Time limit</legend>
+                <div
+                  role="radiogroup"
+                  aria-label="Time limit"
+                  className="seg bg-foreground/[0.06] flex w-full"
+                >
+                  {limitOptions(step.minutes).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      role="radio"
+                      aria-checked={step.minutes === m}
+                      aria-label={limitOptionText(m)}
+                      onClick={() => onChange({ minutes: m })}
+                      className={cn(
+                        "nx-desk:h-[28px] nx-desk:text-[length:var(--nx-fs-sm)] focus-visible:ring-ring h-[38px] min-w-0 flex-1 rounded-full px-1.5 text-[14px] whitespace-nowrap focus-visible:ring-2 focus-visible:outline-none",
+                        step.minutes === m
+                          ? "bg-background font-semibold shadow-sm"
+                          : "text-muted-foreground"
+                      )}
+                    >
+                      {limitShortText(m)}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              <label className="flex min-h-[38px] min-w-0 cursor-pointer items-center gap-3">
+                <span className="nx-desk:text-[length:var(--nx-fs)] min-w-0 flex-1 text-[15px]">
+                  Keep going if this step fails
+                </span>
+                <Switch
+                  checked={step.keepGoing}
+                  onCheckedChange={(on) => onChange({ keepGoing: on })}
+                />
+              </label>
+              <label className="flex min-w-0 flex-col gap-1.5">
+                <span className={LABEL}>
+                  Files to keep when it ends (optional)
+                </span>
+                <textarea
+                  value={step.keepText}
+                  onChange={(e) => onChange({ keepText: e.target.value })}
+                  rows={1}
+                  placeholder="A path, such as build/App.app"
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={keepProblem ? true : undefined}
+                  aria-describedby={
+                    keepProblem ? `${id}-keep` : `${id}-keep-hint`
+                  }
+                  className={cn(
+                    AREA,
+                    "max-h-[calc(5lh+1rem)] min-h-[calc(1lh+1rem)]",
+                    text16
+                  )}
+                />
+                {keepProblem ? (
+                  <span id={`${id}-keep`} role="status" className={PROBLEM}>
+                    {keepProblem}
+                  </span>
+                ) : (
+                  <span id={`${id}-keep-hint`} className={HINT}>
+                    One per line, relative to the code. Up to 5.
+                  </span>
+                )}
+              </label>
+              <label className="flex min-w-0 flex-col gap-1.5">
+                <span className={LABEL}>Test report (optional)</span>
+                <input
+                  value={step.report}
+                  onChange={(e) => onChange({ report: e.target.value })}
+                  maxLength={200}
+                  placeholder="test-results/**/*.xml"
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  autoComplete="off"
+                  spellCheck={false}
+                  data-testid="pipeline-step-report"
+                  aria-invalid={reportProblem ? true : undefined}
+                  aria-describedby={
+                    reportProblem ? `${id}-report` : `${id}-report-hint`
+                  }
+                  className={cn(
+                    FIELD,
+                    "font-mono",
+                    touch ? "text-[16px]" : "text-[14px]"
+                  )}
+                />
+                {reportProblem ? (
+                  <span id={`${id}-report`} role="status" className={PROBLEM}>
+                    {reportProblem}
+                  </span>
+                ) : (
+                  <span id={`${id}-report-hint`} className={HINT}>
+                    A JUnit XML file. Left empty, AgentOS looks for junit*.xml
+                    and test-results/**/*.xml.
+                  </span>
+                )}
+              </label>
+            </>
+          )}
         </>
       )}
     </li>

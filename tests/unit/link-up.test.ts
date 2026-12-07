@@ -5,6 +5,7 @@ import {
   CAP_SIM_CHATS,
   CAP_SIM_POSE,
   CAP_SIM_TEMP,
+  CAP_PIPE_POSE,
   CAP_PIPE_TURN,
 } from "../../lib/link/sim-word";
 import { CAP_PULLS } from "../../lib/link/pulls-word";
@@ -30,6 +31,8 @@ import {
   BIN_UP,
   CAP_COMMANDS,
   CAP_PIPELINES,
+  CAP_PIPE_AGENT,
+  CAP_PIPE_REPORT,
   CAP_MARKS,
   CAP_JOBS,
   CAP_PEER,
@@ -397,6 +400,8 @@ test("up: the machine hears what it may ask, at welcome and when it changes", as
       CAP_JOBS,
       CAP_COMMANDS,
       CAP_PIPELINES,
+      CAP_PIPE_AGENT,
+      CAP_PIPE_REPORT,
       CAP_MARKS,
       CAP_SIM,
       CAP_SIM_CHATS,
@@ -404,6 +409,7 @@ test("up: the machine hears what it may ask, at welcome and when it changes", as
       CAP_SIM_POSE,
       CAP_SIM_TEMP,
       CAP_PIPE_TURN,
+      CAP_PIPE_POSE,
       CAP_PULLS,
       CAP_APPROVE,
       CAP_ACCOUNTS,

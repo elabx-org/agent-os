@@ -122,6 +122,11 @@ export function outcomeOf(
       return { at: "stopped", reason: "cancelled" };
     case "carried":
       return { at: "carried" };
+    // An approve step: waiting for the owner, or approved
+    case "asking":
+      return { at: "going" };
+    case "answered":
+      return { at: "passed" };
     case "started":
       break;
   }
@@ -222,6 +227,8 @@ export function pipelineWhere(w: WhereInput): string {
   const m = w.machineName;
   const here = w.machineId === HERE;
   if (w.state === "running") {
+    const asking = w.steps.find((s) => s.row === "asking");
+    if (asking) return `Waiting for you at ${asking.name}`;
     const going = w.steps.find(
       (s) => s.row === "started" && s.command && LIVE.has(s.command.state)
     );
@@ -297,6 +304,8 @@ export function stepLine({
         : "Didn't run because the run was cancelled.";
     case "started":
     case "carried":
+    case "asking":
+    case "answered":
       return null;
   }
 }

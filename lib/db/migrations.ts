@@ -1793,6 +1793,16 @@ const migrations: Migration[] = [
       );
     }),
   },
+  {
+    id: 101,
+    name: "command_test_reports",
+    up: atomic((db) => {
+      // Labs' Pipelines: a step's test report (lib/pipelines/junit.ts), on
+      // both sides of a command run. JSON TestSummary, or 'none' once
+      // looked for and none found; NULL: not looked for yet
+      addColumnIfMissing(db, "machine_jobs", "tests", "TEXT");
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

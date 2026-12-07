@@ -162,6 +162,8 @@ test("a step's facts", () => {
     keepGoing: false,
     keep: [],
     note: null,
+    text: null,
+    report: null,
   });
   const long = stepFacts({
     name: "Tests",

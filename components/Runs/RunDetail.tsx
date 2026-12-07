@@ -54,6 +54,7 @@ import { durationCell, machineIcon } from "./RunRow";
 import { sendFailure } from "./SendFailureButton";
 import { StepGraph, useStickyPick } from "./StepGraph";
 import { StepPanel } from "./StepPanel";
+import { PipelineStepExtra } from "./PipelineStepExtra";
 import { pagePad, useRunsLayout } from "./layout";
 import {
   useSpreadFold,
@@ -659,7 +660,29 @@ export function RunDetail({
       onOpenJobChat={jobChat}
       onRefetch={() => void refetch()}
       progress={stepFacts?.progress ?? null}
-      note={carriedNote}
+      note={
+        stepFacts && data.pipeline && run.project ? (
+          <>
+            {carriedNote}
+            <PipelineStepExtra
+              facts={stepFacts}
+              index={stepIndex}
+              answer={data.pipeline.answers?.[`s${stepIndex}`] ?? null}
+              run={{
+                id: run.sourceId,
+                file: data.pipeline.facts.file,
+                project: run.project.id,
+                live: run.state === "running" || run.state === "waiting",
+              }}
+              touch={touch}
+              now={now}
+              onAnswered={() => void refetch()}
+            />
+          </>
+        ) : (
+          carriedNote
+        )
+      }
       pipelineStep={isPipeline}
     />
   );

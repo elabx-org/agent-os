@@ -10,6 +10,13 @@ import { commandResultText, type CommandRun } from "../commands/types";
 import { parsePipeline, stepKind } from "../pipelines/format";
 import { isSimStep, simStepLine, simStepWords } from "../pipelines/sim-steps";
 import {
+  APPROVE_WORDS,
+  approveUntil,
+  extraKind,
+  extraStepWords,
+} from "../pipelines/extra-steps";
+import { failedTestsLine } from "../pipelines/junit";
+import {
   againFromIndex,
   carriedLine,
   outcomeOf,
@@ -75,7 +82,10 @@ function stateOf(s: PipelineStepRow, cmd: CommandRun | null): StepState {
     case "carried":
       return "passed";
     case "waiting":
+    case "asking":
       return "waiting";
+    case "answered":
+      return "passed";
     case "refused":
       return "failed";
     case "started":
@@ -115,13 +125,21 @@ export function pipelineStepFacts(
       s.state === "started" && cmd && !isOver(cmd.state)
         ? (input.progress?.get(i) ?? null)
         : null;
+    const tests = cmd?.tests ?? null;
     if (s.state === "carried") {
       line = carriedLine(input.carriedNumber ?? 0);
+    } else if (s.state === "asking") {
+      line = APPROVE_WORDS.waiting(def?.approve ?? "");
+    } else if (s.state === "answered") {
+      line = APPROVE_WORDS.approved;
     } else if (s.state === "started") {
+      // A failed step with a test report: the failing tests by name
+      const failedTests =
+        cmd && cmd.state === "failed" && tests ? failedTestsLine(tests) : null;
       line = cmd
         ? def && isSimStep(def)
           ? (progress?.doing ?? simStepLine(def, cmd))
-          : (progress?.doing ?? commandResultText(cmd, now))
+          : (progress?.doing ?? failedTests ?? commandResultText(cmd, now))
         : "AgentOS lost track of it. Its command run is gone.";
     } else {
       line = stepLine({
@@ -136,12 +154,28 @@ export function pipelineStepFacts(
     return {
       name: all[i],
       kind: def ? stepKind(def) : "command",
-      about: def && def.uses !== undefined ? simStepWords(def) : null,
+      about:
+        def && def.uses !== undefined
+          ? simStepWords(def)
+          : def && extraKind(def)
+            ? extraStepWords(def)
+            : null,
       state: stateOf(s, cmd),
       commandRun: s.cmd_id,
       line: line ? clipTo(line, LINE_MAX) : null,
       carriedFrom: s.state === "carried" ? (input.carriedNumber ?? null) : null,
       progress,
+      ...(def?.agent !== undefined ? { task: def.agent } : {}),
+      ...(def?.approve !== undefined
+        ? {
+            question: def.approve,
+            asking:
+              s.state === "asking"
+                ? { until: approveUntil(s.started_at ?? now, def) }
+                : null,
+          }
+        : {}),
+      ...(tests ? { tests } : {}),
     };
   });
 }
@@ -149,7 +183,11 @@ export function pipelineStepFacts(
 /** Where it stands, in words */
 export function pipelineRunWhere(input: PipelineRunInput): string {
   const all = names(input);
-  const reserved = input.steps.map((s) => s.state === "reserved");
+  // An approve step makes no copy: as the runner reads it (lib/pipelines/hub.ts)
+  const reserved = input.steps.map(
+    (s, i) =>
+      s.state === "reserved" || input.def?.steps[i]?.approve !== undefined
+  );
   const steps: WhereStep[] = input.steps.map((s, i) => {
     const cmd = commandOf(input, s);
     return {
@@ -240,9 +278,11 @@ export function pipelineGraph(input: PipelineRunInput, now: number): RunGraph {
       ],
     };
   });
+  // A step waiting for the owner's answer is the one to open on
+  const asking = input.steps.findIndex((s) => s.state === "asking");
   return {
     columns,
-    current: currentOf(columns),
+    current: asking >= 0 ? `s${asking}` : currentOf(columns),
     where: pipelineRunWhere(input),
     done: columns.filter((c) => c.steps.every((s) => s.state === "passed"))
       .length,
@@ -254,6 +294,8 @@ export function pipelineGraph(input: PipelineRunInput, now: number): RunGraph {
 export function pipelineRunState(input: PipelineRunInput): RunState {
   const { row } = input;
   if (row.state !== "running") return row.state;
+  // An approve step waits for the owner: "Waiting for you"
+  if (input.steps.some((s) => s.state === "asking")) return "waiting";
   // Nothing has run yet and the first command step waits its turn
   const started = input.steps.filter((s) => s.state === "started");
   if (started.length === 1 && !input.steps.some((s) => s.state === "refused")) {
@@ -355,7 +397,9 @@ export function spaceFacts(
     until > now
   ) {
     // Never in a run with simulator steps: its simulator went with the run
-    const sims = !!input.def?.steps.some((d) => isSimStep(d));
+    const sims = !!input.def?.steps.some(
+      (d) => isSimStep(d) || extraKind(d) === "poses"
+    );
     const reserved = input.steps.map((s) => sims || s.state === "reserved");
     const index = againFromIndex({
       state: row.state,

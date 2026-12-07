@@ -9,6 +9,8 @@
  */
 
 import { getDb } from "../db";
+import { readTail } from "../commands/log-store";
+import { answerOf } from "../pipelines/agent-run";
 import { pageInput } from "../pipelines/hub";
 import { runsOf } from "../pipelines/store";
 import type { PipelinePage } from "../pipelines/types";
@@ -23,6 +25,8 @@ import { context } from "./server";
 import { pipelineToRun } from "./sources/pipelines";
 
 const HISTORY_ROWS = 20;
+/** How much of an agent step's output is read for its answer */
+const ANSWER_READ = 64 * 1024;
 
 export async function pipelinePage(
   id: string,
@@ -37,8 +41,16 @@ export async function pipelinePage(
   const facts = pipelineStepFacts(input, now);
   const steps: Record<string, StepDetail> = {};
   const stepPages: Record<string, RunPageData> = {};
+  const answers: Record<string, string> = {};
   for (const [i, s] of input.steps.entries()) {
     const key = `s${i}`;
+    // An agent step's answer: the end of its output, after AgentOS's line
+    const ran = s.state === "carried" ? s.carried_cmd : s.cmd_id;
+    if (input.def?.steps[i]?.agent !== undefined && ran) {
+      const tail = await readTail(ran, ANSWER_READ).catch(() => null);
+      const answer = tail ? answerOf(tail.bytes.toString("utf8")) : null;
+      if (answer) answers[key] = answer;
+    }
     if (s.state === "started" && s.cmd_id) {
       const page = await commandPage(s.cmd_id, now);
       if (page) {
@@ -82,6 +94,7 @@ export async function pipelinePage(
         definition: input.def,
         text: input.row.text,
         stepPages,
+        answers,
       }
     : null;
   return {

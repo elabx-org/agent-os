@@ -696,6 +696,26 @@ const ROUTES: Route[] = [
     },
   },
   {
+    // An approve step in a pipeline run: approving lets the run go on (a
+    // rejection is not Tier A)
+    method: "POST",
+    path: /^\/api\/pipeline-runs\/([^/]+)$/,
+    body: true,
+    derive: (_m, body, ctx) => {
+      if (field(body, "answer") !== "approve") return null;
+      const file = text(field(body, "file"));
+      const project = text(field(body, "project"));
+      if (!file || !project) return null;
+      return {
+        kind: "pipeline.approve",
+        params: {
+          file: cleanParam(file),
+          project: nameOf(ctx, "project", project),
+        },
+      };
+    },
+  },
+  {
     method: "POST",
     path: /^\/api\/pipelines$/,
     body: true,

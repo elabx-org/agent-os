@@ -185,6 +185,59 @@ export function claimStep(runId: string, idx: number, now: number): boolean {
   })();
 }
 
+/** An approve step starts waiting for the owner: claimed like any step */
+export function askStep(runId: string, idx: number, now: number): boolean {
+  const db = getDb();
+  return db.transaction(() => {
+    const live = db
+      .prepare(`SELECT 1 FROM pipeline_runs WHERE id = ? AND state = 'running'`)
+      .get(runId);
+    if (!live) return false;
+    return (
+      db
+        .prepare(
+          `UPDATE pipeline_steps SET state = 'asking', started_at = ?
+           WHERE run_id = ? AND idx = ? AND state = 'waiting'`
+        )
+        .run(now, runId, idx).changes > 0
+    );
+  })();
+}
+
+/**
+ * An approve step's answer, once: approved, or refused with its sentence
+ * (rejected, or nobody answered in time). Only while it asks and its run
+ * is live; false otherwise
+ */
+export function answerStep(
+  runId: string,
+  idx: number,
+  answer: { approved: true } | { approved: false; error: string },
+  now: number
+): boolean {
+  const db = getDb();
+  return db.transaction(() => {
+    const live = db
+      .prepare(`SELECT 1 FROM pipeline_runs WHERE id = ? AND state = 'running'`)
+      .get(runId);
+    if (!live) return false;
+    return (
+      db
+        .prepare(
+          `UPDATE pipeline_steps SET state = ?, error = ?, ended_at = ?
+           WHERE run_id = ? AND idx = ? AND state = 'asking'`
+        )
+        .run(
+          answer.approved ? "answered" : "refused",
+          answer.approved ? null : answer.error.slice(0, 500),
+          now,
+          runId,
+          idx
+        ).changes > 0
+    );
+  })();
+}
+
 export function setStepCmd(runId: string, idx: number, cmdId: string): void {
   getDb()
     .prepare(
@@ -251,6 +304,10 @@ export function finishRun(
       db.prepare(
         `UPDATE pipeline_steps SET state = 'not_run' WHERE run_id = ? AND state = 'waiting'`
       ).run(id);
+      // An approve step still waiting: nobody needs to answer it now
+      db.prepare(
+        `UPDATE pipeline_steps SET state = 'not_run', ended_at = ? WHERE run_id = ? AND state = 'asking'`
+      ).run(end.now, id);
     }
     return changed;
   })();

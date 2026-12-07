@@ -40,6 +40,7 @@ import {
   type KeptReport,
 } from "./keep";
 import { removeKept } from "./kept-store";
+import { parseTests } from "../pipelines/junit";
 import { homeStartOptions, homeStepCheck } from "../pipelines/machine";
 import { PipelineRefused } from "../pipelines/on";
 import { prepareSpace, SpaceRefused } from "../pipelines/space";
@@ -52,6 +53,18 @@ import {
   type SimWire,
 } from "../pipelines/sim-steps";
 import type { SpaceWire } from "../pipelines/types";
+import {
+  AGENT_COMMAND,
+  POSES_COMMAND,
+  cleanAgentWire,
+  cleanPoseWire,
+  cleanReport,
+  poseKeep,
+  stepTask,
+  type AgentWire,
+  type PoseWire,
+  type ReportAsk,
+} from "../pipelines/extra-steps";
 import {
   ensureSupervisor,
   logMetaOf,
@@ -82,8 +95,16 @@ export interface CommandPrepareBody extends Pick<
 > {
   kind: "command";
   title: string;
-  /** keep: what to set aside when it ends (lib/commands/keep.ts); [] for none */
-  run: { command: string; limitMs: number; keep: string[] };
+  /**
+   * keep: what to set aside when it ends (lib/commands/keep.ts); [] for
+   * none. report: a pipeline step's test report to look for when it ends
+   */
+  run: {
+    command: string;
+    limitMs: number;
+    keep: string[];
+    report?: ReportAsk;
+  };
   /** A pipeline step in its run's one copy of the code (lib/pipelines/space.ts) */
   space?: SpaceWire;
   /**
@@ -91,6 +112,10 @@ export interface CommandPrepareBody extends Pick<
    * it here itself, in the run's copy; no shell runs its command
    */
   sim?: SimWire;
+  /** A pipeline's agent step: AgentOS runs Claude here itself, in the run's copy */
+  agent?: AgentWire;
+  /** A pipeline's screenshots in each pose: AgentOS takes them here itself */
+  poses?: PoseWire;
 }
 
 /** The hub's prepare body for a command run, field by field; null when wrong */
@@ -118,11 +143,44 @@ export function cleanCommandPrepare(value: unknown): CommandPrepareBody | null {
       return null;
     sim = clean;
   }
+  // An agent step: only inside a pipeline run's copy, its command the fixed one
+  let agent: AgentWire | undefined;
+  if (v.agent !== undefined) {
+    const clean = cleanAgentWire(v.agent);
+    if (!clean || v.space === undefined || sim) return null;
+    if (command.text !== AGENT_COMMAND) return null;
+    agent = clean;
+  }
+  // Screenshots in each pose: the same, and what it keeps exactly its own
+  let poses: PoseWire | undefined;
+  if (v.poses !== undefined) {
+    const clean = cleanPoseWire(v.poses);
+    if (!clean || v.space === undefined || sim || agent) return null;
+    if (command.text !== POSES_COMMAND) return null;
+    const own = poseKeep(clean);
+    const asked = cleanKeepList(v.run?.keep, KEPT_ITEMS_MAX);
+    if (
+      !asked.ok ||
+      asked.paths.length !== own.length ||
+      asked.paths.some((p, i) => p !== own[i])
+    )
+      return null;
+    poses = clean;
+  }
   // Checked here again: the hub's word on what to keep is a path inside the code
-  const keep = sim
-    ? cleanKeepList(v.run?.keep, KEPT_ITEMS_MAX)
-    : cleanKeepList(v.run?.keep);
+  const keep =
+    sim || poses
+      ? cleanKeepList(v.run?.keep, KEPT_ITEMS_MAX)
+      : cleanKeepList(v.run?.keep);
   if (!keep.ok) return null;
+  // A test report to look for: "auto", or a pattern inside the code
+  const rawReport = v.run?.report;
+  let report: ReportAsk | undefined;
+  if (rawReport !== undefined) {
+    const clean = rawReport === "auto" ? "auto" : cleanReport(rawReport);
+    if (!clean || v.space === undefined) return null;
+    report = clean;
+  }
   // A pipeline step's copy: asked for and wrong, it is refused, never run
   // without it. A step that doesn't make the copy, or a machine project's,
   // brings no code
@@ -143,9 +201,12 @@ export function cleanCommandPrepare(value: unknown): CommandPrepareBody | null {
       command: command.text,
       limitMs: clampLimitMs(v.run?.limitMs),
       keep: keep.paths,
+      ...(report ? { report } : {}),
     },
     ...(space ? { space } : {}),
     ...(sim ? { sim } : {}),
+    ...(agent ? { agent } : {}),
+    ...(poses ? { poses } : {}),
   };
 }
 
@@ -184,6 +245,8 @@ export async function prepareCommand(
       const check = homeStepCheck(body.space.key, body.space.idx, {
         ...body.run,
         sim: body.sim ?? null,
+        agent: body.agent ?? null,
+        poses: body.poses ?? null,
       });
       if (!check.ok) throw new JobRefused(check.error, check.status);
     }
@@ -210,7 +273,17 @@ export async function prepareCommand(
     origin_session: body.origin.session,
     origin_name: body.origin.name,
     title: body.title,
-    task: body.sim ? simTask(body.sim) : "",
+    task:
+      body.agent || body.poses || body.run.report
+        ? stepTask({
+            sim: body.sim,
+            agent: body.agent,
+            poses: body.poses,
+            report: body.run.report,
+          })
+        : body.sim
+          ? simTask(body.sim)
+          : "",
     command: body.run.command,
     limit_ms: body.run.limitMs,
     keep: body.run.keep.length ? JSON.stringify(body.run.keep) : null,
@@ -283,7 +356,14 @@ export async function commandReport(id: string): Promise<CommandReport | null> {
     signal: row.end_signal ?? null,
     // Always said by this build, so the hub can tell an older machine
     kept: keptReport(row),
+    // A step's test report, once looked for
+    ...(row.tests ? { tests: testsReport(row.tests) } : {}),
   };
+}
+
+/** A step's test report as the hub reads it: its summary, or "none" */
+function testsReport(raw: string): unknown {
+  return parseTests(raw) ?? "none";
 }
 
 /** What it kept, as the hub reads it (lib/commands/keep.ts cleanKeptReport) */
