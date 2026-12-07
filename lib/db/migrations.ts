@@ -1703,7 +1703,21 @@ const migrations: Migration[] = [
       );
     }),
   },
-  // 97 is kept for a branch in flight
+  {
+    id: 97,
+    name: "add_ai_account_reach",
+    up: atomic((db) => {
+      // Labs' "Several AI accounts", further (lib/ai-accounts). projects.
+      // ai_account: the account new chats in the project start on (an id;
+      // 'default' names the default outright; NULL names none).
+      // sessions.ran_as and machine_jobs.ran_as: JSON RanAs, which account
+      // a chat or job the hub started here ran as when the hub named one by
+      // its label (lib/ai-accounts/match.ts)
+      addColumnIfMissing(db, "projects", "ai_account", "TEXT");
+      addColumnIfMissing(db, "sessions", "ran_as", "TEXT");
+      addColumnIfMissing(db, "machine_jobs", "ran_as", "TEXT");
+    }),
+  },
   {
     id: 98,
     name: "todo_numbers_priority_timeline",

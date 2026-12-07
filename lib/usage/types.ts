@@ -138,3 +138,39 @@ export interface PassResult {
   /** Stopped at the budget: more to read */
   more: boolean;
 }
+
+/** One window of an account's limits, as GET /api/usage/accounts gives it */
+export interface AccountLimitBlock {
+  /** Percent used, 0 to 100 */
+  pct: number;
+  /** ISO time; null when not reported */
+  resetsAt: string | null;
+}
+
+/**
+ * Labs' AI accounts on the usage page: one account of one machine, its
+ * label and figures only (never its folder or anything of its sign-in)
+ */
+export interface AccountLimits {
+  id: string;
+  label: string;
+  isDefault: boolean;
+  forNewChats: boolean;
+  signedIn: "yes" | "no" | "unknown";
+  plan: string | null;
+  fiveHour: AccountLimitBlock | null;
+  week: AccountLimitBlock | null;
+  /** The last figures AgentOS had, not fresh ones */
+  stale: boolean;
+  /**
+   * Why there are no figures: "signed_out"; "waiting" for Claude Code to
+   * renew its sign-in; "none" reported (on a Mac the sign-in is in the
+   * Keychain, where AgentOS doesn't read it)
+   */
+  missing: "signed_out" | "waiting" | "none" | null;
+}
+
+/** GET /api/usage/accounts */
+export interface UsageAccountsAnswer {
+  accounts: AccountLimits[];
+}

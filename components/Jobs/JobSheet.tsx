@@ -29,6 +29,7 @@ import {
 } from "@/lib/jobs/types";
 import { cn } from "@/lib/utils";
 import { closeJob, jobSheetStore } from "@/stores/jobSheet";
+import { ranAsText } from "@/lib/ai-accounts/types";
 import { runningStore } from "@/stores/running";
 import { useJobClock } from "./parts";
 
@@ -294,6 +295,14 @@ function JobDetails({ job, now }: { job: Job; now: number }) {
             ? `It works in a folder of its own on ${job.machineName}, removed afterwards.`
             : ""}
       </p>
+      {job.ranAs && (
+        <p
+          data-job-ran-as={job.ranAs.why}
+          className="text-muted-foreground px-1 text-[13px]"
+        >
+          {ranAsText(job.ranAs, job.machineName)}.
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         {open && (
           <button

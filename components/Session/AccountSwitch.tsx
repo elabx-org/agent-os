@@ -15,13 +15,14 @@ import {
   usageWords,
 } from "@/components/Accounts/AccountBits";
 import {
+  ranAsOf,
   refreshAccounts,
   sessionAccountOf,
   switchChatAccount,
   useAccountChoice,
   useAccountUsage,
 } from "@/data/ai-accounts";
-import type { AiAccount } from "@/lib/ai-accounts/types";
+import { ranAsText, type AiAccount } from "@/lib/ai-accounts/types";
 
 /**
  * Tells the page the chat started again (app/page.tsx attaches it), as the
@@ -85,6 +86,7 @@ export function AccountSwitch({
   const queryClient = useQueryClient();
   const accounts = useAccountChoice();
   const current = sessionAccountOf(session);
+  const ranAs = ranAsOf(session);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [sending, setSending] = useState(false);
   if (!accounts || !current) return null;
@@ -143,6 +145,14 @@ export function AccountSwitch({
           </button>
         )}
       </div>
+      {ranAs && ranAs.label === current.label && (
+        <p
+          data-chat-ran-as={ranAs.why}
+          className="text-muted-foreground px-1 text-[13px]"
+        >
+          Started from another machine. {ranAsText(ranAs, "this machine")}.
+        </p>
+      )}
 
       {ask?.kind === "pick" && (
         <div

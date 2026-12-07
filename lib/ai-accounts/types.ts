@@ -109,3 +109,67 @@ export function cleanLabel(value: unknown): string | null {
 export function accountOf(session: { ai_account?: string | null }): string {
   return session.ai_account || DEFAULT_ACCOUNT_ID;
 }
+
+/**
+ * A project's account as projects.ai_account holds it: 'default' names the
+ * default outright, NULL names none (new chats there follow the default
+ * for new chats)
+ */
+export const PROJECT_DEFAULT_ACCOUNT = DEFAULT_ACCOUNT_ID;
+
+/**
+ * Why a chat or job the hub started on a linked machine ran as the account
+ * it did, when the hub named one by its label: "match", that machine's
+ * account of the same name; "no_match", it has none by that name;
+ * "signed_out", it has one but it is signed out; "off", its Labs' AI
+ * accounts are off
+ */
+export const RAN_AS_WHY = ["match", "no_match", "signed_out", "off"] as const;
+export type RanAsWhy = (typeof RAN_AS_WHY)[number];
+
+/** Which account a chat or job ran as on the machine that ran it */
+export interface RanAs {
+  /** The label of the account it ran as, on that machine */
+  label: string;
+  /** The label the hub asked for */
+  wanted: string;
+  why: RanAsWhy;
+}
+
+/** A machine's word about what it ran as, field by field (it is untrusted) */
+export function cleanRanAs(value: unknown): RanAs | null {
+  let v = value;
+  if (typeof v === "string") {
+    try {
+      v = JSON.parse(v);
+    } catch {
+      return null;
+    }
+  }
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const label = cleanLabel(o.label);
+  const wanted = cleanLabel(o.wanted);
+  const why = RAN_AS_WHY.includes(o.why as RanAsWhy)
+    ? (o.why as RanAsWhy)
+    : null;
+  return label && wanted && why ? { label, wanted, why } : null;
+}
+
+/**
+ * "Ran as Work", or "Ran as Default: this Mac has no account named Work".
+ * `machine`: what to call the machine ("this Mac", "Mac Studio")
+ */
+export function ranAsText(ranAs: RanAs, machine = "this machine"): string {
+  const head = `Ran as ${ranAs.label}`;
+  switch (ranAs.why) {
+    case "match":
+      return head;
+    case "no_match":
+      return `${head}: ${machine} has no account named ${ranAs.wanted}`;
+    case "signed_out":
+      return `${head}: ${ranAs.wanted} is signed out on ${machine}`;
+    case "off":
+      return `${head}: AI accounts are off on ${machine}`;
+  }
+}

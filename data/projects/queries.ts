@@ -174,6 +174,7 @@ export function useUpdateProject() {
       instructions,
       hooks,
       jobRule,
+      aiAccount,
     }: {
       projectId: string;
       name?: string;
@@ -184,6 +185,8 @@ export function useUpdateProject() {
       instructions?: string | null;
       hooks?: { event: string; matcher?: string; command: string }[];
       jobRule?: JobRule;
+      /** Labs' AI accounts: an id, or null for none; left out, unchanged */
+      aiAccount?: string | null;
     }) => {
       // The job rule is the user's alone: fetchAsUser proves it's them
       const res = await fetchAsUser(`/api/projects/${projectId}`, {
@@ -198,6 +201,7 @@ export function useUpdateProject() {
           instructions,
           hooks,
           jobRule,
+          aiAccount,
         }),
       });
       if (!res.ok) throw new Error("Failed to update project");

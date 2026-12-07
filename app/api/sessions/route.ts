@@ -38,7 +38,7 @@ import { safeBranch } from "@/lib/session-move-types";
 import { simChatsMarker } from "@/lib/sim/chat-marker";
 import { ownerApproved } from "@/lib/owner-approval/gate";
 import { newSessionAsk } from "@/lib/owner-approval/raise";
-import { setSessionAccount, withAccounts } from "@/lib/ai-accounts/server";
+import { setSessionAccount, setSessionRanAs, withAccounts } from "@/lib/ai-accounts/server";
 import { newSessionAccount } from "@/lib/ai-accounts/requests";
 
 // GET /api/sessions - List all sessions and groups
@@ -265,9 +265,10 @@ async function handlePost(request: NextRequest) {
       ? rawAgentType
       : "claude";
 
-    // Labs' AI accounts: the owner's pick, else the account of the chat
-    // that asked (a chat can't pick one); Claude only
-    const account = newSessionAccount(request, body, agentType);
+    // Labs' AI accounts: the owner's pick, else (lib/ai-accounts/requests.ts)
+    // the hub's label matched here, the chat that asked, the project's, the
+    // default for new chats (a chat can't pick one); Claude only
+    const account = newSessionAccount(request, { ...body, projectId }, agentType);
     if ("refuse" in account) return account.refuse;
 
     // Auto-generate name if not provided
@@ -368,6 +369,7 @@ async function handlePost(request: NextRequest) {
     );
 
     if (account.id) setSessionAccount(id, account.id);
+    if (account.ranAs) setSessionRanAs(id, account.ranAs);
 
     if (startedBy) {
       db.prepare("UPDATE sessions SET started_by = ? WHERE id = ?").run(

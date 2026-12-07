@@ -32,12 +32,15 @@ import {
   NEW_CHATS_ACCOUNT_KEY,
   accountOf,
   cleanLabel,
+  cleanRanAs,
   slugFor,
   type AiAccount,
   type AiAccountLabel,
   type OtherAccount,
+  type RanAs,
   type SessionAccount,
 } from "./types";
+import { matchLabel, projectAccountId, ranAsOf, type MatchRow } from "./match";
 
 /** Labs' accounts flag; any failure to read it counts as off */
 export function accountsOn(): boolean {
@@ -391,7 +394,11 @@ export function limitedAccountIds(
 export function withAccounts<S extends Session>(
   sessions: S[],
   now = Date.now()
-): (S & { aiAccount?: SessionAccount; otherAccounts?: OtherAccount[] })[] {
+): (S & {
+  aiAccount?: SessionAccount;
+  otherAccounts?: OtherAccount[];
+  ranAs?: RanAs;
+})[] {
   if (!accountsOn()) return sessions;
   const rows = accountStore().list();
   const labels = new Map(rows.map((r) => [r.id, r.label]));
@@ -406,13 +413,121 @@ export function withAccounts<S extends Session>(
       id: labels.has(id) ? id : DEFAULT_ACCOUNT_ID,
       label: labels.get(id) ?? labels.get(DEFAULT_ACCOUNT_ID) ?? "Default",
     };
-    if (!isLimitShown(s, now)) return { ...s, aiAccount };
+    // The hub named an account by its label when it started this chat
+    const ranAs = cleanRanAs(s.ran_as ?? null);
+    const extra = ranAs ? { ranAs } : {};
+    if (!isLimitShown(s, now)) return { ...s, aiAccount, ...extra };
     return {
       ...s,
       aiAccount,
+      ...extra,
       otherAccounts: otherAccountsFor(aiAccount.id, rows, limited),
     };
   });
+}
+
+/** An account's label by id (null: the default); "Default" when unknown */
+export function accountLabelOf(id: string | null): string {
+  const store = accountStore();
+  return (
+    store.get(id ?? DEFAULT_ACCOUNT_ID)?.label ??
+    store.get(DEFAULT_ACCOUNT_ID)?.label ??
+    "Default"
+  );
+}
+
+/**
+ * A project's account as a new chat there starts on it: {id} (null: the
+ * default, named outright) when it names one that still exists; undefined
+ * when it names none, the flag is off, or there is no such project
+ */
+export function projectAccountOf(
+  projectId: unknown
+): { id: string | null } | undefined {
+  if (typeof projectId !== "string" || !accountsOn()) return undefined;
+  try {
+    const store = accountStore();
+    const value = store.projectAccount(projectId);
+    if (!value || !store.get(value)) return undefined;
+    return { id: projectAccountId(value) };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Names (or clears, null) a project's account. Throws AccountError for an
+ * account or a project that isn't there. The route decides who may
+ */
+export function setProjectAccount(projectId: string, value: string | null) {
+  const store = accountStore();
+  const id = value === null ? null : (store.get(value)?.id ?? null);
+  if (value !== null && !id) throw new AccountError("Unknown account", 400);
+  if (!store.setProjectAccount(projectId, id))
+    throw new AccountError("Project not found or cannot be modified", 404);
+}
+
+/** The project's account column as stored, for a change check */
+export function storedProjectAccount(projectId: string): string | null {
+  try {
+    return accountStore().projectAccount(projectId) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** This machine's accounts as a label is matched against them */
+function matchRows(): MatchRow[] {
+  return accountStore()
+    .list()
+    .map((row) => ({
+      id: row.id,
+      label: row.label,
+      isDefault: !!row.is_default,
+      signedIn: signedInOf(row),
+    }));
+}
+
+/**
+ * A label the hub sent (lib/ai-accounts/match.ts): this machine's account
+ * of that name, else `fallback` (the account the chat would start on
+ * without it), and what to report. The label is looked up only
+ */
+export function resolveLinkLabel(
+  wanted: string,
+  fallback: string | null
+): { id: string | null; matched: boolean; ranAs: RanAs } {
+  const on = accountsOn();
+  const match = matchLabel(wanted, on ? matchRows() : [], on);
+  const id = match.matched ? match.id : on ? fallback : null;
+  return {
+    id,
+    matched: match.matched,
+    ranAs: ranAsOf(wanted, match, accountLabelOf(id)),
+  };
+}
+
+/** Records which account a chat the hub started here ran as */
+export function setSessionRanAs(sessionId: string, ranAs: RanAs): void {
+  getDb()
+    .prepare(`UPDATE sessions SET ran_as = ? WHERE id = ?`)
+    .run(JSON.stringify(ranAs), sessionId);
+}
+
+/**
+ * The label the hub sends with a chat's work for another machine: the
+ * chat's account's, when the flag is on and it isn't the default (a chat
+ * on the default lets the machine use its own default). Never anything
+ * but the label
+ */
+export function labelToSend(
+  session: Pick<Session, "ai_account" | "agent_type"> | null | undefined
+): string | null {
+  if (!session || !accountsOn()) return null;
+  if ((session.agent_type || "claude") !== "claude") return null;
+  const id = session.ai_account;
+  if (!id || id === DEFAULT_ACCOUNT_ID) return null;
+  return accountStore().get(id)?.label ?? null;
 }
 
 /**

@@ -7,6 +7,7 @@ import type { Session } from "@/lib/db";
 import type {
   AiAccount,
   OtherAccount,
+  RanAs,
   SessionAccount,
 } from "@/lib/ai-accounts/types";
 import type { UsageData } from "@/components/UsageMonitor";
@@ -28,7 +29,14 @@ export const accountKeys = {
 export type SessionWithAccount = Session & {
   aiAccount?: SessionAccount;
   otherAccounts?: OtherAccount[];
+  /** The hub named an account by its label when it started this chat */
+  ranAs?: RanAs;
 };
+
+/** Which account the hub's label led to, for a chat the hub started here */
+export function ranAsOf(session: Session | null | undefined): RanAs | null {
+  return (session as SessionWithAccount | null | undefined)?.ranAs ?? null;
+}
 
 /** The account a session runs on, when the API said (flag on, Claude) */
 export function sessionAccountOf(

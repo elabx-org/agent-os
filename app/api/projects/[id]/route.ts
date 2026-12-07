@@ -15,6 +15,12 @@ import {
 } from "@/lib/project-context";
 import { ownerApproved } from "@/lib/owner-approval/gate";
 import { projectPatchAsk } from "@/lib/owner-approval/raise";
+import {
+  AccountError,
+  accountsOn,
+  setProjectAccount,
+  storedProjectAccount,
+} from "@/lib/ai-accounts/server";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -58,6 +64,7 @@ async function handlePatch(request: NextRequest, { params }: RouteParams) {
       pinned,
       groupName,
       jobRule,
+      aiAccount,
     } = body;
 
     if (
@@ -101,6 +108,41 @@ async function handlePatch(request: NextRequest, { params }: RouteParams) {
           { error: "user_only", reason: proof.reason },
           { status: 403 }
         );
+      }
+    }
+
+    // Which AI account new chats in the project start on (Labs' accounts)
+    // is the user's to say, as the job rule is; choosing one is no raise,
+    // so it never asks the phone. Flag off: not read at all
+    const accountAsked = aiAccount !== undefined && accountsOn();
+    if (
+      accountAsked &&
+      aiAccount !== null &&
+      (typeof aiAccount !== "string" || aiAccount.length > 64)
+    ) {
+      return NextResponse.json({ error: "Unknown account" }, { status: 400 });
+    }
+    const accountWanted: string | null = accountAsked && aiAccount ? aiAccount : null;
+    const accountChanged =
+      accountAsked && accountWanted !== storedProjectAccount(id);
+    if (accountChanged) {
+      const proof = requireUser(request);
+      if (!proof.ok) {
+        return NextResponse.json(
+          { error: "user_only", reason: proof.reason },
+          { status: 403 }
+        );
+      }
+      try {
+        setProjectAccount(id, accountWanted);
+      } catch (error) {
+        if (error instanceof AccountError) {
+          return NextResponse.json(
+            { error: error.message },
+            { status: error.status }
+          );
+        }
+        throw error;
       }
     }
 

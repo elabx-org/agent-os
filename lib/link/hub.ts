@@ -21,6 +21,7 @@ import {
 import { CAP_SIM, type SimWord } from "./sim-word";
 import { CAP_PULLS, pullsArrived } from "./pulls-word";
 import { CAP_APPROVE } from "./up-approval-rules";
+import { CAP_ACCOUNTS } from "../ai-accounts/match";
 import { RELAY_RATE, Rate, isSimSocketPath } from "../sim/rate";
 import { SIM_CLOSE } from "../sim/protocol";
 import {
@@ -650,6 +651,7 @@ export class LinkHub {
           CAP_SIM,
           CAP_PULLS,
           CAP_APPROVE,
+          CAP_ACCOUNTS,
         ],
         ...(t.caps.has(CAP_UP) ? { up: this.upAllowed(machine) } : {}),
         ...identity(),

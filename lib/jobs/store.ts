@@ -65,6 +65,8 @@ export interface JobRow {
   notified_at?: number | null;
   /** The signal that ended a command run ("SIGKILL"), when one did */
   end_signal?: string | null;
+  /** JSON RanAs (lib/ai-accounts/types.ts), migration 97 */
+  ran_as?: string | null;
 }
 
 export const newJobId = () => `job_${randomBytes(6).toString("hex")}`;
@@ -139,6 +141,7 @@ const COLUMNS = new Set([
   "setup_at",
   "end_stage",
   "end_signal",
+  "ran_as",
 ]);
 
 /** Sets the named columns; only while the row is in one of `whileIn` if given */

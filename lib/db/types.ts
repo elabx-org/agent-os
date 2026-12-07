@@ -79,6 +79,9 @@ export interface Session {
   // Migration 95 (lib/ai-accounts): the chat's AI account; NULL: the
   // default (Claude's own config)
   ai_account?: string | null;
+  // Migration 97: JSON RanAs (lib/ai-accounts/types.ts) when the hub named
+  // an account by its label for a chat it started here
+  ran_as?: string | null;
 }
 
 /** What an agent tried on a session's permissions (lib/agent-actions.ts) */
@@ -194,6 +197,11 @@ export interface Project {
   group_name: string | null;
   /** When its chats send work to another machine (lib/jobs/types.ts JobRule, JSON) */
   job_rule?: string | null;
+  /**
+   * The AI account new chats here start on (migration 97, Labs' accounts):
+   * an id, 'default' for the default outright; NULL names none
+   */
+  ai_account?: string | null;
   created_at: string;
   updated_at: string;
 }

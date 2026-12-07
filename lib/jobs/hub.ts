@@ -18,6 +18,9 @@ import { here } from "../backup/peer";
 import { getDb, queries, type Session } from "../db";
 import { isMachineMode } from "../link/machine";
 import { CAP_JOBS } from "../link/protocol";
+import { CAP_ACCOUNTS } from "../ai-accounts/match";
+import { labelToSend } from "../ai-accounts/server";
+import { cleanRanAs } from "../ai-accounts/types";
 import { linkHub, machinesOn } from "../link/server";
 import {
   listMachines,
@@ -148,6 +151,7 @@ function toJob(row: JobRow, ahead = 0): Job {
     endedAt: row.ended_at,
     ahead,
     sentAt: row.sent_at ?? null,
+    ranAs: cleanRanAs(row.ran_as ?? null),
   };
 }
 
@@ -364,6 +368,20 @@ function failed(id: string, error: unknown): void {
   );
 }
 
+/**
+ * Labs' AI accounts: the label a job's prepare body carries, the asking
+ * chat's account's, only to a machine that named CAP_ACCOUNTS (an older
+ * one is never sent the field). Null for a chat on the default
+ */
+export function accountForMachine(
+  machine: Pick<MachineRow, "caps">,
+  session: Session | null
+): string | null {
+  return machineCaps(machine).includes(CAP_ACCOUNTS)
+    ? labelToSend(session)
+    : null;
+}
+
 /** Sends one job: its code, then the word to start */
 async function send(row: JobRow): Promise<void> {
   const machine = machineById(row.machine_id);
@@ -397,6 +415,9 @@ async function send(row: JobRow): Promise<void> {
     const packed = await packCode(cwd, id);
     top = packed.top;
     const { code, refs } = packed;
+    // Labs' AI accounts: the chat's account by its label only, to a
+    // machine that takes it; it runs as its own account of that name
+    const account = accountForMachine(machine, session);
     const body: Record<string, unknown> = {
       title: row.title,
       task: row.task,
@@ -405,6 +426,7 @@ async function send(row: JobRow): Promise<void> {
         name: row.origin_name,
         from: here().name,
       },
+      ...(account ? { account } : {}),
       ...packed.wire,
     };
     updateJob(id, "sent", { code: code ? JSON.stringify(code) : null });
@@ -647,6 +669,8 @@ async function follow(): Promise<void> {
       const report = cleanReport(await call.json("GET", `/${row.id}`));
       // "queued" is this server's own word: a machine never says it
       if (!report || report.state === "queued") continue;
+      if (report.ranAs)
+        updateJob(row.id, "sent", { ran_as: JSON.stringify(report.ranAs) });
       if (report.state === "done") {
         if (report.patch) await fetchPatch(call, row.id).catch(() => {});
         updateJob(
