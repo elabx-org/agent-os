@@ -380,10 +380,10 @@ function SearchLayer(props: SearchSurfaceProps) {
             {res && (
               <span
                 aria-live="polite"
-                data-find="count"
+                data-find={fromMachines ? undefined : "count"}
                 className="text-muted-foreground text-[13px] whitespace-nowrap"
               >
-                {fromMachines ?? resultCountText(count)}
+                {resultCountText(count)}
               </span>
             )}
             {query ? (
@@ -414,6 +414,16 @@ function SearchLayer(props: SearchSurfaceProps) {
             </button>
           )}
         </div>
+
+        {res && fromMachines && (
+          // Its own line: beside the box it covered what was typed
+          <p
+            data-find="count"
+            className="text-muted-foreground -mt-1 px-1 text-[13px]"
+          >
+            {fromMachines}
+          </p>
+        )}
 
         {res && (
           <div
