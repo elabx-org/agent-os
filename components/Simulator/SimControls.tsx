@@ -438,7 +438,12 @@ export function SimTouchRow({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const row = touchRow(buttons, { keyboard, width });
+  const row = touchRow(buttons, {
+    keyboard,
+    width,
+    record: !!more.record,
+    clips: !!more.clips,
+  });
   const size = { width: row.size, height: row.size };
   return (
     <div

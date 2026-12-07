@@ -12,6 +12,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   Camera,
   ChevronLeft,
+  Circle,
+  Film,
   House,
   Keyboard,
   Lock,
@@ -23,6 +25,7 @@ import {
   RotateCwSquare,
   Scan,
   ZoomIn,
+  Square,
   ZoomOut,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -116,6 +119,13 @@ import {
 import { DevicePicker, SimMessage, StartState, StateButton } from "./SimStates";
 import { SimViewer } from "./SimViewer";
 import { ScreenshotSheet } from "./ScreenshotSheet";
+import {
+  CLIP_WORDS,
+  SimClipsDialog,
+  SimRecordingLine,
+  useClipCount,
+  useSimRecorder,
+} from "./SimClips";
 
 export type SimVariant = "dock" | "page" | "beside";
 
@@ -489,6 +499,17 @@ export function SimulatorPanel({
     });
   };
 
+  // Record a clip of the picture shown here (the owner's page only)
+  const turnRef = useRef(0);
+  const recorder = useSimRecorder({
+    live,
+    device: showLive ? device : null,
+    machine: target?.name ?? "",
+    turn: turnRef,
+  });
+  const clipCount = useClipCount(showLive ? (device?.udid ?? null) : null);
+  const [clipsOpen, setClipsOpen] = useState(false);
+
   // Another simulator: the question about the last one goes
   const askUdid = device?.udid ?? null;
   useEffect(() => setAskOff(false), [askUdid]);
@@ -680,6 +701,28 @@ export function SimulatorPanel({
         </div>
       ) : null;
     const turn = effectiveTurn(turns[device.udid], s?.turn);
+    turnRef.current = turn;
+    const recordTool: SimTool | null = recorder.canRecord
+      ? {
+          id: recorder.recording ? "record-stop" : "record",
+          label: recorder.recording ? CLIP_WORDS.stop : CLIP_WORDS.record,
+          icon: recorder.recording ? Square : Circle,
+          pressed: touchUi ? undefined : recorder.recording,
+          busy: recorder.saving,
+          disabled:
+            !recorder.recording && (!liveSnap.drawn || c.status !== "open"),
+          onClick: recorder.recording ? recorder.stop : recorder.start,
+        }
+      : null;
+    const clipsTool: SimTool | null =
+      clipCount > 0
+        ? {
+            id: "clips",
+            label: `${CLIP_WORDS.clips} (${clipCount})`,
+            icon: Film,
+            onClick: () => setClipsOpen(true),
+          }
+        : null;
     const shutDown = () =>
       device.startedByAgentOS ? void stop() : setAskOff(true);
     const pausedBox =
@@ -782,6 +825,8 @@ export function SimulatorPanel({
           busy: shooting,
           onClick: () => void takeShot(),
         },
+        ...(recordTool ? [recordTool] : []),
+        ...(clipsTool ? [clipsTool] : []),
       ],
       (["rotate-left", "rotate-right"] as const)
         .filter((b) => deviceButtons.includes(b))
@@ -879,6 +924,8 @@ export function SimulatorPanel({
       },
     };
     for (const x of POSES) moreTools[x.name] = poseTool(x);
+    if (recordTool) moreTools.record = recordTool;
+    if (clipsTool) moreTools.clips = clipsTool;
     // Nothing to measure once it has ended or is lost: the box says so
     const measured = c.status !== "final" && c.status !== "lost" && !held;
     const quality = c.status === "open" ? (s?.quality ?? null) : null;
@@ -944,6 +991,13 @@ export function SimulatorPanel({
           }
         />
         {!page && driver}
+        {recorder.recording && (
+          <SimRecordingLine
+            ms={recorder.ms}
+            onStop={recorder.stop}
+            touch={touchUi}
+          />
+        )}
         {askOff ? (
           <div
             role="alertdialog"
@@ -1033,6 +1087,15 @@ export function SimulatorPanel({
       {header}
       <SimChatAsks session={session} />
       {body}
+      {device && clipsOpen && (
+        <SimClipsDialog
+          open={clipsOpen}
+          onClose={() => setClipsOpen(false)}
+          device={device}
+          native={native}
+          mac={mac}
+        />
+      )}
       <ScreenshotSheet
         shot={shot}
         native={native}

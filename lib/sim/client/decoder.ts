@@ -71,6 +71,11 @@ export class SimPicture {
 
   constructor(private readonly opts: SimPictureOptions) {}
 
+  /** The canvas the picture is on now (a clip records from it) */
+  get drawnOn(): HTMLCanvasElement | null {
+    return this.canvas ?? this.kept;
+  }
+
   attach(canvas: HTMLCanvasElement | null) {
     // The picture last shown, for a canvas that replaces this one (the page
     // changing shape, as on a Duo unfolding): a still screen sends nothing

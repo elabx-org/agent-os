@@ -45,6 +45,7 @@ export const simKeys = {
   chats: () => [...simKeys.all, "chats"] as const,
   asks: () => [...simKeys.all, "asks"] as const,
   types: (target: string) => [...simKeys.all, "types", target] as const,
+  clips: () => [...simKeys.all, "clips"] as const,
 };
 
 /** A refusal or a failure, with the route's own words when it had some */
@@ -402,4 +403,91 @@ export function useSimTypes(place: SimPlace | null, enabled = true) {
     staleTime: 5 * 60_000,
     retry: noRetry,
   });
+}
+
+/** A kept clip of the simulator, as /api/sim/clips lists it */
+export interface SimClip {
+  id: string;
+  at: number;
+  bytes: number;
+  ms: number;
+  type: string;
+  device: string;
+  machine: string;
+  udid: string | null;
+  /** Its file name for a download */
+  name: string;
+}
+
+/** The clips the owner recorded, newest first (on this server, Labs on only) */
+export function useSimClips(enabled = true) {
+  const on = useFlag("simulator");
+  return useQuery({
+    queryKey: simKeys.clips(),
+    queryFn: async () =>
+      (
+        await simJson<{ clips: SimClip[] }>("hub", "/api/sim/clips", {
+          op: "list",
+        })
+      ).clips ?? [],
+    enabled: on && enabled,
+    staleTime: 5000,
+    retry: noRetry,
+  });
+}
+
+/** Keeps a recorded clip on this server */
+export async function simSaveClip(
+  blob: Blob,
+  meta: { device: string; machine: string; udid: string; ms: number }
+): Promise<SimClip> {
+  const q = new URLSearchParams({
+    device: meta.device,
+    machine: meta.machine,
+    udid: meta.udid,
+    ms: String(Math.max(1, Math.round(meta.ms))),
+  });
+  const path = `/api/sim/clips/save?${q}`;
+  const send = () =>
+    hubFetch(path, {
+      method: "POST",
+      headers: { "Content-Type": blob.type.split(";")[0] || "video/webm" },
+      body: blob,
+      cache: "no-store",
+    });
+  let res: Response;
+  try {
+    res = await send();
+    if (res.status === 403) {
+      await reprove().catch(() => {});
+      res = await send();
+    }
+  } catch {
+    throw new SimError(0);
+  }
+  const data = (await res.json().catch(() => ({}))) as {
+    clip?: SimClip;
+    error?: string;
+    text?: string;
+  };
+  if (!res.ok || !data.clip)
+    throw new SimError(res.status, data.error, data.text);
+  return data.clip;
+}
+
+/** One kept clip's video */
+export async function simClipBlob(id: string): Promise<Blob> {
+  const res = await simCall("hub", "/api/sim/clips", { op: "get", id });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      text?: string;
+    };
+    throw new SimError(res.status, data.error, data.text);
+  }
+  return res.blob();
+}
+
+export function simDeleteClip(id: string) {
+  return simJson<{ ok: true }>("hub", "/api/sim/clips", { op: "delete", id });
 }
