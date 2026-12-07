@@ -7,7 +7,7 @@
 
 import type { MergeMethod, PullSheet, WriteAction, WriteRecord } from "./types";
 import { MERGE_METHODS } from "./types";
-import { listWords } from "./words";
+import { listWords, stackedLine, type MergeWaitWords } from "./words";
 
 const plural = (n: number, one: string, many: string) =>
   n === 1 ? `1 ${one}` : `${n} ${many}`;
@@ -89,6 +89,8 @@ export function actionsState(input: {
   conflicts: boolean;
   blockers: number;
   base: string;
+  /** The open pull request it goes into, from the list (lib/pulls/stacks.ts) */
+  waits?: MergeWaitWords;
 }): ActionsState {
   if (input.prState === "merged")
     return {
@@ -117,12 +119,15 @@ export function actionsState(input: {
   const lines: string[] = [];
   const own = input.mineWhy === "author";
   if (own) lines.push(OWN_BLOCK_LINE);
-  if (input.conflicts) lines.push(conflictsBlockLine(input.base));
+  const waits = input.waits ?? null;
+  if (waits) lines.push(stackedLine(waits));
+  else if (input.conflicts) lines.push(conflictsBlockLine(input.base));
+  const merge = !input.conflicts && !waits;
   return {
     gone: null,
     approve: !own,
-    merge: !input.conflicts,
-    mergeMuted: !input.conflicts && input.blockers > 0,
+    merge,
+    mergeMuted: merge && input.blockers > 0,
     lines,
   };
 }

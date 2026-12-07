@@ -34,8 +34,9 @@ import {
   type SheetState,
   type SheetTarget,
 } from "@/lib/pulls/sheet-state";
+import type { MergeWait } from "@/lib/pulls/stacks";
 import type { MergeBody, PullView, WriteAction } from "@/lib/pulls/types";
-import { SERVER_ERROR_LINE } from "@/lib/pulls/words";
+import { SERVER_ERROR_LINE, stackedLine } from "@/lib/pulls/words";
 import { cn } from "@/lib/utils";
 import { SectionHead } from "./PullChecks";
 import { PullConfirm, firstChoice, type SheetChoice } from "./PullConfirm";
@@ -97,11 +98,17 @@ export function PullActions({
   hubName,
   viewer,
   now,
+  waits = null,
+  onOpenPull,
 }: {
   pv: PullView;
   hubName: string;
   viewer: string | null;
   now: number;
+  /** The open pull request it goes into (a stack): Merge waits for it */
+  waits?: MergeWait | null;
+  /** Opens the pull request Merge waits for */
+  onOpenPull?: (repo: string, n: number) => void;
 }) {
   const { pull } = pv;
   const [state, dispatch] = useReducer(sheetReducer, CLOSED as SheetState);
@@ -218,7 +225,10 @@ export function PullActions({
     conflicts: pv.blockers.some((b) => b.kind === "conflicts"),
     blockers: pv.blockers.length,
     base: pull.base,
+    waits,
   });
+  // The one to merge first: the stack's bottom, else the one it goes into
+  const first = waits ? (waits.bottom ?? waits.below) : null;
   const running = state.phase === "sending" ? state.target.action : null;
   const shownOutcome =
     outcome &&
@@ -330,11 +340,24 @@ export function PullActions({
           {st.lines.map((l) => (
             <p
               key={l}
+              data-pull-stack-wait={
+                waits && l === stackedLine(waits) ? "" : undefined
+              }
               className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-xs)] px-1 text-[13px]"
             >
               {l}
             </p>
           ))}
+          {first !== null && onOpenPull && (
+            <button
+              type="button"
+              data-pull-stack-first={`${pull.repo}#${first}`}
+              onClick={() => onOpenPull(pull.repo, first)}
+              className="text-nx-ac2 nx-desk:text-[length:var(--nx-fs-sm)] -my-1 inline-flex min-h-[38px] items-center self-start px-1 text-[14px] font-medium hover:underline"
+            >
+              {`Open #${first}`}
+            </button>
+          )}
         </div>
       )}
       <PullConfirm

@@ -8,6 +8,12 @@ import type { ParsedDiff } from "@/lib/diff-parser";
 import { AUTOFIX_CHIP, AUTOFIX_SPOKEN } from "@/lib/pulls/autofix-rules";
 import { HUB_TARGET } from "@/lib/machine-marker";
 import { checkDraft, threadsDraft } from "@/lib/pulls/draft";
+import {
+  findStacks,
+  stackPlace,
+  type PullStack,
+  type StackMember,
+} from "@/lib/pulls/stacks";
 import { HIDDEN_TOKEN } from "@/lib/pulls/text";
 import type {
   PullCheck,
@@ -172,8 +178,52 @@ export interface PullGroup {
   /** Its line asks for Refresh (GitHub didn't answer) */
   retry: boolean;
   rows: PullRow[];
+  /** The rows to draw: alone, or a stack's together, bottom first */
+  blocks: PullBlock[];
   /** Known only from a linked machine's project: "on <machine>" */
   machine?: string;
+}
+
+/** A stack's row with its place, bottom first */
+export interface StackRow {
+  row: PullRow;
+  member: StackMember;
+}
+
+/** One row on its own, or a stack's rows the filter kept, together */
+export type PullBlock =
+  | { kind: "row"; row: PullRow }
+  | { kind: "stack"; stack: PullStack; rows: StackRow[] };
+
+/**
+ * The kept rows in order, with each stack's kept rows drawn together where
+ * its first one comes, bottom first. Stacks are found from every row (the
+ * filter can hide some of a stack, never change its places)
+ */
+export function stackBlocks(all: PullRow[], kept: PullRow[]): PullBlock[] {
+  const stacks = findStacks(all.map((r) => r.item));
+  const out: PullBlock[] = [];
+  const drawn = new Set<PullStack>();
+  for (const row of kept) {
+    const at = stackPlace(stacks, row.item.repo, row.item.number);
+    if (!at) {
+      out.push({ kind: "row", row });
+      continue;
+    }
+    if (drawn.has(at.stack)) continue;
+    drawn.add(at.stack);
+    const rows: StackRow[] = [];
+    for (const member of at.stack.members) {
+      const r = kept.find(
+        (k) =>
+          k.item.number === member.number &&
+          k.item.repo.toLowerCase() === at.stack.repo.toLowerCase()
+      );
+      if (r) rows.push({ row: r, member });
+    }
+    out.push({ kind: "stack", stack: at.stack, rows });
+  }
+  return out;
 }
 
 /** Rows by repository, in the server's order; a repository GitHub didn't answer for shows its line */
@@ -188,6 +238,7 @@ export function groupRows(
   for (const repo of repos) {
     const key = repo.slug.toLowerCase();
     const mine = kept.filter((r) => r.item.repo.toLowerCase() === key);
+    const everyRow = rows.filter((r) => r.item.repo.toLowerCase() === key);
     const line = repoLine(repo.slug, repo.state);
     if (!mine.length && !line) continue;
     const name = repo.slug.split("/")[1] ?? repo.slug;
@@ -202,6 +253,7 @@ export function groupRows(
       line,
       retry: repo.state === "timeout" || repo.state === "failed",
       rows: mine,
+      blocks: stackBlocks(everyRow, mine),
       ...(repo.machine ? { machine: machinesLabel(repo) } : {}),
     });
   }
