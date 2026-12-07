@@ -20,8 +20,16 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import type { ReactNode } from "react";
 import { addedLine, editedLine, type TodoLook } from "@/lib/todos/rules";
-import type { Todo, TodoColumn } from "@/lib/todos/types";
+import type { Todo, TodoColumn, TodoPriority } from "@/lib/todos/types";
+import {
+  dueTone,
+  dueWords,
+  priorityWord,
+  todoRef,
+  type DueTone,
+} from "@/lib/todos/view";
 import { cn } from "@/lib/utils";
 
 /** The state's small round mark, as the plan draws it */
@@ -76,6 +84,63 @@ const TONE_TEXT: Record<TodoLook["tone"], string> = {
   ok: "text-nx-ok",
   accent: "text-nx-ac2",
 };
+
+const PRIORITY_TEXT: Record<TodoPriority, string> = {
+  urgent: "text-nx-bad",
+  high: "text-nx-warn",
+  medium: "text-nx-t2",
+  low: "text-nx-t3",
+  none: "text-nx-t3",
+};
+const DUE_TEXT: Record<DueTone, string> = {
+  bad: "text-nx-bad",
+  warn: "text-nx-warn",
+  quiet: "text-nx-t3",
+};
+
+/** "#12 · High · Due yesterday": the number, the priority and the due day */
+export function TodoFacts({
+  todo,
+  today,
+  className,
+}: {
+  todo: Todo;
+  today: string;
+  className?: string;
+}) {
+  const priority = priorityWord(todo.priority);
+  return (
+    <span
+      data-todo-facts
+      className={cn("flex min-w-0 flex-wrap items-center gap-x-2", className)}
+    >
+      {todo.number > 0 && (
+        <span
+          data-todo-number={todo.number}
+          className="text-nx-t3 tabular-nums"
+        >
+          {todoRef(todo)}
+        </span>
+      )}
+      {priority && (
+        <span
+          data-todo-priority={todo.priority}
+          className={cn("font-medium", PRIORITY_TEXT[todo.priority])}
+        >
+          {priority}
+        </span>
+      )}
+      {todo.due && (
+        <span
+          data-todo-due={todo.due}
+          className={cn(DUE_TEXT[dueTone(todo, today)])}
+        >
+          {dueWords(todo.due, today)}
+        </span>
+      )}
+    </span>
+  );
+}
 
 /** What a card's menu can do; absent: not offered here */
 export interface TodoActions {
@@ -187,16 +252,22 @@ export function TodoCard({
   board,
   selected,
   drag,
+  today,
+  question,
 }: {
   todo: Todo;
   look: TodoLook;
   where: string;
+  /** The owner's calendar day, for the due words */
+  today: string;
+  /** The chat's question, answerable here */
+  question?: ReactNode;
   actions: TodoActions;
   touch: boolean;
   /** A board card (a box) rather than a list row */
   board: boolean;
   selected?: boolean;
-  /** To do on the desktop board: drag to reorder */
+  /** The desktop: drag to reorder To do, or onto In progress or a project to start */
   drag?: {
     onDragStart: (e: React.DragEvent) => void;
     onDragOver: (e: React.DragEvent) => void;
@@ -219,81 +290,86 @@ export function TodoCard({
       onDrop={drag?.onDrop}
       onDragEnd={drag?.onDragEnd}
       className={cn(
-        "group/todo relative flex min-w-0 items-start gap-2",
+        "group/todo relative flex min-w-0 flex-col gap-1.5",
         board
           ? "bg-nx-b0 border-nx-ln rounded-[10px] border p-2"
           : "rounded-[10px] px-1.5",
         selected && "ring-primary ring-2",
-        drag?.over && "border-t-primary border-t-2"
+        drag?.over && "border-t-primary border-t-2",
+        drag && "cursor-grab"
       )}
     >
-      <button
-        type="button"
-        onClick={actions.open}
-        className={cn(
-          "flex min-w-0 flex-1 items-start gap-2.5 text-left outline-offset-2",
-          touch ? "min-h-[44px] py-1.5" : "min-h-[36px] py-1"
-        )}
-      >
-        <TodoMark column={look.column} className="mt-[2px]" />
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span
-            className={cn(
-              "line-clamp-2 font-medium [overflow-wrap:anywhere]",
-              touch ? "text-[15px]" : "text-[length:var(--nx-fs)]",
-              todo.state === "done" && "text-nx-t2"
-            )}
-          >
-            {todo.title}
-          </span>
-          <span
-            className={cn(
-              "text-nx-t3 truncate",
-              touch ? "text-[13px]" : "text-[length:var(--nx-fs-sm)]"
-            )}
-          >
-            {where}
-          </span>
-          {(who || edited) && (
+      <div className="flex min-w-0 items-start gap-2">
+        <button
+          type="button"
+          onClick={actions.open}
+          className={cn(
+            "flex min-w-0 flex-1 items-start gap-2.5 text-left outline-offset-2",
+            touch ? "min-h-[44px] py-1.5" : "min-h-[36px] py-1"
+          )}
+        >
+          <TodoMark column={look.column} className="mt-[2px]" />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span
               className={cn(
-                "text-nx-warn truncate",
+                "line-clamp-2 font-medium [overflow-wrap:anywhere]",
+                touch ? "text-[15px]" : "text-[length:var(--nx-fs)]",
+                todo.state === "done" && "text-nx-t2"
+              )}
+            >
+              {todo.title}
+            </span>
+            <span
+              className={cn(
+                "text-nx-t3 flex min-w-0 flex-wrap items-center gap-x-2",
                 touch ? "text-[13px]" : "text-[length:var(--nx-fs-sm)]"
               )}
             >
-              {[who, edited].filter(Boolean).join(" · ")}
+              <TodoFacts todo={todo} today={today} className="flex-none" />
+              <span className="min-w-0 flex-1 truncate">{where}</span>
             </span>
-          )}
-          {showLine && (
-            <span
+            {(who || edited) && (
+              <span
+                className={cn(
+                  "text-nx-warn truncate",
+                  touch ? "text-[13px]" : "text-[length:var(--nx-fs-sm)]"
+                )}
+              >
+                {[who, edited].filter(Boolean).join(" · ")}
+              </span>
+            )}
+            {showLine && (
+              <span
+                className={cn(
+                  "truncate",
+                  TONE_TEXT[look.tone],
+                  touch ? "text-[13px]" : "text-[length:var(--nx-fs-sm)]"
+                )}
+              >
+                {look.line}
+              </span>
+            )}
+          </span>
+        </button>
+        <div className="flex flex-none items-center">
+          {actions.openChat && (
+            <button
+              type="button"
+              onClick={actions.openChat}
+              aria-label={`Open the chat for ${todo.title}`}
+              title="Open chat"
               className={cn(
-                "truncate",
-                TONE_TEXT[look.tone],
-                touch ? "text-[13px]" : "text-[length:var(--nx-fs-sm)]"
+                "text-nx-t3 hover:bg-nx-b3 hover:text-foreground grid place-items-center rounded-full",
+                touch ? "h-[44px] w-[44px]" : "h-[26px] w-[26px]"
               )}
             >
-              {look.line}
-            </span>
+              <MessageSquare aria-hidden className="h-4 w-4" />
+            </button>
           )}
-        </span>
-      </button>
-      <div className="flex flex-none items-center">
-        {actions.openChat && (
-          <button
-            type="button"
-            onClick={actions.openChat}
-            aria-label={`Open the chat for ${todo.title}`}
-            title="Open chat"
-            className={cn(
-              "text-nx-t3 hover:bg-nx-b3 hover:text-foreground grid place-items-center rounded-full",
-              touch ? "h-[44px] w-[44px]" : "h-[26px] w-[26px]"
-            )}
-          >
-            <MessageSquare aria-hidden className="h-4 w-4" />
-          </button>
-        )}
-        <TodoMenu todo={todo} actions={actions} touch={touch} />
+          <TodoMenu todo={todo} actions={actions} touch={touch} />
+        </div>
       </div>
+      {question && <div className="min-w-0 pl-[26px]">{question}</div>}
     </div>
   );
 }

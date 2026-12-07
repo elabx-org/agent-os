@@ -15,10 +15,12 @@ import {
   NAME_MAX,
   NOTES_MAX,
   TITLE_MAX,
+  TODO_PRIORITIES,
   TODO_REFUSALS,
   type Todo,
   type TodoActor,
   type TodoColumn,
+  type TodoPriority,
   type TodoRefusal,
 } from "./types";
 
@@ -60,6 +62,8 @@ const CREATE_FIELDS = new Set([
   "projectId",
   "projectName",
   "machine",
+  "priority",
+  "due",
 ]);
 const UPDATE_FIELDS = new Set([
   "title",
@@ -70,7 +74,11 @@ const UPDATE_FIELDS = new Set([
   "machine",
   "position",
   "askToClose",
+  "priority",
+  "due",
 ]);
+/** The owner's own say: how much it matters and when it is due */
+const PLANNING_FIELDS = new Set(["priority", "due"]);
 /** Fields no chat may ever send: the state and the chat link */
 const OWNER_FIELDS = new Set([
   "state",
@@ -95,6 +103,43 @@ export interface TodoFields {
   projectId: string | null;
   projectName: string | null;
   machine: string | null;
+  priority: TodoPriority;
+  due: string | null;
+}
+
+/** A calendar day as a to-do keeps it: "YYYY-MM-DD", a real date */
+export function isDay(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return false;
+  const [y, m, d] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return (
+    y >= 2000 &&
+    y <= 2200 &&
+    date.getUTCFullYear() === y &&
+    date.getUTCMonth() === m - 1 &&
+    date.getUTCDate() === d
+  );
+}
+
+/** priority and due from a body: undefined when absent */
+function planningFields(
+  body: Record<string, unknown>
+):
+  | { ok: true; priority?: TodoPriority; due?: string | null }
+  | { ok: false; refusal: TodoRefusal } {
+  const out: { priority?: TodoPriority; due?: string | null } = {};
+  if (body.priority !== undefined) {
+    if (!TODO_PRIORITIES.includes(body.priority as TodoPriority))
+      return refuse(400, "bad_body", TODO_REFUSALS.badBody);
+    out.priority = body.priority as TodoPriority;
+  }
+  if (body.due !== undefined) {
+    if (body.due === null || body.due === "") out.due = null;
+    else if (isDay(body.due)) out.due = body.due;
+    else return refuse(400, "bad_body", TODO_REFUSALS.badBody);
+  }
+  return { ok: true, ...out };
 }
 
 function textField(
@@ -170,6 +215,8 @@ export function planCreate(
   for (const key of Object.keys(body)) {
     if (actor.kind === "agent" && OWNER_FIELDS.has(key))
       return refuse(403, "agent_not_allowed", TODO_REFUSALS.agentField);
+    if (actor.kind === "agent" && PLANNING_FIELDS.has(key))
+      return refuse(403, "agent_not_allowed", TODO_REFUSALS.ownerField);
     if (!CREATE_FIELDS.has(key))
       return refuse(400, "bad_body", TODO_REFUSALS.badBody);
   }
@@ -180,6 +227,8 @@ export function planCreate(
   if (!notes.ok) return notes;
   const where = projectFields(body);
   if (!where.ok) return where;
+  const planning = planningFields(body);
+  if (!planning.ok) return planning;
   return {
     ok: true,
     fields: {
@@ -188,6 +237,8 @@ export function planCreate(
       projectId: where.projectId ?? null,
       projectName: where.projectName ?? null,
       machine: where.machine ?? null,
+      priority: planning.priority ?? "none",
+      due: planning.due ?? null,
     },
   };
 }
@@ -199,6 +250,8 @@ export interface TodoChanges {
   projectId?: string | null;
   projectName?: string | null;
   machine?: string | null;
+  priority?: TodoPriority;
+  due?: string | null;
   /** To do's new order: the index the to-do moves to */
   position?: number;
   /** The linked chat asks to close it */
@@ -225,6 +278,8 @@ export function planUpdate(
   for (const key of keys) {
     if (actor.kind === "agent" && OWNER_FIELDS.has(key))
       return refuse(403, "agent_not_allowed", TODO_REFUSALS.agentField);
+    if (actor.kind === "agent" && PLANNING_FIELDS.has(key))
+      return refuse(403, "agent_not_allowed", TODO_REFUSALS.ownerField);
     if (!UPDATE_FIELDS.has(key))
       return refuse(400, "bad_body", TODO_REFUSALS.badBody);
   }
@@ -282,6 +337,11 @@ export function planUpdate(
   if (where.projectId !== undefined) changes.projectId = where.projectId;
   if (where.projectName !== undefined) changes.projectName = where.projectName;
   if (where.machine !== undefined) changes.machine = where.machine;
+
+  const planning = planningFields(body);
+  if (!planning.ok) return planning;
+  if (planning.priority !== undefined) changes.priority = planning.priority;
+  if (planning.due !== undefined) changes.due = planning.due;
 
   if (body.position !== undefined) {
     if (
@@ -399,6 +459,8 @@ export interface TodoLook {
   /** The card's state line, plain words */
   line: string;
   tone: TodoTone;
+  /** Its chat is stopped at a prompt on screen (a question or a permission) */
+  asking?: true;
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -427,7 +489,12 @@ export function todoLook(
   if (chat.gone)
     return { column: "review", line: "The chat was deleted", tone: "quiet" };
   if (chat.status === "waiting")
-    return { column: "needs", line: "Waiting for your answer", tone: "warn" };
+    return {
+      column: "needs",
+      line: "Waiting for your answer",
+      tone: "warn",
+      asking: true,
+    };
   if (chat.status === "error")
     return { column: "needs", line: "Stopped with an error", tone: "bad" };
   if (chat.limited)

@@ -7,7 +7,12 @@ import { fetchOn } from "@/lib/client/machine";
 import { refusalText, reprove } from "@/lib/client/user-fetch";
 import { HUB_TARGET } from "@/lib/machine-marker";
 import { openCount } from "@/lib/todos/rules";
-import type { Todo, TodosResponse } from "@/lib/todos/types";
+import type {
+  Todo,
+  TodoEvent,
+  TodoResponse,
+  TodosResponse,
+} from "@/lib/todos/types";
 import { placesStore } from "@/stores/places";
 
 /**
@@ -20,6 +25,7 @@ import { placesStore } from "@/stores/places";
 export const todoKeys = {
   all: ["todos"] as const,
   list: () => [...todoKeys.all, "list"] as const,
+  one: (id: string) => [...todoKeys.all, "one", id] as const,
 };
 
 const SERVER_LINE = "AgentOS couldn't be reached. Try again.";
@@ -78,6 +84,31 @@ export function useTodos(live = false) {
     staleTime: 5_000,
     refetchInterval: live ? 10_000 : false,
     refetchOnWindowFocus: true,
+    retry: 1,
+  });
+}
+
+/**
+ * One to-do's timeline (GET /api/todos/[id]); read again with the list
+ * after every write, and while it shows
+ */
+export function useTodoTimeline(id: string | null, updatedAt?: number) {
+  const on = useTodosOn();
+  return useQuery({
+    queryKey: [...todoKeys.one(id ?? ""), updatedAt ?? 0],
+    queryFn: async (): Promise<TodoEvent[]> => {
+      let res: Response;
+      try {
+        res = await callTodos(`/api/todos/${id}`);
+      } catch {
+        throw new TodosError(SERVER_LINE);
+      }
+      if (!res.ok) throw new TodosError(await lineOf(res));
+      return ((await res.json()) as TodoResponse).timeline ?? [];
+    },
+    enabled: on && !!id,
+    staleTime: 5_000,
+    refetchInterval: 20_000,
     retry: 1,
   });
 }

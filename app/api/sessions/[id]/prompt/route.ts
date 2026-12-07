@@ -24,6 +24,7 @@ import { requireUser } from "@/lib/user-proof";
 import { fromMachine } from "@/lib/link/from-machine";
 import { fromMachineRefusal, isClaudeSession } from "@/lib/from-machine-rules";
 import { recordWorkAnswer } from "@/lib/coordinator/server";
+import { noteAnswered } from "@/lib/todos/watch";
 
 const execFileAsync = promisify(execFile);
 
@@ -167,6 +168,13 @@ export async function POST(
     } catch (error) {
       console.error("[coordinator] answer not recorded:", error);
     }
+  }
+
+  // Labs' To-dos: the answer to its chat's question, in the timeline
+  try {
+    noteAnswered(session.id, option.label, proof.ok ? "you" : "a chat");
+  } catch (error) {
+    console.error("[todos] answer not recorded:", error);
   }
 
   return NextResponse.json({ success: true });

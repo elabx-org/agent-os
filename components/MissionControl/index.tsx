@@ -29,6 +29,7 @@ import { useAutoSettleToasts } from "./useAutoSettleToasts";
 import { useNowItems } from "./useNowItems";
 import { MachineChip } from "@/components/Machines/MachineChip";
 import { TodosEntry } from "@/components/Todos/TodosEntry";
+import { NowTodosSection } from "@/components/Todos/NowTodosSection";
 import { AutomationsEntry } from "@/components/Automations/AutomationsEntry";
 import { PullsEntry } from "@/components/Pulls/PullsEntry";
 import { placesStore } from "@/stores/places";
@@ -122,7 +123,8 @@ export function MissionControl({
   // Labs' Pull requests: the phone's way there from Now
   const pullsHere = useSnapshot(placesStore).pullRequests && mode === "phone";
   // Labs' To-dos: the phone's way there from Now, too
-  const todosHere = useSnapshot(placesStore).todos && mode === "phone";
+  const todosOn = useSnapshot(placesStore).todos;
+  const todosHere = todosOn && mode === "phone";
   // Labs' Automations and goals: and to Automations
   const autosHere = useSnapshot(placesStore).automations && mode === "phone";
   const wide = isWide(mode);
@@ -300,6 +302,15 @@ export function MissionControl({
         <NeedsSection {...sectionProps} skipFirst={cardOnBase} />
         <LimitedSection {...sectionProps} />
         <WorkingSection {...sectionProps} />
+        {/* Labs' To-dos: waiting for you, overdue, in progress */}
+        {todosOn && (
+          <NowTodosSection
+            sessions={sessions}
+            sessionStatuses={sessionStatuses}
+            onOpenSession={onOpenSession}
+            wide={wide}
+          />
+        )}
         {counts.needs === 0 &&
           counts.working === 0 &&
           now.limited.length === 0 && (
