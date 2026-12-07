@@ -1703,6 +1703,64 @@ const migrations: Migration[] = [
       );
     }),
   },
+  // 97 is kept for a branch in flight
+  {
+    id: 98,
+    name: "todo_numbers_priority_timeline",
+    up: atomic((db) => {
+      // Labs' To-dos (lib/todos): a short number per project ("#12"),
+      // never reused there (todo_counters: the last given per project
+      // name, lower case, "" for none); the owner's priority and due day
+      // ("YYYY-MM-DD"); and todo_events, what happened to each from now
+      // on (lib/todos/types.ts TodoEventKind), kept while the to-do is
+      const cols = db.prepare(`PRAGMA table_info(todos)`).all() as {
+        name: string;
+      }[];
+      const has = (name: string) => cols.some((c) => c.name === name);
+      if (!has("number"))
+        db.exec(`ALTER TABLE todos ADD COLUMN number INTEGER NOT NULL DEFAULT 0`);
+      if (!has("priority"))
+        db.exec(`ALTER TABLE todos ADD COLUMN priority TEXT NOT NULL DEFAULT 'none'`);
+      if (!has("due")) db.exec(`ALTER TABLE todos ADD COLUMN due TEXT`);
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS todo_counters (
+          scope TEXT PRIMARY KEY,
+          last INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS todo_events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          todo_id TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          at INTEGER NOT NULL,
+          by TEXT NOT NULL,
+          detail TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_todo_events_todo ON todo_events(todo_id, at);
+      `);
+      // The to-dos there are: numbered per project, oldest first
+      const rows = db
+        .prepare(`SELECT id, project_name FROM todos WHERE number = 0 ORDER BY created_at ASC, id ASC`)
+        .all() as { id: string; project_name: string | null }[];
+      const last = new Map<string, number>();
+      for (const c of db.prepare(`SELECT scope, last FROM todo_counters`).all() as {
+        scope: string;
+        last: number;
+      }[])
+        last.set(c.scope, c.last);
+      const set = db.prepare(`UPDATE todos SET number = ? WHERE id = ?`);
+      for (const row of rows) {
+        const scope = (row.project_name ?? "").trim().toLowerCase();
+        const n = (last.get(scope) ?? 0) + 1;
+        last.set(scope, n);
+        set.run(n, row.id);
+      }
+      const put = db.prepare(
+        `INSERT INTO todo_counters (scope, last) VALUES (?, ?)
+         ON CONFLICT(scope) DO UPDATE SET last = MAX(last, excluded.last)`
+      );
+      for (const [scope, n] of last) put.run(scope, n);
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

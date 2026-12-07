@@ -14,6 +14,7 @@ import type { HitRanges } from "@/lib/search/types";
 import type { RunView } from "@/lib/runs/types";
 import type { PullItem } from "@/lib/pulls/types";
 import type { Todo } from "@/lib/todos/types";
+import { refNumber, todoRef } from "@/lib/todos/view";
 import type { Automation } from "@/lib/automations/types";
 import type { PipelineListItem } from "@/lib/pipelines/types";
 
@@ -218,13 +219,22 @@ export function matchPulls(
   ).map((pull) => ({ kind: "pull", pull, project: projectOf(pull.repo) }));
 }
 
-/** To-dos by title (then notes and project), open ones before done ones */
+/**
+ * To-dos by number ("#12" or "12"), title (then notes and project), open
+ * ones before done ones. The number exactly comes first; "#12" is only that
+ */
 export function matchTodos(query: string, todos: readonly Todo[]): FindRow[] {
+  const q = query.trim();
+  const asNumber = refNumber(q);
+  const onlyNumber = asNumber !== null && q.startsWith("#");
   return ranked(
     todos,
     (t) => {
-      const r = textRank(query, [t.title, t.projectName, t.notes]);
-      return r === null ? null : r + (t.state === "done" ? 10 : 0);
+      const done = t.state === "done" ? 10 : 0;
+      if (asNumber !== null && t.number === asNumber) return -1 + done / 100;
+      if (onlyNumber) return null;
+      const r = textRank(q, [t.title, t.projectName, t.notes]);
+      return r === null ? null : r + done;
     },
     (t) => t.updatedAt
   ).map((todo) => ({ kind: "todo", todo }));
@@ -372,7 +382,11 @@ export function findRowMeta(row: FindRow, now = Date.now()): string {
         .filter(Boolean)
         .join(" · ");
     case "todo":
-      return [TODO_WORD[row.todo.state], row.todo.projectName]
+      return [
+        todoRef(row.todo),
+        TODO_WORD[row.todo.state],
+        row.todo.projectName,
+      ]
         .filter(Boolean)
         .join(" · ");
     case "automation":

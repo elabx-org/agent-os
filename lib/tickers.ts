@@ -37,6 +37,7 @@ import { startCoordinatorLoop } from "./coordinator/loop";
 import { startUsageLoop } from "./usage/loop";
 import { startResetLoop } from "./owner-approval/reset-notice";
 import { startSimGrants } from "./sim/chat-grants-real";
+import { startTodoWatch } from "./todos/watch";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Settled sessions keep their turn snapshots this long (M8) */
@@ -57,9 +58,14 @@ export function startTickers(): void {
   // with push turned off
   wantWatch(
     () =>
-      onSomewhere("queue") || onSomewhere("snapshots") || getFlags().modeAtIdle
+      onSomewhere("queue") ||
+      onSomewhere("snapshots") ||
+      getFlags().modeAtIdle ||
+      getFlags().todos
   );
   startSessionWatch();
+  // Labs' To-dos: a started to-do's chat asking a question, in its timeline
+  startTodoWatch();
   startDispatcher();
   // Usage limits (M6): detection registers its own wantWatch; the resume
   // pass checks flag autoResume

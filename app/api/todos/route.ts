@@ -28,9 +28,10 @@ export async function GET(request: Request) {
   }
 }
 
-// POST /api/todos - a new to-do at the end of To do: { title, notes?,
-// projectId?, projectName?, machine? }. The owner's page or a chat; a chat's
-// is marked "Added by <chat>" and never starts by itself
+// POST /api/todos - a new to-do at the end of To do, numbered in its
+// project: { title, notes?, projectId?, projectName?, machine?, priority?,
+// due? }. The owner's page or a chat (never priority or due); a chat's is
+// marked "Added by <chat>" and never starts by itself
 export async function POST(request: Request) {
   const guard = todosGuard(request, "write");
   if ("refuse" in guard) return guard.refuse;

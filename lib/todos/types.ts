@@ -25,6 +25,25 @@ export const COLUMN_LABEL: Record<TodoColumn, string> = {
   done: "Done",
 };
 
+/** How much it matters; "none" until the owner says */
+export type TodoPriority = "none" | "low" | "medium" | "high" | "urgent";
+
+export const TODO_PRIORITIES: readonly TodoPriority[] = [
+  "none",
+  "low",
+  "medium",
+  "high",
+  "urgent",
+];
+
+export const PRIORITY_LABEL: Record<TodoPriority, string> = {
+  none: "No priority",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  urgent: "Urgent",
+};
+
 /** Where a to-do's chat runs: this server, or a linked machine's id */
 export const HERE = "hub";
 
@@ -42,6 +61,8 @@ export const TODOS_MAX = 2000;
 /** GET /api/todos: one to-do as the page and the tools read it */
 export interface Todo {
   id: string;
+  /** Short and stable within its project ("#12"); a new one if it moves */
+  number: number;
   title: string;
   notes: string;
   projectId: string | null;
@@ -49,6 +70,9 @@ export interface Todo {
   /** Where it should run: "hub", a machine's id, or null (anywhere) */
   machine: string | null;
   state: TodoState;
+  priority: TodoPriority;
+  /** The day it is due, "YYYY-MM-DD" (the owner's calendar), or null */
+  due: string | null;
   /** Who added it */
   createdBy:
     | { kind: "you" }
@@ -73,6 +97,34 @@ export interface Todo {
 
 export interface TodosResponse {
   todos: Todo[];
+}
+
+/** What happened to a to-do, as its timeline keeps it */
+export type TodoEventKind =
+  | "created"
+  | "edited"
+  | "started"
+  | "asked"
+  | "answered"
+  | "close_asked"
+  | "done"
+  | "reopened";
+
+export interface TodoEvent {
+  kind: TodoEventKind;
+  at: number;
+  /** Who: "you", or a chat's name */
+  by: string;
+  /** Plain words: the fields changed, the chat, the question, the answer */
+  detail: string | null;
+  /** Read off the record, not stored (older to-dos) */
+  derived?: true;
+}
+
+/** GET /api/todos/[id] */
+export interface TodoResponse {
+  todo: Todo;
+  timeline: TodoEvent[];
 }
 
 /** Who is asking: the owner's page, or a chat through the MCP tools */
@@ -102,4 +154,5 @@ export const TODO_REFUSALS = {
   gone: "There's no such to-do.",
   tooMany: "There are too many to-dos. Delete some done ones first.",
   badBody: "That isn't a to-do change this server understands.",
+  ownerField: "Only you set a to-do's priority and due date.",
 } as const;

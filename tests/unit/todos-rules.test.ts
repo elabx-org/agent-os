@@ -39,12 +39,15 @@ const OTHER: TodoActor = { kind: "agent", sessionId: "s2", name: "Other chat" };
 function todo(over: Partial<Todo> = {}): Todo {
   return {
     id: "todo_0123456789ab",
+    number: 1,
     title: "Toolbar stays above the fold",
     notes: "Check FoldMetrics.",
     projectId: null,
     projectName: null,
     machine: null,
     state: "todo",
+    priority: "none",
+    due: null,
     createdBy: { kind: "you" },
     editedBy: null,
     chat: null,

@@ -2110,11 +2110,14 @@ async function todoApi(path, options) {
 function todoOut(t) {
   return {
     id: t.id,
+    number: t.number ? `#${t.number}` : undefined,
     title: t.title,
     notes: t.notes || undefined,
     project: t.projectName || undefined,
     machine: t.machine || undefined,
     state: t.state,
+    priority: t.priority && t.priority !== "none" ? t.priority : undefined,
+    due: t.due || undefined,
     added_by: t.createdBy.kind === "you" ? "the user" : t.createdBy.name,
     edited_by: t.editedBy?.name,
     chat: t.chat

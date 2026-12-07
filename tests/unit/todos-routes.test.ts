@@ -467,3 +467,99 @@ test("delete is the owner's alone", async () => {
   assert.equal((await remove(id, o)).status, 200);
   assert.equal((await remove(id, o)).status, 404);
 });
+
+test("numbers: per project, never reused there, a new one on a move", async () => {
+  const o = await owner();
+  dbm
+    .getDb()
+    .prepare(
+      `INSERT INTO projects (id, name, working_directory) VALUES ('p2', 'Quay', ?)`
+    )
+    .run(tmp);
+  const a = (await create(o, { title: "Q one", projectId: "p2" })).body.todo;
+  const b = (await create(agent(), { title: "Q two", projectName: "quay" }))
+    .body.todo;
+  assert.equal(a.number, 1);
+  assert.equal(b.number, 2);
+  assert.equal((await remove(b.id, o)).status, 200);
+  const c = (await create(o, { title: "Q three", projectId: "p2" })).body.todo;
+  assert.equal(c.number, 3);
+  // Harbor counts on its own
+  const h = (await create(o, { title: "H", projectId: "p1" })).body.todo;
+  assert.ok(h.number >= 1);
+  const moved = await patch(a.id, o, { projectId: "p1", projectName: null });
+  assert.equal(moved.body.todo.projectName, "Harbor");
+  assert.equal(moved.body.todo.number, h.number + 1);
+  // A change that keeps the project keeps the number
+  const same = await patch(c.id, o, { title: "Q three, again" });
+  assert.equal(same.body.todo.number, 3);
+});
+
+test("priority and due: the owner sets and changes them; a chat is refused", async () => {
+  const o = await owner();
+  const made = await create(o, {
+    title: "Due soon",
+    priority: "urgent",
+    due: "2026-12-10",
+  });
+  assert.equal(made.status, 201);
+  assert.equal(made.body.todo.priority, "urgent");
+  assert.equal(made.body.todo.due, "2026-12-10");
+  const id = made.body.todo.id;
+  const changed = await patch(id, o, { priority: "low", due: null });
+  assert.equal(changed.body.todo.priority, "low");
+  assert.equal(changed.body.todo.due, null);
+  const byChat = await create(agent(), { title: "x", priority: "high" });
+  assert.equal(byChat.status, 403);
+  assert.equal(byChat.body.code, "agent_not_allowed");
+  const chatEdit = await patch(id, agent(), { due: "2026-12-11" });
+  assert.equal(chatEdit.status, 403);
+  assert.equal((await patch(id, o, { due: "12/10/2026" })).status, 400);
+  // The MCP's own fields still work for a chat
+  assert.equal((await patch(id, agent(), { title: "Due later" })).status, 200);
+});
+
+test("timeline: what happened is stored and read with the to-do", async () => {
+  const o = await owner();
+  const getOne = async (id: string, headers: Record<string, string>) =>
+    json(await one.GET(req(`/api/todos/${id}`, "GET", headers), ctx(id)));
+  const id = (await create(agent("claude-s2"), { title: "Timeline" })).body.todo
+    .id;
+  await patch(id, agent("claude-s2"), { notes: "More" });
+  await patch(id, o, { title: "Timeline, owner", priority: "high" });
+  await startIt(id, o, { target: "hub", sessionId: "s3" });
+  const store = await import("../../lib/todos/store");
+  const watch = await import("../../lib/todos/watch");
+  // An answer with no open question isn't logged; one to it is
+  watch.noteAnswered("s3", "Yes", "you");
+  store.recordEvent(id, "asked", "the chat", "Which database?");
+  watch.noteAnswered("s3", "Postgres", "you");
+  await patch(id, agent("claude-s3"), { askToClose: true });
+  await doneIt(id, o);
+  await reopenIt(id, o);
+  const read = await getOne(id, o);
+  assert.equal(read.status, 200);
+  assert.deepEqual(
+    read.body.timeline.map((e: { kind: string; by: string }) => [e.kind, e.by]),
+    [
+      ["created", "Other chat"],
+      ["edited", "Other chat"],
+      ["edited", "you"],
+      ["started", "you"],
+      ["asked", "the chat"],
+      ["answered", "you"],
+      ["close_asked", "Fresh chat"],
+      ["done", "you"],
+      ["reopened", "you"],
+    ]
+  );
+  assert.equal(read.body.timeline[2].detail, "the title and the priority");
+  assert.equal(read.body.timeline[3].detail, "Fresh chat");
+  assert.equal(read.body.timeline[5].detail, "Postgres");
+  // A chat reads it too; a machine doesn't
+  assert.equal((await getOne(id, agent())).status, 200);
+  assert.equal((await getOne(id, await machine())).status, 403);
+  // Deleting the to-do takes its timeline
+  await remove(id, o);
+  assert.equal(store.listEvents(id).length, 0);
+});
