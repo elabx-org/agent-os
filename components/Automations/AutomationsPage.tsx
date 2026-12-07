@@ -33,6 +33,7 @@ import { cn } from "@/lib/utils";
 import { setMacPageDetail } from "@/stores/macHost";
 import { AutomationDetail, type AutomationActions } from "./AutomationDetail";
 import { AutomationForm } from "./AutomationForm";
+import { ComingUpList } from "./ComingUp";
 import { showAutomation, showAutomationList } from "./nav";
 
 const GROUP_LABEL: Record<AutoGroup, string> = {
@@ -189,7 +190,7 @@ export function AutomationsPage({
   const actionsFor = (a: Automation): AutomationActions => ({
     busy: busy === a.id,
     toggle: () => toggle(a, !a.enabled),
-    runNow: () => void call(a.id, `/api/automations/${a.id}/run`, "POST", {}),
+    tryOnce: () => void call(a.id, `/api/automations/${a.id}/run`, "POST", {}),
     edit: () => setForm({ editing: a }),
     remove: () =>
       void (async () => {
@@ -342,6 +343,14 @@ export function AutomationsPage({
 
   const listView = (
     <div className="flex min-w-0 flex-col gap-4" data-automations-list>
+      {query.data && (
+        <ComingUpList
+          automations={list}
+          timeZone={tz}
+          now={now}
+          onPick={(id) => showAutomation(id, !!split)}
+        />
+      )}
       {GROUP_ORDER.map((g) => {
         const items = list.filter((a) => groupOf(a) === g);
         if (!items.length) return null;
@@ -382,7 +391,7 @@ export function AutomationsPage({
   );
   const pick = (
     <div className="text-nx-t3 flex flex-1 items-center justify-center px-6 text-center text-[15px]">
-      Pick an automation to see its runs, run it now or change it.
+      Pick an automation to see its runs, try it once or change it.
     </div>
   );
 

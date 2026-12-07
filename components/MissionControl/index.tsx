@@ -31,6 +31,7 @@ import { MachineChip } from "@/components/Machines/MachineChip";
 import { TodosEntry } from "@/components/Todos/TodosEntry";
 import { NowTodosSection } from "@/components/Todos/NowTodosSection";
 import { AutomationsEntry } from "@/components/Automations/AutomationsEntry";
+import { NowComingUp } from "@/components/Automations/ComingUp";
 import { PullsEntry } from "@/components/Pulls/PullsEntry";
 import { placesStore } from "@/stores/places";
 import { useOtherMachinesNow } from "@/components/Machines/useOtherMachinesNow";
@@ -126,7 +127,8 @@ export function MissionControl({
   const todosOn = useSnapshot(placesStore).todos;
   const todosHere = todosOn && mode === "phone";
   // Labs' Automations and goals: and to Automations
-  const autosHere = useSnapshot(placesStore).automations && mode === "phone";
+  const autosOn = useSnapshot(placesStore).automations;
+  const autosHere = autosOn && mode === "phone";
   const wide = isWide(mode);
   const now = useNowItems(sessions, sessionStatuses);
   // The other linked machines' rows, tagged with where they live
@@ -326,6 +328,8 @@ export function MissionControl({
               </p>
             </div>
           )}
+        {/* Labs' Automations: the next few scheduled runs */}
+        {autosOn && <NowComingUp wide={wide} />}
         <SettledSection {...sectionProps} />
         <DoneTodaySection {...sectionProps} />
         <QuietSection {...sectionProps} lastUsed={lastUsed} />
