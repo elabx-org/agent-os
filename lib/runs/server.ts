@@ -35,7 +35,10 @@ import {
   scopeRuns,
   sqliteTime,
 } from "./format";
+import { automationStore } from "../automations/store";
+import type { AutomationRun } from "../automations/types";
 import { agentToRun } from "./sources/agents";
+import { automationToRun } from "./sources/automations";
 import { commandToRun } from "./sources/commands";
 import { jobToRun } from "./sources/jobs";
 import { planToRun } from "./sources/plans";
@@ -310,6 +313,57 @@ export function planRun(id: string): { plan: Plan; view: RunView } | null {
   return plan ? { plan, view: planView(plan, context()) } : null;
 }
 
+/** Labs' Automations' runs, read as they are stored; off with the flag */
+const automationsOn = () => getFlag("automations") && !isMachineMode();
+
+function machineNameOf(id: string): string {
+  const row = getDb()
+    .prepare(`SELECT name FROM machines WHERE id = ?`)
+    .get(id) as { name: string } | undefined;
+  return row?.name || "A linked machine";
+}
+
+function automationViews(ctx: Context, runs: AutomationRun[]): RunView[] {
+  const store = automationStore(getDb());
+  const autos = new Map(store.list().map((a) => [a.id, a]));
+  const machines = new Map<string, { id: string; name: string }>();
+  const machineOf = (target: string) => {
+    if (target === "hub") return ctx.hub;
+    let m = machines.get(target);
+    if (!m)
+      machines.set(target, (m = { id: target, name: machineNameOf(target) }));
+    return m;
+  };
+  return runs.map((run) => {
+    const a = autos.get(run.automationId) ?? null;
+    return automationToRun(
+      run,
+      a && {
+        name: a.name,
+        projectId: a.projectId,
+        projectName:
+          (a.projectId && ctx.projectNames.get(a.projectId)) || a.projectName,
+      },
+      machineOf(run.target)
+    );
+  });
+}
+
+function automationRuns(ctx: Context): RunView[] | "off" {
+  if (!automationsOn()) return "off";
+  return automationViews(ctx, automationStore(getDb()).recentRuns(200));
+}
+
+/** One automation run, for its page; null when there is none or it's off */
+export function automationRun(
+  id: number
+): { run: AutomationRun; view: RunView } | null {
+  if (!automationsOn()) return null;
+  const run = automationStore(getDb()).run(id);
+  if (!run) return null;
+  return { run, view: automationViews(context(), [run])[0] };
+}
+
 async function agentRuns(ctx: Context): Promise<RunView[]> {
   const agents = await cachedBackgroundAgents();
   const home = process.env.HOME || os.homedir();
@@ -355,6 +409,8 @@ async function readSources(
   await take("command", () => commandRuns(ctx, scope));
   await take("pipeline", () => pipelineRuns(ctx, scope));
   await take("plan", () => planRuns(ctx, scope));
+  // The owner's alone: no chat started an automation, so none is a chat's own
+  if (!agent) await take("automation", () => automationRuns(ctx));
   return { runs: all, sources };
 }
 

@@ -222,6 +222,8 @@ export function RunList({
       ? []
       : (["command"] as const)),
     ...(data?.sources.plan === "ok" ? [] : (["plan"] as const)),
+    // "Automations" only while Labs' Automations is on
+    ...(data?.sources.automation === "ok" ? [] : (["automation"] as const)),
   ];
   const commandButton = canCommand && (
     <button

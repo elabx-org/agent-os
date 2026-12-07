@@ -1,7 +1,13 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ChevronLeft, ChevronRight, MessageSquare, Zap } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  MessageSquare,
+  User,
+  Zap,
+} from "lucide-react";
 import { codeLine } from "@/lib/commands/screen-text";
 import type { JobState } from "@/lib/jobs/types";
 import {
@@ -9,6 +15,7 @@ import {
   fullWhenText,
   isLive,
   runDuration,
+  triggerText,
 } from "@/lib/runs/format";
 import { usualText, type UsualTime } from "@/lib/runs/history";
 import type { RunState, RunView } from "@/lib/runs/types";
@@ -113,8 +120,12 @@ function StartedBy({
   if (run.trigger)
     return (
       <span className="flex min-w-0 items-center gap-1">
-        <Zap aria-hidden className="h-3.5 w-3.5 flex-none" />
-        <span className="truncate">{`Started by: ${run.trigger.text}`}</span>
+        {run.trigger.kind === "you" ? (
+          <User aria-hidden className="h-3.5 w-3.5 flex-none" />
+        ) : (
+          <Zap aria-hidden className="h-3.5 w-3.5 flex-none" />
+        )}
+        <span className="truncate">{triggerText(run.trigger)}</span>
       </span>
     );
   if (!run.startedBy)

@@ -35,11 +35,22 @@ import {
   type ScriptHistorySource,
   type UsualTime,
 } from "./history";
-import { context, listRuns, planRun, transcriptOf } from "./server";
+import {
+  automationRun,
+  context,
+  listRuns,
+  planRun,
+  transcriptOf,
+} from "./server";
 import { agentToRun } from "./sources/agents";
 import { commandStepInput, commandToRun } from "./sources/commands";
 import { jobToRun } from "./sources/jobs";
 import { PLAN_RUN_ID, planGraph, planStepDetails } from "./sources/plans";
+import {
+  AUTOMATION_RUN_ID,
+  automationGraph,
+  automationStepDetails,
+} from "./sources/automations";
 import { scriptToRun } from "./sources/scripts";
 import { workflowToRun } from "./sources/workflows";
 import {
@@ -118,7 +129,8 @@ export type RunRef =
   | { source: "command" | "job" | "script" | "agent"; id: string }
   | { source: "workflow"; sessionId: string; runId: string }
   | { source: "pipeline"; id: string }
-  | { source: "plan"; id: string };
+  | { source: "plan"; id: string }
+  | { source: "automation"; id: number };
 
 /** A RunView id, checked against each kind's own pattern; null: not a run */
 export function parseRunId(raw: string): RunRef | null {
@@ -149,6 +161,10 @@ export function parseRunId(raw: string): RunRef | null {
       return PL_ID.test(rest) ? { source: "pipeline", id: rest } : null;
     case "plan":
       return PLAN_RUN_ID.test(rest) ? { source: "plan", id: rest } : null;
+    case "automation":
+      return AUTOMATION_RUN_ID.test(rest)
+        ? { source: "automation", id: Number(rest) }
+        : null;
     default:
       return null;
   }
@@ -218,7 +234,22 @@ export async function runPage(
       return pipelinesOn() ? pipelinePage(ref.id, now, commandPage) : null;
     case "plan":
       return planPage(ref.id);
+    case "automation":
+      return automationPage(ref.id);
   }
+}
+
+// ---- an automation's run (Labs' Automations) ----
+
+function automationPage(id: number): RunPageData | null {
+  const found = automationRun(id);
+  if (!found) return null;
+  const page = empty(found.view, automationGraph(found.view));
+  page.steps = automationStepDetails(found.run);
+  const chat = found.run.sessionId;
+  if (chat && found.run.target === "hub")
+    page.session = { id: chat, exists: sessionRow(chat) !== null };
+  return page;
 }
 
 // ---- a coordinator's plan (Labs' Coordinator chats) ----

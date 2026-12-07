@@ -196,6 +196,7 @@ export const SOURCE_WORD: Record<RunSource, string> = {
   command: "Command",
   pipeline: "Pipeline",
   plan: "Plan",
+  automation: "Automation",
 };
 
 /** The kind beside a title in the list, short */
@@ -213,7 +214,13 @@ export const SOURCE_PLURAL: Record<RunSource, string> = {
   command: "Commands",
   pipeline: "Pipelines",
   plan: "Plans",
+  automation: "Automations",
 };
+
+/** What started a run with a trigger: "Started by: schedule", "Tried by you" */
+export function triggerText(trigger: NonNullable<RunView["trigger"]>): string {
+  return trigger.kind === "you" ? trigger.text : `Started by: ${trigger.text}`;
+}
 
 /** "2m 14s", "45s", "1h 3m"; "Under a second" */
 export function durationText(ms: number): string {
