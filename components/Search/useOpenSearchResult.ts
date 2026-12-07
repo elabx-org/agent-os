@@ -9,6 +9,9 @@ import { mobileNavActions } from "@/stores/mobileNav";
 import { openScripts } from "@/stores/scriptsSheet";
 import { requestSearchAction } from "@/stores/searchActions";
 import { setOrigin } from "@/stores/back";
+import { openPage } from "@/stores/workspacePage";
+import { switchMachine } from "@/lib/client/machine";
+import { HUB_TARGET } from "@/lib/machine-marker";
 import { placeById } from "@/lib/places";
 import { openPlace } from "@/lib/places-open";
 import { runPaletteRun } from "@/lib/palette-run";
@@ -106,6 +109,13 @@ export function useOpenSearchResult(
           return openPlace(placeById(step.placeId));
         case "item":
           return runPaletteRun(step.run, { setAppearance });
+        case "page":
+          return openPage(step.page);
+        case "away":
+          return switchMachine(
+            step.target === HUB_TARGET ? null : step.target,
+            { session: step.sessionId }
+          );
       }
     };
     // Back from what it opens reopens Find, on the same query

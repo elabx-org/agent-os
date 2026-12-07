@@ -4,7 +4,8 @@ import { closeSettings, settingsPageStore } from "@/stores/settingsPage";
 
 /** A page in the main area: what a phone sheet used to show */
 export type WorkspacePage =
-  | { kind: "project"; projectId: string }
+  // pipeline: opens on its Pipelines tab with that file's sheet (Find)
+  | { kind: "project"; projectId: string; pipeline?: string }
   | { kind: "new"; projectId?: string; runAs?: "session" | "agent" }
   | { kind: "agent"; agentId: string }
   | { kind: "projectSettings"; projectId: string }
@@ -33,7 +34,10 @@ export type WorkspacePage =
   | { kind: "browser"; sessionId: string }
   // Labs' Coordinator chats: one coordinator's Work (the phone, the closed
   // Duo, the desktop without the dock)
-  | { kind: "work"; sessionId: string };
+  | { kind: "work"; sessionId: string }
+  // Labs' Runs: one chat's runs, the dock's Run tab as a page (the phone,
+  // the Duo, the desktop without the dock)
+  | { kind: "chatRuns"; sessionId: string };
 
 export type WorkspacePageKind = WorkspacePage["kind"];
 

@@ -107,6 +107,7 @@ import {
 import { PermissionSheetHost } from "@/components/Session/PermissionSheet";
 import { SimulatorMenuItem } from "@/components/Simulator/SimulatorMenuItem";
 import { BrowserMenuItem } from "@/components/Browser/BrowserMenuItem";
+import { RunMenuItem } from "@/components/Dock/RunMenuItem";
 import {
   CoordinatorTag,
   WorkMenuItem,
@@ -429,6 +430,7 @@ export function SessionTitleBar({
         {session && !chipInHeader && (
           <PermissionMenuItem session={session} separator />
         )}
+        {session && <RunMenuItem session={session} />}
         {session && <SimulatorMenuItem session={session} />}
         {session && <BrowserMenuItem session={session} />}
         {session && <WorkMenuItem session={session} />}

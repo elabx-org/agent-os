@@ -420,6 +420,8 @@ function pageName(page: WorkspacePage): string {
       return "Browser";
     case "work":
       return "Work";
+    case "chatRuns":
+      return "Runs";
   }
 }
 

@@ -1,6 +1,7 @@
 import type { Session } from "@/lib/db";
 import type { PlaceId } from "@/lib/places";
 import type { PaletteItem } from "@/lib/palette-actions";
+import type { FindRow, FindSource } from "./find-sources";
 import type {
   SearchCommand,
   SearchFileHit,
@@ -35,7 +36,11 @@ export type SearchResult =
   /** Find's "Go to" (Labs' New look or Runs): a place, by name */
   | { kind: "place"; placeId: PlaceId; label: string }
   /** New look: a project, a Settings section or an action (lib/palette-actions) */
-  | { kind: "item"; item: PaletteItem };
+  | { kind: "item"; item: PaletteItem }
+  /** A run, pull request, to-do, automation, pipeline or another machine's chat */
+  | { kind: "find"; row: FindRow }
+  /** "Show all N": the group's rows past the cap, in place */
+  | { kind: "more"; source: FindSource; more: number };
 
 export interface OpenResultOptions {
   /** ⌘↵: a session (or a message's session) opens beside the focused one */

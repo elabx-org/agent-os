@@ -31,6 +31,9 @@ import {
   useIsCoordinator,
   useNeedsYou,
 } from "@/components/Coordinator/CoordinatorTag";
+import { useTabMachineId } from "@/data/machines";
+import { HUB_TARGET } from "@/lib/machine-marker";
+import { placesStore } from "@/stores/places";
 import { DOCK_BODIES } from "./tabs";
 
 /**
@@ -93,12 +96,18 @@ export function SessionDock({ session }: { session: Session }) {
   // Browser while Labs' Browser for chats is on (a chat on a linked
   // machine has none yet: the panel says so)
   const browserOn = useFlag("chatBrowser");
+  // Run while Labs' Runs is on, for a chat on this server (the one place
+  // its runs start), as the chat's run cards
+  const { runs: runsFlag } = useSnapshot(placesStore);
+  const tabMachine = useTabMachineId();
+  const runsOn = runsFlag && (!tabMachine || tabMachine === HUB_TARGET);
   // Work for a chat with a plan (Labs' Coordinator chats)
   const coordinator = useIsCoordinator(session.id);
   const needsYou = useNeedsYou(session.id);
   const tabs = dockTabs({
     folder: !!folder,
     attention: available,
+    runs: runsOn,
     simulator: simOn,
     browser: browserOn,
     coordinator,
@@ -120,7 +129,7 @@ export function SessionDock({ session }: { session: Session }) {
   };
 
   // Four tabs (with Labs' Simulator) still fit the bar beside its button;
-  // five (with the Browser too) closer still
+  // five or more closer still, and past that the strip scrolls
   const crowded = tabs.length >= 4;
   const tabPad = tabs.length >= 5 ? "0 5px" : "0 7px";
 
