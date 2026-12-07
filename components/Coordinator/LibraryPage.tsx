@@ -90,7 +90,9 @@ const KIND_ICON: Record<LibraryKind, typeof FileIcon> = {
 
 /** "Check every pose · Worker 1", who delivered it */
 function whoLine(item: LibraryItem): string {
-  return [item.taskTitle, item.workerName].filter(Boolean).join(" · ");
+  // A worker is usually named after its task: say it once
+  const worker = item.workerName === item.taskTitle ? null : item.workerName;
+  return [item.taskTitle, worker].filter(Boolean).join(" · ");
 }
 
 /** A small button: 44 points tall on touch */
