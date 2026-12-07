@@ -10,10 +10,19 @@ import { LIMIT_CHOICES } from "../commands/screen-text";
 import { HERE, limitWords } from "../commands/types";
 import { durationText, fullWhenText } from "../runs/format";
 import type { RunState } from "../runs/types";
-import { nameProblem, stepProblem } from "./format";
+import { nameProblem, stepKind, stepProblem } from "./format";
 import { serializeSimFields, simStepWords } from "./sim-steps";
 import {
+  extraStepWords,
+  isPoseStep,
+  serializeExtraFields,
+} from "./extra-steps";
+import {
+  AGENT_TASK_MAX,
+  HOURS_DEFAULT,
+  HOURS_MAX,
   MINUTES_DEFAULT,
+  QUESTION_MAX,
   PIPELINE_REFUSALS as R,
   RESERVED_NAMES,
   STEP_NAME_MAX,
@@ -132,8 +141,7 @@ export function rowLine(item: PipelineListItem): string {
 /** Why a readable pipeline can't run, short enough for its row; null when it can */
 export function whyNotWords(item: PipelineListItem): string | null {
   if (item.error || !item.steps) return null;
-  if (!item.steps.some((s) => s.uses === undefined))
-    return "No command steps yet";
+  if (!item.steps.some(runsSomething)) return "No command steps yet";
   if (!item.machine.why) return null;
   if (item.machine.id === null) return `${item.machine.name} isn't linked`;
   return "Can't run there now";
@@ -167,9 +175,13 @@ export function canRun(item: PipelineListItem): boolean {
     !item.error &&
     !item.machine.why &&
     !!item.steps &&
-    item.steps.some((s) => s.uses === undefined)
+    item.steps.some(runsSomething)
   );
 }
+
+/** A step that runs something itself: a command, or a task for Claude */
+const runsSomething = (s: PipelineStepDef) =>
+  s.run !== undefined || s.agent !== undefined;
 
 export interface StepFacts {
   name: string;
@@ -182,6 +194,10 @@ export interface StepFacts {
   keep: string[];
   /** A simulator step: what it does, in words ("Installs build/App.app in a temporary iPhone Duo and opens it.") */
   note: string | null;
+  /** An agent step's task, or an approve step's question, as the file has it */
+  text: string | null;
+  /** Where its test report is read from ("test-results/**\/*.xml"); null: none named */
+  report: string | null;
 }
 
 /** What one step does, for the view, the confirmation and the editor */
@@ -195,17 +211,50 @@ export function stepFacts(step: PipelineStepDef): StepFacts {
       keepGoing: false,
       keep: [],
       note: simStepWords(step),
+      text: null,
+      report: null,
+    };
+  if (step.approve !== undefined || isPoseStep(step))
+    return {
+      name: step.name,
+      kind: stepKind(step),
+      command: null,
+      limit: null,
+      keepGoing: false,
+      keep: [],
+      note: extraStepWords(step),
+      text: step.approve ?? null,
+      report: null,
+    };
+  const limit = `${limitWords((step.minutes ?? MINUTES_DEFAULT) * 60_000)} limit`;
+  if (step.agent !== undefined)
+    return {
+      name: step.name,
+      kind: "agent",
+      command: null,
+      limit,
+      keepGoing: !!step.keepGoing,
+      keep: step.keep ?? [],
+      note: extraStepWords(step),
+      text: step.agent,
+      report: step.report ?? null,
     };
   return {
     name: step.name,
     kind: "command",
     command: step.run ?? "",
-    limit: `${limitWords((step.minutes ?? MINUTES_DEFAULT) * 60_000)} limit`,
+    limit,
     keepGoing: !!step.keepGoing,
     keep: step.keep ?? [],
     note: null,
+    text: null,
+    report: step.report ?? null,
   };
 }
+
+/** "Reads its test report from test-results/**\/*.xml" */
+export const reportWords = (report: string | null) =>
+  report ? `Reads its test report from ${report}` : null;
 
 /** "Keeps build/App.app and report.xml" */
 export function keepWords(keep: readonly string[]): string | null {
@@ -480,9 +529,52 @@ export interface StepForm {
   keepGoing: boolean;
   /** One path per line */
   keepText: string;
-  /** A simulator step's own fields, kept as the file has them (not edited here) */
+  /** A command or agent step's test report: a path or pattern; "" for the usual places */
+  report: string;
+  /** An agent step's task for Claude */
+  task: string;
+  /** An approve step's question, and how many hours it waits */
+  question: string;
+  hours: number;
+  /**
+   * A simulator or screenshots-in-each-pose step's own fields, kept as the
+   * file has them (not edited here)
+   */
   sim?: Record<string, unknown>;
 }
+
+/** The kinds of step the editor makes and edits itself */
+export type EditKind = "command" | "agent" | "approve";
+export const EDIT_KINDS: readonly EditKind[] = ["command", "agent", "approve"];
+export const EDIT_KIND_WORDS: Record<EditKind, string> = {
+  command: "Command",
+  agent: "Claude",
+  approve: "Approval",
+};
+export const isEditKind = (k: StepKind): k is EditKind =>
+  (EDIT_KINDS as readonly string[]).includes(k);
+
+/** The wait choices for an approve step, in hours */
+export const HOURS_CHOICES = [1, 4, 24, 72, HOURS_MAX] as const;
+export function hoursOptions(current: number): number[] {
+  return [...new Set<number>([...HOURS_CHOICES, current])].sort(
+    (a, b) => a - b
+  );
+}
+export const hoursShortText = (h: number) =>
+  h % 24 === 0 && h >= 24
+    ? `${h / 24} ${h === 24 ? "day" : "days"}`
+    : `${h} ${h === 1 ? "hour" : "hours"}`;
+
+/** The editor's own words for a step's problems (the file's mention its keys) */
+export const FORM_WORDS = {
+  task_missing: "Write the task for Claude.",
+  task_long: `The task is at most ${AGENT_TASK_MAX} characters.`,
+  question_missing: "Write the question you will be asked.",
+  question_bad: `The question is one line, at most ${QUESTION_MAX} characters.`,
+  report:
+    "The test report is a path or a pattern inside the code, such as test-results/**/*.xml.",
+} as const;
 
 export interface PipelineForm {
   name: string;
@@ -494,15 +586,19 @@ export interface PipelineForm {
 let keys = 0;
 const nextKey = () => `step-${++keys}`;
 
-export function newStep(): StepForm {
+export function newStep(kind: EditKind = "command"): StepForm {
   return {
     key: nextKey(),
     name: "",
-    kind: "command",
+    kind,
     run: "",
     minutes: MINUTES_DEFAULT,
     keepGoing: false,
     keepText: "",
+    report: "",
+    task: "",
+    question: "",
+    hours: HOURS_DEFAULT,
   };
 }
 
@@ -515,12 +611,17 @@ export function toForm(def: PipelineDef | null): PipelineForm {
     steps: def.steps.map((s) => ({
       key: nextKey(),
       name: s.name,
-      kind: s.uses ?? "command",
+      kind: stepKind(s),
       run: s.run ?? "",
       minutes: s.minutes ?? MINUTES_DEFAULT,
       keepGoing: !!s.keepGoing,
       keepText: (s.keep ?? []).join("\n"),
+      report: s.report ?? "",
+      task: s.agent ?? "",
+      question: s.approve ?? "",
+      hours: s.hours ?? HOURS_DEFAULT,
       ...(s.uses !== undefined ? { sim: serializeSimFields(s) } : {}),
+      ...(isPoseStep(s) ? { sim: serializeExtraFields(s) } : {}),
     })),
   };
 }
@@ -541,13 +642,24 @@ export function fromForm(form: PipelineForm): PipelineDef {
     name: form.name.trim(),
     steps: form.steps.map((s) => {
       const name = s.name.trim();
-      if (s.kind !== "command")
+      if (s.kind === "poses")
+        return { name, ...(s.sim ?? {}) } as PipelineStepDef;
+      if (!isEditKind(s.kind))
         return { name, uses: s.kind, ...(s.sim ?? {}) } as PipelineStepDef;
-      const step: PipelineStepDef = { name, run: trimCommand(s.run) };
+      if (s.kind === "approve") {
+        const step: PipelineStepDef = { name, approve: s.question.trim() };
+        if (s.hours !== HOURS_DEFAULT) step.hours = s.hours;
+        return step;
+      }
+      const step: PipelineStepDef =
+        s.kind === "agent"
+          ? { name, agent: s.task.trim() }
+          : { name, run: trimCommand(s.run) };
       if (s.minutes !== MINUTES_DEFAULT) step.minutes = s.minutes;
       if (s.keepGoing) step.keepGoing = true;
       const keep = keepList(s.keepText);
       if (keep.length) step.keep = keep;
+      if (s.report.trim()) step.report = s.report.trim();
       return step;
     }),
   };
@@ -567,22 +679,48 @@ export function formProblems(form: PipelineForm): Record<string, string> {
     if (stepName)
       out[`steps.${i}.name`] =
         stepName === R.name_missing ? STEP_NAME_MISSING : stepName;
-    if (s.kind !== "command") return;
+    if (!isEditKind(s.kind)) return;
+    if (s.kind === "approve") {
+      const q = s.question.trim();
+      if (!q) out[`steps.${i}.approve`] = FORM_WORDS.question_missing;
+      else {
+        const check = stepProblem(
+          { name: "Step", approve: q, hours: s.hours },
+          i
+        );
+        if (!check.ok) {
+          const field = check.field.split(".").pop() ?? "approve";
+          out[`steps.${i}.${field}`] ??=
+            field === "approve" ? FORM_WORDS.question_bad : check.error;
+        }
+      }
+      return;
+    }
     const keep = keepFromText(s.keepText);
     if (!keep.ok) out[`steps.${i}.keep`] = keep.error;
+    if (s.kind === "agent" && !s.task.trim())
+      out[`steps.${i}.agent`] = FORM_WORDS.task_missing;
     const check = stepProblem(
       {
         // The name is checked above, by itself
         name: "Step",
-        run: trimCommand(s.run),
+        ...(s.kind === "agent"
+          ? { agent: s.task.trim() || "-" }
+          : { run: trimCommand(s.run) }),
         minutes: s.minutes,
         ...(s.keepGoing ? { keepGoing: true } : {}),
+        ...(s.report.trim() ? { report: s.report.trim() } : {}),
       },
       i
     );
     if (!check.ok) {
       const field = check.field.split(".").pop() ?? "run";
-      out[`steps.${i}.${field}`] ??= check.error;
+      out[`steps.${i}.${field}`] ??=
+        field === "agent"
+          ? FORM_WORDS.task_long
+          : field === "report"
+            ? FORM_WORDS.report
+            : check.error;
     }
   });
   return out;
@@ -622,8 +760,18 @@ export function limitShortText(minutes: number): string {
 
 export const reservedTitle = (kind: ReservedKind) => RESERVED_NAMES[kind];
 
-/** A simulator step in the editor: what it does, in words */
+/** A simulator or screenshots-in-each-pose step in the editor: what it does, in words */
 export const simFormWords = (s: StepForm) =>
-  s.kind === "command"
+  isEditKind(s.kind)
     ? ""
-    : simStepWords({ name: s.name, uses: s.kind, ...(s.sim ?? {}) });
+    : s.kind === "poses"
+      ? extraStepWords({ name: s.name, ...(s.sim ?? {}) } as PipelineStepDef)
+      : simStepWords({ name: s.name, uses: s.kind, ...(s.sim ?? {}) });
+
+/** A kept step's title in the editor ("Screenshots in each pose") */
+export const keptTitle = (kind: StepKind) =>
+  kind === "poses"
+    ? "Screenshots in each pose"
+    : isEditKind(kind)
+      ? ""
+      : RESERVED_NAMES[kind];

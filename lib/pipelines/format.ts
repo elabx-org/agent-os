@@ -9,6 +9,12 @@
 
 import { cleanKeepList } from "../commands/keep";
 import { cleanCommandText } from "../commands/types";
+import {
+  cleanExtraFields,
+  cleanReport,
+  extraKindOf,
+  serializeExtraFields,
+} from "./extra-steps";
 import { cleanSimFields, serializeSimFields } from "./sim-steps";
 import {
   COMMAND_BLANK_LINES_MAX,
@@ -43,7 +49,14 @@ const STEP_KEYS = [
   "device",
   "bundle_id",
   "shots",
+  "agent",
+  "approve",
+  "hours",
+  "screenshots",
+  "report",
 ];
+/** The keys that make a step its kind: one only */
+const KIND_KEYS = ["run", "uses", "agent", "approve", "screenshots"];
 const SIM_KEYS = ["app", "device", "bundle_id", "shots"];
 /** A letter or digit first, then letters, digits, spaces and a few marks */
 const NAME_CHARS = /^[\p{L}\p{N}][\p{L}\p{N} .,\-_:()+&'/#]*$/u;
@@ -153,10 +166,35 @@ export function stepProblem(value: unknown, i: number): StepCheck {
   const step: PipelineStepDef = { name: value.name as string };
   const hasRun = value.run !== undefined;
   const hasUses = value.uses !== undefined;
-  if (hasRun && hasUses)
+  const kinds = KIND_KEYS.filter((k) => value[k] !== undefined);
+  if (hasRun && hasUses && kinds.length === 2)
     return { ok: false, error: R.run_or_uses, field: at("run") };
-  if (!hasRun && !hasUses)
+  if (kinds.length > 1)
+    return { ok: false, error: R.one_kind, field: at(kinds[1]) };
+  if (kinds.length === 0)
     return { ok: false, error: R.neither, field: at("run") };
+  const extra = extraKindOf(value);
+  if (extra) {
+    const fields = cleanExtraFields(value, extra);
+    if (!fields.ok)
+      return { ok: false, error: fields.error, field: at(fields.key) };
+    Object.assign(step, fields.fields);
+    if (extra === "agent") {
+      const more = runFields(value, step, at);
+      if (more) return more;
+    }
+    return { ok: true, step };
+  }
+  for (const key of ["hours", "report"]) {
+    if (hasUses && value[key] !== undefined)
+      return { ok: false, error: R.reserved_extra, field: at(key) };
+    if (key === "hours" && value[key] !== undefined)
+      return {
+        ok: false,
+        error: R.extra_key(key, "a command step"),
+        field: at(key),
+      };
+  }
   if (hasUses) {
     if (!isReserved(value.uses))
       return { ok: false, error: R.uses_unknown, field: at("uses") };
@@ -179,6 +217,17 @@ export function stepProblem(value: unknown, i: number): StepCheck {
   const shape = commandShapeProblem(command.text);
   if (shape) return { ok: false, error: shape, field: at("run") };
   step.run = command.text;
+  const more = runFields(value, step, at);
+  if (more) return more;
+  return { ok: true, step };
+}
+
+/** A command or agent step's time limit, keep going, files to keep and report */
+function runFields(
+  value: Record<string, unknown>,
+  step: PipelineStepDef,
+  at: (key: string) => PipelineField
+): StepCheck | null {
   if (value.minutes !== undefined) {
     const m = value.minutes;
     if (
@@ -200,7 +249,12 @@ export function stepProblem(value: unknown, i: number): StepCheck {
     if (!keep.ok) return { ok: false, error: keep.error, field: at("keep") };
     if (keep.paths.length) step.keep = keep.paths;
   }
-  return { ok: true, step };
+  if (value.report !== undefined) {
+    const report = cleanReport(value.report);
+    if (!report) return { ok: false, error: R.report, field: at("report") };
+    step.report = report;
+  }
+  return null;
 }
 
 /** A pipeline from an object (the editor's, a chat's save, a parsed file) */
@@ -264,25 +318,41 @@ export function serializePipeline(def: PipelineDef): string {
       step.uses = s.uses;
       return Object.assign(step, serializeSimFields(s));
     }
-    step.run = s.run;
+    if (
+      s.agent !== undefined ||
+      s.approve !== undefined ||
+      s.screenshots !== undefined
+    ) {
+      Object.assign(step, serializeExtraFields(s));
+      if (s.agent === undefined) return step;
+    } else step.run = s.run;
     if (s.minutes !== undefined && s.minutes !== MINUTES_DEFAULT)
       step.minutes = s.minutes;
     if (s.keepGoing) step.keepGoing = true;
     if (s.keep && s.keep.length) step.keep = s.keep;
+    if (s.report !== undefined) step.report = s.report;
     return step;
   });
   return `${JSON.stringify(out, null, 2)}\n`;
 }
 
-export const stepKind = (s: PipelineStepDef): StepKind => s.uses ?? "command";
+export const stepKind = (s: PipelineStepDef): StepKind =>
+  s.uses ??
+  (s.agent !== undefined
+    ? "agent"
+    : s.approve !== undefined
+      ? "approve"
+      : s.screenshots !== undefined
+        ? "poses"
+        : "command");
 
 /** Its time limit in minutes */
 export const stepMinutes = (s: PipelineStepDef): number =>
   s.minutes ?? MINUTES_DEFAULT;
 
-/** At least one step runs a command */
+/** At least one step runs a command, or gives Claude a task, in the run's copy */
 export const hasCommandSteps = (def: Pick<PipelineDef, "steps">) =>
-  def.steps.some((s) => s.uses === undefined);
+  def.steps.some((s) => s.run !== undefined || s.agent !== undefined);
 
 /**
  * A file name from a pipeline's name: lowercase letters and digits, every

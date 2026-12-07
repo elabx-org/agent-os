@@ -66,7 +66,13 @@ export const RUNS_KEPT = 500;
  */
 export const RESERVED = ["install-in-simulator", "screenshots"] as const;
 export type ReservedKind = (typeof RESERVED)[number];
-export type StepKind = "command" | ReservedKind;
+/**
+ * The steps that are neither a command nor a simulator "uses" step
+ * (lib/pipelines/extra-steps.ts): a task for Claude ("agent"), a question
+ * for the owner ("approve"), and a picture in each fold pose ("screenshots")
+ */
+export type ExtraKind = "agent" | "approve" | "poses";
+export type StepKind = "command" | ReservedKind | ExtraKind;
 
 export const isReserved = (v: unknown): v is ReservedKind =>
   RESERVED.includes(v as ReservedKind);
@@ -100,6 +106,26 @@ export const SHOT_ORIENTATIONS = [
 ] as const;
 export type ShotOrientation = (typeof SHOT_ORIENTATIONS)[number];
 
+/** A foldable's poses a screenshots step names */
+export const FOLD_POSES = [
+  "closed",
+  "open",
+  "tabletop",
+  "book",
+  "tent",
+] as const;
+export type FoldPose = (typeof FOLD_POSES)[number];
+
+/** A screenshots step: one picture in each pose of the run's simulator */
+export interface PoseShotsDef {
+  /** An installed app's bundle id, opened first */
+  app?: string;
+  /** A link in the app's own scheme (or http/https), opened first */
+  scheme?: string;
+  /** The poses, in order, or "all" */
+  poses: FoldPose[] | "all";
+}
+
 /** One step as the file holds it */
 export interface PipelineStepDef {
   name: string;
@@ -121,7 +147,24 @@ export interface PipelineStepDef {
   bundle_id?: string;
   /** screenshots: 1 to 10 */
   shots?: ShotDef[];
+  /** An agent step: the task Claude is given on the pipeline's machine */
+  agent?: string;
+  /** An approve step: the question the owner answers on the run page */
+  approve?: string;
+  /** An approve step: hours to wait for an answer; 24 when left out */
+  hours?: number;
+  /** A screenshots step in each fold pose */
+  screenshots?: PoseShotsDef;
+  /** A command or agent step: where its JUnit XML report is (a path or a glob) */
+  report?: string;
 }
+
+/** The extra steps' limits */
+export const AGENT_TASK_MAX = 4000;
+export const QUESTION_MAX = 300;
+export const HOURS_DEFAULT = 24;
+export const HOURS_MAX = 168;
+export const REPORT_MAX = 200;
 
 /** Simulator steps' limits */
 export const SHOTS_MAX = 10;
@@ -242,6 +285,37 @@ export interface PipelineStepFacts {
   carriedFrom: number | null;
   /** The going step's progress (the owner's page only); null otherwise */
   progress: StepProgress | null;
+  /** An agent step: the task it gives Claude */
+  task?: string | null;
+  /** An approve step: its question, and until when it waits for an answer */
+  question?: string | null;
+  asking?: { until: number } | null;
+  /** A step that left a test report: its counts and failed tests */
+  tests?: TestSummary | null;
+}
+
+/** A JUnit report as the run page shows it (lib/pipelines/junit.ts) */
+export interface TestSummary {
+  passed: number;
+  failed: number;
+  skipped: number;
+  /** All the tests' time, in ms; null when the report says none */
+  ms: number | null;
+  /** The failed tests first (with their messages), at most TESTS_SHOWN */
+  failures: TestCase[];
+  /** The slowest of the rest, at most a few */
+  slowest: TestCase[];
+  /** Which file(s) it came from, as paths inside the code */
+  files: string[];
+  /** Cut short: more tests than were read */
+  partial: boolean;
+}
+
+export interface TestCase {
+  name: string;
+  suite: string | null;
+  ms: number | null;
+  message: string | null;
 }
 
 /** A pipeline run's own facts (RunView.pipeline) */
@@ -279,6 +353,8 @@ export interface PipelinePage {
   text: string;
   /** Each started command step's own page, by step id (s0, s1, …) */
   stepPages: Record<string, RunPageData>;
+  /** Each agent step's answer, by step id, once Claude answered */
+  answers?: Record<string, string>;
 }
 
 /** Every plain sentence the server says */
@@ -303,6 +379,23 @@ export const PIPELINE_REFUSALS = {
   step_name_long: `A step's name is at most ${STEP_NAME_MAX} characters.`,
   run_or_uses:
     'A step has a command ("run") or a reserved kind ("uses"), not both.',
+  one_kind:
+    'A step does one thing: a command ("run"), a task for Claude ("agent"), a question for you ("approve"), screenshots in each pose ("screenshots") or a simulator step ("uses").',
+  // ---- agent, approve and pose screenshots steps ----
+  extra_key: (key: string, kind: string) =>
+    `"${key}" isn't something ${kind} holds.`,
+  agent_text: `An agent step's task ("agent") is 1 to ${AGENT_TASK_MAX} characters of plain text.`,
+  approve_text: `An approve step's question ("approve") is 1 to ${QUESTION_MAX} characters on one line.`,
+  hours: `"hours" is a whole number of hours from 1 to ${HOURS_MAX}.`,
+  poses_object:
+    '"screenshots" is an object with "poses": a list of poses (closed, open, tabletop, book, tent) or "all".',
+  poses_list:
+    '"poses" is "all" or a list of closed, open, tabletop, book and tent, each once.',
+  poses_app: '"app" is an app\'s bundle id, such as com.example.App.',
+  poses_scheme: `"scheme" is a link to open first, in the app's own scheme (such as myapp://home) or http or https, at most ${OPEN_URL_MAX} characters.`,
+  poses_both:
+    'A screenshots step opens an app ("app") or a link ("scheme"), not both.',
+  report: `"report" is where a test report is: a path or a pattern inside the code such as test-results/**/*.xml, at most ${REPORT_MAX} characters.`,
   neither: 'A step needs a command ("run").',
   uses_unknown: 'A reserved step "uses" install-in-simulator or screenshots.',
   reserved_extra:
@@ -484,7 +577,11 @@ export type StepRowState =
   | "refused"
   | "not_run"
   | "reserved"
-  | "carried";
+  | "carried"
+  /** An approve step waiting for the owner's answer */
+  | "asking"
+  /** An approve step the owner approved */
+  | "answered";
 
 /** A pipeline_steps row */
 export interface PipelineStepRow {
