@@ -278,9 +278,11 @@ export function pipelineGraph(input: PipelineRunInput, now: number): RunGraph {
       ],
     };
   });
+  // A step waiting for the owner's answer is the one to open on
+  const asking = input.steps.findIndex((s) => s.state === "asking");
   return {
     columns,
-    current: currentOf(columns),
+    current: asking >= 0 ? `s${asking}` : currentOf(columns),
     where: pipelineRunWhere(input),
     done: columns.filter((c) => c.steps.every((s) => s.state === "passed"))
       .length,
