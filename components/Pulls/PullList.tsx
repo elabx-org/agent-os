@@ -1,8 +1,9 @@
 "use client";
 
-import { GitPullRequest } from "lucide-react";
+import { GitPullRequest, Layers } from "lucide-react";
 import { ShimmeringLoader } from "@/components/ui/skeleton";
 import { PullsError } from "@/data/pulls";
+import { stackHeader, stackInto } from "@/lib/pulls/stack-words";
 import type { PullCounts, PullsResponse } from "@/lib/pulls/types";
 import {
   LOADING_LINE,
@@ -24,6 +25,7 @@ import {
   onMachineWords,
   showMachineMenu,
   updatedLine,
+  type PullBlock,
   type PullFilter,
   type PullGroup,
   type PullRow as Row,
@@ -268,6 +270,78 @@ function Failure({ error, refresh }: { error: unknown; refresh: () => void }) {
   );
 }
 
+const rowKey = (row: Row) => `${row.item.repo}#${row.item.number}`;
+
+/**
+ * A stack's rows together: "Stack of 3 · into main", then each kept row
+ * bottom first with its place, on a rail that holds them together
+ */
+function StackBlock({
+  block,
+  now,
+  flat,
+  short,
+  selected,
+  onOpen,
+}: {
+  block: Extract<PullBlock, { kind: "stack" }>;
+  now: number;
+  flat: boolean;
+  short: boolean;
+  selected: string | null;
+  onOpen: (row: Row) => void;
+}) {
+  const { stack } = block;
+  const header = stackHeader(stack);
+  return (
+    <section
+      aria-label={`${header}, ${stackInto(stack)}`}
+      data-pull-stack={`${stack.repo}#${stack.bottom}`}
+      data-pull-stack-size={stack.members.length}
+      className="flex min-w-0 flex-col gap-1"
+    >
+      <h3
+        data-pull-stack-head
+        className="text-muted-foreground nx-desk:text-[length:var(--nx-fs-xs)] flex min-w-0 items-center gap-1.5 px-1 pt-1 text-[13px]"
+      >
+        <Layers aria-hidden className="h-3.5 w-3.5 flex-none" />
+        <span className="text-foreground flex-none font-semibold">
+          {header}
+        </span>
+        <span aria-hidden className="flex-none">
+          ·
+        </span>
+        <span className="min-w-0 truncate" title={stack.base}>
+          {stackInto(stack)}
+        </span>
+      </h3>
+      <ul
+        className={cn(
+          "border-border ml-2 flex min-w-0 flex-col border-l-2 pl-2",
+          flat ? "gap-px" : "gap-1.5"
+        )}
+      >
+        {block.rows.map(({ row, member }) => {
+          const key = rowKey(row);
+          return (
+            <li key={key} className="min-w-0">
+              <PullRow
+                row={row}
+                now={now}
+                flat={flat}
+                short={short}
+                selected={selected?.toLowerCase() === key.toLowerCase()}
+                onOpen={onOpen}
+                place={member}
+              />
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 /** The groups and their rows, or the line that stands in for them */
 export function PullListBody({
   model,
@@ -366,16 +440,33 @@ export function PullListBody({
           )}
           {g.rows.length > 0 && (
             <ul className={cn("flex flex-col", flat ? "gap-px" : "gap-1.5")}>
-              {g.rows.map((row) => {
-                const key = `${row.item.repo}#${row.item.number}`;
+              {g.blocks.map((b) => {
+                if (b.kind === "row") {
+                  const key = rowKey(b.row);
+                  return (
+                    <li key={key} className="min-w-0">
+                      <PullRow
+                        row={b.row}
+                        now={now}
+                        flat={flat}
+                        short={short}
+                        selected={selected?.toLowerCase() === key.toLowerCase()}
+                        onOpen={onOpen}
+                      />
+                    </li>
+                  );
+                }
                 return (
-                  <li key={key} className="min-w-0">
-                    <PullRow
-                      row={row}
+                  <li
+                    key={`stack:${b.stack.repo}#${b.stack.bottom}`}
+                    className="min-w-0"
+                  >
+                    <StackBlock
+                      block={b}
                       now={now}
                       flat={flat}
                       short={short}
-                      selected={selected?.toLowerCase() === key.toLowerCase()}
+                      selected={selected}
                       onOpen={onOpen}
                     />
                   </li>

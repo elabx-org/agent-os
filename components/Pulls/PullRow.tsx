@@ -2,6 +2,8 @@
 
 import { Check, GitPullRequest, X } from "lucide-react";
 import { AUTOFIX_CHIP } from "@/lib/pulls/autofix-rules";
+import { placeText, placeWords } from "@/lib/pulls/stack-words";
+import type { StackMember } from "@/lib/pulls/stacks";
 import { statusWord } from "@/lib/pulls/words";
 import { cn } from "@/lib/utils";
 import {
@@ -147,6 +149,7 @@ export function PullRow({
   short,
   selected,
   onOpen,
+  place = null,
 }: {
   row: Row;
   now: number;
@@ -156,15 +159,30 @@ export function PullRow({
   short: boolean;
   selected: boolean;
   onOpen: (row: Row) => void;
+  /** Its place in a stack, bottom first */
+  place?: Pick<StackMember, "level" | "top"> | null;
 }) {
   const { item } = row;
   const tag = rowTag(row);
   const word = statusWord(item);
+  const placeChip = place && (
+    <span
+      data-pull-place={placeText(place)}
+      aria-hidden
+      className="bg-foreground/[0.07] text-muted-foreground flex-none rounded-full px-1.5 text-[length:max(0.85em,11px)] font-medium whitespace-nowrap tabular-nums"
+    >
+      {placeText(place)}
+    </span>
+  );
   return (
     <button
       type="button"
       onClick={() => onOpen(row)}
-      aria-label={rowLabel(row, now)}
+      aria-label={
+        place
+          ? `${rowLabel(row, now)}, ${placeWords(place)}`
+          : rowLabel(row, now)
+      }
       aria-current={selected ? "true" : undefined}
       data-pull-row={`${item.repo}#${item.number}`}
       className={cn(
@@ -180,12 +198,14 @@ export function PullRow({
           {item.title}
         </span>
         {short ? (
-          <span className="text-muted-foreground truncate text-[13px]">
-            {phoneMeta(row, now)}
+          <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[13px]">
+            {placeChip}
+            <span className="min-w-0 truncate">{phoneMeta(row, now)}</span>
           </span>
         ) : (
           <>
             <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[length:max(0.85em,11px)]">
+              {placeChip}
               <span className="flex-none tabular-nums">#{item.number}</span>
               <span aria-hidden>·</span>
               <span className="min-w-0 truncate" title={item.branch}>

@@ -215,6 +215,8 @@ export function PullsPage({ page, view, onOpenSession }: PageProps<"pulls">) {
           project: projectOf(selected.repo),
           viewer: model.data?.viewer ?? null,
           machine: machineOf(selected.repo),
+          openPulls: model.data?.state === "ok" ? model.data.pulls : [],
+          openPull: (repo, n) => showPull(repo, n, !!split),
         }}
       />
     );

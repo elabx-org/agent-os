@@ -382,13 +382,38 @@ export const SIGN_IN_NEEDED_LINE =
 const verbOf = (action: WriteAction) =>
   action === "approve" ? "approve" : "merge";
 
+/** The open pull request a merge waits for, and its stack's bottom */
+export type MergeWaitWords = { below: number; bottom: number | null } | null;
+
+/**
+ * Why a pull request in a stack doesn't merge yet: it goes into the branch
+ * of an open pull request, which merges first. `sent` false: said after a
+ * press, when nothing was sent
+ */
+export function stackedLine(wait: MergeWaitWords, sent = true): string {
+  const first = !wait
+    ? "Merge that one first."
+    : wait.bottom === null
+      ? "Merge that one first, or merge this one on GitHub."
+      : wait.bottom === wait.below
+        ? `Merge #${wait.below} first.`
+        : `Merge the bottom of the stack, #${wait.bottom}, first.`;
+  const what = wait
+    ? `It goes into the branch of #${wait.below}, which isn't merged yet`
+    : "It goes into the branch of another open pull request";
+  return sent ? `${what}. ${first}` : `${what}, so nothing was sent. ${first}`;
+}
+
 /** Why the confirm sheet can't offer the write; the page shows it as is */
 export function stopLine(
   action: WriteAction,
   reason: WriteRefusal,
-  base: string
+  base: string,
+  wait: MergeWaitWords = null
 ): string {
   switch (reason) {
+    case "stacked":
+      return stackedLine(wait);
     case "not_open":
       return `It isn't open any more, so there is nothing to ${verbOf(action)}.`;
     case "draft":
@@ -424,7 +449,8 @@ export function writeLine(
   r:
     | { state: "refused"; reason: WriteRefusal }
     | { state: "failed"; reason: WriteProblem },
-  base: string
+  base: string,
+  wait: MergeWaitWords = null
 ): string {
   const verb = verbOf(action);
   if (r.state === "refused") {
@@ -467,6 +493,8 @@ export function writeLine(
         return SIGN_IN_NEEDED_LINE;
       case "already_approved":
         return "You already approved this commit from AgentOS, so nothing was sent.";
+      case "stacked":
+        return stackedLine(wait, false);
     }
   }
   switch (r.reason) {

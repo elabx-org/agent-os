@@ -1173,6 +1173,187 @@
     "-f",
     "threadId=PRRT_fake_3"
    ]
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "420",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-420.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=420"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "diff",
+    "420",
+    "-R",
+    "acme-labs/harbor",
+    "--color",
+    "never"
+   ],
+   "out": "diff.txt"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "421",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-421.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=421"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "diff",
+    "421",
+    "-R",
+    "acme-labs/harbor",
+    "--color",
+    "never"
+   ],
+   "out": "diff.txt"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "422",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-422.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=422"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "diff",
+    "422",
+    "-R",
+    "acme-labs/harbor",
+    "--color",
+    "never"
+   ],
+   "out": "diff.txt"
+  },
+  {
+   "args": [
+    "pr",
+    "view",
+    "423",
+    "-R",
+    "acme-labs/harbor",
+    "--json",
+    "number,title,url,isDraft,author,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,reviewRequests,statusCheckRollup,createdAt,updatedAt,state,body,mergeable,mergeStateStatus,files,commits,additions,deletions,changedFiles"
+   ],
+   "out": "view-423.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line startLine originalLine diffSide comments(first:20){totalCount nodes{author{login} body createdAt diffHunk}}}}}}}",
+    "-f",
+    "owner=acme-labs",
+    "-f",
+    "name=harbor",
+    "-F",
+    "number=423"
+   ],
+   "out": "threads-none.json"
+  },
+  {
+   "args": [
+    "pr",
+    "diff",
+    "423",
+    "-R",
+    "acme-labs/harbor",
+    "--color",
+    "never"
+   ],
+   "out": "diff.txt"
+  },
+  {
+   "args": [
+    "pr",
+    "merge",
+    "420",
+    "-R",
+    "acme-labs/harbor",
+    "--squash",
+    "--match-head-commit",
+    "0420beef0420beef0420beef0420beef0420beef"
+   ]
+  },
+  {
+   "args": [
+    "pr",
+    "merge",
+    "420",
+    "-R",
+    "acme-labs/harbor",
+    "--squash",
+    "--match-head-commit",
+    "0420beef0420beef0420beef0420beef0420beef",
+    "--delete-branch"
+   ]
   }
  ]
 }

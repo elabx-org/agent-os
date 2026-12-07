@@ -8,7 +8,15 @@ import type { ViewProps } from "@/components/views/types";
 import { PullsError, usePullView } from "@/data/pulls";
 import type { Session } from "@/lib/db";
 import { HUB_TARGET } from "@/lib/machine-marker";
-import type { PullView } from "@/lib/pulls/types";
+import {
+  findStacks,
+  mergeWait,
+  stackPlace,
+  type MergeWait,
+  type PullStack,
+  type StackMember,
+} from "@/lib/pulls/stacks";
+import type { PullItem, PullView } from "@/lib/pulls/types";
 import {
   PAGE_TITLE,
   READING_PULL,
@@ -32,6 +40,7 @@ import { ChangesTab } from "./PullChanges";
 import { Blockers, CheckSummary, ChecksTab, LocalRuns } from "./PullChecks";
 import { Middle, NoteButton, PlainLine } from "./PullList";
 import { PullActions } from "./PullActions";
+import { PullStackSection } from "./PullStack";
 import { OverviewTab, type ChatCard } from "./PullOverview";
 import { Chip, statusTone } from "./PullRow";
 import { ThreadsTab } from "./PullThreads";
@@ -50,6 +59,39 @@ export interface DetailCtx {
   viewer?: string | null;
   /** The linked machine the repository is known from, when only from one */
   machine?: string | null;
+  /** Every open pull request in the list: its stack, if any, is found there */
+  openPulls?: PullItem[];
+  /** Open another pull request the way a row does */
+  openPull?: (repo: string, n: number) => void;
+}
+
+interface StackCtx {
+  /** Its stack and place; null when it is in none */
+  at: { stack: PullStack; member: StackMember } | null;
+  /** The members as the list has them, this one as just read */
+  items: Map<number, PullItem>;
+  /** The open pull request it goes into: Merge waits for it */
+  waits: MergeWait | null;
+}
+
+/** Its stack from the list, with this pull request as just read */
+function stackCtx(pv: PullView, list: PullItem[]): StackCtx {
+  const { pull } = pv;
+  const same = (p: PullItem) =>
+    p.repo.toLowerCase() === pull.repo.toLowerCase() &&
+    p.number === pull.number;
+  const open = (pv.prState ?? "open") === "open";
+  const rest = list.filter((p) => !same(p));
+  const pulls = open ? [...rest, pull] : rest;
+  const at = open
+    ? stackPlace(findStacks(pulls), pull.repo, pull.number)
+    : null;
+  const items = new Map<number, PullItem>();
+  if (at)
+    for (const p of pulls)
+      if (p.repo.toLowerCase() === at.stack.repo.toLowerCase())
+        items.set(p.number, p);
+  return { at, items, waits: open ? mergeWait(rest, pull) : null };
 }
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -365,6 +407,16 @@ export function PullDetail({
       openChat: ctx.onOpenSession,
     };
     const narrowOnly = "@min-[680px]:hidden";
+    const st = stackCtx(pv, ctx.openPulls ?? []);
+    const openPull = ctx.openPull ?? (() => {});
+    const stackSection = st.at && (
+      <PullStackSection
+        stack={st.at.stack}
+        current={st.at.member}
+        items={st.items}
+        onOpen={openPull}
+      />
+    );
     // Approve and merge: the owner's, with the Labs flag on (this page is)
     const actions = (
       <PullActions
@@ -372,6 +424,8 @@ export function PullDetail({
         hubName={ctx.hubName}
         viewer={ctx.viewer ?? null}
         now={now}
+        waits={st.waits}
+        onOpenPull={ctx.openPull}
       />
     );
     const content =
@@ -382,7 +436,8 @@ export function PullDetail({
           now={now}
           side={{
             top: (
-              <div className={narrowOnly}>
+              <div className={cn("flex min-w-0 flex-col gap-5", narrowOnly)}>
+                {stackSection}
                 <Blockers view={pv} />
               </div>
             ),
@@ -432,6 +487,7 @@ export function PullDetail({
             aria-label="Merge and checks"
             className="border-border hidden min-w-0 flex-col gap-5 border-l pl-5 @min-[680px]:flex"
           >
+            {stackSection}
             <Blockers view={pv} />
             {tab !== "checks" && <CheckSummary view={pv} touch={touch} />}
             {tab !== "checks" && <AutofixRow view={pv} hubName={ctx.hubName} />}

@@ -1,0 +1,73 @@
+{
+ "author": {
+  "id": "U_fake_river-dev",
+  "is_bot": false,
+  "login": "river-dev",
+  "name": ""
+ },
+ "baseRefName": "main",
+ "createdAt": "2026-11-28T09:00:00Z",
+ "headRefName": "sync/storage",
+ "headRefOid": "0420beef0420beef0420beef0420beef0420beef",
+ "isCrossRepository": false,
+ "isDraft": false,
+ "number": 420,
+ "reviewDecision": "APPROVED",
+ "reviewRequests": [],
+ "statusCheckRollup": [
+  {
+   "__typename": "CheckRun",
+   "completedAt": "2026-11-29T08:14:00Z",
+   "conclusion": "SUCCESS",
+   "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000401/job/9000000401",
+   "name": "build",
+   "startedAt": "2026-11-29T08:02:00Z",
+   "status": "COMPLETED",
+   "workflowName": "CI"
+  },
+  {
+   "__typename": "CheckRun",
+   "completedAt": "2026-11-29T08:14:00Z",
+   "conclusion": "SUCCESS",
+   "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000402/job/9000000402",
+   "name": "unit",
+   "startedAt": "2026-11-29T08:02:00Z",
+   "status": "COMPLETED",
+   "workflowName": "CI"
+  }
+ ],
+ "title": "Sync: keep changes on the device first",
+ "updatedAt": "2026-11-29T10:00:00Z",
+ "url": "https://github.com/acme-labs/harbor/pull/420",
+ "state": "OPEN",
+ "body": "A made-up description of this change.",
+ "mergeable": "MERGEABLE",
+ "mergeStateStatus": "CLEAN",
+ "files": [
+  {
+   "path": "app/sync/part-420.ts",
+   "additions": 30,
+   "deletions": 4
+  }
+ ],
+ "commits": [
+  {
+   "authoredDate": "2026-11-29T08:00:00Z",
+   "authors": [
+    {
+     "email": "made-up@example.invalid",
+     "id": "",
+     "login": "",
+     "name": "Made Up Person"
+    }
+   ],
+   "committedDate": "2026-11-29T08:00:00Z",
+   "messageBody": "A made-up commit message body.",
+   "messageHeadline": "Sync: keep changes on the device first",
+   "oid": "0420beef0420beef0420beef0420beef0420beef"
+  }
+ ],
+ "additions": 30,
+ "deletions": 4,
+ "changedFiles": 1
+}

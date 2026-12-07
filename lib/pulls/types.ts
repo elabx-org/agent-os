@@ -316,7 +316,9 @@ export type WriteRefusal =
   /** No AgentOS sign-in on this server: a coding agent could pass for the owner */
   | "sign_in_needed"
   /** AgentOS already sent an approval of this exact commit */
-  | "already_approved";
+  | "already_approved"
+  /** Merge only: it goes into another open pull request's branch (a stack) */
+  | "stacked";
 
 /** GitHub's answer to a write that was sent */
 export type WriteProblem =
@@ -390,6 +392,11 @@ export interface PullSheet {
   source: { machine: string; project: string; alsoOn?: string[] } | null;
   /** Merge only; null for approve */
   merge: MergeFacts | null;
+  /**
+   * Merge only: the open pull request it goes into, and its stack's bottom,
+   * from a fresh read of the open list. Absent from an older server
+   */
+  waits?: { below: number; bottom: number | null } | null;
   stop: { reason: WriteRefusal; line: string } | null;
   readAt: number;
 }

@@ -11,6 +11,7 @@ import { memory, writeRecords } from "./cache";
 import { writeSignIn } from "./guard";
 import { buildArgs, GH_LIMITS, runGh } from "./gh";
 import {
+  parseList,
   parseRepoSettings,
   parseThreads,
   parseView,
@@ -20,6 +21,7 @@ import {
 } from "./parse";
 import { viewer } from "./server";
 import { isBranchName } from "./slug";
+import { mergeWait, type MergeWait } from "./stacks";
 import { markHidden } from "./text";
 import {
   CAPS,
@@ -48,6 +50,21 @@ export function exactBase(json: unknown, view: ParsedView): string | null {
       ? (json as Record<string, unknown>).baseRefName
       : undefined;
   return isBranchName(raw) && raw === view.pull.base ? raw : null;
+}
+
+/**
+ * The open pull request this one goes into, from a fresh read of the
+ * repository's open list (never the list's cache). Null when there is none,
+ * and when the list can't be read: GitHub itself allows the merge, so an
+ * unread list doesn't stop it
+ */
+export async function freshWait(
+  slug: string,
+  pull: ParsedView["pull"]
+): Promise<MergeWait | null> {
+  const r = await runGh(buildArgs.list(slug), GH_LIMITS.list);
+  if (!r.ok) return null;
+  return mergeWait(parseList(safeJson(r.out), slug), pull);
 }
 
 const NO_FACTS: MergeFacts = {
@@ -82,9 +99,14 @@ export function prepareSheet(
       const threads = t.ok ? parseThreads(safeJson(t.out)) : null;
       const base = exactBase(json, v);
       let settings: RepoSettings | null = null;
-      if (action === "merge" && base) {
-        const s = await runGh(buildArgs.repo(slug, base), GH_LIMITS.repo);
-        settings = s.ok ? parseRepoSettings(safeJson(s.out)) : null;
+      let waits: MergeWait | null = null;
+      if (action === "merge") {
+        const [s, w] = await Promise.all([
+          base ? runGh(buildArgs.repo(slug, base), GH_LIMITS.repo) : null,
+          freshWait(slug, v.pull),
+        ]);
+        settings = s?.ok ? parseRepoSettings(safeJson(s.out)) : null;
+        waits = w;
       }
       const shownBase = sheetText(raw.baseRefName, CAPS.branch) || v.pull.base;
       const open = v.state === "OPEN";
@@ -100,6 +122,7 @@ export function prepareSheet(
           settings,
           signIn: writeSignIn(),
           approvedHere: approvedFromHere(writeRecords(slug, n), v.pull.headSha),
+          waits,
         }) ?? (base ? null : "odd_base");
       const commits = v.commits.length + v.commitsLeftOut;
       return {
@@ -146,8 +169,9 @@ export function prepareSheet(
                 }
               : NO_FACTS
             : null,
+        ...(action === "merge" ? { waits } : {}),
         stop: reason
-          ? { reason, line: stopLine(action, reason, shownBase) }
+          ? { reason, line: stopLine(action, reason, shownBase, waits) }
           : null,
         readAt: Date.now(),
       };

@@ -218,5 +218,153 @@
   "title": "Fix <img src=x onerror=alert(1)> in notes ‮txt.exe‬ and `rm -rf /`",
   "updatedAt": "2026-11-30T15:00:00Z",
   "url": "https://github.com/acme-labs/harbor/pull/199"
+ },
+ {
+  "author": {
+   "id": "U_fake_river-dev",
+   "is_bot": false,
+   "login": "river-dev",
+   "name": ""
+  },
+  "baseRefName": "main",
+  "createdAt": "2026-11-28T09:00:00Z",
+  "headRefName": "sync/storage",
+  "headRefOid": "0420beef0420beef0420beef0420beef0420beef",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "number": 420,
+  "reviewDecision": "APPROVED",
+  "reviewRequests": [],
+  "statusCheckRollup": [
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-11-29T08:14:00Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000401/job/9000000401",
+    "name": "build",
+    "startedAt": "2026-11-29T08:02:00Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-11-29T08:14:00Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000402/job/9000000402",
+    "name": "unit",
+    "startedAt": "2026-11-29T08:02:00Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   }
+  ],
+  "title": "Sync: keep changes on the device first",
+  "updatedAt": "2026-11-29T10:00:00Z",
+  "url": "https://github.com/acme-labs/harbor/pull/420"
+ },
+ {
+  "author": {
+   "id": "U_fake_river-dev",
+   "is_bot": false,
+   "login": "river-dev",
+   "name": ""
+  },
+  "baseRefName": "sync/storage",
+  "createdAt": "2026-11-28T09:00:00Z",
+  "headRefName": "sync/send",
+  "headRefOid": "0421beef0421beef0421beef0421beef0421beef",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "number": 421,
+  "reviewDecision": "REVIEW_REQUIRED",
+  "reviewRequests": [],
+  "statusCheckRollup": [
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-11-29T08:14:00Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000403/job/9000000403",
+    "name": "build",
+    "startedAt": "2026-11-29T08:02:00Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   },
+   {
+    "__typename": "CheckRun",
+    "completedAt": "0001-01-01T00:00:00Z",
+    "conclusion": "",
+    "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000404/job/9000000404",
+    "name": "unit",
+    "startedAt": "2026-11-29T08:02:00Z",
+    "status": "IN_PROGRESS",
+    "workflowName": "CI"
+   }
+  ],
+  "title": "Sync: send saved changes to the server",
+  "updatedAt": "2026-11-29T09:00:00Z",
+  "url": "https://github.com/acme-labs/harbor/pull/421"
+ },
+ {
+  "author": {
+   "id": "U_fake_mira-dev",
+   "is_bot": false,
+   "login": "mira-dev",
+   "name": ""
+  },
+  "baseRefName": "sync/send",
+  "createdAt": "2026-11-28T09:00:00Z",
+  "headRefName": "sync/status",
+  "headRefOid": "0422beef0422beef0422beef0422beef0422beef",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "number": 422,
+  "reviewDecision": "",
+  "reviewRequests": [],
+  "statusCheckRollup": [
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-11-29T08:14:00Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000405/job/9000000405",
+    "name": "build",
+    "startedAt": "2026-11-29T08:02:00Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   }
+  ],
+  "title": "Sync: show the sync state in the toolbar",
+  "updatedAt": "2026-11-29T12:00:00Z",
+  "url": "https://github.com/acme-labs/harbor/pull/422"
+ },
+ {
+  "author": {
+   "id": "U_fake_mira-dev",
+   "is_bot": false,
+   "login": "mira-dev",
+   "name": ""
+  },
+  "baseRefName": "main",
+  "createdAt": "2026-11-28T09:00:00Z",
+  "headRefName": "copy/welcome-words",
+  "headRefOid": "0423beef0423beef0423beef0423beef0423beef",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "number": 423,
+  "reviewDecision": "",
+  "reviewRequests": [],
+  "statusCheckRollup": [
+   {
+    "__typename": "CheckRun",
+    "completedAt": "2026-11-29T08:14:00Z",
+    "conclusion": "SUCCESS",
+    "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000406/job/9000000406",
+    "name": "build",
+    "startedAt": "2026-11-29T08:02:00Z",
+    "status": "COMPLETED",
+    "workflowName": "CI"
+   }
+  ],
+  "title": "Plainer words on the welcome screen",
+  "updatedAt": "2026-11-29T11:00:00Z",
+  "url": "https://github.com/acme-labs/harbor/pull/423"
  }
 ]
