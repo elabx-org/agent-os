@@ -31,7 +31,19 @@ describe("recorded answers", () => {
 
   test("list", () => {
     const list = parseList(json("list.json"), SLUG);
-    assert.equal(list.length, 6);
+    assert.equal(list.length, 10);
+    // The stack's branches, as the list reads them
+    assert.deepEqual(
+      [420, 421, 422].map((n) => {
+        const p = list.find((x) => x.number === n)!;
+        return [p.base, p.branch];
+      }),
+      [
+        ["main", "sync/storage"],
+        ["sync/storage", "sync/send"],
+        ["sync/send", "sync/status"],
+      ]
+    );
     const p212 = list.find((p) => p.number === 212)!;
     assert.equal(p212.title, "Keep toolbar above the fold on closed Duo");
     assert.equal(p212.branch, "duo/closed-layout");

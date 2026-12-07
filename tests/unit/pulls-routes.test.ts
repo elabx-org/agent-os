@@ -262,7 +262,7 @@ describe("the owner's page", () => {
         label: "Harbor",
         projects: [{ id: "p1", name: "Harbor" }],
         state: "ok",
-        count: 6,
+        count: 10,
       },
     ]);
     assert.equal(b.notes.noGithub, 1);
@@ -282,10 +282,11 @@ describe("the owner's page", () => {
     // updatedAt newest first
     assert.deepEqual(
       b.pulls.map((p) => p.number),
-      [212, 210, 209, 205, 201, 199]
+      [212, 210, 209, 205, 201, 199, 422, 423, 420, 421]
     );
+    // The stack (#420 ← #421 ← #422) and the lone #423 change no other count
     assert.deepEqual(b.counts, {
-      all: 6,
+      all: 10,
       mine: 3,
       review: 2,
       failing: 2,

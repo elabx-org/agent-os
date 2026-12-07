@@ -1,0 +1,73 @@
+{
+ "author": {
+  "id": "U_fake_river-dev",
+  "is_bot": false,
+  "login": "river-dev",
+  "name": ""
+ },
+ "baseRefName": "sync/storage",
+ "createdAt": "2026-11-28T09:00:00Z",
+ "headRefName": "sync/send",
+ "headRefOid": "0421beef0421beef0421beef0421beef0421beef",
+ "isCrossRepository": false,
+ "isDraft": false,
+ "number": 421,
+ "reviewDecision": "REVIEW_REQUIRED",
+ "reviewRequests": [],
+ "statusCheckRollup": [
+  {
+   "__typename": "CheckRun",
+   "completedAt": "2026-11-29T08:14:00Z",
+   "conclusion": "SUCCESS",
+   "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000403/job/9000000403",
+   "name": "build",
+   "startedAt": "2026-11-29T08:02:00Z",
+   "status": "COMPLETED",
+   "workflowName": "CI"
+  },
+  {
+   "__typename": "CheckRun",
+   "completedAt": "0001-01-01T00:00:00Z",
+   "conclusion": "",
+   "detailsUrl": "https://github.com/acme-labs/harbor/actions/runs/7009000000404/job/9000000404",
+   "name": "unit",
+   "startedAt": "2026-11-29T08:02:00Z",
+   "status": "IN_PROGRESS",
+   "workflowName": "CI"
+  }
+ ],
+ "title": "Sync: send saved changes to the server",
+ "updatedAt": "2026-11-29T09:00:00Z",
+ "url": "https://github.com/acme-labs/harbor/pull/421",
+ "state": "OPEN",
+ "body": "A made-up description of this change.",
+ "mergeable": "MERGEABLE",
+ "mergeStateStatus": "BLOCKED",
+ "files": [
+  {
+   "path": "app/sync/part-421.ts",
+   "additions": 30,
+   "deletions": 4
+  }
+ ],
+ "commits": [
+  {
+   "authoredDate": "2026-11-29T08:00:00Z",
+   "authors": [
+    {
+     "email": "made-up@example.invalid",
+     "id": "",
+     "login": "",
+     "name": "Made Up Person"
+    }
+   ],
+   "committedDate": "2026-11-29T08:00:00Z",
+   "messageBody": "A made-up commit message body.",
+   "messageHeadline": "Sync: send saved changes to the server",
+   "oid": "0421beef0421beef0421beef0421beef0421beef"
+  }
+ ],
+ "additions": 30,
+ "deletions": 4,
+ "changedFiles": 1
+}
