@@ -3,7 +3,7 @@
  * tabs it can show, in the spirit of lib/places.ts. Pure, so tests and the
  * store share it.
  *
- * Adding a tab (Run, Files): add its id to DockTabId,
+ * Adding a tab: add its id to DockTabId,
  * one entry to DOCK_TABS, and its body to components/Dock/tabs.tsx
  * DOCK_BODIES (the typecheck asks for it). Nothing else.
  */
@@ -12,8 +12,10 @@ export type DockTabId =
   | "activity"
   | "changes"
   | "notes"
+  | "run"
   | "simulator"
   | "browser"
+  | "files"
   | "work";
 
 export interface DockTab {
@@ -24,10 +26,17 @@ export interface DockTab {
   icon: string;
   /**
    * Shown only when the session has a folder, the owner's marks are on,
-   * Labs' iOS Simulator is on, Labs' Browser for chats is on, or the
-   * session is a coordinator (Labs' Coordinator chats)
+   * Labs' Runs is on (for a chat on this server), Labs' iOS Simulator is
+   * on, Labs' Browser for chats is on, or the session is a coordinator
+   * (Labs' Coordinator chats)
    */
-  needs?: "folder" | "attention" | "simulator" | "browser" | "coordinator";
+  needs?:
+    | "folder"
+    | "attention"
+    | "runs"
+    | "simulator"
+    | "browser"
+    | "coordinator";
 }
 
 export const DOCK_TABS: readonly DockTab[] = [
@@ -35,6 +44,8 @@ export const DOCK_TABS: readonly DockTab[] = [
   { id: "changes", label: "Changes", icon: "GitBranch", needs: "folder" },
   // The owner's note and pinned messages (the new look's marks, 1E)
   { id: "notes", label: "Notes", icon: "NotebookPen", needs: "attention" },
+  // The runs this chat started, and its project's latest (Labs' Runs)
+  { id: "run", label: "Run", icon: "Play", needs: "runs" },
   // The live iOS Simulator of a linked Mac (Labs' iOS Simulator)
   {
     id: "simulator",
@@ -44,6 +55,8 @@ export const DOCK_TABS: readonly DockTab[] = [
   },
   // The chat's own browser on this server (Labs' Browser for chats)
   { id: "browser", label: "Browser", icon: "Globe", needs: "browser" },
+  // The chat's working folder as a tree, read-only, with a preview
+  { id: "files", label: "Files", icon: "Folder", needs: "folder" },
   // A coordinator's plan and its workers (Labs' Coordinator chats)
   { id: "work", label: "Work", icon: "Layers", needs: "coordinator" },
 ];
@@ -52,6 +65,8 @@ export interface DockContext {
   folder: boolean;
   /** The owner's marks are available (data/attention.ts) */
   attention?: boolean;
+  /** Labs' Runs is on and the chat is on this server (it starts runs here) */
+  runs?: boolean;
   /** Labs' iOS Simulator is on */
   simulator?: boolean;
   /** Labs' Browser for chats is on (and the chat runs on this server) */
@@ -66,6 +81,7 @@ export function dockTabs(ctx: DockContext): DockTab[] {
     (t) =>
       (t.needs !== "folder" || ctx.folder) &&
       (t.needs !== "attention" || !!ctx.attention) &&
+      (t.needs !== "runs" || !!ctx.runs) &&
       (t.needs !== "simulator" || !!ctx.simulator) &&
       (t.needs !== "browser" || !!ctx.browser) &&
       (t.needs !== "coordinator" || !!ctx.coordinator)
@@ -151,4 +167,15 @@ export function changedFiles<F extends { path: string }>(
   for (const list of [status.staged, status.unstaged, status.untracked])
     for (const f of list ?? []) if (!byPath.has(f.path)) byPath.set(f.path, f);
   return [...byPath.values()];
+}
+
+/** The pictures the Files tab shows as pictures (app/api/files/image's types) */
+const PREVIEW_IMAGES = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp"]);
+
+/** How the Files tab previews a file: a picture, or text in the viewer */
+export function filePreviewKind(path: string): "image" | "text" {
+  const name = path.split("/").pop() ?? "";
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+  return PREVIEW_IMAGES.has(ext) ? "image" : "text";
 }

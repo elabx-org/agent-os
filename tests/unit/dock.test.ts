@@ -6,16 +6,17 @@ import {
   changedFiles,
   dockShown,
   dockTabs,
+  filePreviewKind,
   parseDock,
   pickDockTab,
 } from "../../lib/dock";
 
 const ids = (tabs: { id: string }[]) => tabs.map((t) => t.id).join(" ");
 
-test("DOCK_TABS: Activity, Changes, Notes, then Simulator, Browser and Work, sentence case, unique", () => {
+test("DOCK_TABS: Activity, Changes, Notes, Run, Simulator, Browser, Files and Work, sentence case, unique", () => {
   assert.equal(
     ids([...DOCK_TABS]),
-    "activity changes notes simulator browser work"
+    "activity changes notes run simulator browser files work"
   );
   assert.equal(new Set(DOCK_TABS.map((t) => t.id)).size, DOCK_TABS.length);
   for (const t of DOCK_TABS) {
@@ -24,15 +25,15 @@ test("DOCK_TABS: Activity, Changes, Notes, then Simulator, Browser and Work, sen
   }
 });
 
-test("dockTabs: Changes needs a folder", () => {
-  assert.equal(ids(dockTabs({ folder: true })), "activity changes");
+test("dockTabs: Changes and Files need a folder", () => {
+  assert.equal(ids(dockTabs({ folder: true })), "activity changes files");
   assert.equal(ids(dockTabs({ folder: false })), "activity");
 });
 
 test("dockTabs: Notes only while the owner's marks are available", () => {
   assert.equal(
     ids(dockTabs({ folder: true, attention: true })),
-    "activity changes notes"
+    "activity changes notes files"
   );
   assert.equal(
     ids(dockTabs({ folder: false, attention: true })),
@@ -40,7 +41,7 @@ test("dockTabs: Notes only while the owner's marks are available", () => {
   );
   assert.equal(
     ids(dockTabs({ folder: true, attention: false })),
-    "activity changes"
+    "activity changes files"
   );
   // A saved Notes tab falls back when the marks go away (flag off)
   assert.equal(pickDockTab("notes", dockTabs({ folder: true })), "activity");
@@ -60,7 +61,7 @@ test("dockTabs: Browser only while Labs' Browser for chats is on", () => {
         browser: true,
       })
     ),
-    "activity changes notes simulator browser"
+    "activity changes notes simulator browser files"
   );
   assert.equal(
     ids(dockTabs({ folder: false, browser: true })),
@@ -77,7 +78,7 @@ test("dockTabs: Browser only while Labs' Browser for chats is on", () => {
 test("dockTabs: Work only for a coordinator chat", () => {
   assert.equal(
     ids(dockTabs({ folder: true, browser: true, coordinator: true })),
-    "activity changes browser work"
+    "activity changes browser files work"
   );
   assert.equal(
     ids(dockTabs({ folder: false, coordinator: false })),
@@ -93,7 +94,7 @@ test("dockTabs: Work only for a coordinator chat", () => {
 test("dockTabs: Simulator only while Labs' iOS Simulator is on", () => {
   assert.equal(
     ids(dockTabs({ folder: true, attention: true, simulator: true })),
-    "activity changes notes simulator"
+    "activity changes notes simulator files"
   );
   assert.equal(
     ids(dockTabs({ folder: false, simulator: true })),
@@ -101,7 +102,7 @@ test("dockTabs: Simulator only while Labs' iOS Simulator is on", () => {
   );
   assert.equal(
     ids(dockTabs({ folder: true, simulator: false })),
-    "activity changes"
+    "activity changes files"
   );
   // A saved Simulator tab falls back when the flag goes off, and is kept
   assert.equal(
@@ -137,6 +138,11 @@ test("parseDock: tolerant", () => {
     width: null,
   });
   assert.deepEqual(parseDock('{"open":1,"tab":"files"}'), {
+    open: true,
+    tab: "files",
+    width: null,
+  });
+  assert.deepEqual(parseDock('{"open":1,"tab":"terminal"}'), {
     open: true,
     tab: null,
     width: null,
@@ -184,4 +190,33 @@ test("a dragged width is kept, and anything odd goes back to the usual", async (
   assert.equal(clampDockWidth(700.6, 1600), 701);
   // A row too small for both: the dock stays at its least
   assert.equal(clampDockWidth(900, 500), DOCK_WIDTH_MIN);
+});
+
+test("dockTabs: Run only while Labs' Runs is on for a chat here", () => {
+  assert.equal(
+    ids(dockTabs({ folder: true, runs: true })),
+    "activity changes run files"
+  );
+  assert.equal(ids(dockTabs({ folder: false, runs: true })), "activity run");
+  assert.equal(
+    ids(dockTabs({ folder: true, runs: false })),
+    "activity changes files"
+  );
+  // A saved Run tab falls back when Runs goes off; Files without a folder
+  assert.equal(pickDockTab("run", dockTabs({ folder: true })), "activity");
+  assert.equal(
+    pickDockTab("run", dockTabs({ folder: true, runs: true })),
+    "run"
+  );
+  assert.equal(pickDockTab("files", dockTabs({ folder: false })), "activity");
+  assert.equal(pickDockTab("files", dockTabs({ folder: true })), "files");
+});
+
+test("filePreviewKind: pictures by their extension, anything else as text", () => {
+  assert.equal(filePreviewKind("/config/app/shot.PNG"), "image");
+  assert.equal(filePreviewKind("a/b/photo.jpeg"), "image");
+  assert.equal(filePreviewKind("src/index.ts"), "text");
+  assert.equal(filePreviewKind("Makefile"), "text");
+  assert.equal(filePreviewKind(".png"), "text");
+  assert.equal(filePreviewKind("dir.png/readme"), "text");
 });

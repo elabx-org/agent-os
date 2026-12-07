@@ -35,6 +35,17 @@ const WorkDockTab = dynamic(
   { ssr: false }
 );
 
+// Labs' Runs: this chat's runs, loaded when the tab is first opened
+const RunDockTab = dynamic(() => import("./RunPanel").then((m) => m.RunPanel), {
+  ssr: false,
+});
+
+// The chat's folder, read-only: loaded when the tab is first opened
+const FilesDockTab = dynamic(
+  () => import("./FilesPanel").then((m) => m.FilesPanel),
+  { ssr: false }
+);
+
 /** What the Activity tab shows: Live activity without its heading */
 function ActivityTab({ session }: { session: Session }) {
   return (
@@ -101,7 +112,7 @@ function NotesTab({ session }: { session: Session }) {
 
 /**
  * Each dock tab's body. Exhaustive over DockTabId, so a tab added to
- * lib/dock.ts needs its body here (Run and Files come later)
+ * lib/dock.ts needs its body here
  */
 export const DOCK_BODIES: Record<
   DockTabId,
@@ -110,7 +121,9 @@ export const DOCK_BODIES: Record<
   activity: ActivityTab,
   changes: ChangesTab,
   notes: NotesTab,
+  run: RunDockTab,
   simulator: SimulatorDockTab,
   browser: BrowserDockTab,
+  files: FilesDockTab,
   work: WorkDockTab,
 };
