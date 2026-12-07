@@ -377,10 +377,10 @@ function SearchLayer(props: SearchSurfaceProps) {
               }}
               className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[16px] outline-none [&::-webkit-search-cancel-button]:hidden"
             />
-            {res && (
+            {res && !fromMachines && (
               <span
                 aria-live="polite"
-                data-find={fromMachines ? undefined : "count"}
+                data-find="count"
                 className="text-muted-foreground text-[13px] whitespace-nowrap"
               >
                 {resultCountText(count)}
@@ -418,6 +418,7 @@ function SearchLayer(props: SearchSurfaceProps) {
         {res && fromMachines && (
           // Its own line: beside the box it covered what was typed
           <p
+            aria-live="polite"
             data-find="count"
             className="text-muted-foreground -mt-1 px-1 text-[13px]"
           >
