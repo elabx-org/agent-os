@@ -24,6 +24,7 @@ import {
   Webhook,
   Settings2,
   Laptop,
+  UserRound,
 } from "lucide-react";
 import { FolderPicker } from "@/components/FolderPicker";
 import { useUpdateProject, projectKeys } from "@/data/projects";
@@ -47,6 +48,8 @@ import type {
 } from "@/lib/projects";
 import { cn } from "@/lib/utils";
 import { fetchAsUser } from "@/lib/client/user-fetch";
+import { defaultForNewChats, useAccountChoice } from "@/data/ai-accounts";
+import { AccountTile, accountTone } from "@/components/Accounts/AccountBits";
 
 const AGENT_OPTIONS: { value: AgentType; label: string }[] = [
   { value: "claude", label: "Claude Code" },
@@ -99,6 +102,9 @@ export function useProjectSettingsForm(
   const [initialPrompt, setInitialPrompt] = useState("");
   const [instructions, setInstructions] = useState("");
   const [jobRule, setJobRule] = useState<JobRule>(DEFAULT_JOB_RULE);
+  // Labs' AI accounts: the account new chats here start on; null, none
+  const accounts = useAccountChoice();
+  const [aiAccount, setAiAccount] = useState<string | null>(null);
   const [hooks, setHooks] = useState<ProjectHook[]>([]);
   const [suggestions, setSuggestions] = useState<ProjectSuggestion[]>([]);
   const [note, setNote] = useState<string | null>(null);
@@ -169,6 +175,7 @@ export function useProjectSettingsForm(
       setInitialPrompt(project.initial_prompt || "");
       setInstructions(project.instructions || "");
       setJobRule(parseJobRule(project.job_rule));
+      setAiAccount(project.ai_account ?? null);
       setHooks(parseProjectHooks(project.hooks));
       setDevServers(
         project.devServers.map((ds) => ({
@@ -385,6 +392,8 @@ export function useProjectSettingsForm(
         instructions: instructions.trim() || null,
         hooks: hooks.filter((h) => h.command.trim()),
         jobRule,
+        // Only while the accounts are shown (Labs' accounts, two or more)
+        ...(accounts ? { aiAccount } : {}),
       });
 
       // Handle dev server changes
@@ -509,6 +518,9 @@ export function useProjectSettingsForm(
     setInstructions,
     jobRule,
     setJobRule,
+    accounts,
+    aiAccount,
+    setAiAccount,
     hooks,
     setHooks,
     suggestions,
@@ -609,6 +621,68 @@ function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
       <label className="block text-sm font-medium">{label}</label>
       {children}
     </div>
+  );
+}
+
+/** The Select's value for "names none" (Radix takes no empty value) */
+const NO_ACCOUNT = "__none";
+
+/**
+ * Labs' AI accounts: which account new Claude chats in this project start
+ * on, unless New picks another. The owner's alone; it never asks the phone
+ */
+function ProjectAccount({
+  accounts,
+  value,
+  onChange,
+}: {
+  accounts: NonNullable<ReturnType<typeof useAccountChoice>>;
+  value: string | null;
+  onChange: (value: string | null) => void;
+}) {
+  const fallback = defaultForNewChats(accounts);
+  const known = value && accounts.some((a) => a.id === value) ? value : null;
+  return (
+    <Section
+      icon={<UserRound />}
+      title="AI account"
+      hint="New Claude chats in this project start on this account unless you pick another in New. A chat that another chat starts stays on that chat's account."
+    >
+      <Field label="New chats here start on">
+        <Select
+          value={known ?? NO_ACCOUNT}
+          onValueChange={(v) => onChange(v === NO_ACCOUNT ? null : v)}
+        >
+          <SelectTrigger className="w-full" aria-label="AI account">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NO_ACCOUNT}>
+              {fallback
+                ? `The default for new chats (${fallback.label})`
+                : "The default for new chats"}
+            </SelectItem>
+            {accounts.map((a) => (
+              <SelectItem key={a.id} value={a.id}>
+                <span className="inline-flex min-w-0 items-center gap-2">
+                  <AccountTile
+                    label={a.label}
+                    tone={accountTone(a.id, accounts)}
+                    size="xs"
+                  />
+                  <span className="truncate">{a.label}</span>
+                  {a.signedIn === "no" && (
+                    <span className="text-muted-foreground text-xs">
+                      Signed out
+                    </span>
+                  )}
+                </span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
+    </Section>
   );
 }
 
@@ -835,6 +909,14 @@ export function ProjectSettingsForm({
             </p>
           </Field>
         </Section>
+      )}
+
+      {form.accounts && (
+        <ProjectAccount
+          accounts={form.accounts}
+          value={form.aiAccount}
+          onChange={form.setAiAccount}
+        />
       )}
 
       {/* Hooks: Claude Code hooks every session in the project gets */}

@@ -58,6 +58,10 @@ export function createAccountStore(db: Database.Database) {
         db.prepare(
           `UPDATE sessions SET ai_account = NULL WHERE ai_account = ?`
         ).run(id);
+        // Projects that named it name none again (migration 97)
+        db.prepare(
+          `UPDATE projects SET ai_account = NULL WHERE ai_account = ?`
+        ).run(id);
         db.prepare(
           `DELETE FROM ai_accounts WHERE id = ? AND is_default = 0`
         ).run(id);
@@ -99,6 +103,24 @@ export function createAccountStore(db: Database.Database) {
         )
         .all() as { id: string; n: number }[];
       return new Map(rows.map((r) => [r.id, r.n]));
+    },
+    /** A project's account column (migration 97); undefined: no project */
+    projectAccount(projectId: string): string | null | undefined {
+      const row = db
+        .prepare(`SELECT ai_account FROM projects WHERE id = ?`)
+        .get(projectId) as { ai_account: string | null } | undefined;
+      return row ? row.ai_account : undefined;
+    },
+    /** Sets a project's account column; false when there is no such project */
+    setProjectAccount(projectId: string, value: string | null): boolean {
+      return (
+        db
+          .prepare(
+            `UPDATE projects SET ai_account = ?, updated_at = datetime('now')
+             WHERE id = ? AND is_uncategorized = 0`
+          )
+          .run(value, projectId).changes > 0
+      );
     },
     /** A chat's account column */
     setSessionAccount(sessionId: string, account: string | null): void {

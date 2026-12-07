@@ -5,7 +5,18 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchOn } from "@/lib/client/machine";
 import { refusalText, reprove } from "@/lib/client/user-fetch";
 import { HUB_TARGET } from "@/lib/machine-marker";
-import type { RescanAnswer, UsageAnswer, UsageRange } from "@/lib/usage/types";
+import type {
+  AccountLimits,
+  RescanAnswer,
+  UsageAccountsAnswer,
+  UsageAnswer,
+  UsageRange,
+} from "@/lib/usage/types";
+import {
+  accountsAcross,
+  type AccountsReadState,
+  type MachineAccountsView,
+} from "@/lib/usage/accounts-view";
 import { isOnline, useMachines } from "@/data/machines";
 import { useFlag } from "@/hooks/useFlags";
 
@@ -20,6 +31,7 @@ export const usageKeys = {
   all: ["usage"] as const,
   on: (target: string, range: UsageRange, tz: string) =>
     [...usageKeys.all, target, range, tz] as const,
+  accounts: (target: string) => [...usageKeys.all, "accounts", target] as const,
 };
 
 const SERVER_LINE = "AgentOS couldn't be reached. Try again.";
@@ -173,4 +185,89 @@ export function useRescan() {
     }
   }, [client]);
   return { run, busy, line };
+}
+
+/** A machine's accounts and their limits could not be shared */
+class AccountsOff extends Error {}
+
+async function readAccounts(target: string): Promise<AccountLimits[]> {
+  let res: Response;
+  try {
+    res = await call(target, "/api/usage/accounts");
+  } catch {
+    throw new Error(SERVER_LINE);
+  }
+  // Off there, or an AgentOS from before it shared them
+  if (res.status === 404) throw new AccountsOff("off");
+  if (!res.ok) throw new Error(SERVER_LINE);
+  return ((await res.json()) as UsageAccountsAnswer).accounts;
+}
+
+/**
+ * Labs' AI accounts on the usage page: every account of this server and of
+ * each linked machine with its limits, read from each when the page is
+ * viewed (down the link, as the owner's page); offline machines say when
+ * they were last seen. `here` and `machines` are the page's usage answers,
+ * for each account's activity. Nothing is asked while either flag is off
+ */
+export function useAccountsAcross(
+  here: UsageAnswer | null,
+  machines: readonly MachineUsageState[]
+): MachineAccountsView[] | null {
+  const usageOn = useFlag("usage");
+  const accountsOn = useFlag("accounts");
+  const on = usageOn && accountsOn;
+  const { data } = useMachines();
+  const linked =
+    on && data?.enabled
+      ? data.machines.filter((m) => m.status === "approved")
+      : [];
+  const targets = on
+    ? [HUB_TARGET, ...linked.filter(isOnline).map((m) => m.id)]
+    : [];
+  const results = useQueries({
+    queries: targets.map((target) => ({
+      queryKey: usageKeys.accounts(target),
+      queryFn: () => readAccounts(target),
+      staleTime: 30_000,
+      refetchInterval: 60_000,
+      retry: false,
+    })),
+  });
+  if (!on) return null;
+  const readOf = (target: string) => {
+    const r = results[targets.indexOf(target)];
+    const read: AccountsReadState = !r
+      ? "loading"
+      : r.error instanceof AccountsOff
+        ? "off"
+        : r.isError
+          ? "error"
+          : r.isPending
+            ? "loading"
+            : "ok";
+    return { read, limits: r?.data ?? null };
+  };
+  return accountsAcross([
+    {
+      id: HUB_TARGET,
+      name: "This server",
+      here: true,
+      online: true,
+      lastSeen: null,
+      ...readOf(HUB_TARGET),
+      totals: here?.accounts ?? null,
+    },
+    ...linked.map((m) => ({
+      id: m.id,
+      name: m.name,
+      here: false,
+      online: isOnline(m),
+      lastSeen: m.lastSeen,
+      ...(isOnline(m)
+        ? readOf(m.id)
+        : { read: "loading" as const, limits: null }),
+      totals: machines.find((u) => u.id === m.id)?.data?.accounts ?? null,
+    })),
+  ]);
 }

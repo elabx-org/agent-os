@@ -27,6 +27,7 @@ import {
   sealSocket,
   type Seal,
 } from "./seal";
+import { CAP_ACCOUNTS } from "../ai-accounts/match";
 import { CAP_SIM, parseSimWord, sameSimWord, type SimWord } from "./sim-word";
 import {
   CAP_PIPE_SIM,
@@ -670,6 +671,7 @@ export class LinkClient {
           ...(this.options.simHere?.() === false ? [] : [CAP_PIPE_TURN]),
           CAP_PULLS,
           CAP_APPROVE,
+          CAP_ACCOUNTS,
         ],
         hubNonce,
         linkKey: linkKey.publicKey,

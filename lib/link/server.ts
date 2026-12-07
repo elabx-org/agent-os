@@ -44,6 +44,8 @@ import {
   isSetupProof,
 } from "../claude-setup/proof";
 import { getDb } from "../db";
+import { labelHeaderFor } from "../ai-accounts/actor-label";
+import { ACCOUNT_LABEL_HEADER, CAP_ACCOUNTS } from "../ai-accounts/match";
 import { depthOfActor } from "../session-started-by";
 import { onTakenAck, takenFor } from "../backup/taken";
 import { onMachineBack } from "../backup/takes";
@@ -450,6 +452,17 @@ export function linkRequest(
       );
     }
   }
+  // Labs' AI accounts: only this hub says which account a start asks for,
+  // and only by its label, to a machine that named CAP_ACCOUNTS
+  delete req.headers[ACCOUNT_LABEL_HEADER];
+  const label = labelHeaderFor({
+    browser,
+    method: req.method,
+    path,
+    machineNamed: linkHub().hasCap(target.machineId, CAP_ACCOUNTS),
+    actor: first(req.headers["x-agentos-actor"]),
+  });
+  if (label) req.headers[ACCOUNT_LABEL_HEADER] = label;
   linkHub().forwardRequest(target.machineId, req, res, {
     path,
     user: isUser(req),

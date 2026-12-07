@@ -259,6 +259,11 @@ export function useNewForm({
   }, [open, selectedProjectId, projects]);
 
   const project = projects.find((p) => p.id === session.projectId);
+  // Labs' AI accounts: the project's account, New's choice until you pick
+  const projectAccount =
+    accounts && project?.ai_account
+      ? (accounts.find((a) => a.id === project.ai_account)?.id ?? null)
+      : null;
   const projectName =
     project && !project.is_uncategorized
       ? project.name
@@ -315,8 +320,10 @@ export function useNewForm({
     showPermissions,
     /** Labs' AI accounts: the accounts to pick from, when shown */
     accounts: showAccount ? accounts : null,
-    /** The picked account's id; null: the default for new chats */
+    /** The picked account's id; null: the project's, else the default */
     aiAccount,
+    /** The project's account (its id), when it names one that exists */
+    projectAccount,
     setAiAccount,
     /** The branch Own worktree makes, as the server will name it */
     branch,

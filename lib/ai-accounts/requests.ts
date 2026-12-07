@@ -8,8 +8,23 @@ import { NextResponse } from "next/server";
 import { getDb } from "../db";
 import { agentActorSessionId } from "../agent-actions";
 import { requester, userOnly } from "../permission-guard";
-import { accountStore, accountsOn, newChatsAccount } from "./server";
-import { DEFAULT_ACCOUNT_ID } from "./types";
+import { isServerCall } from "../server-call";
+import { viaLink } from "../sim/gate";
+import {
+  accountStore,
+  accountsOn,
+  newChatsAccount,
+  projectAccountOf,
+  resolveLinkLabel,
+} from "./server";
+import {
+  ACCOUNT_LABEL_HEADER,
+  CAP_ACCOUNTS,
+  chooseAccount,
+  labelFromLink,
+  type AccountInputs,
+} from "./match";
+import { DEFAULT_ACCOUNT_ID, type RanAs } from "./types";
 
 /**
  * The account in a request body as its id, or undefined when the body
@@ -27,36 +42,90 @@ export function requestedAccount(
 }
 
 /**
- * The account a new chat starts under (POST /api/sessions): the owner's
- * pick; a chat's own request inherits the account of the chat that made it
- * and can never pick one (an `aiAccount` it sends is ignored, as full
- * access is capped); a request that is neither the owner's nor marked as a
- * chat's is refused when it names one, as full access is. Naming none, a
- * chat's request gets its parent's and anything else the account the
- * owner chose for new chats. Not Claude, or the flag off: none
+ * The account a new chat starts under (POST /api/sessions), in this order:
+ * the owner's pick; AgentOS's own pick (a job's chat, lib/jobs/runner.ts,
+ * with this boot's server-call proof); the account of this machine that
+ * the label its hub sent names (a chat the hub's chat started here); the
+ * account of the chat that asked (a chat's own request, which can never
+ * pick one: an `aiAccount` it sends is ignored, as full access is capped);
+ * the project's account; the account the owner chose for new chats. A
+ * request that is neither the owner's nor marked as a chat's is refused
+ * when it names one, as full access is. Not Claude, or the flag off: none.
+ * `ranAs`: what to record when the hub named a label
  */
 export function newSessionAccount(
   request: Request,
-  body: { aiAccount?: unknown } | null | undefined,
+  body: { aiAccount?: unknown; projectId?: unknown } | null | undefined,
   agentType: string
-): { id: string | null } | { refuse: NextResponse } {
+): { id: string | null; ranAs?: RanAs } | { refuse: NextResponse } {
   if (!accountsOn() || agentType !== "claude") return { id: null };
   const who = requester(request);
   const asked = body?.aiAccount;
+  const inputs: AccountInputs = { forNewChats: newChatsAccount() };
   if (who.by === "user" && asked !== undefined) {
     const picked = requestedAccount(asked);
     if (picked && "error" in picked)
       return {
         refuse: NextResponse.json({ error: picked.error }, { status: 400 }),
       };
-    return { id: picked?.id ?? null };
-  }
-  if (who.by === null && asked !== undefined) {
+    inputs.owner = { id: picked?.id ?? null };
+  } else if (asked !== undefined && isServerCall(request)) {
+    const picked = requestedAccount(asked);
+    if (picked && !("error" in picked)) inputs.server = picked;
+  } else if (who.by === null && asked !== undefined) {
     return { refuse: userOnly(who.reason) };
   }
-  const parent = parentSessionId(request);
-  if (parent) return { id: accountOfSession(parent) };
-  return { id: newChatsAccount() };
+  const project = projectAccountOf(body?.projectId);
+  if (project) inputs.project = project;
+  let ranAs: RanAs | undefined;
+  if (!inputs.owner && !inputs.server) {
+    const wanted = hubLabel(request);
+    if (wanted) {
+      // Without the label: the project's, else the default for new chats
+      const fallback = chooseAccount({ ...inputs }).id;
+      const found = resolveLinkLabel(wanted, fallback);
+      inputs.label = { id: found.id };
+      ranAs = found.ranAs;
+    } else {
+      const parent = parentSessionId(request);
+      if (parent) inputs.parent = { id: accountOfSession(parent) };
+    }
+  }
+  const { id } = chooseAccount(inputs);
+  return ranAs ? { id, ranAs } : { id };
+}
+
+/** The hub this machine is linked to named CAP_ACCOUNTS in its welcome */
+export function hubNamesAccounts(): boolean {
+  const client = (
+    globalThis as {
+      __agentosLinkClient?: { hubCaps?: Set<string> } | null;
+    }
+  ).__agentosLinkClient;
+  return client?.hubCaps?.has(CAP_ACCOUNTS) === true;
+}
+
+/**
+ * The label the hub sent with a chat's start (ACCOUNT_LABEL_HEADER): only
+ * on a call that came down this machine's link (the link client's per-boot
+ * mark, which no caller here has) from a hub that named CAP_ACCOUNTS, so
+ * it is the hub's own word and never a session's. Cleaned and bounded;
+ * null otherwise
+ */
+export function hubLabel(
+  request: Request,
+  hubNamed: () => boolean = hubNamesAccounts
+): string | null {
+  const raw = request.headers.get(ACCOUNT_LABEL_HEADER);
+  if (!raw || raw.length > 600) return null;
+  if (!viaLink(request.headers) || !hubNamed()) return null;
+  let text: string;
+  try {
+    text = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  return labelFromLink(text);
 }
 
 /** The chat a request comes from (its agent marker), if any */

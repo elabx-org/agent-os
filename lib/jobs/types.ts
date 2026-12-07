@@ -6,6 +6,8 @@
  * page share (lib/jobs/hub.ts asks, lib/jobs/runner.ts runs).
  */
 
+import { cleanRanAs, type RanAs } from "../ai-accounts/types";
+
 export const JOB_STATES = [
   "queued",
   "sending",
@@ -122,6 +124,11 @@ export interface Job {
   ahead: number;
   /** When its code set off (machine_jobs.sent_at); null on an older row */
   sentAt?: number | null;
+  /**
+   * Labs' AI accounts: which account it ran as on its machine, when this
+   * server sent its chat's account's label (machine_jobs.ran_as)
+   */
+  ranAs?: RanAs | null;
 }
 
 /** What a machine tells its hub about a job it runs */
@@ -137,6 +144,8 @@ export interface JobReport {
   error: string | null;
   startedAt: number | null;
   endedAt: number | null;
+  /** Which account it ran as, when the hub named one by its label */
+  ranAs?: RanAs | null;
 }
 
 /** One project's kept build output on a machine */
@@ -359,6 +368,7 @@ export function cleanReport(value: unknown): JobReport | null {
   const at = (n: unknown) =>
     typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null;
   const session = text(v.jobSession, 100);
+  const ranAs = cleanRanAs(v.ranAs);
   return {
     state: v.state as JobState,
     step: text(v.step, 200),
@@ -370,6 +380,7 @@ export function cleanReport(value: unknown): JobReport | null {
     error: text(v.error, 600),
     startedAt: at(v.startedAt),
     endedAt: at(v.endedAt),
+    ...(ranAs ? { ranAs } : {}),
   };
 }
 

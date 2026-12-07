@@ -37,6 +37,17 @@ import { parseStartedBy } from "../session-started-by";
 import { settleSession } from "../settle";
 import { git } from "../turns-git";
 import { jobMode } from "./settings";
+import { chooseAccount, labelFromLink } from "../ai-accounts/match";
+import {
+  newChatsAccount,
+  projectAccountOf,
+  resolveLinkLabel,
+} from "../ai-accounts/server";
+import {
+  DEFAULT_ACCOUNT_ID,
+  cleanRanAs,
+  type RanAs,
+} from "../ai-accounts/types";
 import {
   materialise,
   verifyMaterialised,
@@ -157,6 +168,11 @@ export interface PrepareBody {
   repo: RepoIn | null;
   head: string | null;
   snapshot: MoveSnapshot | null;
+  /**
+   * Labs' AI accounts: the label of the asking chat's account (only from
+   * a hub that knows CAP_ACCOUNTS); looked up here, never a path or an id
+   */
+  account?: string | null;
 }
 
 export interface Kept {
@@ -165,6 +181,8 @@ export interface Kept {
   snapshot: MoveSnapshot | null;
   from: string;
   slug: string;
+  /** The label the hub sent (PrepareBody.account) */
+  account?: string | null;
 }
 
 function snapshotOf(value: unknown, head: string): MoveSnapshot | null {
@@ -255,7 +273,14 @@ export function cleanPrepare(value: unknown): PrepareBody | null {
   if (!v || !title || !task) return null;
   const code = cleanCode(v);
   if (!code) return null;
-  return { title, task, origin: cleanOrigin(v.origin), ...code };
+  const account = labelFromLink(v.account);
+  return {
+    title,
+    task,
+    origin: cleanOrigin(v.origin),
+    ...code,
+    ...(account ? { account } : {}),
+  };
 }
 
 /**
@@ -334,6 +359,7 @@ export async function prepareJob(
     snapshot: body.snapshot,
     from: body.origin.from,
     slug,
+    ...(body.account ? { account: body.account } : {}),
   };
   insertJob({
     id,
@@ -593,6 +619,26 @@ export async function makeWorkFolder(
   return { dir, cwd, cache, stripped };
 }
 
+/**
+ * The account a job's chat runs as here when the hub named one by its
+ * label: this machine's account of that name (signed in, or can't be told),
+ * else the project's, else the default for new chats. Null when the hub
+ * named none (the session route then decides as for any chat)
+ */
+export function jobAccount(
+  wanted: string | null | undefined,
+  projectId: string
+): { id: string | null; ranAs: RanAs } | null {
+  const label = labelFromLink(wanted);
+  if (!label) return null;
+  const fallback = chooseAccount({
+    project: projectAccountOf(projectId),
+    forNewChats: newChatsAccount(),
+  }).id;
+  const found = resolveLinkLabel(label, fallback);
+  return { id: found.id, ranAs: found.ranAs };
+}
+
 async function setUp(row: JobRow): Promise<void> {
   const id = row.id;
   const kept = parseJson<Kept>(row.code);
@@ -601,13 +647,19 @@ async function setUp(row: JobRow): Promise<void> {
     strip: true,
   });
   updateJob(id, "run", { step: "Starting" });
+  const projectId = projectOf(row.repo);
+  // Labs' AI accounts: this machine's own account of the label the hub
+  // sent, else what a chat in that project would start on
+  const account = jobAccount(kept.account, projectId);
+  if (account) updateJob(id, "run", { ran_as: JSON.stringify(account.ranAs) });
   const { session } = await localApi<{ session: Session }>(
     "POST",
     "/api/sessions",
     {
       name: `Job: ${row.title}`.slice(0, 80),
       workingDirectory: cwd,
-      projectId: projectOf(row.repo),
+      projectId,
+      ...(account ? { aiAccount: account.id ?? DEFAULT_ACCOUNT_ID } : {}),
       agentType: "claude",
       // What the user chose for jobs on this machine (Ask first unless they
       // said otherwise), whatever its or the project's default is. Never
@@ -866,6 +918,9 @@ export async function jobReport(id: string): Promise<JobReport | null> {
     error: row.error,
     startedAt: row.started_at,
     endedAt: row.ended_at,
+    ...(cleanRanAs(row.ran_as ?? null)
+      ? { ranAs: cleanRanAs(row.ran_as ?? null) }
+      : {}),
   };
 }
 

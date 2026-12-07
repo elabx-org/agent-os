@@ -724,6 +724,7 @@ export function NewForm({
                     <AccountValue
                       accounts={form.accounts}
                       picked={form.aiAccount}
+                      projectAccount={form.projectAccount}
                     />
                   </span>
                   <ChevronDown aria-hidden className={CHEVRON} />
@@ -733,6 +734,7 @@ export function NewForm({
                 <AccountItems
                   accounts={form.accounts}
                   picked={form.aiAccount}
+                  projectAccount={form.projectAccount}
                   onPick={form.setAiAccount}
                 />
               </DropdownMenuContent>
@@ -846,6 +848,7 @@ export function NewForm({
                   <AccountValue
                     accounts={form.accounts}
                     picked={form.aiAccount}
+                    projectAccount={form.projectAccount}
                   />
                 }
               />
@@ -854,6 +857,7 @@ export function NewForm({
               <AccountItems
                 accounts={form.accounts}
                 picked={form.aiAccount}
+                projectAccount={form.projectAccount}
                 onPick={form.setAiAccount}
               />
             </DropdownMenuContent>

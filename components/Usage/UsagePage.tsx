@@ -13,11 +13,13 @@ import {
 } from "lucide-react";
 import { useClaudeUsage } from "@/components/UsageMonitor";
 import {
+  useAccountsAcross,
   useMachinesUsage,
   useRescan,
   useUsage,
   type MachineUsageState,
 } from "@/data/usage";
+import { AccountsAcrossCard } from "./AccountsAcross";
 import { HUB_TARGET } from "@/lib/machine-marker";
 import {
   USAGE_RANGES,
@@ -60,6 +62,8 @@ export function UsagePage() {
   const here = useUsage(range);
   const machines = useMachinesUsage(range);
   const rescan = useRescan();
+  // Labs' AI accounts on: every machine's accounts in place of the one card
+  const accounts = useAccountsAcross(here.data ?? null, machines);
 
   const view = useMemo(() => {
     if (!here.data) return null;
@@ -92,7 +96,11 @@ export function UsagePage() {
         </p>
       )}
 
-      <AccountCard />
+      {accounts ? (
+        <AccountsAcrossCard machines={accounts} range={range} />
+      ) : (
+        <AccountCard />
+      )}
 
       {here.isError && !here.data ? (
         <Card>
