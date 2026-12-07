@@ -16,7 +16,9 @@ import { linkHub, machinesOn } from "../link/server";
 import { CommandRefused, commandView } from "./hub";
 import {
   KEEP_CHUNK,
+  KEPT_PICTURE_MAX,
   isKeptFile,
+  isKeptPicture,
   keptName,
   keptView,
   parseKeep,
@@ -27,7 +29,7 @@ import {
 } from "./keep";
 import { readKeptRange, removeKept } from "./kept-store";
 import { CMD_ID, HERE, type CommandRun } from "./types";
-import { SHOTS_DIR } from "../pipelines/sim-steps";
+import { sniffImage, type ImageType } from "../tool-images";
 
 /** A kept item's number: 0 to 9 (lib/commands/keep.ts KEPT_ITEMS_MAX) */
 export const KEPT_N = /^[0-9]$/;
@@ -65,22 +67,20 @@ export const KEPT_WORDS = {
   changed: (m: string) => `That file changed on ${m} after it was kept.`,
   nothing: "Nothing was kept from this run.",
   ticket: "This download link has expired. Start it again from the run page.",
-  notPicture: "That kept file isn't a screenshot.",
+  notPicture: "That kept file isn't a picture.",
   pictures: "A few pictures are loading already. Try again in a moment.",
 } as const;
 
-/** A screenshot shown on the page: at most this big, and this many read at once */
-export const IMAGE_MAX = 16 * 1024 * 1024;
+/** A picture shown on the page: at most this big, and this many read at once */
+export const IMAGE_MAX = KEPT_PICTURE_MAX;
 const IMAGES_AT_ONCE = 4;
-const PNG_HEAD = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-/** A kept file that is a pipeline's screenshot: a PNG where a screenshots step writes them */
+/**
+ * A kept file shown as a picture (lib/commands/keep.ts isKeptPicture): a
+ * screenshots step's PNG, or a kept file named as a picture
+ */
 export const isShotItem = (item: Pick<KeptFile, "kind" | "path" | "size">) =>
-  item.kind === "file" &&
-  item.path.startsWith(`${SHOTS_DIR}/`) &&
-  item.path.endsWith(".png") &&
-  item.size > 0 &&
-  item.size <= IMAGE_MAX;
+  isKeptPicture(item);
 
 const online = (machineId: string) =>
   machineId === HERE ||
@@ -297,11 +297,15 @@ export function keptStream(
 }
 
 /**
- * One kept screenshot, whole, for the user's page to show: read from its
+ * One kept picture, whole, for the user's page to show: read from its
  * machine range by range, checked against the size and hash its machine
- * reported, and a PNG. Only a screenshots step's own kept PNGs
+ * reported, and a PNG, JPEG, GIF or WebP by its own first bytes. Only a
+ * kept file named as a picture (a screenshots step's PNGs among them)
  */
-export async function keptImage(id: string, nText: string): Promise<Buffer> {
+export async function keptImage(
+  id: string,
+  nText: string
+): Promise<{ bytes: Buffer; type: ImageType }> {
   if (!CMD_ID.test(id) || !KEPT_N.test(nText))
     throw new CommandRefused("Not that", 400);
   const n = Number(nText);
@@ -330,9 +334,10 @@ export async function keptImage(id: string, nText: string): Promise<Buffer> {
     const bytes = Buffer.concat(parts);
     if (hash.digest("hex") !== item.sha256)
       throw new CommandRefused(KEPT_WORDS.changed(run.machineName), 409);
-    if (!bytes.subarray(0, 8).equals(PNG_HEAD))
-      throw new CommandRefused(KEPT_WORDS.notPicture, 409);
-    return bytes;
+    // Served by what its bytes are, never by its name
+    const type = sniffImage(bytes);
+    if (!type) throw new CommandRefused(KEPT_WORDS.notPicture, 409);
+    return { bytes, type };
   } finally {
     imaging.__agentosKeptImages = Math.max(
       0,

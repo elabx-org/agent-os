@@ -7,6 +7,7 @@ import { confirmAction } from "@/components/ui/confirm";
 import { RunLog } from "@/components/Runs/RunLog";
 import { RunMark } from "@/components/Runs/RunMark";
 import { durationCell } from "@/components/Runs/RunRow";
+import { KeptThumbs } from "@/components/Runs/KeptShots";
 import { useTabMachineId } from "@/data/machines";
 import { RunPageError, useRunAction, useRunPage, useRuns } from "@/data/runs";
 import { useViewport } from "@/hooks/useViewport";
@@ -176,7 +177,8 @@ export function RunCard({
 
   const facts = run.command;
   const usual = page.data?.usual ?? null;
-  const kept = facts?.kept.items.filter(isKeptFileView).length ?? 0;
+  const keptFiles = facts?.kept.items.filter(isKeptFileView) ?? [];
+  const kept = keptFiles.length;
   const took = durationCell(run, now);
   const stop = async () => {
     const cancel = run.actions.cancel;
@@ -234,6 +236,14 @@ export function RunCard({
         <p className="text-muted-foreground text-[length:var(--nx-fs-sm)]">
           {`Kept ${kept} ${kept === 1 ? "file" : "files"}`}
         </p>
+      )}
+      {!live && facts?.kept.state === "done" && !facts.offline && (
+        <KeptThumbs
+          runId={run.sourceId}
+          items={keptFiles}
+          on={visible}
+          onMore={() => openPage({ kind: "runs", runId: run.id })}
+        />
       )}
       <div className="flex flex-wrap items-center gap-2">
         {facts && (

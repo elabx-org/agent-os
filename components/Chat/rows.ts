@@ -7,6 +7,7 @@
 import type { ChatItem } from "@/lib/claude-transcript";
 import type { Turn } from "@/lib/turn-types";
 import { PLAN_TOOLS } from "@/lib/claude-plan";
+import type { ToolImage } from "@/lib/tool-images";
 
 export type ToolItem = Extract<ChatItem, { kind: "tool" }>;
 export type ResultItem = Extract<ChatItem, { kind: "result" }>;
@@ -32,6 +33,9 @@ export function buildRows(items: readonly ChatItem[]) {
   return { rows, results };
 }
 
+/** A picture a call in the line gave back, with the tool that gave it */
+export type LineImage = ToolImage & { toolName: string };
+
 interface LineBase {
   /** The first call's id: a stable key */
   id: string;
@@ -41,6 +45,8 @@ interface LineBase {
   error: boolean;
   /** When the first call started (ISO), for the running row's elapsed */
   ts: string;
+  /** Pictures its calls gave back (screenshots, a Read of an image) */
+  images?: LineImage[];
 }
 
 /** Messages from the owner and Claude: not tool steps or their results */
@@ -108,16 +114,22 @@ export function toolLines(
   const lines: ToolLine[] = [];
   for (const tool of tools) {
     const result = results.get(tool.id);
+    const images = (result?.images ?? []).map((img) => ({
+      ...img,
+      toolName: tool.name,
+    }));
     const base = {
       id: tool.id,
       running: !result,
       error: !!result?.isError,
       ts: tool.ts,
+      ...(images.length ? { images } : {}),
     };
     const last = lines[lines.length - 1];
     const join = (line: LineBase) => {
       line.running ||= base.running;
       line.error ||= base.error;
+      if (images.length) (line.images ??= []).push(...images);
     };
 
     if (tool.name === "Read") {

@@ -7,10 +7,11 @@ export const dynamic = "force-dynamic";
 
 type Context = { params: Promise<{ id: string; n: string }> };
 
-// POST /api/commands/[id]/kept/[n]/image - a pipeline screenshots step's
-// kept PNG n, whole, for the user's own page to show as a picture. The
-// user's page only, with its fresh proof; only a screenshot it kept, its
-// size and hash checked against its machine's report
+// POST /api/commands/[id]/kept/[n]/image - kept picture n (a pipeline
+// screenshots step's PNG, or a kept file named as a picture), whole, for
+// the user's own page to show. The user's page only, with its fresh proof;
+// its size and hash checked against its machine's report, and served as
+// the type its own bytes say (PNG, JPEG, GIF or WebP), never its name's
 export async function POST(request: Request, { params }: Context) {
   const who = commandCaller(request, { write: true, userOnly: true });
   if ("no" in who) return who.no;
@@ -21,11 +22,11 @@ export async function POST(request: Request, { params }: Context) {
       { status: 400, headers: noStore }
     );
   try {
-    const bytes = await keptImage(id, n);
+    const { bytes, type } = await keptImage(id, n);
     return new Response(new Uint8Array(bytes), {
       headers: {
         ...noStore,
-        "Content-Type": "image/png",
+        "Content-Type": type,
         "Content-Length": String(bytes.length),
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'none'; sandbox",

@@ -45,7 +45,9 @@ const clampScale = (s: number) => Math.min(MAX_SCALE, Math.max(1, s));
 /** "IMG_7654.jpeg" from ".../1730000000000-IMG_7654.jpeg" */
 const fileName = (path: string) =>
   isImageUrl(path)
-    ? "Pasted image"
+    ? path.includes("/tool-image?")
+      ? "Screenshot"
+      : "Pasted image"
     : path.slice(path.lastIndexOf("/") + 1).replace(/^\d{10,}-/, "");
 
 const BUTTON =
