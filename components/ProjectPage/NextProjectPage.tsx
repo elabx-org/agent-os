@@ -244,7 +244,12 @@ export function NextProjectPage({
   project,
   view,
   onOpenSession,
-}: Omit<PageProps<"project">, "page"> & { project: ProjectWithDevServers }) {
+  pipeline,
+}: Omit<PageProps<"project">, "page"> & {
+  project: ProjectWithDevServers;
+  /** Opened from Find on a pipeline: its tab, with that file's sheet */
+  pipeline?: string;
+}) {
   const mode = useLayoutMode();
   const native = useIsNative();
   const { isTouch } = useViewport();
@@ -364,10 +369,12 @@ export function NextProjectPage({
       ? [{ id: "mocks" as Tab, label: "Mocks", count: projectMocks.length }]
       : []),
   ];
-  const [tabState, setTab] = useState<Tab>("overview");
+  const [tabState, setTab] = useState<Tab>(pipeline ? "pipelines" : "overview");
   const tab = tabs.some((t) => t.id === tabState) ? tabState : "overview";
 
-  const [pipelinesAt, setPipelinesAt] = useState<PipelinesAt | null>(null);
+  const [pipelinesAt, setPipelinesAt] = useState<PipelinesAt | null>(() =>
+    pipeline && pipelinesOn ? { project: project.id, file: pipeline } : null
+  );
   const placement = useUpdateProjectPlacement();
   const mutations = useSessionListMutations({
     onSelectSession: (id) => {

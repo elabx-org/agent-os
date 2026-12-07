@@ -8,6 +8,8 @@
 import type { PlaceId } from "@/lib/places";
 import type { PaletteRun } from "@/lib/palette-actions";
 import type { SearchRequest } from "@/stores/searchActions";
+import type { WorkspacePage } from "@/stores/workspacePage";
+import type { FindRow } from "./find-sources";
 import type { OpenResultOptions, SearchResult } from "./types";
 
 export type OpenStep =
@@ -29,6 +31,10 @@ export type OpenStep =
   | { kind: "place"; placeId: PlaceId }
   /** New look's project, Settings section or action (lib/palette-run.ts) */
   | { kind: "item"; run: PaletteRun }
+  /** A page of its own: a run, a pull request, a to-do, an automation */
+  | { kind: "page"; page: WorkspacePage }
+  /** A chat on another machine: the tab moves there, onto it */
+  | { kind: "away"; target: string; sessionId: string }
   /** A slash command or turn action for the session's views */
   | {
       kind: "request";
@@ -90,6 +96,11 @@ export function openSteps(
       return [{ kind: "place", placeId: result.placeId }];
     case "item":
       return [{ kind: "item", run: result.item.run }];
+    case "find":
+      return findSteps(result.row);
+    case "more":
+      // The palette shows the rest in place; nothing opens
+      return [];
     case "file": {
       const { root, path, line } = result.hit;
       return [{ kind: "file", file: joinPath(root, path), line: line ?? 1 }];
@@ -141,6 +152,49 @@ export function openSteps(
         },
       ];
     }
+  }
+}
+
+/** What opening one of Find's extra rows does: its own page, or its machine */
+export function findSteps(row: FindRow): OpenStep[] {
+  switch (row.kind) {
+    case "run":
+      return [{ kind: "page", page: { kind: "runs", runId: row.run.id } }];
+    case "pull":
+      return [
+        {
+          kind: "page",
+          page: { kind: "pulls", repo: row.pull.repo, number: row.pull.number },
+        },
+      ];
+    case "todo":
+      return [{ kind: "page", page: { kind: "todos", todoId: row.todo.id } }];
+    case "automation":
+      return [
+        {
+          kind: "page",
+          page: { kind: "automations", automationId: row.automation.id },
+        },
+      ];
+    case "pipeline":
+      return [
+        {
+          kind: "page",
+          page: {
+            kind: "project",
+            projectId: row.projectId,
+            pipeline: row.pipeline.file,
+          },
+        },
+      ];
+    case "elsewhere":
+      return [
+        {
+          kind: "away",
+          target: row.machine.target,
+          sessionId: row.session.id,
+        },
+      ];
   }
 }
 

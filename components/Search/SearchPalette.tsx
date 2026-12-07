@@ -95,6 +95,19 @@ import {
 import { Highlight } from "./Highlight";
 import { useOpenSearchResult } from "./useOpenSearchResult";
 import {
+  FindFeeds,
+  NO_FEEDS,
+  useAnyFindSource,
+  type FindFeedResult,
+} from "./FindFeeds";
+import { FindRowView, MoreRow } from "./FindRows";
+import {
+  FIND_LABEL,
+  findGroups,
+  machineCountLine,
+  type FindSource,
+} from "./find-sources";
+import {
   EMPTY_SECTIONS,
   FILTER_LABEL,
   itemResults,
@@ -106,7 +119,9 @@ import {
   placeResults,
   recentSessionHits,
   resultKey,
+  resultRowCount,
   resultsCurrent,
+  withFindGroups,
   type PaletteFilter,
   type PaletteSections,
 } from "./palette-model";
@@ -213,6 +228,13 @@ function PaletteBody(props: SearchSurfaceProps) {
     []
   );
   const openResult = useOpenSearchResult(props, setAppearance);
+  // Runs, pull requests, to-dos, automations, pipelines and other
+  // machines' chats (FindFeeds), each behind its own switch
+  const anyFind = useAnyFindSource();
+  const [feeds, setFeeds] = useState<FindFeedResult>(NO_FEEDS);
+  const [expanded, setExpanded] = useState<ReadonlySet<FindSource>>(
+    () => new Set()
+  );
   const mac = isMacLike();
   useEffect(() => {
     searchQueryStore.query = query;
@@ -251,10 +273,18 @@ function PaletteBody(props: SearchSurfaceProps) {
   const messagesEnabled = search.data?.messagesEnabled ?? true;
   const shownFilter: PaletteFilter =
     filter === "messages" && !messagesEnabled ? "all" : filter;
+  const groups = useMemo(
+    () =>
+      searching && shownFilter === "all"
+        ? findGroups(feeds.matches, feeds.on, expanded)
+        : [],
+    [searching, shownFilter, feeds, expanded]
+  );
   const loading =
     searching &&
-    !search.isError &&
-    (search.isFetching || search.isPlaceholderData || !data);
+    ((!search.isError &&
+      (search.isFetching || search.isPlaceholderData || !data)) ||
+      feeds.loading);
 
   // "Go to": the places the query names, with Labs' New look or Runs on
   const { newLook, runs } = useSnapshot(placesStore);
@@ -295,13 +325,17 @@ function PaletteBody(props: SearchSurfaceProps) {
     // ("Go to") is named too
     const appsFirst = own.appsFirst && places.length === 0;
     if (searching)
-      return {
-        ...paletteSections(data, shownFilter),
-        places: goto,
-        projects: own.projects,
-        apps: own.apps,
-        appsFirst,
-      };
+      return withFindGroups(
+        {
+          ...paletteSections(data, shownFilter),
+          places: goto,
+          projects: own.projects,
+          apps: own.apps,
+          appsFirst,
+        },
+        groups,
+        shownFilter
+      );
     if (shownFilter !== "all" && shownFilter !== "sessions")
       return EMPTY_SECTIONS;
     return {
@@ -315,8 +349,29 @@ function PaletteBody(props: SearchSurfaceProps) {
         hit,
       })),
     };
-  }, [searching, data, shownFilter, sessions, projectNames, q, places, own]);
+  }, [
+    searching,
+    data,
+    shownFilter,
+    sessions,
+    projectNames,
+    q,
+    places,
+    own,
+    groups,
+  ]);
   const rows = useMemo(() => paletteRows(sections), [sections]);
+  const resultTotal = resultRowCount(rows);
+  const fromMachines = useMemo(
+    () =>
+      machineCountLine(
+        resultTotal,
+        groups,
+        tabMachine() ?? "hub",
+        resultTotal - groups.reduce((n, g) => n + g.rows.length, 0)
+      ),
+    [resultTotal, groups]
+  );
   const selected = Math.min(index, Math.max(0, rows.length - 1));
 
   const sectionList: Section[] = [
@@ -336,6 +391,11 @@ function PaletteBody(props: SearchSurfaceProps) {
     { key: "files", label: "Files", rows: sections.files },
     { key: "commands", label: "Commands", rows: sections.commands },
     { key: "apps", label: "Actions", rows: sections.apps },
+    ...(Object.keys(FIND_LABEL) as FindSource[]).map((key) => ({
+      key,
+      label: FIND_LABEL[key],
+      rows: sections[key],
+    })),
   ];
   // In the order the rows run, so ↑ and ↓ follow what's on screen
   const list = sectionOrder(sections).map(
@@ -352,6 +412,11 @@ function PaletteBody(props: SearchSurfaceProps) {
     beside: boolean,
     fromKeyboard = false
   ) => {
+    // "Show all": the group's other rows, here
+    if (result?.kind === "more") {
+      setExpanded((prev) => new Set(prev).add(result.source));
+      return;
+    }
     if (result) openResult(result, { beside, fromKeyboard });
   };
 
@@ -388,6 +453,7 @@ function PaletteBody(props: SearchSurfaceProps) {
 
   return (
     <>
+      {searching && anyFind && <FindFeeds query={q} onResult={setFeeds} />}
       {newLook && (
         <NextItems
           projects={projects}
@@ -406,6 +472,7 @@ function PaletteBody(props: SearchSurfaceProps) {
           onChange={(e) => {
             setQuery(e.target.value);
             setIndex(0);
+            setExpanded(new Set());
           }}
           onKeyDown={onKeyDown}
           // The last query comes back selected: typing starts a new one
@@ -429,8 +496,12 @@ function PaletteBody(props: SearchSurfaceProps) {
           />
         )}
         {searching && data && (
-          <span className="text-muted-foreground nx-desk:text-xs flex-none text-[13px] tabular-nums">
-            {rows.length} {rows.length === 1 ? "result" : "results"}
+          <span
+            data-find="count"
+            className="text-muted-foreground nx-desk:text-xs flex-none text-[13px] tabular-nums"
+          >
+            {fromMachines ??
+              `${resultTotal} ${resultTotal === 1 ? "result" : "results"}`}
           </span>
         )}
         <button
@@ -453,7 +524,12 @@ function PaletteBody(props: SearchSurfaceProps) {
         {list.map((section) => {
           if (!section.rows.length) return null;
           return (
-            <div key={section.key} role="group" aria-label={section.label}>
+            <div
+              key={section.key}
+              role="group"
+              aria-label={section.label}
+              data-find-group={section.key}
+            >
               <div className="text-muted-foreground nx-desk:px-4 nx-desk:pt-2.5 nx-desk:pb-1 nx-desk:text-[11px] px-5 pt-3 pb-1.5 text-xs font-semibold">
                 {section.label}
               </div>
@@ -506,6 +582,16 @@ function PaletteBody(props: SearchSurfaceProps) {
             </div>
           );
         })}
+        {searching && feeds.notes.length > 0 && (
+          <div
+            data-find="notes"
+            className="text-muted-foreground nx-desk:px-4 px-5 pt-2 text-[13px]"
+          >
+            {feeds.notes.map((n) => (
+              <p key={n}>{n}</p>
+            ))}
+          </div>
+        )}
         {searching && !loading && rows.length === 0 && (
           <div className="text-muted-foreground px-5 py-10 text-center text-sm">
             {search.isError
@@ -589,6 +675,10 @@ function ResultRow({
       return <PlaceRow placeId={result.placeId} label={result.label} />;
     case "item":
       return <ItemRow item={result.item} selected={selected} />;
+    case "find":
+      return <FindRowView row={result.row} query={query} selected={selected} />;
+    case "more":
+      return <MoreRow more={result.more} />;
   }
 }
 

@@ -96,6 +96,7 @@ export function ProjectPage({
         project={project}
         view={view}
         onOpenSession={onOpenSession}
+        pipeline={page.pipeline}
       />
     );
   return (

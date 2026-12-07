@@ -19,6 +19,7 @@ import {
   quickItems,
   type PaletteItem,
 } from "@/lib/palette-actions";
+import { findRowKey, type FindGroup } from "./find-sources";
 import type { SearchResult } from "./types";
 
 /** The filters Tab cycles through ("tab Filter: All") */
@@ -118,6 +119,13 @@ export interface PaletteSections {
   projects: SearchResult[];
   /** New look: actions (New session, side by side, appearance, machines) */
   apps: SearchResult[];
+  /** Find's extra groups (find-sources.ts), each capped with "Show all" */
+  elsewhere: SearchResult[];
+  runs: SearchResult[];
+  pulls: SearchResult[];
+  todos: SearchResult[];
+  automations: SearchResult[];
+  pipelines: SearchResult[];
   /**
    * New look: an action the query names by its own words comes before Go to
    * rows found only by a keyword ("light": Use light appearance, then
@@ -135,6 +143,12 @@ export const EMPTY_SECTIONS: PaletteSections = {
   commands: [],
   projects: [],
   apps: [],
+  elsewhere: [],
+  runs: [],
+  pulls: [],
+  todos: [],
+  automations: [],
+  pipelines: [],
 };
 
 /** A response as sections, under a filter (commands and actions: All only) */
@@ -146,9 +160,7 @@ export function paletteSections(
   const show = (kind: PaletteFilter) => filter === "all" || filter === kind;
   const commands = filter === "all" ? data.commands : [];
   return {
-    places: [],
-    projects: [],
-    apps: [],
+    ...EMPTY_SECTIONS,
     sessions: show("sessions")
       ? data.sessions.map((hit) => ({ kind: "session", hit }))
       : [],
@@ -181,6 +193,11 @@ export type RowSection = Exclude<keyof PaletteSections, "appsFirst">;
 /** The order the sections show in, the same for the rows and the list */
 export function sectionOrder(sections: PaletteSections): RowSection[] {
   const tail: RowSection[] = [
+    "runs",
+    "pulls",
+    "todos",
+    "automations",
+    "pipelines",
     "places",
     "messages",
     "actions",
@@ -188,8 +205,32 @@ export function sectionOrder(sections: PaletteSections): RowSection[] {
     "commands",
   ];
   return sections.appsFirst
-    ? ["sessions", "projects", "apps", ...tail]
-    : ["sessions", "projects", ...tail, "apps"];
+    ? ["sessions", "elsewhere", "projects", "apps", ...tail]
+    : ["sessions", "elsewhere", "projects", ...tail, "apps"];
+}
+
+/**
+ * Find's extra groups into the sections (under All only): each group's
+ * rows, then its "Show all N" row while more match than it shows
+ */
+export function withFindGroups(
+  sections: PaletteSections,
+  groups: readonly FindGroup[],
+  filter: PaletteFilter
+): PaletteSections {
+  if (filter !== "all" || !groups.length) return sections;
+  const next = { ...sections };
+  for (const g of groups) {
+    const rows: SearchResult[] = g.rows.map((row) => ({ kind: "find", row }));
+    if (g.more > 0) rows.push({ kind: "more", source: g.source, more: g.more });
+    next[g.source] = rows;
+  }
+  return next;
+}
+
+/** The rows that are results ("Show all" rows aren't counted) */
+export function resultRowCount(rows: readonly SearchResult[]): number {
+  return rows.filter((r) => r.kind !== "more").length;
 }
 
 /** A row's React key */
@@ -207,6 +248,10 @@ export function resultKey(result: SearchResult): string {
       return `place:${result.placeId}`;
     case "item":
       return `item:${result.item.id}`;
+    case "find":
+      return `x:${findRowKey(result.row)}`;
+    case "more":
+      return `more:${result.source}`;
   }
 }
 

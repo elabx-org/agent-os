@@ -54,6 +54,20 @@ import {
 import type { SearchResult, SearchSurfaceProps } from "./types";
 import { PageEdge } from "@/components/ui/page-edge";
 import { runNav } from "@/lib/nav-actions";
+import { tabMachine } from "@/lib/client/machine";
+import {
+  FindFeeds,
+  NO_FEEDS,
+  useAnyFindSource,
+  type FindFeedResult,
+} from "./FindFeeds";
+import { FindRowView, MoreRow } from "./FindRows";
+import {
+  findGroups,
+  findRowKey,
+  machineCountLine,
+  type FindSource,
+} from "./find-sources";
 
 /**
  * Phone and Duo full page (N-Search): pill input with count and clear,
@@ -96,7 +110,28 @@ function SearchLayer(props: SearchSurfaceProps) {
   const current = resultsCurrent(res, q, search.isPlaceholderData);
   const shownFilter = effectiveFilter(filter, res);
   const sections = visibleSections(res, shownFilter);
-  const count = resultCount(res);
+  // Runs, pull requests, to-dos, automations, pipelines and other
+  // machines' chats, under All, each behind its own switch
+  const anyFind = useAnyFindSource();
+  const [feeds, setFeeds] = useState<FindFeedResult>(NO_FEEDS);
+  const [expanded, setExpanded] = useState<ReadonlySet<FindSource>>(
+    () => new Set()
+  );
+  const groups = useMemo(
+    () =>
+      res && shownFilter === "all"
+        ? findGroups(feeds.matches, feeds.on, expanded)
+        : [],
+    [res, shownFilter, feeds, expanded]
+  );
+  const local = resultCount(res);
+  const count = local + groups.reduce((n, g) => n + g.rows.length, 0);
+  const fromMachines = machineCountLine(
+    count,
+    groups,
+    tabMachine() ?? "hub",
+    local
+  );
 
   const { data: projects } = useProjectsQuery();
   const recent = useMemo(
@@ -165,7 +200,12 @@ function SearchLayer(props: SearchSurfaceProps) {
     files: (res?.files ?? []).map((hit) => ({ kind: "file", hit })),
     commands: (res?.commands ?? []).map((hit) => ({ kind: "command", hit })),
   };
-  const first = sections.length ? rows[sections[0]][0] : undefined;
+  const firstFind = groups[0]?.rows[0];
+  const first: SearchResult | undefined = sections.length
+    ? rows[sections[0]][0]
+    : firstFind
+      ? { kind: "find", row: firstFind }
+      : undefined;
 
   const layerStyle: CSSProperties =
     mode === "duo-open"
@@ -199,7 +239,7 @@ function SearchLayer(props: SearchSurfaceProps) {
     body = <Empty>Search isn&apos;t available right now</Empty>;
   } else if (!res) {
     body = null;
-  } else if (!sections.length) {
+  } else if (!sections.length && !groups.length) {
     body = <Empty>No results for “{q}”</Empty>;
   } else {
     body = sections.map((section) => (
@@ -247,6 +287,51 @@ function SearchLayer(props: SearchSurfaceProps) {
       </Section>
     ));
   }
+  const extra = searching && res && (
+    <>
+      {groups.map((g) => (
+        <section
+          key={g.source}
+          data-find-group={g.source}
+          className="flex flex-col gap-1.5"
+        >
+          <h2 className="text-muted-foreground flex items-center gap-1.5 px-1 pt-1 text-[13px] font-semibold">
+            <span className="truncate">{g.label}</span>
+            <span className="font-medium">{g.total}</span>
+          </h2>
+          <div className="group-card">
+            {g.rows.map((row) => (
+              <ResultRow
+                key={findRowKey(row)}
+                onOpen={() => open({ kind: "find", row })}
+              >
+                <FindRowView row={row} query={q} />
+              </ResultRow>
+            ))}
+            {g.more > 0 && (
+              <ResultRow
+                onOpen={() =>
+                  setExpanded((prev) => new Set(prev).add(g.source))
+                }
+              >
+                <MoreRow more={g.more} />
+              </ResultRow>
+            )}
+          </div>
+        </section>
+      ))}
+      {feeds.notes.length > 0 && (
+        <div
+          data-find="notes"
+          className="text-muted-foreground px-1 pt-1 text-[13px]"
+        >
+          {feeds.notes.map((n) => (
+            <p key={n}>{n}</p>
+          ))}
+        </div>
+      )}
+    </>
+  );
 
   return (
     <div
@@ -259,6 +344,7 @@ function SearchLayer(props: SearchSurfaceProps) {
       className="bg-background fixed inset-y-0 z-[45] flex flex-col overflow-hidden pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)]"
       style={layerStyle}
     >
+      {searching && anyFind && <FindFeeds query={q} onResult={setFeeds} />}
       <PageEdge label="Close search" onClose={() => runNav("back")} />
       <div className={cn("flex flex-none flex-col gap-1 pt-4 pl-5", padRight)}>
         <div className="flex items-center gap-2">
@@ -278,7 +364,10 @@ function SearchLayer(props: SearchSurfaceProps) {
               aria-label="Search sessions, messages, files and commands"
               placeholder="Search everything"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setExpanded(new Set());
+              }}
               onKeyDown={(e) => {
                 if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
                 e.preventDefault();
@@ -291,9 +380,10 @@ function SearchLayer(props: SearchSurfaceProps) {
             {res && (
               <span
                 aria-live="polite"
+                data-find="count"
                 className="text-muted-foreground text-[13px] whitespace-nowrap"
               >
-                {resultCountText(count)}
+                {fromMachines ?? resultCountText(count)}
               </span>
             )}
             {query ? (
@@ -374,7 +464,10 @@ function SearchLayer(props: SearchSurfaceProps) {
           padRight
         )}
       >
-        <div className="flex flex-col gap-1.5">{body}</div>
+        <div className="flex flex-col gap-1.5">
+          {body}
+          {extra}
+        </div>
       </div>
     </div>
   );

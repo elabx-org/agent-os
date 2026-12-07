@@ -4,7 +4,8 @@ import { closeSettings, settingsPageStore } from "@/stores/settingsPage";
 
 /** A page in the main area: what a phone sheet used to show */
 export type WorkspacePage =
-  | { kind: "project"; projectId: string }
+  // pipeline: opens on its Pipelines tab with that file's sheet (Find)
+  | { kind: "project"; projectId: string; pipeline?: string }
   | { kind: "new"; projectId?: string; runAs?: "session" | "agent" }
   | { kind: "agent"; agentId: string }
   | { kind: "projectSettings"; projectId: string }
