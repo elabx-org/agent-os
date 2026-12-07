@@ -54,6 +54,7 @@ import { CreatingOverlay } from "@/components/NewSessionDialog/CreatingOverlay";
 import { getProviderDefinition } from "@/lib/providers/registry";
 import type { NewFormState } from "./useNewForm";
 import { AccountItems, AccountValue } from "./AccountChoice";
+import { BringInLink } from "@/components/BringIn/BringInSheet";
 
 /**
  * A session's Default is Settings → Claude Code's model, named; background
@@ -799,6 +800,7 @@ export function NewForm({
         </div>
         {error}
         <MoreOptions form={form} wide />
+        {!background && <BringInLink />}
         {directoryPicker}
       </div>
     );
@@ -911,6 +913,7 @@ export function NewForm({
       {error}
       {start && <StartPill form={form} />}
       <MoreOptions form={form} />
+      {!background && <BringInLink />}
       {directoryPicker}
     </div>
   );
