@@ -153,6 +153,25 @@ export function keptName(keepPath: string, folder: boolean, n = 0): string {
   return name.replace(/^[_.]*$/, "") ? name : `kept-${n}`;
 }
 
+/** A kept picture shown on the page and a chat's run card: at most this big */
+export const KEPT_PICTURE_MAX = 16 * MiB;
+const PICTURE_NAME = /\.(png|jpe?g|gif|webp)$/i;
+
+/**
+ * A kept file shown as a picture: a screenshots step's PNG, or any kept
+ * file named as a PNG, JPEG, GIF or WebP (a simulator screenshot a command
+ * kept). The hub still reads its first bytes before it serves it
+ */
+export const isKeptPicture = (item: {
+  kind: "file" | "folder";
+  path: string;
+  size: number;
+}) =>
+  item.kind === "file" &&
+  PICTURE_NAME.test(item.path) &&
+  item.size > 0 &&
+  item.size <= KEPT_PICTURE_MAX;
+
 /** One kept file or folder, as the machine that made it says */
 export interface KeptFile {
   n: number;
@@ -274,6 +293,20 @@ export interface KeptFileView {
   size: number;
   changed: boolean;
   leftOut: number;
+}
+
+/** On a chat's run card: at most this many pictures, then "+N" */
+export const CARD_THUMBS = 4;
+
+/** The run card's thumbnails: the first few kept pictures, the rest as a count */
+export function cardThumbs<T extends KeptFileView>(
+  items: readonly T[]
+): { shown: T[]; more: number } {
+  const pictures = items.filter(isKeptPicture);
+  return {
+    shown: pictures.slice(0, CARD_THUMBS),
+    more: Math.max(0, pictures.length - CARD_THUMBS),
+  };
 }
 
 /** What the page and a chat see of a run's kept files */

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
 import { useSnapshot } from "valtio";
 import {
   Bot,
@@ -27,6 +27,7 @@ import { StateDot } from "@/components/a/StateDot";
 import { AgentRow, StateWord } from "@/components/rows/AgentRow";
 import { WorkflowCard } from "@/components/WorkflowPhases";
 import { RunCard, drawsRunCard, useRunCards } from "./RunCard";
+import { ToolImages } from "./ToolImages";
 import { fromSubagentStatus } from "@/lib/agent-state";
 import type { SubagentInfo } from "@/lib/claude-subagents";
 import type { WorkflowInfo } from "@/lib/claude-workflows";
@@ -191,8 +192,11 @@ function PlainLine({ line }: { line: ToolLine & { kind: "tool" | "agent" } }) {
 function Line({ line }: { line: ToolLine }) {
   switch (line.kind) {
     case "read": {
-      // Pictures Claude looked at: a thumbnail to tap instead of the icon
-      const pictures = imagePaths(line.files.join(" "));
+      // Pictures Claude looked at: a thumbnail to tap instead of the icon,
+      // unless the transcript's own copies show under the line
+      const pictures = line.images?.length
+        ? []
+        : imagePaths(line.files.join(" "));
       return (
         <div className="tool" title={line.files.join("\n")}>
           {pictures.length ? (
@@ -423,7 +427,10 @@ function ResultLine({
   const rawId = useId();
   const words = lineWords(line, calls);
   const { outcome, raw } = words;
-  const pictures = line.kind === "read" ? imagePaths(line.files.join(" ")) : [];
+  const pictures =
+    line.kind === "read" && !line.images?.length
+      ? imagePaths(line.files.join(" "))
+      : [];
   const Icon =
     line.kind === "edit"
       ? line.verb === "Wrote"
@@ -544,6 +551,7 @@ function ResultLine({
       {line.kind === "edit" && !line.running && line.patch.length > 0 && (
         <MiniDiff lines={line.patch} />
       )}
+      <ToolImages sessionId={sessionId} images={line.images} />
       {open && raw && (
         <RawOutput
           id={rawId}
@@ -717,7 +725,10 @@ export function ToolRun({
                   sessionId={sessionId}
                 />
               ) : (
-                <Line key={line.id} line={line} />
+                <Fragment key={line.id}>
+                  <Line line={line} />
+                  <ToolImages sessionId={sessionId} images={line.images} />
+                </Fragment>
               )
             )}
           </div>

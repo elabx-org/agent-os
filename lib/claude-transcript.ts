@@ -14,6 +14,7 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import { PLAN_TOOLS } from "./claude-plan";
 import { accountDirsOnDisk } from "./ai-accounts/links";
+import { imageRefs, type ToolImage } from "./tool-images";
 
 const execFileAsync = promisify(execFile);
 
@@ -54,6 +55,11 @@ export type ChatItem =
       patch?: string[];
       /** A Workflow call's run, "wf_…" */
       runId?: string;
+      /**
+       * Pictures it gave back, as references (lib/tool-images.ts): the
+       * bytes stay in the transcript, served by .../tool-image
+       */
+      images?: ToolImage[];
     };
 
 export interface AskQuestion {
@@ -356,7 +362,7 @@ function toItems(entry: any, cwd: string, subagent = false): ChatItem[] {
     const typed: string[] = [];
     for (const part of msg.content) {
       if (part.type === "tool_result") {
-        out.push(toolResult(part, entry.toolUseResult, entry.uuid));
+        out.push(toolResult(part, entry.toolUseResult, entry.uuid, !subagent));
       } else if (part.type === "text") {
         typed.push(part.text);
       } else if (part.type === "image") {
@@ -441,7 +447,13 @@ function userText(raw: string): string {
   return raw.trim();
 }
 
-function toolResult(part: any, meta: any, uuid: string): ChatItem {
+function toolResult(
+  part: any,
+  meta: any,
+  uuid: string,
+  /** A subagent's file isn't the chat's own: its pictures aren't served */
+  withImages = true
+): ChatItem {
   const content =
     typeof part.content === "string"
       ? part.content
@@ -476,6 +488,10 @@ function toolResult(part: any, meta: any, uuid: string): ChatItem {
   }
   // "Transcript dir: …/subagents/workflows/wf_…" in a Workflow call's result
   const runId = /\/subagents\/workflows\/(wf_[\w-]+)/.exec(content)?.[1];
+  const images =
+    withImages && typeof uuid === "string"
+      ? imageRefs(part, meta, uuid, String(part.tool_use_id ?? ""))
+      : [];
   return {
     kind: "result",
     id: `${uuid}-${part.tool_use_id}`,
@@ -486,6 +502,7 @@ function toolResult(part: any, meta: any, uuid: string): ChatItem {
     removed,
     patch,
     runId,
+    ...(images.length ? { images } : {}),
   };
 }
 

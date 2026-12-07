@@ -91,7 +91,16 @@ main() {
   built_with="$AGENT_OS_HOME/.installed-node"
   [ "$(cat "$built_with" 2>/dev/null)" = "$(node -v)" ] || rm -rf node_modules
   rm -f "$built_with"
-  npm install --legacy-peer-deps >"$AGENT_OS_HOME/install.log" 2>&1 || die "Install failed. Details: $AGENT_OS_HOME/install.log"
+  # As an update does (scripts/agentos-machine.sh): no package's install
+  # scripts run; only BUILD_DEPS's, by name, after
+  build_deps=$(sed -n 's/^BUILD_DEPS="\([a-z0-9 -]*\)"$/\1/p' scripts/agentos-machine.sh)
+  [ -n "$build_deps" ] || die "Couldn't read which native modules to build"
+  npm install --include=dev --legacy-peer-deps --ignore-scripts >"$AGENT_OS_HOME/install.log" 2>&1 || die "Install failed. Details: $AGENT_OS_HOME/install.log"
+  # shellcheck disable=SC2086
+  npm rebuild --ignore-scripts=false $build_deps >>"$AGENT_OS_HOME/install.log" 2>&1 || die "Building the native modules failed. Details: $AGENT_OS_HOME/install.log"
+  # What this repository's own postinstall does (skipped above)
+  chmod +x node_modules/node-pty/prebuilds/*/spawn-helper 2>/dev/null || true
+  node -e 'const D = require("better-sqlite3"); new D(":memory:").close(); require("node-pty");' >>"$AGENT_OS_HOME/install.log" 2>&1 || die "The native modules don't load. Details: $AGENT_OS_HOME/install.log"
   NODE_ENV=production npm run build >>"$AGENT_OS_HOME/install.log" 2>&1 || die "Build failed. Details: $AGENT_OS_HOME/install.log"
   node -v >"$built_with"
   mkdir -p "$HOME/.local/bin"

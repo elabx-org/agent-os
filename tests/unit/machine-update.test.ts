@@ -561,6 +561,33 @@ test("an update runs only the install scripts it needs", () => {
   assert.doesNotMatch(scriptText, /^\s*npm ci\b/m);
 });
 
+test("a first install runs no package's install scripts either, only BUILD_DEPS's", () => {
+  const first = fs.readFileSync(path.join(scripts, "link-machine.sh"), "utf8");
+  const installs = first.split("\n").filter((l) => /npm install/.test(l));
+  assert.ok(installs.length > 0);
+  for (const line of installs) {
+    const runs = line.match(/npm install[^|]*/g) ?? [];
+    for (const run of runs) assert.match(run, /--ignore-scripts\b/, line);
+  }
+  assert.doesNotMatch(first, /^\s*npm ci\b/m);
+  // The same list as an update's, read from agentos-machine.sh
+  const read =
+    /^\s*build_deps=\$\(sed -n '(.+)' scripts\/agentos-machine\.sh\)$/m.exec(
+      first
+    );
+  assert.ok(read, "reads BUILD_DEPS from agentos-machine.sh");
+  const got = execFileSync("sed", ["-n", read[1], machineScript], {
+    encoding: "utf8",
+  }).trim();
+  assert.equal(got, scriptText.match(/^BUILD_DEPS="([^"]*)"$/m)?.[1]);
+  assert.match(first, /npm rebuild --ignore-scripts=false \$build_deps/);
+  const pkg = JSON.parse(
+    fs.readFileSync(path.resolve(__dirname, "../../package.json"), "utf8")
+  ) as { scripts: Record<string, string> };
+  assert.ok(first.includes(pkg.scripts.postinstall));
+  assert.match(first, /require\("better-sqlite3"\).*require\("node-pty"\)/);
+});
+
 test("the update does what this repository's own postinstall does", () => {
   const pkg = JSON.parse(
     fs.readFileSync(path.resolve(__dirname, "../../package.json"), "utf8")

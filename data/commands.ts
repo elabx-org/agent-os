@@ -243,9 +243,17 @@ export async function keptDownload(
   return { name: t.name, size: t.size };
 }
 
+const PICTURE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+]);
+
 /**
- * A kept screenshot of a pipeline's simulator step, as a picture to show
- * (fetched with the user's proof, never a navigation). Throws CommandError
+ * A run's kept picture (a pipeline's simulator screenshot, a screenshot a
+ * command kept), as a picture to show (fetched with the user's proof,
+ * never a navigation). Throws CommandError
  */
 export async function keptImage(id: string, n: number): Promise<Blob> {
   const res = await hubCall(
@@ -260,7 +268,8 @@ export async function keptImage(id: string, n: number): Promise<Blob> {
     throw new CommandError(refusalText(body), res.status);
   }
   const blob = await res.blob();
-  if (blob.type !== "image/png") throw new CommandError("Not a picture", 500);
+  if (!PICTURE_TYPES.has(blob.type))
+    throw new CommandError("Not a picture", 500);
   return blob;
 }
 
