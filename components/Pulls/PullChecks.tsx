@@ -36,6 +36,7 @@ import { openPage } from "@/stores/workspacePage";
 import { checkDraftFor, checkTook, sha7, sortChecks } from "./filters";
 import { AutofixRow } from "./PullAutofix";
 import { PlainLine, Retry } from "./PullList";
+import { ChecksDiffer, RunChecks } from "./PullRunChecks";
 import { choiceFor, DraftPreview, SendBar, type SendCtx } from "./SendBar";
 
 /** A section's small heading, as Runs' aside has them */
@@ -218,7 +219,10 @@ export function CheckSummary({
   );
 }
 
-/** Runs on AgentOS for the same commit, or the chat's latest */
+/**
+ * Runs on AgentOS for the same commit, or the chat's latest; why they
+ * differ from GitHub's checks when they do; and "Run checks on <machine>"
+ */
 export function LocalRuns({ view, touch }: { view: PullView; touch: boolean }) {
   if (view.local.state === "off") return null;
   const { match, runs } = view.local;
@@ -227,7 +231,7 @@ export function LocalRuns({ view, touch }: { view: PullView; touch: boolean }) {
     <section
       aria-label={heading}
       data-pull-local={match ?? "none"}
-      className="flex min-w-0 flex-col gap-1"
+      className="flex min-w-0 flex-col gap-2"
     >
       <SectionHead>{heading}</SectionHead>
       {line && <PlainLine className="px-1">{line}</PlainLine>}
@@ -269,6 +273,8 @@ export function LocalRuns({ view, touch }: { view: PullView; touch: boolean }) {
           })}
         </ul>
       )}
+      <ChecksDiffer view={view} />
+      <RunChecks view={view} />
     </section>
   );
 }

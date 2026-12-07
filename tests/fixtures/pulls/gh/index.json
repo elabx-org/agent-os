@@ -1117,6 +1117,62 @@
     "--match-head-commit",
     "fea7fea7fea7fea7fea7fea7fea7fea7fea7fea7"
    ]
+  },
+  {
+   "args": [
+    "api",
+    "repos/acme-labs/harbor/actions/jobs/9000000001"
+   ],
+   "out": "job-9000000001.json"
+  },
+  {
+   "args": [
+    "api",
+    "repos/acme-labs/harbor/actions/jobs/9000000002"
+   ],
+   "out": "job-9000000002.json"
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=mutation($threadId:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$threadId,body:$body}){comment{id}}}",
+    "-f",
+    "threadId=PRRT_fake_1",
+    "-f",
+    "body=Thanks, fixed."
+   ]
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=mutation($threadId:ID!){resolveReviewThread(input:{threadId:$threadId}){thread{id isResolved}}}",
+    "-f",
+    "threadId=PRRT_fake_1"
+   ]
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=mutation($threadId:ID!){resolveReviewThread(input:{threadId:$threadId}){thread{id isResolved}}}",
+    "-f",
+    "threadId=PRRT_fake_2"
+   ]
+  },
+  {
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=mutation($threadId:ID!){unresolveReviewThread(input:{threadId:$threadId}){thread{id isResolved}}}",
+    "-f",
+    "threadId=PRRT_fake_3"
+   ]
   }
  ]
 }

@@ -428,11 +428,14 @@ export function markCounted(runId: string): boolean {
   );
 }
 
-/** A pipeline triggered run of this pull request's commit, newest first */
+/**
+ * A pipeline run of this pull request's commit, newest first: a trigger's,
+ * or one the owner started with "Run checks" (a source, no trigger)
+ */
 export function triggeredRunsOf(sha: string, limit = 5): PipelineRunRow[] {
   return getDb()
     .prepare(
-      `SELECT * FROM pipeline_runs WHERE trigger_id IS NOT NULL AND source LIKE ?
+      `SELECT * FROM pipeline_runs WHERE source IS NOT NULL AND source LIKE ?
          ORDER BY created_at DESC LIMIT ?`
     )
     .all(

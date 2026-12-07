@@ -1,0 +1,42 @@
+{
+  "id": 9000000001,
+  "run_id": 7009000000001,
+  "name": "build",
+  "head_sha": "a11ce0d4a11ce0d4a11ce0d4a11ce0d4a11ce0d4",
+  "status": "completed",
+  "conclusion": "failure",
+  "labels": ["ubuntu-latest"],
+  "runner_name": "GitHub Actions 12",
+  "steps": [
+    {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 1
+    },
+    {
+      "name": "Run actions/checkout@v4",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 2
+    },
+    {
+      "name": "Install",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 3
+    },
+    {
+      "name": "Test",
+      "status": "completed",
+      "conclusion": "failure",
+      "number": 4
+    },
+    {
+      "name": "Complete job",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 5
+    }
+  ]
+}

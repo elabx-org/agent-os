@@ -1,0 +1,30 @@
+{
+  "id": 9000000002,
+  "run_id": 7009000000002,
+  "name": "lint",
+  "head_sha": "a11ce0d4a11ce0d4a11ce0d4a11ce0d4a11ce0d4",
+  "status": "completed",
+  "conclusion": "success",
+  "labels": ["ubuntu-latest"],
+  "runner_name": "GitHub Actions 13",
+  "steps": [
+    {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 1
+    },
+    {
+      "name": "Lint",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 2
+    },
+    {
+      "name": "Complete job",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 3
+    }
+  ]
+}

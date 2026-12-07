@@ -552,3 +552,41 @@ export function parseRepoSettings(json: unknown): RepoSettings | null {
         : "unknown",
   };
 }
+
+/** One GitHub Actions job: what "Why local and GitHub checks differ" compares */
+export interface ParsedJob {
+  name: string;
+  /** The commit it ran, 40 lowercase hex, or null */
+  headSha: string | null;
+  /** The runner labels it asked for ("ubuntu-latest", "self-hosted", "ARM64") */
+  labels: string[];
+  state: CheckState;
+  steps: { name: string; state: CheckState }[];
+}
+
+/** `gh api repos/<slug>/actions/jobs/<id>` → the job, or null */
+export function parseJob(json: unknown): ParsedJob | null {
+  if (!isObject(json)) return null;
+  const name = clean1(json.name, CAPS.checkName);
+  if (!name) return null;
+  const sha = typeof json.head_sha === "string" ? json.head_sha : "";
+  const labels: string[] = [];
+  for (const l of asArray(json.labels)) {
+    const label = clean1(l, 100);
+    if (label && labels.length < 20) labels.push(label);
+  }
+  const steps: ParsedJob["steps"] = [];
+  for (const s of asArray(json.steps)) {
+    if (steps.length >= 100) break;
+    if (!isObject(s)) continue;
+    const stepName = clean1(s.name, CAPS.checkName);
+    if (stepName) steps.push({ name: stepName, state: checkState(s) });
+  }
+  return {
+    name,
+    headSha: SHA.test(sha) ? sha : null,
+    labels,
+    state: checkState(json),
+    steps,
+  };
+}

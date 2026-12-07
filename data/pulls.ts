@@ -13,11 +13,18 @@ import type {
   PullCheckResponse,
   PullCountResponse,
   PullDiffResponse,
+  PullDifferResponse,
+  PullPipelinesResponse,
   PullSheetResponse,
   PullsResponse,
+  PullThreadResult,
   PullThreadsResponse,
   PullViewResponse,
   PullWriteResult,
+  RunChecksBody,
+  RunChecksResult,
+  ThreadAction,
+  ThreadBody,
   WriteAction,
 } from "@/lib/pulls/types";
 import { MERGE_METHODS } from "@/lib/pulls/types";
@@ -48,6 +55,10 @@ export const pullKeys = {
     [...pullKeys.all, "diff", repo.toLowerCase(), n] as const,
   check: (repo: string, n: number, name: string) =>
     [...pullKeys.all, "check", repo.toLowerCase(), n, name] as const,
+  pipelines: (repo: string, n: number) =>
+    [...pullKeys.all, "pipelines", repo.toLowerCase(), n] as const,
+  differ: (repo: string, n: number, run: string) =>
+    [...pullKeys.all, "differ", repo.toLowerCase(), n, run] as const,
 };
 
 /** Why the server answered with no data: the page says the line as it is */
@@ -197,6 +208,41 @@ export function usePullView(repo: string, n: number) {
   });
 }
 
+/** The pipelines "Run checks" can start: asked when Local runs shows */
+export function usePullPipelines(repo: string, n: number, wanted: boolean) {
+  const on = usePullsOn();
+  return useQuery({
+    queryKey: pullKeys.pipelines(repo, n),
+    queryFn: () =>
+      readPulls<PullPipelinesResponse>(
+        `/api/pulls/pipelines?${query({ repo, number: n })}`
+      ),
+    enabled: on && wanted,
+    staleTime: 60_000,
+    retry: noRetry,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/**
+ * Why a local run and GitHub's checks ended differently: asked only when
+ * the page sees the two results differ (`run`: that local run's id and state)
+ */
+export function usePullDiffer(repo: string, n: number, run: string | null) {
+  const on = usePullsOn();
+  return useQuery({
+    queryKey: pullKeys.differ(repo, n, run ?? ""),
+    queryFn: () =>
+      readPulls<PullDifferResponse>(
+        `/api/pulls/differ?${query({ repo, number: n })}`
+      ),
+    enabled: on && !!run,
+    staleTime: 5 * 60_000,
+    retry: noRetry,
+    refetchOnWindowFocus: false,
+  });
+}
+
 /** Its review threads: asked when the Threads tab first opens */
 export function usePullThreads(repo: string, n: number, wanted: boolean) {
   const on = usePullsOn();
@@ -266,7 +312,7 @@ export type PullWriteAnswer =
 
 async function postPulls(
   path: string,
-  body: ApproveBody | MergeBody | AutofixBody
+  body: ApproveBody | MergeBody | AutofixBody | ThreadBody | RunChecksBody
 ): Promise<Response> {
   const init: RequestInit = {
     method: "POST",
@@ -401,4 +447,113 @@ export function storeMethod(repo: string, method: MergeMethod): void {
   try {
     localStorage.setItem(methodKey(repo), method);
   } catch {}
+}
+
+/** A route's refusal in words, for the thread and run-checks answers */
+async function errorLine(res: Response): Promise<string> {
+  const err = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    reason?: string;
+    message?: string;
+    line?: string;
+  };
+  if (typeof err.line === "string") return err.line;
+  if (res.status === 403)
+    return err.reason === "sign_in_needed"
+      ? SIGN_IN_NEEDED_LINE
+      : refusalText(err);
+  if (res.status === 404 && err.error === "not_found")
+    return "Pull requests are off. Turn them on in Settings, Labs.";
+  return res.status >= 500 || !err.error ? SERVER_ERROR_LINE : err.error;
+}
+
+/** A thread write's answer, or the line for a request the server didn't take */
+export type ThreadWriteAnswer =
+  | PullThreadResult
+  | { state: "error"; action: ThreadAction; line: string };
+
+/**
+ * Reply, resolve or reopen one review thread, as the owner on GitHub.
+ * With phone approval on, the phone is asked first (fetchOn shows the
+ * sheet). After it may have changed something, the threads and the pull
+ * request are read again
+ */
+export function useThreadWrite() {
+  const client = useQueryClient();
+  return useCallback(
+    async (body: ThreadBody): Promise<ThreadWriteAnswer> => {
+      let res: Response;
+      try {
+        res = await postPulls("/api/pulls/thread", body);
+      } catch {
+        return { state: "error", action: body.action, line: SERVER_ERROR_LINE };
+      }
+      const json = (await res
+        .clone()
+        .json()
+        .catch(() => null)) as Record<string, unknown> | null;
+      const result =
+        json &&
+        typeof json.state === "string" &&
+        typeof json.line === "string" &&
+        json.action === body.action
+          ? (json as unknown as PullThreadResult)
+          : null;
+      if (
+        result &&
+        (result.state === "done" ||
+          (result.state === "failed" && result.reason === "timeout"))
+      )
+        await client.invalidateQueries({
+          predicate: (q) =>
+            q.queryKey[0] === "pulls" &&
+            (q.queryKey[1] === "threads" ||
+              q.queryKey[1] === "view" ||
+              q.queryKey[1] === "list"),
+        });
+      if (result) return result;
+      return {
+        state: "error",
+        action: body.action,
+        line: await errorLine(res),
+      };
+    },
+    [client]
+  );
+}
+
+export type RunChecksAnswer =
+  | RunChecksResult
+  | { state: "error"; line: string };
+
+/** Start "Run checks" on a machine; the pull request is read again after */
+export function useRunChecks() {
+  const client = useQueryClient();
+  return useCallback(
+    async (body: RunChecksBody): Promise<RunChecksAnswer> => {
+      let res: Response;
+      try {
+        res = await postPulls("/api/pulls/run-checks", body);
+      } catch {
+        return { state: "error", line: SERVER_ERROR_LINE };
+      }
+      const json = (await res
+        .clone()
+        .json()
+        .catch(() => null)) as Record<string, unknown> | null;
+      await client.invalidateQueries({
+        predicate: (q) =>
+          q.queryKey[0] === "pulls" &&
+          (q.queryKey[1] === "view" || q.queryKey[1] === "pipelines"),
+      });
+      if (
+        json &&
+        (json.state === "started" || json.state === "refused") &&
+        typeof json.line === "string"
+      )
+        return json as unknown as RunChecksResult;
+      return { state: "error", line: await errorLine(res) };
+    },
+    [client]
+  );
 }

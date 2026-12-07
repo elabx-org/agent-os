@@ -38,17 +38,29 @@ const CODE = [
   "server.ts",
 ].filter((f) => fs.existsSync(path.join(ROOT, f)));
 
-/** The only two writes, and the only files allowed to name them */
+/** The only writes, and the only files allowed to name them */
 const GH_WRITE = "lib/pulls/gh-write.ts";
 const WRITE = "lib/pulls/write.ts";
 const POST_ROUTES = [
   "app/api/pulls/approve/route.ts",
   "app/api/pulls/merge/route.ts",
 ];
+/** Reply, resolve and reopen on a review thread: a write with a longer body */
+const THREAD_ROUTES = ["app/api/pulls/thread/route.ts"];
 /** The owner's auto-fix switch: a POST that writes nothing to GitHub */
 const SWITCH_ROUTES = ["app/api/pulls/autofix/route.ts"];
+/** "Run checks on <machine>": a POST that writes nothing to GitHub */
+const RUN_ROUTES = ["app/api/pulls/run-checks/route.ts"];
+/** The one file that renders GitHub's text as markdown, through the app's own safe renderer */
+const MARKDOWN_OK = "components/Pulls/PullThreads.tsx";
+/** The three review thread mutations, named only in gh-write.ts */
+const MUTATIONS = [
+  "addPullRequestReviewThreadReply",
+  "resolveReviewThread",
+  "unresolveReviewThread",
+];
 
-describe("Pull requests writes to GitHub in exactly two ways, and runs no markup", () => {
+describe("Pull requests writes to GitHub only in its few fixed ways, and runs no markup", () => {
   test("the files are there", () => {
     for (const f of [
       "lib/pulls/gh.ts",
@@ -57,6 +69,8 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
       "app/api/pulls/route.ts",
       "app/api/pulls/sheet/route.ts",
       ...POST_ROUTES,
+      ...THREAD_ROUTES,
+      ...RUN_ROUTES,
     ])
       assert.ok(all.includes(f), f);
   });
@@ -75,9 +89,14 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
       ]) {
         assert.ok(!s.includes(bad), `${f} has ${bad}`);
       }
-      assert.doesNotMatch(
-        s,
-        /from ["'][^"']*markdown[^"']*["']/i,
+      // Only the threads' comments, and only through the app's renderer
+      // (components/Markdown.tsx: raw HTML stays text, images are links)
+      const md = [...s.matchAll(/from ["']([^"']*markdown[^"']*)["']/gi)].map(
+        (m) => m[1]
+      );
+      assert.deepEqual(
+        md,
+        f === MARKDOWN_OK ? ["@/components/Markdown"] : [],
         "no markdown"
       );
       assert.doesNotMatch(
@@ -107,7 +126,8 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
       if (f !== GH_WRITE)
         assert.doesNotMatch(s, /"pr",\s*"merge"/, `${f} builds gh pr merge`);
       assert.doesNotMatch(s, /"auth",\s*"/, `${f} runs gh auth`);
-      assert.doesNotMatch(s, /\bmutation\b/, `${f} has a GraphQL mutation`);
+      if (f !== GH_WRITE)
+        assert.doesNotMatch(s, /\bmutation\b/, `${f} has a GraphQL mutation`);
       if (f.startsWith("lib/pulls/"))
         assert.doesNotMatch(s, /"(?:PUT|PATCH|DELETE)"/, `${f} names a method`);
       if (f !== "lib/pulls/gh.ts" && f !== GH_WRITE) {
@@ -145,12 +165,27 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
       assert.ok(!lists.includes(`"${flag}"`), flag);
   });
 
+  test("gh-write.ts holds exactly the three review thread mutations, and nothing else does", () => {
+    const s = text(GH_WRITE);
+    const named = [...s.matchAll(/\bmutation\([^)]*\)\{(\w+)\(/g)].map(
+      (m) => m[1]
+    );
+    assert.deepEqual(named.sort(), [...MUTATIONS].sort());
+    assert.equal(s.match(/\bmutation\b/g)?.length, 3);
+    for (const f of CODE) {
+      if (f === GH_WRITE) continue;
+      for (const m of MUTATIONS)
+        assert.ok(!text(f).includes(`${m}(`), `${f} names ${m}`);
+    }
+  });
+
   test("the read side builds only reads: its builders, its refused flags and its words", async () => {
     const gh = await import("../../lib/pulls/gh");
     // A new builder in the read file is a new call: it must be added here
     assert.deepEqual(Object.keys(gh.buildArgs).sort(), [
       "checkRuns",
       "diff",
+      "job",
       "list",
       "log",
       "repo",
@@ -168,6 +203,7 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
       gh.buildArgs.diff(S, 7),
       gh.buildArgs.checkRuns(S, SHA),
       gh.buildArgs.log(S, "123"),
+      gh.buildArgs.job(S, "123"),
       gh.buildArgs.repo(S, "main"),
     ];
     const METHOD_WORDS = new Set([
@@ -294,14 +330,19 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
         /export (async )?function POST/.test(text(f)) ||
         text(f).includes(WRAPPED)
     );
-    assert.deepEqual(posts.sort(), [...POST_ROUTES, ...SWITCH_ROUTES].sort());
+    assert.deepEqual(
+      posts.sort(),
+      [...POST_ROUTES, ...THREAD_ROUTES, ...SWITCH_ROUTES, ...RUN_ROUTES].sort()
+    );
     // The new routes answer every other method with pullsOnly, which does
     // nothing but 404 (flag off) or 405: exactly that, and nothing else
-    const NEW_ROUTES = [
+    const OWN_POST = [
       ...POST_ROUTES,
+      ...THREAD_ROUTES,
       ...SWITCH_ROUTES,
-      "app/api/pulls/sheet/route.ts",
+      ...RUN_ROUTES,
     ];
+    const NEW_ROUTES = [...OWN_POST, "app/api/pulls/sheet/route.ts"];
     for (const f of routes) {
       const s = text(f);
       assert.ok(
@@ -314,8 +355,7 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
       if (!NEW_ROUTES.includes(f)) {
         assert.deepEqual(aliases, [], f);
       } else {
-        const own =
-          POST_ROUTES.includes(f) || SWITCH_ROUTES.includes(f) ? "POST" : "GET";
+        const own = OWN_POST.includes(f) ? "POST" : "GET";
         const others = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
           .filter((m) => m !== own)
           .sort();
@@ -332,6 +372,21 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
         assert.match(
           s,
           /\nasync function handlePost\(request: Request\) \{\n\s+const refused = pullsWriteGuard\(request\);\n\s+if \(refused\) return refused;/,
+          f
+        );
+        assert.ok(!/export (async )?function GET/.test(s), `${f} also reads`);
+      } else if (THREAD_ROUTES.includes(f)) {
+        assert.match(
+          s,
+          /\nasync function handlePost\(request: Request\) \{\n\s+const refused = pullsWriteGuard\(request, \{ max: THREAD_BODY_MAX \}\);\n\s+if \(refused\) return refused;/,
+          f
+        );
+        assert.ok(!/export (async )?function GET/.test(s), `${f} also reads`);
+      } else if (RUN_ROUTES.includes(f)) {
+        // The owner's proof as for a write, then the pipeline start's own check
+        assert.match(
+          s,
+          /\nasync function handlePost\(request: Request\) \{\n\s+const refused = pullsWriteGuard\(request, \{ signIn: false \}\);\n\s+if \(refused\) return refused;\n\s+const who = pipelineCaller\(request, \{ write: true, userOnly: true \}\);\n\s+if \("no" in who\) return who.no;/,
           f
         );
         assert.ok(!/export (async )?function GET/.test(s), `${f} also reads`);
@@ -358,7 +413,7 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
     );
   });
 
-  test("only write.ts reaches the write function, and only the two POST routes reach write.ts", () => {
+  test("only write.ts reaches the write function, and only the write POST routes reach write.ts", () => {
     const importsOf = (s: string) =>
       [...s.matchAll(/(?:from|import\()\s*["']([^"']+)["']/g)].map((m) => m[1]);
     for (const f of CODE) {
@@ -368,7 +423,7 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
       if (f !== GH_WRITE && f !== WRITE)
         assert.ok(!/\bbuildWriteArgs\b/.test(s), `${f} names buildWriteArgs`);
       const imports = importsOf(s);
-      if (!POST_ROUTES.includes(f))
+      if (!POST_ROUTES.includes(f) && !THREAD_ROUTES.includes(f))
         assert.ok(
           !imports.some((i) => /(?:^|\/)pulls\/write$|^\.\/write$/.test(i)),
           `${f} imports lib/pulls/write`
@@ -379,13 +434,16 @@ describe("Pull requests writes to GitHub in exactly two ways, and runs no markup
           `${f} imports gh-write`
         );
     }
-    // The write file is imported by exactly those two
+    // The write file is imported by exactly those
     const importers = CODE.filter((f) =>
       importsOf(text(f)).some((i) =>
         /(?:^|\/)pulls\/write$|^\.\/write$/.test(i)
       )
     );
-    assert.deepEqual(importers.sort(), [...POST_ROUTES].sort());
+    assert.deepEqual(
+      importers.sort(),
+      [...POST_ROUTES, ...THREAD_ROUTES].sort()
+    );
   });
 
   test("nothing else names the write routes: no MCP tool, no notification, no link", () => {
