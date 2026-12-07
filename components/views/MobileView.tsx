@@ -8,6 +8,7 @@ import { ProjectList } from "@/components/Projects";
 import { NextProjectList } from "@/components/Projects/NextProjectList";
 import { MissionControl } from "@/components/MissionControl";
 import { NewSurfaceHost } from "@/components/New/NewSurface";
+import { BringInHost } from "@/components/BringIn/BringInSheet";
 import { ProjectSettingsHost } from "@/components/Projects/ProjectSettingsDialog";
 import { StartServerDialog } from "@/components/DevServers/StartServerDialog";
 import { PaneLayout } from "@/components/PaneLayout";
@@ -260,6 +261,7 @@ export function MobileView(props: ViewProps) {
         onCreated={handleSessionCreated}
         onCreateProject={handleCreateProject}
       />
+      <BringInHost projects={projects} onCreated={handleSessionCreated} />
       <ProjectSettingsHost />
       <SearchHost
         sessions={sessions}

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft } from "lucide-react";
 import { StateDot } from "@/components/a/StateDot";
 import { NeedsYouCard } from "@/components/Chat/NeedsYouCard";
+import { BringInLink } from "@/components/BringIn/BringInSheet";
 import { PAGE_BARS } from "@/components/ControlColumn/columnState";
 import { openOnMachine } from "@/components/Machines/useOtherMachinesNow";
 import type { PageProps } from "@/components/WorkspacePage/pages";
@@ -150,6 +151,7 @@ export function AllSessionsPage({ view, onOpenSession }: PageProps<"all">) {
         <div className="mr-auto flex min-w-0 flex-col">
           <h1 className="t-large">All sessions</h1>
           <p className="text-muted-foreground text-[14px]">{summary}</p>
+          <BringInLink className="mt-1" />
         </div>
         {counts.machines > 1 && (
           <label className="chip h-9 cursor-pointer gap-2 pr-2">

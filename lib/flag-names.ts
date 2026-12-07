@@ -35,6 +35,7 @@ export const FLAG_NAMES = [
   "ownerDoors",
   "accounts",
   "pipelineTriggers",
+  "bringIn",
 ] as const;
 
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -128,6 +129,10 @@ export const FLAG_DEFAULTS: Flags = {
   // request (lib/pipelines/triggers*.ts). Needs Pipelines. Off: nothing
   // fires and the Triggers block isn't shown
   pipelineTriggers: false,
+  // Claude Code chats started with `claude` in a terminal on this server
+  // can be listed and brought into AgentOS (lib/outside-chats.ts). Off:
+  // nothing is read and the link isn't shown
+  bringIn: false,
 };
 
 export const FLAGS_PREFERENCE_KEY = "flags";
@@ -287,6 +292,10 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   pipelineTriggers: {
     label: "Pipeline triggers",
     hint: "A saved pipeline can run by itself on a schedule, when a branch is pushed or when a pull request changes. Only you add and turn on triggers, and only a version you approved runs. Needs Pipelines",
+  },
+  bringIn: {
+    label: "Bring in chats from the terminal",
+    hint: "Lists the Claude Code chats you started with claude in a terminal on this server, so you can carry one on in AgentOS. Bringing one in starts a session that resumes it; the chat's file is left as it is",
   },
 };
 
