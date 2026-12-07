@@ -1,12 +1,16 @@
 // AgentOS session initialization
 // Writes an init script that shows the banner, configures tmux, then runs the agent
 
-import { cdLine, writeLaunchScript } from "./init-script";
+import { cdLine, envLines, writeLaunchScript } from "./init-script";
 
 /**
  * Generate an init script that shows the AgentOS banner and configures tmux
  */
-function generateInitScript(agentCommand: string, cwd?: string): string {
+function generateInitScript(
+  agentCommand: string,
+  cwd?: string,
+  env?: Record<string, string> | null
+): string {
   return `#!/bin/bash
 # AgentOS Session Init Script
 # Auto-generated - do not edit manually
@@ -41,15 +45,20 @@ printf "\\n"
 sleep 0.8
 
 # The session's own folder, then the agent
-${cdLine(cwd)}exec ${agentCommand}
+${envLines(env)}${cdLine(cwd)}exec ${agentCommand}
 `;
 }
 
 /**
- * Write init script to temp file and return the command to run it
+ * Write init script to temp file and return the command to run it. `env`:
+ * exported first (Labs' AI accounts: CLAUDE_CONFIG_DIR)
  */
-export function wrapWithBanner(agentCommand: string, cwd?: string): string {
-  const scriptContent = generateInitScript(agentCommand, cwd);
+export function wrapWithBanner(
+  agentCommand: string,
+  cwd?: string,
+  env?: Record<string, string> | null
+): string {
+  const scriptContent = generateInitScript(agentCommand, cwd, env);
   const scriptPath = writeLaunchScript("init", scriptContent);
 
   // Return command that runs the script

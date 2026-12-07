@@ -3,6 +3,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { expandPath } from "@/lib/git-status";
+import { accountStore, accountsOn } from "@/lib/ai-accounts/server";
 
 const HISTORY_FILE = path.join(os.homedir(), ".claude", "history.jsonl");
 const CHUNK = 64 * 1024;
@@ -18,6 +19,7 @@ interface HistoryEntry {
  * so it is read backwards in chunks and the scan stops once limit is met.
  */
 function readHistory(
+  file: string,
   project: string,
   query: string,
   limit: number,
@@ -63,7 +65,7 @@ function readHistory(
 
   let fd: number;
   try {
-    fd = fs.openSync(HISTORY_FILE, "r");
+    fd = fs.openSync(file, "r");
   } catch {
     return out;
   }
@@ -93,7 +95,43 @@ function readHistory(
   return out;
 }
 
-// Keyed on the file's size and mtime, so a new prompt invalidates it
+/**
+ * The prompt histories to read: Claude's own, and with Labs' AI accounts
+ * each account's (history.jsonl is an account's own, not linked)
+ */
+function historyFiles(): string[] {
+  const files = [HISTORY_FILE];
+  if (!accountsOn()) return files;
+  try {
+    for (const row of accountStore().list())
+      if (row.dir) files.push(path.join(row.dir, "history.jsonl"));
+  } catch {
+    // Claude's own alone
+  }
+  return files;
+}
+
+/** Several histories as one: newest first, de-duplicated as one is */
+function mergeHistories(
+  lists: HistoryEntry[][],
+  limit: number,
+  session: string | null
+): HistoryEntry[] {
+  if (lists.length === 1) return lists[0];
+  const all = lists.flat().sort((a, b) => b.timestamp - a.timestamp);
+  if (session) return all.slice(0, limit);
+  const seen = new Set<string>();
+  const out: HistoryEntry[] = [];
+  for (const entry of all) {
+    if (seen.has(entry.text)) continue;
+    seen.add(entry.text);
+    out.push(entry);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+// Keyed on the files' sizes and mtimes, so a new prompt invalidates it
 const cache = new Map<string, HistoryEntry[]>();
 
 /**
@@ -118,17 +156,29 @@ export async function GET(request: NextRequest) {
   );
 
   try {
-    let stamp: string;
-    try {
-      const st = fs.statSync(HISTORY_FILE);
-      stamp = `${st.size}:${st.mtimeMs}`;
-    } catch {
-      return NextResponse.json({ entries: [] });
+    const files: string[] = [];
+    const stamps: string[] = [];
+    for (const file of historyFiles()) {
+      try {
+        const st = fs.statSync(file);
+        files.push(file);
+        stamps.push(`${st.size}:${st.mtimeMs}`);
+      } catch {
+        // Not written yet
+      }
     }
+    if (!files.length) return NextResponse.json({ entries: [] });
+    const stamp = stamps.join(",");
     const key = `${expandPath(project)}\0${q}\0${limit}\0${session}\0${stamp}`;
     let entries = cache.get(key);
     if (!entries) {
-      entries = readHistory(expandPath(project), q, limit, session);
+      entries = mergeHistories(
+        files.map((file) =>
+          readHistory(file, expandPath(project), q, limit, session)
+        ),
+        limit,
+        session
+      );
       if (cache.size > 100) cache.clear();
       cache.set(key, entries);
     }

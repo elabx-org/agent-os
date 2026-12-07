@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { execFile } from "child_process";
-import { promisify } from "util";
 import { queries, getDb, type Session } from "@/lib/db";
 import { readClaudeState } from "@/lib/claude-state";
-import { readClaudeScreen } from "@/lib/claude-screen";
-import { readScreenPrompt } from "@/lib/agent-origin";
+import { midTurn } from "@/lib/claude-mid-turn";
 import { forgetRetried, recordRefusal } from "@/lib/agent-actions";
 import { effectiveMode, isEscalation } from "@/lib/permission-mode";
 import { readLiveMode } from "@/lib/permission-mode-live";
@@ -15,27 +12,6 @@ import { isSettled } from "@/lib/settle-types";
 import { restartWithStoredMode } from "@/lib/apply-pending-mode";
 import { ownerApproved } from "@/lib/owner-approval/gate";
 import { restartAsk, spendPendingApproved } from "@/lib/owner-approval/raise";
-
-const execFileAsync = promisify(execFile);
-
-/**
- * Claude is mid-turn on screen: its spinner, or a prompt it waits on.
- * True when the screen can't be read.
- */
-async function midTurn(target: string): Promise<boolean> {
-  try {
-    const { stdout } = await execFileAsync("tmux", [
-      "capture-pane",
-      "-t",
-      target,
-      "-p",
-    ]);
-    if (readClaudeScreen(stdout.split("\n")).spinner) return true;
-    return (await readScreenPrompt(target)) !== null;
-  } catch {
-    return true;
-  }
-}
 
 // POST /api/sessions/[id]/restart - end a Claude session's tmux so the next
 // attach starts it again, resuming the same conversation with its stored

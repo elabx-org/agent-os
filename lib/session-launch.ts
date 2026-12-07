@@ -5,7 +5,12 @@ import { getDb, queries, type Session } from "./db";
 import { getProvider } from "./providers";
 import { getProviderDefinition } from "./providers/registry";
 import { writeProjectContext } from "./project-context";
-import { shellIn, writeInitScript } from "./init-script";
+import {
+  shellIn,
+  writeAccountShellScript,
+  writeInitScript,
+} from "./init-script";
+import { prepareAccountLaunch } from "./ai-accounts/server";
 import { sessionBrowserEnv, tmuxEnvArgs } from "./browser-helper";
 import { getFlag } from "./flags";
 import type { LaunchCaps } from "./permission-mode";
@@ -65,7 +70,15 @@ export async function buildLaunchCommand(
   const name = tmuxNameOf(session);
   const cwd = (session.working_directory || "~").replace(/^~/, os.homedir());
 
-  if (provider.id === "shell") return { name, cwd, command: null };
+  if (provider.id === "shell") {
+    // An AI account's sign-in terminal (Labs' accounts): its config, Claude
+    const signIn = prepareAccountLaunch(session);
+    return {
+      name,
+      cwd,
+      command: signIn ? writeAccountShellScript(signIn, cwd) : null,
+    };
+  }
 
   let parentSessionId: string | null = null;
   if (!session.claude_session_id && session.parent_session_id) {
@@ -120,9 +133,13 @@ export async function buildLaunchCommand(
     initialPrompt,
     worktreeName: nativeWorktreeName,
   });
+  // A Claude chat on another AI account runs under that account's config
+  // (Labs' accounts); the default exports nothing
+  const env = provider.id === "claude" ? prepareAccountLaunch(session) : null;
   const command = writeInitScript(
     `${provider.command} ${flags.join(" ")}`,
-    cwd
+    cwd,
+    env
   );
   return { name, cwd, command };
 }

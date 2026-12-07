@@ -33,6 +33,7 @@ export const FLAG_NAMES = [
   "phoneApproval",
   "limitCard",
   "ownerDoors",
+  "accounts",
 ] as const;
 
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -118,6 +119,10 @@ export const FLAG_DEFAULTS: Flags = {
   // start commands need the owner's proof, not just a call from this
   // machine. A chat keeps its own folder. Off: every route acts as before
   ownerDoors: false,
+  // Several Claude sign-ins under the owner's profile (lib/ai-accounts):
+  // pick one per chat, carry a chat on under another at its limit. Off:
+  // every chat runs under Claude's own config as before
+  accounts: false,
 };
 
 export const FLAGS_PREFERENCE_KEY = "flags";
@@ -269,6 +274,10 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   ownerDoors: {
     label: "Owner-only terminal and files",
     hint: "Opening a terminal, reading or changing files outside a chat's project, and starting commands from AgentOS need you, not a chat",
+  },
+  accounts: {
+    label: "Several AI accounts",
+    hint: "Add more than one Claude sign-in, pick one per chat, and carry a chat on under another when it reaches its usage limit. Chats share their history and memory across accounts",
   },
 };
 

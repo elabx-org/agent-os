@@ -19,6 +19,7 @@ import type Database from "better-sqlite3";
 import { getDb, queries, type Session, type SessionQueueRow } from "../db";
 import { cachedClaudeUsage, type UsageResponse } from "../claude-usage";
 import { usageResetFor } from "./detect";
+import { usageAccountFor } from "../ai-accounts/server";
 import { getFlags, tickersDisabled } from "../flags";
 import { serviceNow } from "../queue/dispatcher";
 import { queueStore, toQueueItem } from "../queue/store";
@@ -87,8 +88,11 @@ export interface ResumeDeps {
   db: Database.Database;
   /** Has the dispatcher look at the session now (Resume now) */
   kick(sessionId: string): void;
-  /** The usage API's last figures, for a reset no other source gave */
-  usage(): UsageResponse | null;
+  /**
+   * The usage API's last figures, for a reset no other source gave: the
+   * chat's AI account's (Labs' accounts), the default's when none is given
+   */
+  usage(session?: Session): UsageResponse | null;
   /** Flag autoResume: off, Resume at reset is refused */
   resumeOn?(): boolean;
   /**
@@ -294,7 +298,11 @@ export function createResume(deps: ResumeDeps) {
       }
       if (state.policy !== "at_reset") continue;
       if (until === null) {
-        const usage = usageResetFor(deps.usage(), state.kind ?? "unknown", now);
+        const usage = usageResetFor(
+          deps.usage(row),
+          state.kind ?? "unknown",
+          now
+        );
         if (usage === null || usage <= (state.limitedAt ?? 0)) continue;
         limits.setUntil(row.id, usage);
         until = usage;
@@ -357,9 +365,9 @@ const live = () =>
         console.error("[resume] dispatch:", error)
       );
     },
-    usage: () => {
+    usage: (session) => {
       try {
-        return cachedClaudeUsage();
+        return cachedClaudeUsage(session ? usageAccountFor(session) : null);
       } catch {
         return null;
       }

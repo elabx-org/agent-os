@@ -63,6 +63,7 @@ import { forgetSessionSummary } from "./session-summaries";
 import { buildSummary } from "./summarize";
 import { sendText } from "./tmux-send";
 import { locateTranscript } from "./transcript-locate";
+import { carriedAccount } from "./ai-accounts/server";
 
 const execFileAsync = promisify(execFile);
 
@@ -158,6 +159,8 @@ export interface SuccessorFields {
   worktreePath: string | null;
   branchName: string | null;
   baseBranch: string | null;
+  /** Labs' AI accounts: the successor's account (null: the default) */
+  aiAccount?: string | null;
 }
 
 /**
@@ -225,8 +228,19 @@ export function successorFields(
     worktreePath: source.worktree_path,
     branchName: source.branch_name,
     baseBranch: source.base_branch,
+    // A Claude successor keeps the source's AI account unless the owner
+    // picked another (Labs' accounts)
+    ...withAccount(
+      carriedAccount(
+        source,
+        agentType,
+        request.aiAccount !== undefined ? { id: request.aiAccount } : undefined
+      )
+    ),
   };
 }
+
+const withAccount = (id: string | null) => (id ? { aiAccount: id } : {});
 
 /** Writes the successor's row (as POST /api/sessions does) and returns it */
 export function createSuccessor(
@@ -288,6 +302,11 @@ export function createSuccessor(
         fromClaude ? !!source.subagent_own_first : defaults.ownFirst
       );
     }
+    if (fields.aiAccount)
+      db.prepare("UPDATE sessions SET ai_account = ? WHERE id = ?").run(
+        fields.aiAccount,
+        id
+      );
     setHandoffFrom(db, id, source.id);
   })();
   return getSession(db, id)!;

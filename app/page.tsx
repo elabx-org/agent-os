@@ -162,14 +162,19 @@ function HomeContent() {
     createDevServer,
   } = useDevServersManager();
 
-  // Helper to get init script command from API
+  // Helper to get init script command from API. sessionId: the server
+  // exports the session's AI account (Labs' accounts) from it
   const getInitScriptCommand = useCallback(
-    async (agentCommand: string, cwd: string): Promise<string> => {
+    async (
+      agentCommand: string,
+      cwd: string,
+      sessionId: string
+    ): Promise<string> => {
       try {
         const res = await fetchAsUser("/api/sessions/init-script", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ agentCommand, cwd }),
+          body: JSON.stringify({ agentCommand, cwd, sessionId }),
         });
         const data = await res.json();
         return data.command || agentCommand;
@@ -181,19 +186,22 @@ function HomeContent() {
   );
 
   // A shell session's command; "" (tmux's own shell) when it can't be asked
-  const getShellCommand = useCallback(async (cwd: string): Promise<string> => {
-    try {
-      const res = await fetchAsUser("/api/sessions/init-script", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ shell: true, cwd }),
-      });
-      const data = await res.json();
-      return typeof data.command === "string" ? data.command : "";
-    } catch {
-      return "";
-    }
-  }, []);
+  const getShellCommand = useCallback(
+    async (cwd: string, sessionId: string): Promise<string> => {
+      try {
+        const res = await fetchAsUser("/api/sessions/init-script", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ shell: true, cwd, sessionId }),
+        });
+        const data = await res.json();
+        return typeof data.command === "string" ? data.command : "";
+      } catch {
+        return "";
+      }
+    },
+    []
+  );
 
   // Set CSS variable for viewport height (handles mobile keyboard)
   useViewportHeight();
@@ -286,7 +294,11 @@ function HomeContent() {
       }
       if (provider.id === "shell") {
         // Its login shell, in its folder whatever folder tmux starts it in
-        return { sessionName, cwd, command: await getShellCommand(cwd) };
+        return {
+          sessionName,
+          cwd,
+          command: await getShellCommand(cwd, session.id),
+        };
       }
 
       // Get parent session ID for forking
@@ -349,7 +361,7 @@ function HomeContent() {
       const flagsStr = flags.join(" ");
 
       const agentCmd = `${provider.command} ${flagsStr}`;
-      const command = await getInitScriptCommand(agentCmd, cwd);
+      const command = await getInitScriptCommand(agentCmd, cwd, session.id);
 
       return { sessionName, cwd, command };
     },

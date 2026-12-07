@@ -9,6 +9,7 @@ import { promisify } from "util";
 import { getDb, queries, type Session } from "./db";
 import { readClaudeSessionMeta } from "./claude-transcript";
 import { tmuxNameOf } from "./session-launch";
+import { claudeDirFor } from "./ai-accounts/server";
 
 const execFileAsync = promisify(execFile);
 
@@ -16,9 +17,14 @@ export type StoredModeRestart =
   | { ok: true; session: Session }
   | { ok: false; error: string };
 
-/** The caller checks who asked and that Claude is not mid-turn */
+/**
+ * The caller checks who asked and that Claude is not mid-turn. `metaDir`:
+ * the config folder the running Claude recorded itself in, when it isn't
+ * the session's account's now (switching account, Labs' accounts)
+ */
 export async function restartWithStoredMode(
-  session: Session
+  session: Session,
+  { metaDir }: { metaDir?: string } = {}
 ): Promise<StoredModeRestart> {
   const db = getDb();
   const id = session.id;
@@ -26,7 +32,10 @@ export async function restartWithStoredMode(
   const target = tmuxNameOf(session);
 
   // The running conversation, not the newest transcript in the folder
-  const meta = await readClaudeSessionMeta(target);
+  const meta = await readClaudeSessionMeta(
+    target,
+    metaDir ?? claudeDirFor(session)
+  );
   const claudeSessionId = meta?.sessionId || session.claude_session_id;
   if (!claudeSessionId) {
     return {

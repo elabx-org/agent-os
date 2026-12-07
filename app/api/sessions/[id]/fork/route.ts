@@ -8,6 +8,8 @@ import {
 } from "@/lib/permission-guard";
 import { capForAgent, effectiveMode } from "@/lib/permission-mode";
 import { ownerApproved } from "@/lib/owner-approval/gate";
+import { carriedAccount, setSessionAccount } from "@/lib/ai-accounts/server";
+import { pickedAccount } from "@/lib/ai-accounts/requests";
 import { forkAsk } from "@/lib/owner-approval/raise";
 
 interface RouteParams {
@@ -20,7 +22,7 @@ async function handlePost(request: NextRequest, { params }: RouteParams) {
     const { id: parentId } = await params;
 
     // Parse body if present, otherwise use empty object
-    let body: { name?: string } = {};
+    let body: { name?: string; aiAccount?: unknown } = {};
     try {
       body = await request.json();
     } catch {
@@ -38,6 +40,10 @@ async function handlePost(request: NextRequest, { params }: RouteParams) {
         { status: 404 }
       );
     }
+
+    // Labs' AI accounts: the fork keeps the parent's unless the owner picks
+    const account = pickedAccount(request, body);
+    if ("refuse" in account) return account.refuse;
 
     // Create new session
     const newId = randomUUID();
@@ -74,6 +80,8 @@ async function handlePost(request: NextRequest, { params }: RouteParams) {
         0,
         parent.project_id || "uncategorized"
       );
+    const accountId = carriedAccount(parent, agentType, account.picked);
+    if (accountId) setSessionAccount(newId, accountId);
     if (parent.permission_mode || mode !== effectiveMode(parent)) {
       queries
         .updateSessionPermissionMode(db)

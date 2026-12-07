@@ -40,6 +40,7 @@ import { limitKindLabel, limitStateOf, type LimitKind } from "./types";
 import { createLimitNotices, type LimitNotices } from "./notice";
 import { limitWhere, logContinue, type ContinueLogHead } from "./continue-log";
 import { continueStopWords } from "./card";
+import { usageAccountFor } from "../ai-accounts/server";
 
 const execFileAsync = promisify(execFile);
 
@@ -65,8 +66,11 @@ export interface LimitWatchDeps {
     status: ClaudeStatus | null;
     notification: { message: string | null; at: number } | null;
   };
-  /** The usage API's last figures, without asking */
-  usage(): UsageResponse | null;
+  /**
+   * The usage API's last figures, without asking: those of the chat's AI
+   * account (Labs' accounts), the default's when none is given
+   */
+  usage(session?: Session): UsageResponse | null;
   store: Pick<
     LimitStore,
     "markLimited" | "clearLimited" | "setUntil" | "listLimited"
@@ -86,7 +90,9 @@ export interface LimitWatchDeps {
   gather?(
     chat: { sessionId: string; title: string },
     kind: LimitKind,
-    until: number | null
+    until: number | null,
+    /** The chat's AI account: a limit on one isn't another's */
+    account?: string | null
   ): void;
   /**
    * limitCard: a "continue" for this limit was typed in (its queue item
@@ -109,7 +115,7 @@ export interface LimitWatchDeps {
    * Asks the usage API now (rate limited in lib/claude-usage.ts): the limit
    * words were on screen but the cached figures didn't say a window is full
    */
-  refreshUsage?(): Promise<UsageResponse | null>;
+  refreshUsage?(session?: Session): Promise<UsageResponse | null>;
 }
 
 async function capture(tmuxName: string): Promise<string[] | null> {
@@ -182,7 +188,8 @@ function defaultDeps(): LimitWatchDeps {
       const state = readClaudeState(id);
       return { status: state.status, notification: state.notification };
     },
-    usage: cachedClaudeUsage,
+    usage: (session) =>
+      cachedClaudeUsage(session ? usageAccountFor(session) : null),
     store: limitStore(),
     notify,
     now: Date.now,
@@ -192,7 +199,8 @@ function defaultDeps(): LimitWatchDeps {
       return flags.limits || flags.limitCard;
     },
     cardOn: () => getFlags().limitCard,
-    gather: (chat, kind, until) => liveNotices().add(chat, kind, until),
+    gather: (chat, kind, until, account) =>
+      liveNotices().add(chat, kind, until, account),
     log: logContinue,
     continueSent: (sessionId, since) =>
       !!getDb()
@@ -201,9 +209,10 @@ function defaultDeps(): LimitWatchDeps {
              AND status IN ('sending', 'sent') AND created_at >= ? LIMIT 1`
         )
         .get(sessionId, since),
-    refreshUsage: async () => {
-      await getClaudeUsage();
-      return cachedClaudeUsage();
+    refreshUsage: async (session) => {
+      const account = session ? usageAccountFor(session) : null;
+      await getClaudeUsage(account);
+      return cachedClaudeUsage(account);
     },
   };
 }
@@ -375,7 +384,7 @@ export async function handleLimitEdge(
     notification: claude.notification,
     turnStart: edge.at - edge.workedMs,
     status: claude.status,
-    usage: deps.usage(),
+    usage: deps.usage(session),
     now,
     screenFirst: deps.cardOn?.() ?? false,
   };
@@ -387,7 +396,7 @@ export async function handleLimitEdge(
     deps.refreshUsage &&
     parseLimitScreen(input.screen ?? [], new Date(now))
   ) {
-    found = detectLimit({ ...input, usage: await deps.refreshUsage() });
+    found = detectLimit({ ...input, usage: await deps.refreshUsage(session) });
   }
   if (!found) return;
 
@@ -418,34 +427,40 @@ export async function handleLimitEdge(
     deps.gather?.(
       { sessionId: session.id, title: deps.title(session) },
       found.kind,
-      found.until
+      found.until,
+      session.ai_account ?? null
     );
 }
 
 /**
  * Limited sessions whose reset no source said yet take it from the usage
- * API's figures once those have it. `refresh` asks the API (rate limited in
- * lib/claude-usage.ts) when one is still waiting
+ * API's figures once those have it, each from its own AI account's (Labs'
+ * accounts). `refresh` asks the API (rate limited in lib/claude-usage.ts)
+ * for a chat still waiting, once per account
  */
 export async function fillUntil(
   deps: Pick<LimitWatchDeps, "store" | "usage" | "now"> = defaultDeps(),
-  refresh: () => Promise<unknown> = getClaudeUsage
+  refresh: (session: Session) => Promise<unknown> = (session) =>
+    getClaudeUsage(usageAccountFor(session))
 ): Promise<number> {
   const now = deps.now();
   const waiting = deps.store
     .listLimited()
     .filter((s) => s.limited_until === null);
   if (!waiting.length) return 0;
-  let usage = deps.usage();
   const known = (s: Session) => {
+    const usage = deps.usage(s);
     const kind = limitStateOf(s, now).kind ?? "unknown";
     return kind === "unknown"
       ? (limitFromUsage(usage, now)?.until ?? null)
       : usageResetFor(usage, kind, now);
   };
-  if (waiting.some((s) => known(s) === null)) {
-    await refresh();
-    usage = deps.usage();
+  const asked = new Set<string>();
+  for (const s of waiting) {
+    const account = s.ai_account ?? "";
+    if (asked.has(account) || known(s) !== null) continue;
+    asked.add(account);
+    await refresh(s);
   }
   let filled = 0;
   for (const session of waiting) {

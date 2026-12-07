@@ -3,7 +3,6 @@ import { exec } from "child_process";
 import { promisify } from "util";
 import * as fs from "fs";
 import * as path from "path";
-import * as os from "os";
 import { statusDetector, type SessionStatus } from "@/lib/status-detector";
 import type { AgentType } from "@/lib/providers";
 import {
@@ -13,6 +12,7 @@ import {
 } from "@/lib/providers/registry";
 import { getDb } from "@/lib/db";
 import { projectDirFor, readClaudeSessionMeta } from "@/lib/claude-transcript";
+import { claudeDirForTmux } from "@/lib/ai-accounts/server";
 
 const execAsync = promisify(exec);
 
@@ -82,10 +82,13 @@ async function getClaudeSessionIdFromEnv(
   }
 }
 
-// Get Claude session ID by looking at session files on disk
-function getClaudeSessionIdFromFiles(projectPath: string): string | null {
-  const home = os.homedir();
-  const claudeDir = process.env.CLAUDE_CONFIG_DIR || path.join(home, ".claude");
+// Get Claude session ID by looking at session files on disk. `claudeDir`:
+// the chat's config folder (its AI account's, Labs' accounts), whose
+// .claude.json is its own; projects/ is shared between accounts
+function getClaudeSessionIdFromFiles(
+  projectPath: string,
+  claudeDir: string
+): string | null {
   const projectDirName = projectDirFor(projectPath);
   const projectDir = path.join(claudeDir, "projects", projectDirName);
 
@@ -144,12 +147,13 @@ async function getClaudeSessionId(sessionName: string): Promise<string | null> {
 
   // What the pane's own Claude says (by its pid) before the folder's newest
   // transcript, which may be another session's in the same folder
-  const meta = await readClaudeSessionMeta(sessionName);
+  const configDir = claudeDirForTmux(sessionName);
+  const meta = await readClaudeSessionMeta(sessionName, configDir);
   if (meta) return meta.sessionId;
 
   const cwd = await getTmuxSessionCwd(sessionName);
   if (cwd) {
-    return getClaudeSessionIdFromFiles(cwd);
+    return getClaudeSessionIdFromFiles(cwd, configDir);
   }
 
   return null;

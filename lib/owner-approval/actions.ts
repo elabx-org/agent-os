@@ -54,6 +54,8 @@ export const ACTION_KINDS = [
   "push.destination",
   "sessions.killAll",
   "session.delete",
+  "account.add",
+  "account.remove",
   "file.delete",
   "agent.delete",
   "devices.signOut",
@@ -116,6 +118,8 @@ export const ACTION_TEMPLATES: Record<ActionKind, string> = {
   "push.destination": "Change where phone notifications go: {what}",
   "sessions.killAll": "Kill all sessions",
   "session.delete": "Delete session {session}",
+  "account.add": "Add the AI account {label}, a new Claude sign-in",
+  "account.remove": "Remove the AI account {account}",
   "file.delete": "Delete file {file}",
   "agent.delete": "Delete background agent {agent}",
   "devices.signOut": "Sign out a device",
@@ -174,6 +178,8 @@ export const ACTION_NAMES: Record<ActionKind, string> = {
   "push.destination": "Notification destinations",
   "sessions.killAll": "All sessions killed",
   "session.delete": "Sessions deleted",
+  "account.add": "AI accounts added",
+  "account.remove": "AI accounts removed",
   "file.delete": "Files deleted",
   "agent.delete": "Background agents deleted",
   "devices.signOut": "Devices signed out",
@@ -196,7 +202,7 @@ export interface TierAAction {
   params: ActionParams;
 }
 
-export type NameKind = "machine" | "session" | "project" | "todo";
+export type NameKind = "machine" | "session" | "project" | "todo" | "account";
 
 /** What a push settings change is compared with: never a secret */
 export interface PushBefore {
@@ -724,6 +730,32 @@ const ROUTES: Route[] = [
         ? {
             kind: "session.delete",
             params: { session: nameOf(ctx, "session", id) },
+          }
+        : null;
+    },
+  },
+  {
+    // Labs' AI accounts: a new sign-in chats can run under
+    method: "POST",
+    path: /^\/api\/ai-accounts$/,
+    body: true,
+    derive: (_m, body) => {
+      const label = text(field(body, "label"));
+      return label
+        ? { kind: "account.add", params: { label: cleanParam(label) } }
+        : null;
+    },
+  },
+  {
+    method: "DELETE",
+    path: /^\/api\/ai-accounts\/([^/]+)$/,
+    body: false,
+    derive: ([raw], _body, ctx) => {
+      const id = segment(raw);
+      return id
+        ? {
+            kind: "account.remove",
+            params: { account: nameOf(ctx, "account", id) },
           }
         : null;
     },

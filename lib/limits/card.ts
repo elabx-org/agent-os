@@ -41,12 +41,15 @@ type LimitColumns = Pick<
   | "limit_kind"
   | "resume_policy"
   | "resume_text"
+  | "ai_account"
 >;
 
 /**
- * Which card a limit goes on: the same machine, the same kind of limit
- * and the same reset to the minute (one account's window). An unknown
- * reset only shares a card with others of the same kind
+ * Which card a limit goes on: the same machine, the same AI account (Labs'
+ * accounts: a chat on another sign-in has its own limits), the same kind of
+ * limit and the same reset to the minute (one account's window). An
+ * unknown reset only shares a card with others of the same kind. A chat on
+ * the default account keeps the key it always had
  */
 export function limitGroupKey(
   session: Partial<LimitColumns>,
@@ -58,7 +61,31 @@ export function limitGroupKey(
     state.limitedUntil === null
       ? "unknown"
       : String(Math.round(state.limitedUntil / 60_000));
-  return `${machine}|${state.kind ?? "unknown"}|${minute}`;
+  const key = `${machine}|${state.kind ?? "unknown"}|${minute}`;
+  return session.ai_account ? `${key}|${session.ai_account}` : key;
+}
+
+/** Another account a limited chat could carry on under (Labs' accounts) */
+export interface OtherAccountChoice {
+  id: string;
+  label: string;
+  /** A chat on it shows a limit, or its own figures say one is full */
+  limited: boolean;
+}
+
+/**
+ * The card's "Carry on with …" choices for a chat on `own`: every other
+ * account, the ones not at a limit first
+ */
+export function otherAccountsFor(
+  own: string,
+  accounts: readonly { id: string; label: string }[],
+  limited: ReadonlySet<string>
+): OtherAccountChoice[] {
+  return accounts
+    .filter((a) => a.id !== own)
+    .map((a) => ({ id: a.id, label: a.label, limited: limited.has(a.id) }))
+    .sort((a, b) => Number(a.limited) - Number(b.limited));
 }
 
 export interface LimitItem<S extends Partial<LimitColumns>> {
@@ -70,6 +97,8 @@ export interface LimitItem<S extends Partial<LimitColumns>> {
 export interface LimitGroup<S extends Partial<LimitColumns>> {
   key: string;
   machine: string;
+  /** The AI account its chats are on; null: the default */
+  account: string | null;
   kind: LimitKind;
   /** ms; null when no source said */
   until: number | null;
@@ -96,6 +125,7 @@ export function groupLimits<S extends Partial<LimitColumns>>(
       group = {
         key,
         machine,
+        account: item.session.ai_account ?? null,
         kind: state.kind ?? "unknown",
         until: state.limitedUntil,
         items: [],

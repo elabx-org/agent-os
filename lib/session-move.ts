@@ -82,6 +82,7 @@ import {
 } from "./worktree-move-git";
 import { TRUST_SCREEN, answerTrust, tmuxTrustPane } from "./trust-screen";
 import { folderTrusted } from "./worktree-move";
+import { claudeJsonFiles } from "./ai-accounts/server";
 
 const execFileAsync = promisify(execFile);
 
@@ -287,7 +288,9 @@ export async function beginMoveOut(session: Session): Promise<MoveManifest> {
       subagentModel: fresh.subagent_model,
       subagentOwnFirst: !!fresh.subagent_own_first,
       systemPrompt: fresh.system_prompt,
-      sourceTrusted: await folderTrusted(cwd).catch(() => false),
+      sourceTrusted: await folderTrusted(cwd, claudeJsonFiles(fresh)).catch(
+        () => false
+      ),
       repo: {
         name: path.basename(state.toplevel),
         remote: await originOf(state.toplevel),

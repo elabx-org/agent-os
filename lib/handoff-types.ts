@@ -123,6 +123,11 @@ export interface HandoffRequest {
   model?: string;
   /** lib/permission-mode.ts mode for the new session; default: the source's */
   permissionMode?: string;
+  /**
+   * Labs' AI accounts: the new session's account id (null: the default);
+   * left out, the source's. Only the owner's request sets it
+   */
+  aiAccount?: string | null;
 }
 
 export interface HandoffResult {
