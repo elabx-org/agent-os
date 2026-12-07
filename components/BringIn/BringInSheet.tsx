@@ -280,7 +280,7 @@ function ChatRow({ chat, onPick }: { chat: OutsideChat; onPick: () => void }) {
         type="button"
         onClick={onPick}
         data-bring-in-open={chat.claudeSessionId}
-        className="pill pill-secondary pill-sm flex-none"
+        className="pill pill-secondary pill-sm nx-desk:min-h-0 min-h-[44px] flex-none"
       >
         Bring in
       </button>
