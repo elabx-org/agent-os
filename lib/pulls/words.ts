@@ -372,9 +372,12 @@ export const LONG_LINES_LABEL = "Show the long lines in full";
 
 // Approve and merge (second slice): the lines the server sends
 
-/** This server has no AgentOS sign-in, so it doesn't approve or merge */
+/**
+ * This server has no AgentOS sign-in, so it doesn't approve, merge, reply
+ * or resolve
+ */
 export const SIGN_IN_NEEDED_LINE =
-  "Approving and merging from AgentOS needs sign-in set up on this server, so a coding agent can't do it in your name. Until then, do it on GitHub.";
+  "Acting on GitHub from AgentOS (approving, merging, replying, resolving) needs sign-in set up on this server, so a coding agent can't do it in your name. Until then, do it on GitHub.";
 
 const verbOf = (action: WriteAction) =>
   action === "approve" ? "approve" : "merge";
