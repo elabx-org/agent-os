@@ -103,6 +103,7 @@ test("planCreate: a good one, saved on, asks first by default", () => {
     projectName: null,
     schedule: { kind: "weekdays", time: "08:00" },
     permission: "manual",
+    notify: "failed",
     enabled: true,
   });
   const edits = planCreate({
@@ -229,7 +230,7 @@ test("planUpdate: checks the change against what is kept", () => {
   assert.deepEqual(off.changes, { enabled: false });
 });
 
-test("parseSchedule: the five kinds and nothing else", () => {
+test("parseSchedule: the seven kinds and nothing else", () => {
   assert.deepEqual(parseSchedule({ kind: "daily", time: "01:30" }), {
     kind: "daily",
     time: "01:30",
@@ -248,8 +249,22 @@ test("parseSchedule: the five kinds and nothing else", () => {
     kind: "manual",
     time: "00:00",
   });
+  assert.deepEqual(parseSchedule({ kind: "hourly", time: "00:15" }), {
+    kind: "hourly",
+    time: "00:15",
+  });
+  assert.deepEqual(parseSchedule({ kind: "interval", every: 30 }), {
+    kind: "interval",
+    time: "00:00",
+    every: 30,
+  });
   for (const bad of [
-    { kind: "hourly", time: "08:00" },
+    { kind: "hourly", time: "08:00", every: 30 },
+    { kind: "interval", every: 10 },
+    { kind: "interval", every: 17 },
+    { kind: "interval", every: 725 },
+    { kind: "interval" },
+    { kind: "daily", time: "08:00", every: 30 },
     { kind: "daily", time: "24:00" },
     { kind: "daily", time: "8:00" },
     { kind: "daily", time: "08:00", day: 1 },

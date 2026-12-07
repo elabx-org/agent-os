@@ -18,7 +18,10 @@ import {
   FAILURES_TO_PAUSE,
   GRACE_MS,
   HERE,
+  INTERVAL_MAX,
+  INTERVAL_MIN,
   NAME_MAX,
+  NOTIFY_CHOICES,
   PROJECT_NAME_MAX,
   PROMPT_MAX,
   SCHEDULE_KINDS,
@@ -27,6 +30,7 @@ import {
   type AutoRefusal,
   type Automation,
   type AutomationRun,
+  type NotifyChoice,
   type Schedule,
 } from "./types";
 
@@ -97,11 +101,29 @@ export function parseSchedule(raw: unknown): Schedule | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const s = raw as Record<string, unknown>;
   const keys = Object.keys(s);
-  if (keys.some((k) => k !== "kind" && k !== "time" && k !== "day"))
+  if (
+    keys.some(
+      (k) => k !== "kind" && k !== "time" && k !== "day" && k !== "every"
+    )
+  )
     return null;
   if (!(SCHEDULE_KINDS as readonly unknown[]).includes(s.kind)) return null;
   const kind = s.kind as Schedule["kind"];
   if (kind === "manual") return { kind, time: "00:00" };
+  if (kind === "interval") {
+    const every = s.every;
+    if (
+      typeof every !== "number" ||
+      !Number.isInteger(every) ||
+      every < INTERVAL_MIN ||
+      every > INTERVAL_MAX ||
+      every % 5 !== 0
+    )
+      return null;
+    if (s.day !== undefined) return null;
+    return { kind, time: "00:00", every };
+  }
+  if (s.every !== undefined) return null;
   if (typeof s.time !== "string" || !TIME.test(s.time)) return null;
   const day = s.day;
   if (kind === "weekly") {
@@ -175,6 +197,7 @@ export interface AutomationFields {
   projectName: string | null;
   schedule: Schedule;
   permission: AutoPermission;
+  notify: NotifyChoice;
   enabled: boolean;
 }
 
@@ -188,8 +211,12 @@ const FIELDS = new Set([
   "projectName",
   "schedule",
   "permission",
+  "notify",
   "enabled",
 ]);
+
+export const isNotifyChoice = (value: unknown): value is NotifyChoice =>
+  (NOTIFY_CHOICES as readonly unknown[]).includes(value);
 
 /** The fields a body carries, each checked; absent ones stay undefined */
 function readFields(
@@ -247,6 +274,11 @@ function readFields(
     if (!s) return refuse(400, "schedule", AUTO_REFUSALS.schedule);
     out.schedule = s;
   }
+  if (b.notify !== undefined) {
+    if (!isNotifyChoice(b.notify))
+      return refuse(400, "notify", AUTO_REFUSALS.notify);
+    out.notify = b.notify;
+  }
   if (b.enabled !== undefined) {
     if (typeof b.enabled !== "boolean")
       return refuse(400, "bad_body", AUTO_REFUSALS.badBody);
@@ -289,6 +321,8 @@ export function planCreate(
     projectName: f.projectName ?? null,
     schedule: f.schedule,
     permission: f.permission ?? "manual",
+    // As before the choice existed: a failure tells the owner
+    notify: f.notify ?? "failed",
     // Saving turns it on, as the plan's sheet says; the owner may save it off
     enabled: f.enabled ?? true,
   };
@@ -430,9 +464,24 @@ function dayMatches(s: Schedule, weekday: number, day: number): boolean {
       return weekday === s.day;
     case "monthly":
       return day === s.day;
+    case "hourly":
+    case "interval":
+      return true;
     case "manual":
       return false;
   }
+}
+
+/** A day's wall-clock slots ([hour, minute]) for hourly and interval */
+function daySlots(s: Schedule, minute: number): [number, number][] {
+  const out: [number, number][] = [];
+  if (s.kind === "hourly") {
+    for (let h = 0; h < 24; h++) out.push([h, minute]);
+    return out;
+  }
+  const every = s.every ?? 60;
+  for (let m = 0; m < 1440; m += every) out.push([Math.floor(m / 60), m % 60]);
+  return out;
 }
 
 /** The first slot strictly after `after`, or null for manual */
@@ -445,13 +494,21 @@ export function nextRunAfter(
   const time = hm(s.time);
   if (!time) return null;
   const start = zonedParts(after, tz);
+  const many = s.kind === "hourly" || s.kind === "interval";
   // 62 days covers a monthly slot from any day
-  for (let i = 0; i < 62; i++) {
+  for (let i = 0; i < (many ? 3 : 62); i++) {
     const d = new Date(Date.UTC(start.year, start.month - 1, start.day + i));
     const year = d.getUTCFullYear();
     const month = d.getUTCMonth() + 1;
     const day = d.getUTCDate();
     if (!dayMatches(s, d.getUTCDay(), day)) continue;
+    if (many) {
+      for (const [h, m] of daySlots(s, time.minute)) {
+        const t = zonedInstant(year, month, day, h, m, tz);
+        if (t > after) return t;
+      }
+      continue;
+    }
     const t = zonedInstant(year, month, day, time.hour, time.minute, tz);
     if (t > after) return t;
   }
@@ -518,6 +575,10 @@ export function scheduleText(s: Schedule): string {
       return `${DAY_NAMES[s.day ?? 1]}s at ${s.time}`;
     case "monthly":
       return `${ordinal(s.day ?? 1)} of each month at ${s.time}`;
+    case "hourly":
+      return `Every hour at ${s.time.slice(3)} past`;
+    case "interval":
+      return `Every ${everyText(s.every ?? 60)}`;
     case "manual":
       return "Only when you run it";
   }
@@ -534,9 +595,22 @@ export function scheduleShort(s: Schedule): string {
       return `${DAY_NAMES[s.day ?? 1]}s`;
     case "monthly":
       return `${ordinal(s.day ?? 1)} of the month`;
+    case "hourly":
+      return "every hour";
+    case "interval":
+      return `every ${everyText(s.every ?? 60)}`;
     case "manual":
       return "when you run it";
   }
+}
+
+/** "15 minutes", "hour", "2 hours", "1 hour 30 minutes" */
+export function everyText(minutes: number): string {
+  if (minutes < 60) return `${minutes} minutes`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  const hours = h === 1 ? (m ? "1 hour" : "hour") : `${h} hours`;
+  return m ? `${hours} ${m} minutes` : hours;
 }
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -757,7 +831,9 @@ export function runWord(r: Pick<AutomationRun, "state">): string {
     case "starting":
       return "Starting";
     case "started":
-      return "Started";
+      return "Working";
+    case "done":
+      return "Finished";
     case "failed":
       return "Failed";
     case "skipped":

@@ -13,10 +13,12 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
 
-// POST /api/automations/[id]/run - Run now: starts one chat with its text,
-// on or off, outside its schedule, within the hourly cap and one start at
-// a time. The owner's page only. Answers the run ({ run }), started or
-// failed; refused while its machine is offline
+// POST /api/automations/[id]/run - Try it once: starts one chat with its
+// text, on or off, outside its schedule (its next slot stays; a failure
+// doesn't count towards pausing it), within the hourly cap and one start at
+// a time. Marked "now" in its runs: Tried by you. The owner's page only (no
+// phone approval applies to automations). Answers the run ({ run }),
+// started or failed; refused while its machine is offline
 export async function POST(request: Request, { params }: Params) {
   const refuse = ownerGuard(request, "write");
   if (refuse) return refuse;

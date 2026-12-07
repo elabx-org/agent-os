@@ -48,7 +48,7 @@ export async function GET(request: Request, { params }: Params) {
 }
 
 // PATCH /api/automations/[id] - any of { name, prompt, target, projectId,
-// projectName, schedule, permission, enabled }. The owner's page only.
+// projectName, schedule, permission, notify, enabled }. The owner's page only.
 // Turning it on (or changing when) sets its next slot afresh and forgets
 // its failures; Full access is refused as on create
 export async function PATCH(request: Request, { params }: Params) {

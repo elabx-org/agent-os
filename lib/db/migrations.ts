@@ -1775,6 +1775,24 @@ const migrations: Migration[] = [
       for (const [scope, n] of last) put.run(scope, n);
     }),
   },
+  {
+    id: 99,
+    name: "automation_notify_and_finish",
+    up: atomic((db) => {
+      // Labs' Automations (lib/automations). automations.notify: when its
+      // runs tell the owner (never | failed | finished | something; 'failed'
+      // is what it did before the choice). automation_runs.finished_at and
+      // summary: when its chat finished its turn or ended, and the start of
+      // its last reply; notified_at: the finish was told (or passed by), once
+      addColumnIfMissing(db, "automations", "notify", "TEXT NOT NULL DEFAULT 'failed'");
+      addColumnIfMissing(db, "automation_runs", "finished_at", "INTEGER");
+      addColumnIfMissing(db, "automation_runs", "summary", "TEXT");
+      addColumnIfMissing(db, "automation_runs", "notified_at", "INTEGER");
+      db.exec(
+        `CREATE INDEX IF NOT EXISTS idx_automation_runs_session ON automation_runs(session_id)`
+      );
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

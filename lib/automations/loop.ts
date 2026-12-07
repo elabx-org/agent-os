@@ -4,13 +4,17 @@
  * Labs save turns it on or off at once (onFlagsSaved), and every tick
  * checks the flag again, so the flag going off any other way stops the
  * work within a tick. Ticks never overlap: a slow one makes the next skip.
- * Each tick: the automations that are due, then every goal. Server only.
+ * Each tick: the automations that are due, the runs whose chats went quiet
+ * unseen, then every goal. A run's chat finishing its turn comes from the
+ * session watch's edges (lib/automations/finish.ts). Server only.
  */
 
 import { getFlag, onFlagsSaved, tickersDisabled } from "@/lib/flags";
 import { isMachineMode } from "@/lib/link/machine";
 import { goalsPass } from "@/lib/goals/runner";
 import { liveGoalDeps } from "@/lib/goals/server";
+import { onEdge, startSessionWatch, wantWatch } from "@/lib/session-watch";
+import { onRunChatEdge, sweepRunChats } from "./finish";
 import { automationsPass } from "./runner";
 import { liveRunnerDeps } from "./server";
 
@@ -59,6 +63,7 @@ export async function tick(): Promise<void> {
       );
     // The flag may have gone off during a slow start
     if (!wanted()) return stop();
+    await sweepRunChats();
     await goalsPass(liveGoalDeps());
   } catch (error) {
     console.error("[automations] tick:", error);
@@ -86,6 +91,15 @@ export function startAutomationsLoop(): void {
     onFlagsSaved((patch) => {
       if ("automations" in patch) sync();
     });
+    // A run's chat finishing its turn ends the run (while the flag is on)
+    onEdge((edge) => {
+      if (!wanted()) return;
+      onRunChatEdge(edge).catch((error) =>
+        console.error("[automations] finish:", error)
+      );
+    });
+    wantWatch(wanted);
+    startSessionWatch();
   }
   sync();
 }

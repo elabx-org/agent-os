@@ -35,6 +35,7 @@ import { recordNotification, setDelivered } from "./history";
 import { tickersDisabled } from "../flags";
 import { isEnded } from "../settle-types";
 import { onRunning } from "../attention/events";
+import { automationChat } from "../automations/chats";
 
 const execFileAsync = promisify(execFile);
 
@@ -64,7 +65,8 @@ async function prompt(tmuxName: string) {
   }
 }
 
-async function lastReply(tmuxName: string): Promise<string | null> {
+/** A chat's last reply in its transcript; null when its turn has none */
+export async function lastReply(tmuxName: string): Promise<string | null> {
   try {
     const found = await findTranscript(tmuxName);
     if (!found?.file) return null;
@@ -147,6 +149,8 @@ async function onWatchEdge(edge: WatchEdge): Promise<void> {
   // The poll's own read says whether a prompt is up: no second capture
   const kind = edgeKind(edge, edge.promptUp === true);
   if (!kind) return;
+  // An automation's chat: its run tells the owner, by its own choice
+  if (kind === "finished" && automationChat(edge.sessionId)) return;
   await tell(edge.tmuxName, edge.sessionId, kind);
 }
 

@@ -53,7 +53,8 @@ export async function GET(request: Request) {
 }
 
 // POST /api/automations - { name, prompt, target?, projectId, projectName?,
-// schedule, permission?, enabled? }. The owner's page only. Never Full
+// schedule, permission?, notify?, enabled? }. notify: never | failed
+// (default) | finished | something. The owner's page only. Never Full
 // access; a linked machine's run always asks first. Saved on unless
 // enabled: false
 export async function POST(request: Request) {
