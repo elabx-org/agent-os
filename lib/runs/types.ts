@@ -16,6 +16,7 @@ export const RUN_SOURCES = [
   "command",
   "pipeline",
   "plan",
+  "automation",
 ] as const;
 export type RunSource = (typeof RUN_SOURCES)[number];
 
@@ -128,7 +129,8 @@ export interface RunView {
    * "push to main abc1234", "pull request #12"
    */
   trigger?: {
-    kind: "schedule" | "push" | "pull_request";
+    /** "you": the owner tried it by hand (an automation's Try it once) */
+    kind: "schedule" | "push" | "pull_request" | "you";
     text: string;
     pr?: number;
     sha?: string;

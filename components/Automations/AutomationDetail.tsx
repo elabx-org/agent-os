@@ -3,7 +3,9 @@
 import { ChevronLeft } from "lucide-react";
 import { useAutomation } from "@/data/automations";
 import { nextText, runDayText, scheduleText } from "@/lib/automations/rules";
+import { summaryLines } from "@/lib/automations/notify";
 import {
+  NOTIFY_LABEL,
   PERMISSION_LABEL,
   type Automation,
   type AutomationRun,
@@ -13,7 +15,8 @@ import { PILL } from "@/components/Runs/PipelineConfirm";
 
 export interface AutomationActions {
   toggle: () => void;
-  runNow: () => void;
+  /** Try it once: now, outside its schedule */
+  tryOnce: () => void;
   edit: () => void;
   remove: () => void;
   /** Opens a run's chat, when it can be opened from here */
@@ -23,7 +26,8 @@ export interface AutomationActions {
 
 const RUN_DOT: Record<AutomationRun["state"], string> = {
   starting: "bg-sky-500",
-  started: "bg-emerald-500",
+  started: "bg-sky-500",
+  done: "bg-emerald-500",
   failed: "bg-red-500",
   skipped: "bg-nx-t3",
 };
@@ -62,8 +66,9 @@ function Fact({
 
 /**
  * One automation: when, where, its permission and when it stops, what it
- * sends (as written, plain text), Pause or Turn on, Run now, Edit, Delete,
- * and its runs, newest first
+ * sends (as written, plain text), when it tells you, Pause or Turn on, Try
+ * it once, Edit, Delete, and its runs, newest first, each with who started
+ * it and what its chat said
  */
 export function AutomationDetail({
   automation: a,
@@ -84,7 +89,9 @@ export function AutomationDetail({
 }) {
   const query = useAutomation(a.id);
   const runs = query.data?.runs ?? [];
-  const started = runs.filter((r) => r.state === "started").length;
+  const started = runs.filter(
+    (r) => r.state === "started" || r.state === "done"
+  ).length;
   const failed = runs.filter((r) => r.state === "failed").length;
   const now = Date.now();
   return (
@@ -136,6 +143,11 @@ export function AutomationDetail({
         <Fact label="Permission" touch={touch}>
           {PERMISSION_LABEL[a.permission]}
         </Fact>
+        <Fact label="Tells you" touch={touch}>
+          <span data-automation-notify={a.notify}>
+            {NOTIFY_LABEL[a.notify]}
+          </span>
+        </Fact>
         <Fact label="Stops" touch={touch}>
           After 3 failures in a row. Offline: waits up to 2 hours.
         </Fact>
@@ -151,11 +163,13 @@ export function AutomationDetail({
         </button>
         <button
           type="button"
+          data-automation-try
           disabled={actions.busy || a.running}
-          onClick={actions.runNow}
+          onClick={actions.tryOnce}
+          title="Runs it now, once. Its schedule stays as it is."
           className={cn(PILL, "pill-secondary")}
         >
-          {a.running ? "Starting…" : "Run now"}
+          {a.running ? "Starting…" : "Try it once"}
         </button>
         <button
           type="button"
@@ -193,7 +207,7 @@ export function AutomationDetail({
         )}
         {!query.isPending && runs.length === 0 && (
           <p className="text-nx-t3 text-[14px]">
-            No runs yet. Run now starts one.
+            No runs yet. Try it once starts one now; its schedule stays.
           </p>
         )}
         {runs.map((r) => {
@@ -202,6 +216,7 @@ export function AutomationDetail({
             <div
               key={r.id}
               data-automation-run={r.state}
+              data-automation-run-via={r.via === "now" ? "tried" : "schedule"}
               className="border-nx-ln flex min-h-[44px] min-w-0 items-center gap-2.5 border-b py-1.5 last:border-b-0"
             >
               <span
@@ -219,13 +234,21 @@ export function AutomationDetail({
                   )}
                 >
                   {runDayText(r.dueAt ?? r.startedAt, timeZone)}
-                  {r.via === "now" && (
-                    <span className="text-nx-t3"> · run now</span>
-                  )}
+                  <span className="text-nx-t3">
+                    {r.via === "now" ? " · Tried by you" : " · Schedule"}
+                  </span>
                 </span>
                 <span className="text-nx-t3 truncate text-[13px]">
                   {r.line}
                 </span>
+                {r.summary && (
+                  <span
+                    data-automation-run-summary
+                    className="text-nx-t2 line-clamp-2 text-[13px] [overflow-wrap:anywhere] whitespace-pre-line"
+                  >
+                    {summaryLines(r.summary, 2)}
+                  </span>
+                )}
               </div>
               {open && (
                 <button

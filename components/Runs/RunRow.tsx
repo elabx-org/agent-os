@@ -8,6 +8,7 @@ import {
   durationText,
   runDuration,
   runStateWord,
+  triggerText,
   whenText,
 } from "@/lib/runs/format";
 import type { RunView } from "@/lib/runs/types";
@@ -26,7 +27,7 @@ export function durationCell(run: RunView, now: number): string {
 }
 
 const from = (run: RunView) =>
-  (run.trigger ? `Started by: ${run.trigger.text}` : null) ??
+  (run.trigger ? triggerText(run.trigger) : null) ??
   run.startedBy?.name ??
   // A command the person started from Runs
   (run.source === "command" ? "You" : "Not from a chat");
@@ -90,7 +91,9 @@ export function RunRow({
               {run.where}
             </span>
             <span aria-hidden>·</span>
-            {run.trigger ? (
+            {run.trigger?.kind === "you" ? (
+              <User aria-hidden className="h-3 w-3 flex-none" />
+            ) : run.trigger ? (
               <Zap aria-hidden className="h-3 w-3 flex-none" />
             ) : run.source === "command" && !run.startedBy ? (
               // The person started it themselves, not a chat

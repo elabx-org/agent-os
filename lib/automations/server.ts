@@ -17,19 +17,23 @@ import { recordNotification, setDelivered } from "@/lib/push/history";
 import { isWatching, readPushConfig } from "@/lib/push/config";
 import { sendPush, type PushMessage } from "@/lib/push/send";
 import { latest } from "@/lib/session-watch";
+import { promptToSend, pushAllowed } from "./notify";
 import type { MachineCheck, RunnerDeps } from "./runner";
 import { serverTimeZone } from "./rules";
 import { automationStore } from "./store";
 import { HERE, NAME_MAX, type Automation } from "./types";
 
 /**
- * Records the notice; pushes it unless the chat it names is on screen.
- * About a run, so no chat is marked unread
+ * Records the notice; pushes it when the automation's choice says so and
+ * the app's switches allow: a channel on, the chat not on screen, a finish
+ * only while "Chat finished" is on. sendPush keeps "Title only" (no summary
+ * text leaves) and a snooze. About a run, so no chat is marked unread
  */
 export function tellOwner(
   notice: { title: string; body: string },
   sessionId: string | null,
-  push = true
+  push = true,
+  finish = false
 ): void {
   const msg: PushMessage = {
     kind: "finished",
@@ -40,8 +44,12 @@ export function tellOwner(
   const entry = recordNotification({ ...msg, aboutRun: true });
   if (!push || process.env.AGENTOS_DISABLE_PUSH === "1") return;
   const config = readPushConfig();
-  if (!config.ntfy.enabled && !config.apns.enabled) return;
-  if (sessionId && isWatching(sessionId)) return;
+  const allowed = pushAllowed(finish ? "done" : "failed", {
+    channels: config.ntfy.enabled || config.apns.enabled,
+    finished: config.events.finished,
+    watching: !!sessionId && isWatching(sessionId),
+  });
+  if (!allowed) return;
   void sendPush(msg)
     .then((report) => setDelivered(entry.id, report))
     .catch((error) => console.error("[automations] notify:", error));
@@ -98,7 +106,7 @@ async function startChat(
       // Never Full access: the rules refuse it, and so does this
       permissionMode: a.permission === "acceptEdits" ? "acceptEdits" : "manual",
       autoApprove: false,
-      initialPrompt: a.prompt,
+      initialPrompt: promptToSend(a.prompt, a.notify),
       useWorktree: false,
       useTmux: true,
       launch: true,
@@ -110,7 +118,7 @@ async function startChat(
     body = {
       name,
       projectId: a.projectId,
-      initialPrompt: a.prompt,
+      initialPrompt: promptToSend(a.prompt, a.notify),
       useWorktree: false,
       launch: true,
     };
@@ -172,7 +180,8 @@ export function liveRunnerDeps(): RunnerDeps {
       run.state === "started" &&
       latest(run.sessionId)?.status === "running",
     start: startChat,
-    tell: (notice, sessionId) => tellOwner(notice, sessionId),
+    tell: (notice, sessionId, push, finish) =>
+      tellOwner(notice, sessionId, push ?? true, finish ?? false),
   };
 }
 
