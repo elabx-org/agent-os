@@ -80,7 +80,7 @@ export const FLAG_DEFAULTS: Flags = {
   // out to this one. Off: nothing can link and no request leaves this server
   machines: false,
   // AgentOS Next: grey surfaces, the compact desktop and its sidebar
-  newLook: false,
+  newLook: true,
   // AgentOS Next: every run (jobs, scripts, workflows, background agents)
   // on one page
   runs: false,
