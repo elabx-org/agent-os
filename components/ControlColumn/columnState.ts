@@ -256,6 +256,7 @@ export function nativeColumn(): {
         pullRequests: placesStore.pullRequests,
         todos: placesStore.todos,
         automations: placesStore.automations,
+        library: placesStore.coordinator && placesStore.newLook,
         preview: runningStore.previewPort !== null,
         wide: WIDE.includes(mode),
         session: {

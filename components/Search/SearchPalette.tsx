@@ -289,6 +289,8 @@ function PaletteBody(props: SearchSurfaceProps) {
   // "Go to": the places the query names, with Labs' New look or Runs on
   const { newLook, runs } = useSnapshot(placesStore);
   const { pullRequests, todos, automations } = useSnapshot(placesStore);
+  // Labs' Coordinator chats' Library, in the new look
+  const library = useSnapshot(placesStore).coordinator && newLook;
   const { enabled: running, runners } = useSnapshot(runningStore);
   const places = useMemo(
     () =>
@@ -296,7 +298,15 @@ function PaletteBody(props: SearchSurfaceProps) {
         ? placeResults(
             q,
             placesFor(
-              { runs, running, runners, pullRequests, todos, automations },
+              {
+                runs,
+                running,
+                runners,
+                pullRequests,
+                todos,
+                automations,
+                library,
+              },
               "palette"
             ),
             newLook || runs || pullRequests || todos || automations
@@ -312,6 +322,7 @@ function PaletteBody(props: SearchSurfaceProps) {
       pullRequests,
       todos,
       automations,
+      library,
     ]
   );
   // New look's rows: only under All, and nothing at all with it off

@@ -15,5 +15,5 @@ export function WorkPage({ page, view }: PageProps<"work">) {
         That chat isn&apos;t here any more.
       </p>
     );
-  return <WorkPanel session={session} variant="page" />;
+  return <WorkPanel session={session} variant="page" planId={page.planId} />;
 }

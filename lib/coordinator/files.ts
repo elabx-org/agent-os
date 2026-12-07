@@ -336,6 +336,27 @@ export async function readCopy(
   }
 }
 
+/**
+ * Whether a kept copy is there: a regular file (not a link) in the plan's
+ * own folder of the store, itself a real folder inside it. Only names that
+ * are a plan's and an item's id are looked at, so nothing can name a path
+ * out of the store
+ */
+export async function copyPresent(
+  planId: string,
+  keptId: string
+): Promise<boolean> {
+  if (!KEPT_ID.test(keptId)) return false;
+  const dir = await safePlanDir(planId);
+  if (!dir) return false;
+  try {
+    const st = await fsp.lstat(path.join(dir, `${keptId}.bin`));
+    return st.isFile() && !st.isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 /** Removes kept copies; a link in a copy's place is only unlinked */
 export async function removeCopies(
   refs: readonly { planId: string; keptId: string }[]

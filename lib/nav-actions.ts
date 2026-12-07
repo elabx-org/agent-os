@@ -112,6 +112,8 @@ export const NAV_ACTIONS = [
   // Labs' Automations and goals: the page, and a goal for the focused chat
   "automations",
   "goal",
+  // Labs' Coordinator chats: the Library
+  "library",
 ] as const;
 
 /** The owner's actions on the focused session (the new look only) */
@@ -420,6 +422,8 @@ function pageName(page: WorkspacePage): string {
       return "Browser";
     case "work":
       return "Work";
+    case "library":
+      return "Library";
     case "chatRuns":
       return "Runs";
   }
@@ -462,6 +466,8 @@ function surfaceName(surface: Surface): string {
       return "To-dos";
     case "automations":
       return "Automations";
+    case "library":
+      return "Library";
   }
 }
 
@@ -805,6 +811,14 @@ export const NAV_ROUTES: Record<NavAction, (leftPage: boolean) => void> = {
   },
   // A goal for the focused chat (its pane registers the handler)
   goal: () => navStore.openGoal(),
+  // Labs' Coordinator chats' Library: nothing while it's off or in the old
+  // look
+  library: () => {
+    if (!placesStore.coordinator || !placesStore.newLook) return;
+    const page = workspacePageStore.page;
+    if (page?.kind === "library" && !page.planId) return;
+    openPage({ kind: "library" });
+  },
   // The page the focused session's web server serves: in place of its
   // views on the desktop, the Running page's own preview elsewhere
   preview: () => {

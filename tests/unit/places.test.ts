@@ -23,7 +23,7 @@ const ids = (places: { id: string }[]) => places.map((p) => p.id).join(" ");
 test("PLACES: the order, every nav an action, every page a page kind", () => {
   assert.equal(
     ids([...PLACES]),
-    "now todos runs all running mocks runners pullRequests automations"
+    "now todos runs all running mocks library runners pullRequests automations"
   );
   for (const p of PLACES) {
     assert.ok((NAV_ACTIONS as readonly string[]).includes(p.nav), p.id);
@@ -48,6 +48,10 @@ test("placesFor: each flag adds only its place", () => {
   assert.equal(
     ids(placesFor({ ...OFF, runners: true }, "sidebar")),
     "now all mocks runners"
+  );
+  assert.equal(
+    ids(placesFor({ ...OFF, library: true }, "sidebar")),
+    "now all mocks library"
   );
   const on = { runs: true, running: true, runners: true };
   assert.equal(

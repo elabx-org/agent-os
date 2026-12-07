@@ -16,6 +16,8 @@ export const placesStore = proxy<{
   todos: boolean;
   /** Labs' Automations and goals */
   automations: boolean;
+  /** Labs' Coordinator chats (its Library shows only in the new look) */
+  coordinator: boolean;
 }>({
   newLook: false,
   runs: false,
@@ -23,4 +25,5 @@ export const placesStore = proxy<{
   pullRequests: false,
   todos: false,
   automations: false,
+  coordinator: false,
 });

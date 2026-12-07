@@ -457,6 +457,8 @@ export function NextSidebar({
   const runsCount = useRunsPlaceCount();
   // Labs' Pull requests: the server's last count, nothing while it's off
   const { pullRequests, todos, automations } = useSnapshot(placesStore);
+  // Labs' Coordinator chats' Library (this sidebar is the new look's)
+  const { coordinator: library } = useSnapshot(placesStore);
   const pullCount = usePullCount();
   // Labs' To-dos: how many aren't done, nothing while it's off
   const todoCount = useTodoCount();
@@ -581,7 +583,7 @@ export function NextSidebar({
     </button>
   );
   const places = placesFor(
-    { runs, running, runners, pullRequests, todos, automations },
+    { runs, running, runners, pullRequests, todos, automations, library },
     "sidebar"
   );
   // Projects follows Now, or To-dos when it shows (it sits after Now)

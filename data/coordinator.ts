@@ -7,6 +7,7 @@ import { useFlag } from "@/hooks/useFlags";
 import { fetchOn } from "@/lib/client/machine";
 import { refusalText, reprove } from "@/lib/client/user-fetch";
 import { HUB_TARGET } from "@/lib/machine-marker";
+import type { LibraryResponse } from "@/lib/coordinator/library";
 import type {
   KeptWorktreesResponse,
   Plan,
@@ -29,6 +30,7 @@ export const coordKeys = {
   one: (id: string) => [...coordKeys.all, "one", id] as const,
   worktrees: (sessionId: string) =>
     [...coordKeys.all, "worktrees", sessionId] as const,
+  library: () => [...coordKeys.all, "library"] as const,
 };
 
 const SERVER_LINE = "AgentOS couldn't be reached. Try again.";
@@ -98,6 +100,38 @@ export function usePlanOf(sessionId: string | null | undefined): Plan | null {
   if (!sessionId || !data) return null;
   const mine = data.plans.filter((p) => p.sessionId === sessionId);
   return mine.find((p) => p.state === "running") ?? mine[0] ?? null;
+}
+
+/** One plan by its id, from the list; null until it is there */
+export function usePlanById(id: string | null | undefined): Plan | null {
+  const { data } = usePlans();
+  if (!id || !data) return null;
+  return data.plans.find((p) => p.id === id) ?? null;
+}
+
+/**
+ * The Library: every file the plans' workers delivered, and what their
+ * runs kept, read every 30 s while shown
+ */
+export function useLibrary() {
+  const on = useCoordinatorOn();
+  return useQuery({
+    queryKey: coordKeys.library(),
+    queryFn: async (): Promise<LibraryResponse> => {
+      let res: Response;
+      try {
+        res = await callHub("/api/coordinator/library");
+      } catch {
+        throw new CoordinatorError(SERVER_LINE);
+      }
+      if (!res.ok) throw new CoordinatorError(await lineOf(res));
+      return (await res.json()) as LibraryResponse;
+    },
+    enabled: on,
+    staleTime: 10_000,
+    refetchInterval: 30_000,
+    retry: 1,
+  });
 }
 
 /** One plan and what its workers delivered, read every 5 s while shown */
