@@ -14,6 +14,7 @@ import {
   parseServerMsg,
   type EndedReason,
   type ErrorCode,
+  type SimMarkMsg,
   type SimStateMsg,
   type ViewerHello,
   type ViewerMsg,
@@ -103,6 +104,7 @@ export class SimConnection {
     closeCode: null,
   };
   private listeners = new Set<() => void>();
+  private markers = new Set<(m: SimMarkMsg) => void>();
   private pictures: ((bytes: Uint8Array) => void) | null = null;
   private attempts = 0;
   private droppedAt: number | null = null;
@@ -130,6 +132,12 @@ export class SimConnection {
   };
 
   getSnapshot = (): ConnSnapshot => this.snap;
+
+  /** A chat's tap or swipe as it happens (the picture rings it) */
+  onMark = (fn: (m: SimMarkMsg) => void): (() => void) => {
+    this.markers.add(fn);
+    return () => this.markers.delete(fn);
+  };
 
   /** Where pictures go (the decoder); null drops them unacked */
   setPictureSink(fn: ((bytes: Uint8Array) => void) | null) {
@@ -211,6 +219,9 @@ export class SimConnection {
           });
         }
         this.set({ state: msg });
+        break;
+      case "mark":
+        for (const fn of this.markers) fn(msg);
         break;
       case "pong":
         this.clear("pong");
@@ -410,6 +421,7 @@ export class SimConnection {
       ws?.close(SIM_CLOSE_NORMAL);
     } catch {}
     this.listeners.clear();
+    this.markers.clear();
     this.pictures = null;
   }
 

@@ -55,6 +55,7 @@ import { sendFailure } from "./SendFailureButton";
 import { StepGraph, useStickyPick } from "./StepGraph";
 import { StepPanel } from "./StepPanel";
 import { PipelineStepExtra } from "./PipelineStepExtra";
+import { WatchSimButton } from "./WatchSimButton";
 import { pagePad, useRunsLayout } from "./layout";
 import {
   useSpreadFold,
@@ -664,6 +665,12 @@ export function RunDetail({
         stepFacts && data.pipeline && run.project ? (
           <>
             {carriedNote}
+            <WatchSimButton
+              facts={stepFacts}
+              run={run.sourceId}
+              machine={run.machine}
+              touch={touch}
+            />
             <PipelineStepExtra
               facts={stepFacts}
               index={stepIndex}

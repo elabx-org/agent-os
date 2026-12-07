@@ -6,6 +6,7 @@
  * type: nothing held across calls). Every time is passed in.
  */
 import { firstUnmappable } from "./keymap";
+import { MARK_MS_MAX, type SimMarkMsg } from "./protocol";
 import {
   APP_PATH_RE,
   CHAT_ACTIONS_PER_MIN,
@@ -553,6 +554,29 @@ export function swipeSpec(
     y2: b.y,
     durationMs: d,
     steps: Math.min(120, Math.max(2, Math.round(d / DRAG_SPACING_MS))),
+  };
+}
+
+/**
+ * A chat's tap or swipe as the owner's pages draw it (SimMarkMsg): the
+ * helper's own points, and how long a swipe's finger moves
+ */
+export function chatMark(
+  kind: "tap" | "swipe",
+  spec: { x1: number; y1: number; x2: number; y2: number; durationMs: number }
+): SimMarkMsg {
+  const n = (v: number) => Math.min(65535, Math.max(0, Math.round(v)));
+  return {
+    t: "mark",
+    kind,
+    x: n(spec.x1),
+    y: n(spec.y1),
+    toX: n(kind === "tap" ? spec.x1 : spec.x2),
+    toY: n(kind === "tap" ? spec.y1 : spec.y2),
+    ms:
+      kind === "tap"
+        ? 0
+        : Math.min(MARK_MS_MAX, Math.max(0, Math.round(spec.durationMs))),
   };
 }
 

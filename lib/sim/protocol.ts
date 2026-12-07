@@ -439,8 +439,28 @@ export type ErrorCode =
   | "internal"
   | "stalled";
 
+/**
+ * Where a chat just tapped or swiped, for the owner's watching pages: a
+ * brief ring there (and a short trail for a swipe). Points are 0..65535
+ * across the unturned picture, the same as the helper's; a swipe's ms is
+ * how long its finger moves. An older page ignores it
+ */
+export interface SimMarkMsg {
+  t: "mark";
+  kind: "tap" | "swipe";
+  x: number;
+  y: number;
+  toX: number;
+  toY: number;
+  ms: number;
+}
+
+/** The longest a swipe's trail is drawn for */
+export const MARK_MS_MAX = 10_000;
+
 export type ServerMsg =
   | SimStateMsg
+  | SimMarkMsg
   | { t: "pong"; at: number }
   | { t: "ended"; reason: EndedReason; text: string }
   | { t: "error"; code: ErrorCode; text: string };
@@ -573,6 +593,21 @@ export function parseServerMsg(text: string): ServerMsg | null {
         notice,
         // Anything but 0..3 is as if it weren't there
         ...(isInt(o.turn, 0, 3) ? { turn: o.turn as 0 | 1 | 2 | 3 } : {}),
+      };
+    }
+    case "mark": {
+      if (!oneOf(o.kind, ["tap", "swipe"] as const)) return null;
+      for (const k of ["x", "y", "toX", "toY"])
+        if (!isInt(o[k], 0, 65535)) return null;
+      if (!isInt(o.ms, 0, MARK_MS_MAX)) return null;
+      return {
+        t: "mark",
+        kind: o.kind,
+        x: o.x as number,
+        y: o.y as number,
+        toX: o.toX as number,
+        toY: o.toY as number,
+        ms: o.ms,
       };
     }
     case "pong":

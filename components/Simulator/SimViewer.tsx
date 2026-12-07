@@ -21,6 +21,14 @@ import {
   type Turn,
 } from "@/lib/sim/client/input";
 import { RepeatGate, mapKey, splitText } from "@/lib/sim/client/keys";
+import {
+  RING_R,
+  addMark,
+  placeMark,
+  ringFrames,
+  trailFrames,
+  type PlacedMark,
+} from "@/lib/sim/client/marks";
 import { PAGE_TEXT } from "@/lib/sim/client/view";
 import { SIM_TEXT, type SimButton } from "@/lib/sim/protocol";
 import { cn } from "@/lib/utils";
@@ -400,6 +408,14 @@ export function SimViewer({
           ))}
         </div>
       )}
+      {rect.w > 0 && (
+        <ChatMarks
+          live={live}
+          rect={rect}
+          turn={turn}
+          scale={fold ? 0.94 : 1}
+        />
+      )}
       {(waiting ||
         (grey &&
           c.status !== "lost" &&
@@ -457,5 +473,137 @@ export function SimViewer({
         style={{ fontSize: 16 }}
       />
     </div>
+  );
+}
+
+/**
+ * Where a chat tapped or swiped (lib/sim/client/marks.ts): a brief ring on
+ * the picture, and a short trail for a swipe. Laid over the picture and
+ * turned with it; it never takes a touch
+ */
+function ChatMarks({
+  live,
+  rect,
+  turn,
+  scale,
+}: {
+  live: LivePicture;
+  rect: { x: number; y: number; w: number; h: number };
+  turn: Turn;
+  scale: number;
+}) {
+  const [marks, setMarks] = useState<PlacedMark[]>([]);
+  const boxRef = useRef(rect);
+  boxRef.current = rect;
+  useEffect(() => {
+    let next = 0;
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const off = live.conn.onMark((m) => {
+      const placed = placeMark(m, boxRef.current, ++next);
+      setMarks((list) => addMark(list, placed));
+      const t = setTimeout(() => {
+        timers.delete(t);
+        setMarks((list) => list.filter((x) => x.id !== placed.id));
+      }, placed.lifeMs + 50);
+      timers.add(t);
+    });
+    return () => {
+      off();
+      for (const t of timers) clearTimeout(t);
+      setMarks([]);
+    };
+  }, [live]);
+  if (marks.length === 0) return null;
+  const transform = [
+    turn ? `rotate(${turn * 90}deg)` : "",
+    scale !== 1 ? `scale(${scale})` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return (
+    <div
+      aria-hidden
+      data-sim-marks=""
+      className="pointer-events-none absolute overflow-visible"
+      style={{
+        left: rect.x,
+        top: rect.y,
+        width: rect.w,
+        height: rect.h,
+        transform: transform || undefined,
+      }}
+    >
+      {marks.map((m) => (
+        <ChatMark key={m.id} m={m} w={rect.w} h={rect.h} />
+      ))}
+    </div>
+  );
+}
+
+const reducedMotion = () => {
+  try {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch {
+    return false;
+  }
+};
+
+function ChatMark({ m, w, h }: { m: PlacedMark; w: number; h: number }) {
+  const ringRef = useRef<HTMLSpanElement>(null);
+  const trailRef = useRef<SVGSVGElement>(null);
+  useEffect(() => {
+    const reduced = reducedMotion();
+    const opts = { duration: m.lifeMs, fill: "forwards" as const };
+    const a = ringRef.current?.animate?.(ringFrames(m, reduced), opts);
+    const b = trailRef.current?.animate?.(trailFrames(), opts);
+    return () => {
+      a?.cancel();
+      b?.cancel();
+    };
+  }, [m]);
+  return (
+    <>
+      {m.kind === "swipe" && (
+        <svg
+          ref={trailRef}
+          data-sim-mark-trail=""
+          className="absolute inset-0 overflow-visible"
+          width={w}
+          height={h}
+        >
+          <line
+            x1={m.x}
+            y1={m.y}
+            x2={m.toX}
+            y2={m.toY}
+            stroke="white"
+            strokeOpacity={0.85}
+            strokeWidth={4}
+            strokeLinecap="round"
+          />
+          <line
+            x1={m.x}
+            y1={m.y}
+            x2={m.toX}
+            y2={m.toY}
+            className="stroke-nx-ac2"
+            strokeWidth={2}
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
+      <span
+        ref={ringRef}
+        data-sim-mark={m.kind}
+        className="border-nx-ac2 absolute rounded-full border-[3px] bg-white/20 shadow-[0_0_0_2px_rgba(255,255,255,0.75)]"
+        style={{
+          left: -RING_R,
+          top: -RING_R,
+          width: RING_R * 2,
+          height: RING_R * 2,
+          transform: `translate(${m.toX}px, ${m.toY}px)`,
+        }}
+      />
+    </>
   );
 }

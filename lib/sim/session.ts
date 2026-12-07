@@ -32,6 +32,7 @@ import {
   type OwnerInput,
 } from "./drive";
 import {
+  chatMark,
   imageKind,
   pointsOf,
   shotLongSide,
@@ -88,6 +89,7 @@ import {
   type SimNotice,
   type SimPref,
   type SimSettings,
+  type SimMarkMsg,
   type SimStateMsg,
   type ViewerHello,
   type ViewerMsg,
@@ -1999,6 +2001,8 @@ export class SimSession {
       const surface = this.hello?.surface;
       const pts = surface ? pointsOf(surface) : null;
       let send: () => Promise<void>;
+      // Where it lands, for the owner's watching pages (a ring there)
+      let mark: SimMarkMsg | null = null;
       if (a.kind === "tap" || a.kind === "swipe") {
         if (!pts) return this.refuse("no_touch", { device: this.device.name });
         // The chat's points are on the upright picture its screenshot gave
@@ -2016,6 +2020,7 @@ export class SimSession {
           });
         const spec =
           a.kind === "tap" ? tapSpec(p1) : swipeSpec(p1, p2, a.durationMs);
+        mark = chatMark(a.kind, spec);
         send = () => this.helper!.swipe(spec);
       } else if (a.kind === "button") {
         send = () => this.helper!.button(a.name, "press");
@@ -2043,6 +2048,7 @@ export class SimSession {
         ? { id: this.screen.id, turn: this.screen.turn }
         : null;
       let failed: string | null = null;
+      if (mark) this.markViewers(mark);
       try {
         await send();
       } catch (e) {
@@ -2543,6 +2549,12 @@ export class SimSession {
 
   broadcastState(): void {
     for (const v of this.viewers.values()) this.sendState(v);
+  }
+
+  /** A chat's tap or swipe, to every watching page: they ring the spot */
+  private markViewers(m: SimMarkMsg): void {
+    const text = JSON.stringify(m);
+    for (const v of this.viewers.values()) this.send(v, text);
   }
 
   /** Words for "stopped": the stopping viewer's place, as each viewer reads it */

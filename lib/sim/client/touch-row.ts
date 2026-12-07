@@ -19,6 +19,8 @@ export type TouchMoreId =
   | "pose-closed"
   | "pose-book"
   | "pose-open"
+  | "record"
+  | "clips"
   | "turn"
   | "pause"
   | "stop";
@@ -67,7 +69,14 @@ export function touchRowWidth(
  */
 export function touchRow(
   buttons: readonly SimButton[],
-  opts: { keyboard: boolean; width: number }
+  opts: {
+    keyboard: boolean;
+    width: number;
+    /** This page can record a clip */
+    record?: boolean;
+    /** This simulator has kept clips */
+    clips?: boolean;
+  }
 ): TouchRow {
   const main: TouchRowId[] = [];
   if (buttons.includes("home")) main.push("home");
@@ -80,7 +89,13 @@ export function touchRow(
       buttons.includes(b)
     ),
   ];
-  const tail: TouchMoreId[] = ["turn", "pause", "stop"];
+  const tail: TouchMoreId[] = [
+    ...(opts.record ? (["record"] as const) : []),
+    ...(opts.clips ? (["clips"] as const) : []),
+    "turn",
+    "pause",
+    "stop",
+  ];
 
   const withPoses: TouchRowId[][] = poses.length
     ? [main, [...poses], ["more"]]

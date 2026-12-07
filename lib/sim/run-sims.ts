@@ -21,6 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { PL_ID } from "../pipelines/types";
 import { SIM_PROGRESS, SIM_WORDS } from "../pipelines/sim-steps";
+import { runSimPrefix } from "../pipelines/sim-watch";
 import { UDID_RE } from "./protocol";
 import {
   TEMP_SIM_NAME,
@@ -157,7 +158,7 @@ export function runSimOf(dir: string, run: string): RunSimRecord | null {
 
 /** A new temporary simulator's name */
 export function tempSimName(run: string, rand = randomBytes(2)): string {
-  return `AgentOS run ${run.slice(3, 9)} ${rand.toString("hex").slice(0, 4)}`;
+  return `${runSimPrefix(run)}${rand.toString("hex").slice(0, 4)}`;
 }
 
 /** The link schemes an app's Info.plist declares (CFBundleURLTypes), lowercased */

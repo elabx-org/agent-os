@@ -285,6 +285,8 @@ export interface PipelineStepFacts {
   carriedFrom: number | null;
   /** The going step's progress (the owner's page only); null otherwise */
   progress: StepProgress | null;
+  /** It uses the run's simulator (install-in-simulator, screenshots, poses) */
+  usesSimulator?: boolean;
   /** An agent step: the task it gives Claude */
   task?: string | null;
   /** An approve step: its question, and until when it waits for an answer */
