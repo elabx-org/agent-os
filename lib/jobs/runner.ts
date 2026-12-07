@@ -508,7 +508,8 @@ function projectOf(repo: string | null): string {
   return "uncategorized";
 }
 
-async function localApi<T>(
+/** This server's own call to its own API, as a job's setup makes it */
+export async function localApi<T>(
   method: string,
   pathname: string,
   body?: unknown

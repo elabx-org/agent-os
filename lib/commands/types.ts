@@ -8,6 +8,7 @@
 
 import type { JobCode, JobReport, JobState } from "../jobs/types";
 import type { KeptReport, KeptView } from "./keep";
+import type { TestSummary } from "../pipelines/types";
 
 /** A command run's id; disjoint from a job's (job_…), which an older machine expects */
 export const CMD_ID = /^cmd_[0-9a-f]{12}$/;
@@ -155,6 +156,8 @@ export interface CommandRun {
      */
     held: boolean;
   };
+  /** A pipeline step's test report, read from its JUnit file; null: none */
+  tests?: TestSummary | null;
 }
 
 /**
@@ -174,6 +177,12 @@ export interface CommandReport extends JobReport {
    * does). Checked against what was asked by the hub (lib/commands/keep.ts)
    */
   kept?: unknown;
+  /**
+   * A pipeline step's test report (lib/pipelines/junit.ts), once looked
+   * for: its summary, or "none". Absent: not looked for yet, or an older
+   * machine. Checked by the hub
+   */
+  tests?: unknown;
 }
 
 export const COMMAND_REFUSALS = {
@@ -342,6 +351,7 @@ export function cleanCommandReport(value: unknown): CommandReport | null {
     signal: signalName(v.signal),
     // Checked against what was asked where that is known (lib/commands/hub.ts)
     ...(v.kept !== undefined ? { kept: v.kept } : {}),
+    ...(v.tests !== undefined ? { tests: v.tests } : {}),
   };
 }
 

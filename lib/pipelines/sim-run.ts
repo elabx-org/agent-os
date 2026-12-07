@@ -37,6 +37,14 @@ import {
   type RunSimDeps,
 } from "../sim/run-sims";
 import type { Simctl } from "../sim/simctl";
+import type { ChatPose } from "../sim/chat-types";
+import {
+  POSE_PROGRESS,
+  POSE_WORDS,
+  poseFileName,
+  poseKeep,
+  type PoseWire,
+} from "./extra-steps";
 import type { UsageLine } from "../sim/usage";
 
 export interface SimRunDeps {
@@ -309,6 +317,141 @@ export async function runSimStep(
 }
 
 class Refused extends Error {}
+
+export interface PoseRunDeps {
+  sims: RunSimDeps;
+  commandsAllowed(): boolean;
+  simOn(): boolean;
+  platform(): boolean;
+  chatsOn(): boolean;
+  usage(line: UsageLine): void;
+  sleep(ms: number, signal: AbortSignal): Promise<void>;
+  /**
+   * Puts the simulator in a pose the way the owner's pose button does
+   * (lib/sim/session.ts); the plain reason when it can't
+   */
+  pose(
+    udid: string,
+    pose: ChatPose
+  ): Promise<{ ok: true } | { ok: false; error: string }>;
+  /** The lit screen's picture as PNG bytes, or why there is none */
+  shot(udid: string): Promise<Uint8Array | { error: string }>;
+}
+
+/** How long the screen is given to settle after each pose */
+export const POSE_SETTLE_MS = 2000;
+
+/**
+ * Screenshots of this run's temporary simulator in each fold pose, named
+ * by the pose, written inside the copy where the step's keep list names
+ * them (so the command run keeps them like any other kept files)
+ */
+export async function runPoseStep(
+  input: {
+    cmd: string;
+    wire: PoseWire;
+    cwd: string;
+    say(line: string): void;
+    signal: AbortSignal;
+  },
+  deps: PoseRunDeps
+): Promise<SimStepResult> {
+  const { wire, signal } = input;
+  const mac = deps.sims.macName();
+  const s: Simctl = deps.sims.simctl;
+  const step = (words: string) => input.say(`${SIM_LINE}${words}`);
+  const check = () => {
+    if (signal.aborted) throw new Stopped();
+    const why = macSimWhyNot({
+      macName: mac,
+      commandsAllowed: deps.commandsAllowed(),
+      simOn: deps.simOn(),
+      platform: deps.platform(),
+      chat: wire.chat,
+      chatsOn: deps.chatsOn(),
+    });
+    if (why) throw new Refused(why);
+  };
+  try {
+    check();
+    const rec = runSimOf(deps.sims.dir, wire.run);
+    if (!rec?.udid) return { ok: false, error: SIM_WORDS.no_install };
+    const listed = (await s.list()).find((d) => d.udid === rec.udid);
+    if (!listed || listed.state !== "booted")
+      return { ok: false, error: SIM_WORDS.sim_gone };
+    if (wire.bundle_id) {
+      check();
+      step(POSE_PROGRESS.opening(wire.bundle_id));
+      if (!(await s.appInstalled(rec.udid, wire.bundle_id)))
+        return { ok: false, error: POSE_WORDS.not_installed(wire.bundle_id) };
+      const r = await s.launch(rec.udid, wire.bundle_id);
+      if (r.code !== 0) {
+        const said = lastLine(r.stderr);
+        if (said) input.say(said);
+        return { ok: false, error: POSE_WORDS.open_failed(wire.bundle_id) };
+      }
+    }
+    if (wire.open_url) {
+      check();
+      const scheme = urlScheme(wire.open_url) ?? "";
+      if (
+        scheme !== "http" &&
+        scheme !== "https" &&
+        !(rec.schemes ?? []).includes(scheme)
+      )
+        return { ok: false, error: SIM_WORDS.url_scheme(scheme) };
+      step(POSE_PROGRESS.opening(wire.open_url));
+      const r = s.openUrl
+        ? await s.openUrl(rec.udid, wire.open_url)
+        : { code: 1, stderr: "" };
+      if (r.code !== 0) {
+        const said = lastLine(r.stderr);
+        if (said) input.say(said);
+        return { ok: false, error: POSE_WORDS.open_failed(wire.open_url) };
+      }
+    }
+    const rels = poseKeep(wire);
+    const folder = await shotsFolder(input.cwd, path.dirname(rels[0]));
+    if (!folder) return { ok: false, error: SIM_WORDS.failed };
+    for (let i = 0; i < wire.poses.length; i++) {
+      const pose = wire.poses[i];
+      check();
+      step(POSE_PROGRESS.pose(i + 1, wire.poses.length, pose));
+      const posed = await deps.pose(rec.udid, pose);
+      if (!posed.ok) return posed;
+      await deps.sleep(POSE_SETTLE_MS, signal);
+      check();
+      const shot = await deps.shot(rec.udid);
+      if (!(shot instanceof Uint8Array))
+        return { ok: false, error: shot.error || POSE_WORDS.shot_failed(pose) };
+      const data = Buffer.from(shot);
+      if (data.length < 8 || !data.subarray(0, 8).equals(PNG))
+        return { ok: false, error: POSE_WORDS.shot_failed(pose) };
+      const file = path.join(folder, poseFileName(pose, i));
+      await fsp.rm(file, { force: true }).catch(() => {});
+      await fsp.writeFile(file, data, { flag: "wx", mode: 0o644 });
+    }
+    deps.usage({
+      at: deps.sims.now(),
+      device: rec.udid,
+      name: rec.name,
+      who: wire.chat ? "chat" : "owner",
+      client: null,
+      via: "link",
+      kind: "screenshot",
+      n: wire.poses.length,
+      pipeline: wire.title,
+    });
+    step(POSE_PROGRESS.took(wire.poses.length));
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof Stopped)
+      return { ok: false, error: SIM_WORDS.stopped };
+    if (error instanceof Refused) return { ok: false, error: error.message };
+    console.error("[pipelines] pose step", input.cmd, error);
+    return { ok: false, error: SIM_WORDS.failed };
+  }
+}
 
 /** Waits, or ends as soon as the step is stopped */
 export const abortableSleep = (ms: number, signal: AbortSignal) =>

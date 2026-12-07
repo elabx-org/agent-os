@@ -449,6 +449,30 @@ test("pipelines and projects", () => {
     "/api/pipelines/release.yml",
     { project: "p1", def: {}, baseHash: "x" }
   );
+  // An approve step in a run: approving asks, rejecting doesn't
+  expect(
+    "pipeline.approve",
+    "Approve pipeline “release” in AgentOS",
+    "POST",
+    "/api/pipeline-runs/pl_0123456789ab",
+    { step: 1, answer: "approve", file: "release", project: "p1" }
+  );
+  assert.equal(
+    kind("POST", "/api/pipeline-runs/pl_0123456789ab", {
+      step: 1,
+      answer: "reject",
+      file: "release",
+      project: "p1",
+    }),
+    null
+  );
+  assert.equal(
+    kind("POST", "/api/pipeline-runs/pl_0123456789ab", {
+      step: 1,
+      answer: "approve",
+    }),
+    null
+  );
   expect(
     "pipeline.new",
     "Save and approve a new pipeline in AgentOS",

@@ -29,6 +29,12 @@ import { save, type SaveInput } from "./hub";
 import * as spaces from "./space-store";
 import { homeCheck, type Check } from "./space-wire";
 import { simOfTask, type SimWire } from "./sim-steps";
+import {
+  agentOfTask,
+  posesOfTask,
+  type AgentWire,
+  type PoseWire,
+} from "./extra-steps";
 import * as store from "./store";
 import {
   FILE_MAX,
@@ -73,6 +79,8 @@ export function homeStepCheck(
     limitMs: number;
     keep: readonly string[];
     sim?: SimWire | null;
+    agent?: AgentWire | null;
+    poses?: PoseWire | null;
   }
 ): Check {
   const project = PROJECT_ID.test(key.project) ? getProject(key.project) : null;
@@ -125,6 +133,8 @@ export function homeStartOptions(row: JobRow):
     limitMs: row.limit_ms ?? 0,
     keep: keepOf(row),
     sim: simOfTask(row.task),
+    agent: agentOfTask(row.task),
+    poses: posesOfTask(row.task),
   });
   if (!check.ok) throw new PipelineRefused(check.error, check.status);
   if (bound.mode !== "make") return {};

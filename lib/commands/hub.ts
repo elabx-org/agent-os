@@ -72,7 +72,23 @@ import {
   SIM_WORDS,
   type SimWire,
 } from "../pipelines/sim-steps";
-import { CAP_PIPE_SIM, CAP_PIPE_TURN } from "../link/sim-word";
+import { CAP_PIPE_POSE, CAP_PIPE_SIM, CAP_PIPE_TURN } from "../link/sim-word";
+import { CAP_PIPE_AGENT, CAP_PIPE_REPORT } from "../link/protocol";
+import {
+  AGENT_COMMAND,
+  AGENT_WORDS,
+  POSES_COMMAND,
+  POSE_WORDS,
+  agentOfTask,
+  poseKeep,
+  posesOfTask,
+  reportOfTask,
+  stepTask,
+  type AgentWire,
+  type PoseWire,
+  type ReportAsk,
+} from "../pipelines/extra-steps";
+import { cleanTestSummary, parseTests } from "../pipelines/junit";
 import { liveRunFor, runRow as pipelineRunRow } from "../pipelines/store";
 import {
   PIPELINE_REFUSALS,
@@ -264,6 +280,7 @@ function toCommand(row: JobRow, ahead = 0): CommandRun {
       gone: meta.gone === true,
       held: !over && heldBack(row),
     },
+    tests: parseTests(row.tests),
   };
 }
 
@@ -354,6 +371,12 @@ export interface NewCommand {
    * its own screenshots
    */
   sim?: SimWire;
+  /** A pipeline's agent step, in that copy: set only by the pipelines runner */
+  agent?: AgentWire;
+  /** A pipeline's screenshots in each pose, in that copy: the same */
+  poses?: PoseWire;
+  /** A pipeline step's test report: where its machine looks when it ends */
+  report?: ReportAsk | null;
 }
 
 /** Whose code a run gets */
@@ -413,9 +436,19 @@ export function createCommand(input: NewCommand): CommandRun {
   const sim = input.sim;
   if (sim && (!input.space || text.text !== SIM_COMMAND[sim.kind]))
     throw new CommandRefused(PIPELINE_REFUSALS.couldnt_start, 409);
+  // A pipeline's agent or pose step: only in its run's copy, its command
+  // the fixed one, what a pose step keeps its own pictures
+  if (input.agent && (!input.space || text.text !== AGENT_COMMAND))
+    throw new CommandRefused(PIPELINE_REFUSALS.couldnt_start, 409);
+  if (input.poses && (!input.space || text.text !== POSES_COMMAND))
+    throw new CommandRefused(PIPELINE_REFUSALS.couldnt_start, 409);
+  if (input.report && !input.space)
+    throw new CommandRefused(PIPELINE_REFUSALS.couldnt_start, 409);
   const keep = sim
     ? { ok: true as const, paths: simKeep(sim) }
-    : cleanKeepList(input.keep);
+    : input.poses
+      ? { ok: true as const, paths: poseKeep(input.poses) }
+      : cleanKeepList(input.keep);
   if (!keep.ok) throw new CommandRefused(keep.error, 400);
   const target =
     typeof input.machine === "string" ? findCommandTarget(input.machine) : null;
@@ -546,7 +579,17 @@ function newCommandRow(
     origin_name: chat?.name ?? null,
     project_id: project,
     title: cleanTitle(input.title) || defaultTitle(command),
-    task: input.sim ? simTask(input.sim) : "",
+    task:
+      input.agent || input.poses || input.report
+        ? stepTask({
+            sim: input.sim,
+            agent: input.agent,
+            poses: input.poses,
+            report: input.report ?? undefined,
+          })
+        : input.sim
+          ? simTask(input.sim)
+          : "",
     command,
     code_from: JSON.stringify(from),
     limit_ms: clampLimitMinutes(input.limitMinutes),
@@ -560,8 +603,8 @@ function newCommandRow(
 export function runCommandAgain(id: string): CommandRun {
   const row = commandRow(id);
   if (!row) throw new CommandRefused(COMMAND_REFUSALS.gone, 404);
-  // A simulator step runs only as a step of its pipeline run
-  if (simOfTask(row.task))
+  // A simulator, agent or pose step runs only as a step of its pipeline run
+  if (simOfTask(row.task) || agentOfTask(row.task) || posesOfTask(row.task))
     throw new CommandRefused(COMMAND_REFUSALS.sim_step, 409);
   const from = parseJson<CodeFrom>(row.code_from);
   return createCommand({
@@ -901,6 +944,27 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
       linkHub().hasCap(machine.id, CAP_PIPE_TURN) !== true
     )
       throw new Error(SIM_WORDS.no_turn(machine.name));
+    // An agent or pose step: never to a machine that can't do it itself
+    const agent = agentOfTask(row.task);
+    if (
+      agent &&
+      (!space || linkHub().hasCap(machine.id, CAP_PIPE_AGENT) !== true)
+    )
+      throw new Error(AGENT_WORDS.old(machine.name));
+    const poses = posesOfTask(row.task);
+    if (
+      poses &&
+      (!space ||
+        linkHub().hasCap(machine.id, CAP_PIPE_SIM) !== true ||
+        linkHub().hasCap(machine.id, CAP_PIPE_POSE) !== true)
+    )
+      throw new Error(POSE_WORDS.old(machine.name));
+    // A report to look for: only a machine that knows to (an older one
+    // would drop the field all the same, and simply say nothing)
+    const report =
+      space && linkHub().hasCap(machine.id, CAP_PIPE_REPORT) === true
+        ? reportOfTask(row.task)
+        : null;
     const noCode = !!space && (space.mode !== "make" || space.home === true);
     const from = parseJson<CodeFrom>(row.code_from);
     const cwd = noCode ? null : codeFolder(from);
@@ -932,9 +996,12 @@ async function send(row: JobRow, machine: MachineRow): Promise<void> {
           command: row.command,
           limitMs: row.limit_ms,
           ...(row.keep ? { keep: parseKeep(row.keep) } : {}),
+          ...(report ? { report } : {}),
         },
         ...(space ? { space } : {}),
         ...(sim ? { sim } : {}),
+        ...(agent ? { agent } : {}),
+        ...(poses ? { poses } : {}),
       }
     );
     wanted();
@@ -1048,8 +1115,36 @@ function toFollow(now = Date.now()): JobRow[] {
         (row as JobRow).remove_at === 1 ||
         !logMetaOf(row as JobRow).final ||
         (keptPending(row as JobRow) &&
-          ((row as JobRow).ended_at ?? now) > now - KEPT_WAIT_MS)
+          ((row as JobRow).ended_at ?? now) > now - KEPT_WAIT_MS) ||
+        testsPending(row as JobRow, now)
     ) as JobRow[];
+}
+
+/** How long after its end a step's test report is waited for */
+const TESTS_WAIT_MS = 120_000;
+
+/** A pipeline step asked for a test report its machine hasn't said yet */
+export const testsPending = (
+  row: Pick<JobRow, "task" | "tests" | "ended_at" | "started_at">,
+  now = Date.now()
+) =>
+  !!row.started_at &&
+  (row.tests ?? null) === null &&
+  reportOfTask(row.task) !== null &&
+  (row.ended_at ?? now) > now - TESTS_WAIT_MS;
+
+/** A run whose test report may still come: a view of it isn't final yet */
+export function testsAwaited(id: string, now = Date.now()): boolean {
+  const row = commandRow(id);
+  return !!row && testsPending(row, now);
+}
+
+/** What a machine said of a step's test report, as the row keeps it */
+function testsField(report: CommandReport): Partial<JobRow> {
+  if (report.tests === undefined) return {};
+  if (report.tests === "none") return { tests: "none" };
+  const clean = cleanTestSummary(report.tests);
+  return { tests: clean ? JSON.stringify(clean) : "none" };
 }
 
 /**
@@ -1204,6 +1299,7 @@ async function followOne(row: JobRow): Promise<void> {
   const meta = logMetaOf(row);
   const fields: Partial<JobRow> = {
     ...keptFields(row, report, final),
+    ...testsField(report),
     log_meta: JSON.stringify({
       dropped: report.log.dropped,
       cutAt: report.log.cutAt,

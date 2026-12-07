@@ -25,7 +25,7 @@ import {
   startWrapper,
   wrapperAlive,
 } from "./exec";
-import { keepAfterEnd, sweepKept } from "./kept-store";
+import { keepAfterEnd, runFolder, sweepKept } from "./kept-store";
 import {
   isSpaceStep,
   makeSpace,
@@ -37,8 +37,16 @@ import { simOfTask } from "../pipelines/sim-steps";
 import {
   abortSimStep,
   simStepGoing,
+  startPoseStep,
   startSimStep,
 } from "../pipelines/sim-exec";
+import { startAgentStep } from "../pipelines/agent-exec";
+import {
+  agentOfTask,
+  posesOfTask,
+  reportOfTask,
+} from "../pipelines/extra-steps";
+import { readReports } from "../pipelines/junit-find";
 import {
   CMD_ID,
   HERE,
@@ -109,10 +117,15 @@ export const logMetaOf = (row: Pick<JobRow, "log_meta">): CommandLogMeta =>
  * is recorded (or it never ran), they are set aside
  */
 export const needsKeep = (row: JobRow): boolean =>
-  !!row.keep &&
-  !row.kept &&
   isOver(row.state) &&
-  (!row.started_at || logMetaOf(row).final);
+  (!row.started_at || logMetaOf(row).final) &&
+  ((!!row.keep && !row.kept) || needsTests(row));
+
+/** A pipeline step asked for its test report, and it isn't looked for yet */
+const needsTests = (row: JobRow): boolean =>
+  !!row.started_at &&
+  (row.tests ?? null) === null &&
+  reportOfTask(row.task) !== null;
 
 /** Going, or over with its end (or its kept files) not yet recorded */
 function unfinished(now = Date.now()): JobRow[] {
@@ -132,9 +145,34 @@ function keepFor(row: JobRow): void {
   const s = state();
   if (s.keeping.has(row.id) || s.starting.has(row.id)) return;
   s.keeping.add(row.id);
-  void keepAfterEnd(row)
+  void (async () => {
+    if (needsTests(row)) await recordTests(row);
+    if (row.keep && !row.kept) await keepAfterEnd(row);
+  })()
     .catch((error) => console.error("[commands] keeping", row.id, error))
     .finally(() => s.keeping.delete(row.id));
+}
+
+/** Reads a step's test report in its copy, once: its summary, or "none" */
+async function recordTests(row: JobRow): Promise<void> {
+  const ask = reportOfTask(row.task);
+  let found = null;
+  try {
+    const root = await runFolder(row.id);
+    found =
+      root && ask
+        ? await readReports(
+            root,
+            ask === "auto" ? null : ask,
+            row.started_at ?? null
+          )
+        : null;
+  } catch (error) {
+    console.error("[commands] test report", row.id, error);
+  }
+  updateJob(row.id, row.role, {
+    tests: found ? JSON.stringify(found) : "none",
+  });
 }
 
 export const isKeeping = (id: string) => state().keeping.has(id);
@@ -223,8 +261,9 @@ async function setUp(row: JobRow, options: StartOptions): Promise<void> {
   // A step of a pipeline run that shares one copy of the code
   const bound = spaceStepOf(row.id);
   if (bound) return setUpInSpace(row, bound, options);
-  // A simulator step runs only in its pipeline run's copy
-  if (simOfTask(row.task)) throw new Error("The run arrived incomplete");
+  // A simulator, agent or pose step runs only in its pipeline run's copy
+  if (simOfTask(row.task) || agentOfTask(row.task) || posesOfTask(row.task))
+    throw new Error("The run arrived incomplete");
   const kept = options.kept ? await options.kept() : parseJson<Kept>(row.code);
   if (!kept) throw new Error("The run arrived incomplete");
   // On this server: its code is ready, its copy is set up next
@@ -294,8 +333,14 @@ async function setUpInSpace(
   // A simulator step: AgentOS does it in this process, in the copy; no
   // shell runs its command
   const sim = simOfTask(row.task);
+  const agent = agentOfTask(row.task);
+  const poses = posesOfTask(row.task);
   if (sim) {
     await startSimStep(row, sim, place.cwd, options.logPath);
+  } else if (agent) {
+    await startAgentStep(row, agent, place.cwd, options.logPath);
+  } else if (poses) {
+    await startPoseStep(row, poses, place.cwd, options.logPath);
   } else {
     await startWrapper({
       id: row.id,

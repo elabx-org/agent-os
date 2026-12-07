@@ -40,6 +40,12 @@ export const CAP_SIM_TEMP = "simtemp1";
  */
 export const CAP_PIPE_TURN = "pipeturn1";
 
+/**
+ * The Mac takes a screenshots step in each fold pose (lib/pipelines/sim-run.ts
+ * runPoseStep): the hub sends one only to a Mac that named it
+ */
+export const CAP_PIPE_POSE = "pipepose1";
+
 export interface SimWord {
   on: boolean;
   keepMinutes: 0 | 2 | 10 | 30;

@@ -35,6 +35,7 @@ import {
   CAP_SIM_POSE,
   CAP_SIM_TEMP,
   CAP_PIPE_TURN,
+  CAP_PIPE_POSE,
 } from "./sim-word";
 import { CAP_PULLS } from "./pulls-word";
 import { CAP_APPROVE } from "./up-approval-rules";
@@ -46,6 +47,8 @@ import {
   CAP_HELD,
   CAP_COMMANDS,
   CAP_PIPELINES,
+  CAP_PIPE_AGENT,
+  CAP_PIPE_REPORT,
   CAP_JOBS,
   CAP_MARKS,
   CAP_PEER,
@@ -662,6 +665,8 @@ export class LinkClient {
           CAP_JOBS,
           CAP_COMMANDS,
           CAP_PIPELINES,
+          CAP_PIPE_AGENT,
+          CAP_PIPE_REPORT,
           CAP_MARKS,
           ...(this.options.simHere?.() === false ? [] : [CAP_SIM]),
           ...(this.options.simHere?.() === false ? [] : [CAP_SIM_CHATS]),
@@ -669,6 +674,7 @@ export class LinkClient {
           ...(this.options.simHere?.() === false ? [] : [CAP_SIM_POSE]),
           ...(this.options.simHere?.() === false ? [] : [CAP_SIM_TEMP]),
           ...(this.options.simHere?.() === false ? [] : [CAP_PIPE_TURN]),
+          ...(this.options.simHere?.() === false ? [] : [CAP_PIPE_POSE]),
           CAP_PULLS,
           CAP_APPROVE,
           CAP_ACCOUNTS,

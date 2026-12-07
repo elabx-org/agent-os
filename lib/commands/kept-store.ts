@@ -419,7 +419,8 @@ const misses = (paths: string[], why: KeepWhy): KeptItem[] =>
   paths.map((p) => ({ path: p, why }));
 
 /** The run's folder, as its wrapper's spec names it, proven inside the work folders */
-async function runFolder(id: string): Promise<string | null> {
+/** A run's copy of the code, from its spec: only inside the work folder */
+export async function runFolder(id: string): Promise<string | null> {
   try {
     const spec = parseJson<{ cwd?: unknown }>(
       await fsp.readFile(runPaths(id).spec, "utf8")

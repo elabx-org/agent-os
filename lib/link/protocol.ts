@@ -109,6 +109,17 @@ export const CAP_MARKS = "marks1";
  * step", and answers its own projects' pipelines to the owner
  */
 export const CAP_PIPELINES = "pipe1";
+/**
+ * A pipeline's agent step (lib/pipelines/agent-run.ts): a machine that runs
+ * one itself, as a job-like Claude session in the run's copy. The hub sends
+ * one only to a machine that named it
+ */
+export const CAP_PIPE_AGENT = "pipeagent1";
+/**
+ * A pipeline step's test report (lib/pipelines/junit.ts): a machine that
+ * reads a step's JUnit file when it ends and says what it found
+ */
+export const CAP_PIPE_REPORT = "pipereport1";
 
 /** agent: a session's tool call; system: AgentOS itself (copies) */
 export type UpKind = "agent" | "system";

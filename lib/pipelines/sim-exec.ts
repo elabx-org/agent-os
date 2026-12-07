@@ -15,7 +15,14 @@ import { runPaths, runsRoot, type RunState } from "../commands/exec";
 import type { EndReason } from "../commands/types";
 import type { JobRow } from "../jobs/store";
 import { spaceRecord } from "./space-store";
-import { abortableSleep, runSimStep, type SimRunDeps } from "./sim-run";
+import {
+  abortableSleep,
+  runPoseStep,
+  runSimStep,
+  type PoseRunDeps,
+  type SimRunDeps,
+} from "./sim-run";
+import { POSE_WORDS, type PoseWire } from "./extra-steps";
 import type { SimWire } from "./sim-steps";
 import { SIM_WORDS } from "./sim-steps";
 import { PL_ID } from "./types";
@@ -125,6 +132,83 @@ async function realDeps(): Promise<SimRunDeps> {
   };
 }
 
+/** A refusal from the simulator's own checks, in a pipeline step's words */
+export function poseRefusal(code: string, device: string, mac: string): string {
+  switch (code) {
+    case "no_pose":
+      return POSE_WORDS.no_pose(device);
+    case "no_pose_here":
+    case "no_button":
+      return POSE_WORDS.no_pose_here(device, mac);
+    case "owner_hold":
+    case "owner_driving":
+    case "taken_over":
+      return POSE_WORDS.owner;
+    case "other_chat":
+      return POSE_WORDS.other_chat(device);
+    case "unwatched":
+      return POSE_WORDS.unwatched;
+    case "chats_off":
+      return SIM_WORDS.chats_off(mac);
+    case "not_running":
+      return SIM_WORDS.sim_gone;
+    default:
+      return SIM_WORDS.failed;
+  }
+}
+
+/**
+ * This Mac's real things for a screenshots step in each pose: the pose and
+ * the picture go through the simulator's own session (lib/sim/session.ts),
+ * the same pose buttons and screenshot a chat gets, under the run's own
+ * name, so the owner always wins the screen
+ */
+async function realPoseDeps(wire: PoseWire): Promise<PoseRunDeps> {
+  const [base, { simctl }, sessions, rules] = await Promise.all([
+    realDeps(),
+    import("../sim/simctl"),
+    import("../sim/sessions"),
+    import("../sim/chat-rules"),
+  ]);
+  const caller = {
+    session: `pipeline:${wire.run}`,
+    title: wire.title || "A pipeline run",
+    hub: "AgentOS",
+    limiter: new rules.ChatLimiter(),
+    budget: new rules.UnwatchedBudget(),
+  };
+  const sessionOf = async (udid: string) => {
+    const device = (await simctl().list()).find((d) => d.udid === udid);
+    return device ? { device, s: sessions.sessionFor(device) } : null;
+  };
+  const mac = base.sims.macName();
+  return {
+    sims: base.sims,
+    commandsAllowed: base.commandsAllowed,
+    simOn: base.simOn,
+    platform: base.platform,
+    chatsOn: base.chatsOn,
+    usage: base.usage,
+    sleep: base.sleep,
+    pose: async (udid, pose) => {
+      const at = await sessionOf(udid);
+      if (!at) return { ok: false, error: SIM_WORDS.sim_gone };
+      const r = await at.s.chatAct(caller, { kind: "pose", pose });
+      return "ok" in r
+        ? { ok: true }
+        : { ok: false, error: poseRefusal(r.code, at.device.name, mac) };
+    },
+    shot: async (udid) => {
+      const at = await sessionOf(udid);
+      if (!at) return { error: SIM_WORDS.sim_gone };
+      const r = await at.s.chatShot(caller);
+      if (!("ok" in r))
+        return { error: poseRefusal(r.code, at.device.name, mac) };
+      return r.mime === "image/png" ? r.data : { error: "" };
+    },
+  };
+}
+
 const anyRecord = () => fs.existsSync(path.join(simDir(), RECORD_FILE));
 
 /** The hub said the run ended: its temporary simulator goes */
@@ -159,13 +243,64 @@ export async function startSimStep(
   logPath?: string,
   deps?: SimRunDeps
 ): Promise<void> {
+  await startOwnStep(row, cwd, logPath, {
+    kind: wire.kind,
+    run: wire.run,
+    go: async (say, signal) =>
+      runSimStep(
+        { cmd: row.id, wire, cwd, say, signal },
+        deps ?? (await realDeps())
+      ),
+  });
+}
+
+/** A screenshots step in each pose, here, in its run's copy */
+export async function startPoseStep(
+  row: Pick<JobRow, "id" | "limit_ms">,
+  wire: PoseWire,
+  cwd: string,
+  logPath?: string,
+  deps?: PoseRunDeps
+): Promise<void> {
+  await startOwnStep(row, cwd, logPath, {
+    kind: "poses",
+    run: wire.run,
+    go: async (say, signal) =>
+      runPoseStep(
+        { cmd: row.id, wire, cwd, say, signal },
+        deps ?? (await realPoseDeps(wire))
+      ),
+  });
+}
+
+/**
+ * A step AgentOS does here itself (a simulator, pose or agent step), as a
+ * command run: its folder, spec and state file the way the wrapper writes
+ * them, its output lines, its time limit and its stop
+ */
+export async function startOwnStep(
+  row: Pick<JobRow, "id" | "limit_ms">,
+  cwd: string,
+  logPath: string | undefined,
+  step: {
+    kind: string;
+    /** Its pipeline run: a run over here lets go of its temporary simulator */
+    run: string;
+    /** say: one line of its own; write: text as it is (an agent's answer) */
+    go: (
+      say: (line: string) => void,
+      signal: AbortSignal,
+      write: (text: string) => void
+    ) => Promise<{ ok: true } | { ok: false; error: string }>;
+  }
+): Promise<void> {
   const paths = runPaths(row.id);
   await fsp.mkdir(runsRoot(), { recursive: true, mode: 0o700 });
   await fsp.mkdir(paths.dir, { mode: 0o700 });
   // What kept files read: where its copy is
   await fsp.writeFile(
     paths.spec,
-    JSON.stringify({ v: 1, id: row.id, sim: wire.kind, cwd }),
+    JSON.stringify({ v: 1, id: row.id, sim: step.kind, cwd }),
     { mode: 0o600, flag: "wx" }
   );
   const log = logPath ?? paths.log;
@@ -191,8 +326,8 @@ export async function startSimStep(
   writeState(paths.state, base);
   const g: Going = { ctrl: new AbortController(), why: null };
   going().set(row.id, g);
-  const say = (line: string) => {
-    const text = `${line.replace(/[\r\n]+/g, " ").slice(0, 500)}\n`;
+  const write = (raw: string) => {
+    const text = `${raw.replace(/\r/g, "").slice(0, 20_000)}\n`;
     try {
       fs.appendFileSync(log, text);
       bytes += Buffer.byteLength(text);
@@ -200,6 +335,8 @@ export async function startSimStep(
       // its output is best effort; its end is what counts
     }
   };
+  const say = (line: string) =>
+    write(line.replace(/[\r\n]+/g, " ").slice(0, 500));
   const limit = setTimeout(
     () => abortSimStep(row.id, "timeout"),
     row.limit_ms ?? 15 * 60_000
@@ -208,12 +345,9 @@ export async function startSimStep(
   void (async () => {
     let result: { ok: true } | { ok: false; error: string };
     try {
-      result = await runSimStep(
-        { cmd: row.id, wire, cwd, say, signal: g.ctrl.signal },
-        deps ?? (await realDeps())
-      );
+      result = await step.go(say, g.ctrl.signal, write);
     } catch (error) {
-      console.error("[pipelines] simulator step", row.id, error);
+      console.error("[pipelines] step here", row.id, error);
       result = { ok: false, error: SIM_WORDS.failed };
     }
     clearTimeout(limit);
@@ -230,12 +364,12 @@ export async function startSimStep(
         bytes,
       });
     } catch (error) {
-      console.error("[pipelines] simulator step state", row.id, error);
+      console.error("[pipelines] step state", row.id, error);
     }
     going().delete(row.id);
     // Stopped because its run ended: the run's simulator may be left now
-    if (runOverHere(wire.run))
-      void endPipelineSims(wire.run).catch((error) =>
+    if (runOverHere(step.run))
+      void endPipelineSims(step.run).catch((error) =>
         console.error("[pipelines] temporary simulator", error)
       );
   })();

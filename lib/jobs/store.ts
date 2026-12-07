@@ -67,6 +67,11 @@ export interface JobRow {
   end_signal?: string | null;
   /** JSON RanAs (lib/ai-accounts/types.ts), migration 97 */
   ran_as?: string | null;
+  /**
+   * A pipeline step's test report (migration 101): JSON TestSummary, or
+   * "none" once looked for and none found; null: not looked for yet
+   */
+  tests?: string | null;
 }
 
 export const newJobId = () => `job_${randomBytes(6).toString("hex")}`;
@@ -142,6 +147,7 @@ const COLUMNS = new Set([
   "end_stage",
   "end_signal",
   "ran_as",
+  "tests",
 ]);
 
 /** Sets the named columns; only while the row is in one of `whileIn` if given */
