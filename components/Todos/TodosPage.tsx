@@ -29,11 +29,16 @@ import {
 import { cn } from "@/lib/utils";
 import { setMacPageDetail } from "@/stores/macHost";
 import { placesStore } from "@/stores/places";
-import { StartSheet } from "./StartSheet";
+import { filterTodos, sortTodos } from "@/lib/todos/view";
+import { HERE } from "@/lib/todos/types";
+import { StartSheet, type StartWish } from "./StartSheet";
 import { TodoCard, TodoMark, whereLine, type TodoActions } from "./TodoCard";
 import { TodoDetail } from "./TodoDetail";
+import { TodoFilterBar, useTodoFilters } from "./TodoFilters";
 import { TodoForm } from "./TodoForm";
+import { TodoQuestion } from "./TodoQuestion";
 import { showTodo, showTodoList } from "./nav";
+import { useToday } from "./useToday";
 import { useTodoWorld } from "./useTodoWorld";
 
 type ViewKind = "list" | "board";
@@ -181,9 +186,11 @@ export function TodosPage({ page, view, onOpenSession }: PageProps<"todos">) {
     saved(COLUMN_KEY, TODO_COLUMNS, "todo")
   );
   const [filter, setFilter] = useState<ListFilter>("all");
-  const [project, setProject] = useState<string>("");
+  const [filters, setFilters] = useTodoFilters();
+  const today = useToday();
   const [adding, setAdding] = useState(false);
   const [starting, setStarting] = useState<Todo | null>(null);
+  const [wish, setWish] = useState<StartWish | null>(null);
   const [line, setLine] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ id: string; over: string | null } | null>(
     null
@@ -204,22 +211,31 @@ export function TodosPage({ page, view, onOpenSession }: PageProps<"todos">) {
   }, [todos]);
   const items = useMemo<Item[]>(
     () =>
-      todos
-        .filter(
-          (t) =>
-            !project ||
-            (t.projectName ?? "").toLowerCase() === project.toLowerCase()
-        )
-        .map((todo) => ({ todo, look: world.look(todo) })),
-    [todos, project, world]
+      filterTodos(
+        todos.map((todo) => ({ todo, look: world.look(todo) })),
+        filters,
+        today
+      ),
+    [todos, filters, today, world]
   );
-  const groups = useMemo(() => groupByColumn(items), [items]);
+  // Each column in the chosen order ("Your order": the board's own)
+  const groups = useMemo(() => {
+    const g = groupByColumn(items);
+    if (filters.sort === "order") return g;
+    for (const c of TODO_COLUMNS) g[c] = sortTodos(g[c], filters.sort);
+    return g;
+  }, [items, filters.sort]);
+  const reorderable = filters.sort === "order";
   const counts = useMemo(() => {
     const out = {} as Record<TodoColumn, number>;
     for (const c of TODO_COLUMNS) out[c] = groups[c].length;
     return out;
   }, [groups]);
   const todoIds = groups.todo.map((i) => i.todo.id);
+  const startWith = (todo: Todo, w: StartWish | null) => {
+    setWish(w);
+    setStarting(todo);
+  };
 
   const subline = query.data ? todosSubline(counts) : "";
   useEffect(() => {
@@ -256,7 +272,7 @@ export function TodosPage({ page, view, onOpenSession }: PageProps<"todos">) {
     const isTodo = todo.state === "todo";
     return {
       open: () => showTodo(todo.id, !!split),
-      start: isTodo ? () => setStarting(todo) : undefined,
+      start: isTodo ? () => startWith(todo, null) : undefined,
       openChat: world.openChat(todo),
       openPull: pull
         ? pull.repo && pullRequests
@@ -266,14 +282,14 @@ export function TodosPage({ page, view, onOpenSession }: PageProps<"todos">) {
             : null
         : null,
       up:
-        isTodo && at > 0
+        isTodo && reorderable && at > 0
           ? () =>
               void run(`/api/todos/${todo.id}`, "PATCH", {
                 position: stepIndex(todoIds, todo.id, -1)!,
               })
           : undefined,
       down:
-        isTodo && at >= 0 && at < todoIds.length - 1
+        isTodo && reorderable && at >= 0 && at < todoIds.length - 1
           ? () =>
               void run(`/api/todos/${todo.id}`, "PATCH", {
                 position: stepIndex(todoIds, todo.id, 1)!,
@@ -304,25 +320,26 @@ export function TodosPage({ page, view, onOpenSession }: PageProps<"todos">) {
     };
   };
 
-  // Desktop: drag within To do to reorder, onto Working to start it
+  // Desktop: drag within To do to reorder (in your order), onto Working or
+  // a project to start it (the start sheet asks first). Never on touch
   const dragFor = (todo: Todo) =>
     touch || todo.state !== "todo"
       ? undefined
       : {
-          over: drag?.over === todo.id && drag.id !== todo.id,
+          over: reorderable && drag?.over === todo.id && drag.id !== todo.id,
           onDragStart: (e: React.DragEvent) => {
             e.dataTransfer.effectAllowed = "move";
             e.dataTransfer.setData("text/plain", todo.id);
             setDrag({ id: todo.id, over: null });
           },
           onDragOver: (e: React.DragEvent) => {
-            if (!drag) return;
+            if (!drag || !reorderable) return;
             e.preventDefault();
             if (drag.over !== todo.id) setDrag({ ...drag, over: todo.id });
           },
           onDrop: (e: React.DragEvent) => {
             e.preventDefault();
-            if (drag && drag.id !== todo.id) {
+            if (drag && reorderable && drag.id !== todo.id) {
               const without = todoIds.filter((id) => id !== drag.id);
               void run(`/api/todos/${drag.id}`, "PATCH", {
                 position: without.indexOf(todo.id),
@@ -333,6 +350,17 @@ export function TodosPage({ page, view, onOpenSession }: PageProps<"todos">) {
           onDragEnd: () => setDrag(null),
         };
 
+  // The chat's question, answered on the card when it is on this machine
+  const questionFor = (item: Item) =>
+    item.look.asking && item.todo.chat && world.chatHere(item.todo) ? (
+      <TodoQuestion
+        sessionId={item.todo.chat.sessionId}
+        title={item.todo.title}
+        touch={touch}
+        onOpenChat={world.openChat(item.todo)}
+      />
+    ) : undefined;
+
   const card = (item: Item, board: boolean) => (
     <TodoCard
       key={item.todo.id}
@@ -342,9 +370,68 @@ export function TodosPage({ page, view, onOpenSession }: PageProps<"todos">) {
       actions={actionsFor(item.todo)}
       touch={touch}
       board={board}
+      today={today}
+      question={questionFor(item)}
       selected={!!split && page.todoId === item.todo.id}
-      drag={board ? dragFor(item.todo) : undefined}
+      drag={mode === "desktop" ? dragFor(item.todo) : undefined}
     />
+  );
+
+  // While a to-do is dragged: In progress and this server's projects take
+  // the drop, and the start sheet asks before anything starts. Laid over
+  // the page's foot, so the card being dragged doesn't move
+  const dropProjects = world.projectsOn(HERE) ?? [];
+  const dropTarget = (key: string, onDrop: (todo: Todo) => void) => ({
+    "data-todo-drop": key,
+    onDragOver: (e: React.DragEvent) => {
+      if (!drag) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      if (drag.over !== key) setDrag({ ...drag, over: key });
+    },
+    onDragLeave: () => {
+      if (drag?.over === key) setDrag({ ...drag, over: null });
+    },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      const todo = drag ? todos.find((t) => t.id === drag.id) : null;
+      setDrag(null);
+      if (todo && todo.state === "todo") onDrop(todo);
+    },
+  });
+  const dropStrip = drag && (
+    <div
+      data-todo-drop-strip
+      className="border-nx-ln bg-nx-b1 absolute inset-x-3 bottom-3 z-10 flex min-w-0 flex-wrap items-center gap-1.5 rounded-[12px] border border-dashed p-2 shadow-lg"
+    >
+      <span className="text-nx-t3 px-1 text-[length:var(--nx-fs-sm)]">
+        Drop to start it:
+      </span>
+      {[
+        { key: "working", label: COLUMN_LABEL.working, project: undefined },
+        ...dropProjects.map((p) => ({
+          key: `project:${p.name}`,
+          label: p.name,
+          project: p.name,
+        })),
+      ].map((t) => (
+        <span
+          key={t.key}
+          {...dropTarget(t.key, (todo) =>
+            startWith(
+              todo,
+              t.project ? { target: HERE, projectName: t.project } : null
+            )
+          )}
+          className={cn(
+            "bg-nx-b2 border-nx-ln max-w-[200px] truncate rounded-full border px-2.5 py-1 text-[length:var(--nx-fs-sm)]",
+            drag.over === t.key && "border-primary bg-nx-acbg"
+          )}
+        >
+          {t.label}
+        </span>
+      ))}
+    </div>
   );
 
   const addForm = (
@@ -480,7 +567,7 @@ export function TodosPage({ page, view, onOpenSession }: PageProps<"todos">) {
                   e.preventDefault();
                   const todo = todos.find((t) => t.id === drag.id);
                   setDrag(null);
-                  if (todo) setStarting(todo);
+                  if (todo && todo.state === "todo") startWith(todo, null);
                 }
               : undefined
           }
@@ -556,25 +643,14 @@ export function TodosPage({ page, view, onOpenSession }: PageProps<"todos">) {
     />
   );
 
-  const projectMenu = projectChoices.length > 0 && (
-    <select
-      aria-label="Project"
-      value={project}
-      onChange={(e) => setProject(e.target.value)}
-      className={cn(
-        "bg-nx-b2 border-nx-ln max-w-[180px] min-w-0 flex-none rounded-full border px-2.5",
-        bar
-          ? "h-[var(--nx-btn-sm)] text-[length:var(--nx-fs-sm)]"
-          : "h-[38px] text-[14px]"
-      )}
-    >
-      <option value="">All projects</option>
-      {projectChoices.map((p) => (
-        <option key={p} value={p}>
-          {p}
-        </option>
-      ))}
-    </select>
+  const filterBar = (
+    <TodoFilterBar
+      filters={filters}
+      onChange={setFilters}
+      projects={projectChoices}
+      wide={mode === "desktop" && !touch}
+      touch={touch}
+    />
   );
 
   const back = layout.listBack && (
@@ -596,7 +672,6 @@ export function TodosPage({ page, view, onOpenSession }: PageProps<"todos">) {
         {subline}
       </span>
       <span className="min-w-0 flex-1" />
-      {projectMenu}
       {newButton}
     </header>
   ) : (
@@ -613,8 +688,8 @@ export function TodosPage({ page, view, onOpenSession }: PageProps<"todos">) {
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {viewSwitch}
-        {projectMenu}
       </div>
+      {filterBar}
       {short && viewKind === "list" && (
         <div className="-mx-1 overflow-x-auto px-1 [scrollbar-width:none]">
           <Segments
@@ -642,8 +717,15 @@ export function TodosPage({ page, view, onOpenSession }: PageProps<"todos">) {
       {line ?? failed}
     </p>
   );
-  const reading = loading && (
+  const reading = loading ? (
     <p className="text-nx-t3 px-1 text-[15px]">Reading to-dos…</p>
+  ) : (
+    !none &&
+    items.length === 0 && (
+      <p data-todos-no-match className="text-nx-t3 px-1 text-[15px]">
+        No to-do matches these filters.
+      </p>
+    )
   );
 
   const detailOf = (
@@ -660,6 +742,8 @@ export function TodosPage({ page, view, onOpenSession }: PageProps<"todos">) {
       touch={touch}
       onBack={onBack}
       pad={pad}
+      today={today}
+      question={questionFor(item)}
     />
   );
   const pick = (
@@ -697,12 +781,14 @@ export function TodosPage({ page, view, onOpenSession }: PageProps<"todos">) {
     const main = (
       <div
         className={cn(
-          "flex min-h-0 min-w-0 flex-1 flex-col gap-3",
+          "relative flex min-h-0 min-w-0 flex-1 flex-col gap-3",
           bar ? "px-3 pt-3" : "px-6 pt-4"
         )}
       >
+        {bar && filterBar}
         {notice}
         {reading}
+        {dropStrip}
         {viewKind === "board" ? (
           board
         ) : (
@@ -758,7 +844,11 @@ export function TodosPage({ page, view, onOpenSession }: PageProps<"todos">) {
       <StartSheet
         todo={starting}
         world={world}
-        onClose={() => setStarting(null)}
+        wish={wish}
+        onClose={() => {
+          setStarting(null);
+          setWish(null);
+        }}
       />
     </div>
   );

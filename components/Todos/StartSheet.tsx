@@ -10,7 +10,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useFoldStyle, PILL } from "@/components/Runs/PipelineConfirm";
+import { MODELS } from "@/components/BackgroundAgents";
+import { useClaudeModels } from "@/data/claude-models";
 import { useTodos, useTodoWrite } from "@/data/todos";
+import { branchForFeature, branchFromTask } from "@/lib/branch-name";
+import { claudeModelName } from "@/lib/claude-models";
 import { useViewport } from "@/hooks/useViewport";
 import { fetchOn } from "@/lib/client/machine";
 import { firstMessage } from "@/lib/todos/rules";
@@ -40,27 +44,47 @@ function projectFor(
   return NO_PROJECT;
 }
 
+/** Where a drop asked to start it: a project (by name) on a machine */
+export interface StartWish {
+  target?: string;
+  projectName?: string;
+}
+
+/** A branch for the to-do's own worktree: from its title, else its number */
+export function todoBranch(todo: Pick<Todo, "title" | "number">): string {
+  return branchFromTask(todo.title) || `todo-${todo.number || 1}`;
+}
+
 /**
  * Start a to-do: where it runs (this server, or a linked machine that allows
- * agents), in which project, and the exact first message the chat gets.
- * Nothing starts until Start chat; a to-do a chat changed since the sheet
- * opened is shown again first
+ * agents), in which project, with which model, in its own worktree or not,
+ * and the exact first message the chat gets. The chat is made by POST
+ * /api/sessions on that machine, as the New chat form makes one, so the
+ * same server checks apply. Nothing starts until Start chat; a to-do a
+ * chat changed since the sheet opened is shown again first
  */
 export function StartSheet({
   todo,
   world,
   onClose,
   onStarted,
+  wish,
 }: {
   todo: Todo | null;
   world: TodoWorld;
   onClose: () => void;
   onStarted?: (todo: Todo) => void;
+  /** From a drop onto a project */
+  wish?: StartWish | null;
 }) {
   const { isTouch } = useViewport();
   const foldStyle = useFoldStyle();
   const write = useTodoWrite();
   const { refetch } = useTodos();
+  const { models: claudeDefaults } = useClaudeModels();
+  const [model, setModel] = useState("");
+  const [worktree, setWorktree] = useState(false);
+  const [branch, setBranch] = useState("");
   // What the owner is reading: kept as opened, until they're shown a change
   const [shown, setShown] = useState<Todo | null>(todo);
   const [target, setTarget] = useState<string>(HERE);
@@ -71,11 +95,13 @@ export function StartSheet({
   useEffect(() => {
     setShown(todo);
     setLine(null);
+    setModel("");
+    setWorktree(false);
     if (!todo) return;
+    setBranch(todoBranch(todo));
+    const machine = wish?.target ?? todo.machine;
     const wanted =
-      todo.machine && world.machines.some((m) => m.id === todo.machine)
-        ? todo.machine
-        : HERE;
+      machine && world.machines.some((m) => m.id === machine) ? machine : HERE;
     setTarget(wanted);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [todo?.id]);
@@ -83,7 +109,12 @@ export function StartSheet({
   const projects = world.projectsOn(target);
   const projectKey = projects?.map((p) => p.id).join(",") ?? "";
   useEffect(() => {
-    if (shown) setProjectId(projectFor(shown, target, projects));
+    if (!shown) return;
+    const asked = wish?.projectName?.toLowerCase();
+    const hit = asked
+      ? projects?.find((p) => p.name.toLowerCase() === asked)
+      : null;
+    setProjectId(hit ? hit.id : projectFor(shown, target, projects));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown?.id, target, projectKey]);
 
@@ -93,6 +124,19 @@ export function StartSheet({
     [shown, project]
   );
   const machine = world.machines.find((m) => m.id === target);
+  // Its own worktree needs a project's folder (a git repository)
+  const canWorktree = !!project;
+  const useWorktree = worktree && canWorktree;
+  const featureName = branch.trim() || (shown ? todoBranch(shown) : "");
+  const models = claudeDefaults.model
+    ? [
+        {
+          id: "",
+          label: `${claudeModelName(claudeDefaults.model)} (default)`,
+        },
+        ...MODELS.slice(1),
+      ]
+    : MODELS;
 
   const start = async () => {
     if (!shown || busy) return;
@@ -126,7 +170,9 @@ export function StartSheet({
             // The server puts the project's own first message before it,
             // as the sheet shows
             initialPrompt: firstMessage(shown),
-            useWorktree: false,
+            ...(model && { model }),
+            useWorktree,
+            ...(useWorktree && { featureName }),
             useTmux: true,
             launch: true,
           }),
@@ -251,6 +297,64 @@ export function StartSheet({
                 </span>
               )}
             </label>
+            <label className="flex min-w-0 flex-col gap-1.5">
+              <span className="text-nx-t3 text-[13px] font-medium">Model</span>
+              <select
+                data-todo-start-model
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                className="bg-nx-b2 border-nx-ln nx-desk:h-[32px] nx-desk:text-[length:var(--nx-fs)] h-[44px] min-w-0 rounded-[10px] border px-2.5 text-[15px]"
+              >
+                {models.map((m) => (
+                  <option key={m.id || "default"} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <label
+                className={cn(
+                  "flex min-h-[44px] cursor-pointer items-center gap-2.5",
+                  !canWorktree && "cursor-default opacity-60"
+                )}
+              >
+                <input
+                  type="checkbox"
+                  data-todo-start-worktree
+                  checked={useWorktree}
+                  disabled={!canWorktree}
+                  onChange={(e) => setWorktree(e.target.checked)}
+                  className="accent-primary h-4 w-4 flex-none"
+                />
+                <span className="nx-desk:text-[length:var(--nx-fs)] min-w-0 flex-1 text-[15px]">
+                  Work in its own worktree
+                </span>
+              </label>
+              {!canWorktree && (
+                <p className="text-nx-t3 text-[13px]">
+                  Pick a project to give it its own worktree.
+                </p>
+              )}
+              {useWorktree && (
+                <label className="flex min-w-0 flex-col gap-1">
+                  <span className="text-nx-t3 text-[13px]">
+                    On a new branch:{" "}
+                    <span className="font-mono [overflow-wrap:anywhere]">
+                      {branchForFeature(featureName)}
+                    </span>
+                  </span>
+                  <input
+                    aria-label="Branch"
+                    data-todo-start-branch
+                    value={branch}
+                    maxLength={50}
+                    onChange={(e) => setBranch(e.target.value)}
+                    className="bg-nx-b2 border-nx-ln nx-desk:h-[32px] nx-desk:text-[length:var(--nx-fs)] h-[44px] min-w-0 rounded-[10px] border px-2.5 font-mono text-[15px]"
+                  />
+                </label>
+              )}
+            </div>
             <div className="flex min-w-0 flex-col gap-1.5">
               <span className="text-nx-t3 text-[13px] font-medium">
                 First message, exactly as it is sent

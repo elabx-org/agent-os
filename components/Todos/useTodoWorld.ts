@@ -39,6 +39,8 @@ export interface TodoWorld {
   look: (todo: Todo) => TodoLook;
   /** The linked chat, when it can be opened from here */
   openChat: (todo: Todo) => (() => void) | null;
+  /** Its chat runs on this tab's machine: its question is answered here */
+  chatHere: (todo: Todo) => boolean;
   /** The chat's pull request: its number and how to open it */
   pullOf: (
     todo: Todo
@@ -260,9 +262,18 @@ export function useTodoWorld(
     [chatLook]
   );
 
+  const chatHere = useCallback(
+    (todo: Todo) =>
+      !!todo.chat &&
+      todo.chat.target === here &&
+      !!chats.get(here)?.has(todo.chat.sessionId),
+    [chats, here]
+  );
+
   return {
     look,
     openChat,
+    chatHere,
     pullOf,
     machines,
     machineName,

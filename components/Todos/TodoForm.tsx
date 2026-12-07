@@ -4,7 +4,15 @@ import { useState } from "react";
 import { ChevronDown, ChevronUp, Plus } from "lucide-react";
 import { PILL } from "@/components/Runs/PipelineConfirm";
 import { useTodoWrite } from "@/data/todos";
-import { HERE, NOTES_MAX, TITLE_MAX, type Todo } from "@/lib/todos/types";
+import {
+  HERE,
+  NOTES_MAX,
+  PRIORITY_LABEL,
+  TITLE_MAX,
+  TODO_PRIORITIES,
+  type Todo,
+  type TodoPriority,
+} from "@/lib/todos/types";
 import { cn } from "@/lib/utils";
 import type { TodoWorld } from "./useTodoWorld";
 
@@ -16,6 +24,9 @@ interface Draft {
   notes: string;
   machine: string;
   projectId: string;
+  priority: TodoPriority;
+  /** "YYYY-MM-DD" or "" */
+  due: string;
 }
 
 const fieldClass = (touch: boolean) =>
@@ -54,6 +65,8 @@ export function TodoForm({
     notes: todo?.notes ?? "",
     machine: todo?.machine ?? ANY,
     projectId: todo?.projectId ?? fixedProject ?? "",
+    priority: todo?.priority ?? "none",
+    due: todo?.due ?? "",
   }));
   const [open, setOpen] = useState(!!todo);
   const [busy, setBusy] = useState(false);
@@ -74,17 +87,28 @@ export function TodoForm({
       projectId: project?.id ?? null,
       projectName: project?.name ?? null,
     };
+    const due = draft.due || null;
     const body = todo
       ? {
           ...(title !== todo.title && { title }),
           ...(draft.notes !== todo.notes && { notes: draft.notes }),
+          ...(draft.priority !== todo.priority && {
+            priority: draft.priority,
+          }),
+          ...(due !== todo.due && { due }),
           ...(where.machine !== todo.machine && { machine: where.machine }),
           ...(where.projectId !== todo.projectId && {
             projectId: where.projectId,
             projectName: where.projectName,
           }),
         }
-      : { title, notes: draft.notes, ...where };
+      : {
+          title,
+          notes: draft.notes,
+          ...where,
+          ...(draft.priority !== "none" && { priority: draft.priority }),
+          ...(due && { due }),
+        };
     if (todo && !Object.keys(body).length) {
       setBusy(false);
       onDone?.(todo);
@@ -159,7 +183,7 @@ export function TodoForm({
           ) : (
             <ChevronDown aria-hidden className="h-3.5 w-3.5" />
           )}
-          Notes, project and machine
+          Notes, priority, due date, project and machine
         </button>
       )}
       {open && (
@@ -176,6 +200,49 @@ export function TodoForm({
               touch ? "text-[16px]" : "text-[length:var(--nx-fs)]"
             )}
           />
+          <div className="grid min-w-0 grid-cols-1 gap-2 min-[420px]:grid-cols-2">
+            <label className="flex min-w-0 flex-col gap-1">
+              <span className={cn("text-nx-t3", size)}>Priority</span>
+              <select
+                data-todo-field="priority"
+                value={draft.priority}
+                onChange={(e) =>
+                  set({ priority: e.target.value as TodoPriority })
+                }
+                className={fieldClass(touch)}
+              >
+                {TODO_PRIORITIES.map((p) => (
+                  <option key={p} value={p}>
+                    {PRIORITY_LABEL[p]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex min-w-0 flex-col gap-1">
+              <span className={cn("text-nx-t3", size)}>Due date</span>
+              <span className="flex min-w-0 items-center gap-1">
+                <input
+                  type="date"
+                  data-todo-field="due"
+                  value={draft.due}
+                  onChange={(e) => set({ due: e.target.value })}
+                  className={cn(fieldClass(touch), "min-w-0 flex-1")}
+                />
+                {draft.due && (
+                  <button
+                    type="button"
+                    onClick={() => set({ due: "" })}
+                    className={cn(
+                      "text-nx-t3 hover:text-foreground flex-none px-1.5",
+                      touch ? "min-h-[44px] text-[14px]" : size
+                    )}
+                  >
+                    Clear
+                  </button>
+                )}
+              </span>
+            </label>
+          </div>
           {!started && (
             <div className="grid min-w-0 grid-cols-1 gap-2 min-[420px]:grid-cols-2">
               <label className="flex min-w-0 flex-col gap-1">
