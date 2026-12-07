@@ -8,6 +8,8 @@ import { useClaudeState } from "@/hooks/useClaudeState";
 import { Avatar, agentAvatar, agentName } from "@/components/a/Avatar";
 import { subagentSummary } from "@/lib/claude-models";
 import { currentModel } from "./switch-model";
+import { sessionAccountOf, useAccountChoice } from "@/data/ai-accounts";
+import { AccountTile, accountTone } from "@/components/Accounts/AccountBits";
 
 /** The sessions the sheet can switch: Claude, Codex, Gemini */
 export function canSwitch(session: Session | null | undefined): boolean {
@@ -88,7 +90,8 @@ export interface ModelChipProps {
 /**
  * The header chip "[C] Claude · Opus 5.5 ⌄" (N-Switch) that opens the
  * SwitchSheet; the model from readClaudeState().status.model when live,
- * else sessions.model
+ * else sessions.model. With Labs' AI accounts on and two or more, a Claude
+ * chat's account after it: "Claude · Fable 5.2 · [W] Work"
  */
 export function ModelChip({
   session,
@@ -97,13 +100,19 @@ export function ModelChip({
   className,
 }: ModelChipProps) {
   const label = useModelLabel(session);
+  const accounts = useAccountChoice();
+  const account = accounts ? sessionAccountOf(session) : null;
+  const spoken = (account ? `${label} · ${account.label}` : label).replaceAll(
+    " · ",
+    ", "
+  );
   return (
     <button
       type="button"
       onClick={onOpen}
       aria-haspopup="dialog"
       aria-expanded={open}
-      aria-label={`Agent and model: ${label.replaceAll(" · ", ", ")}`}
+      aria-label={`Agent and model: ${spoken}`}
       className={cn(
         "chip hover:text-foreground relative min-w-[64px] shrink pr-2.5 pl-1.5 transition-shadow",
         // A 44pt touch around the 30px chip
@@ -118,6 +127,22 @@ export function ModelChip({
         className="h-[18px] w-[18px] rounded-[5px] text-[10px]"
       />
       <span className="min-w-0 truncate">{label}</span>
+      {account && (
+        <>
+          <span aria-hidden className="text-muted-foreground shrink-0">
+            ·
+          </span>
+          <AccountTile
+            label={account.label}
+            tone={accountTone(account.id, accounts)}
+            size="xs"
+            className="shrink-0"
+          />
+          <span className="max-w-[8rem] shrink-0 truncate">
+            {account.label}
+          </span>
+        </>
+      )}
       <ChevronDown
         aria-hidden
         className="h-3.5 w-3.5 shrink-0 opacity-70"

@@ -231,8 +231,13 @@ export function useNewSessionForm({
     localStorage.setItem(CONTINUE_SESSION_KEY, String(checked));
   };
 
-  /** featureName: the branch New shows (from the task), over the stored one */
-  const handleSubmit = async (overrides: { featureName?: string } = {}) => {
+  /**
+   * featureName: the branch New shows (from the task), over the stored one;
+   * aiAccount: the AI account New picked (Labs' accounts)
+   */
+  const handleSubmit = async (
+    overrides: { featureName?: string; aiAccount?: string } = {}
+  ) => {
     createSession.reset(); // Clear any previous errors
     const feature = (overrides.featureName ?? featureName).trim();
 
@@ -276,6 +281,9 @@ export function useNewSessionForm({
         model: model || undefined,
         subagentModel:
           agentType === "claude" ? subagentModel || undefined : undefined,
+        ...(agentType === "claude" && overrides.aiAccount
+          ? { aiAccount: overrides.aiAccount }
+          : {}),
       },
       {
         onSuccess: (data) => {

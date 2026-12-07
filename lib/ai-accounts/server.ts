@@ -10,7 +10,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { getDb, type Session } from "../db";
+import { getDb, queries, type Session } from "../db";
 import { getFlag } from "../flags";
 import { claudeDir } from "../claude-transcript";
 import { isLimitShown } from "../limits/types";
@@ -29,6 +29,7 @@ import {
 import { createAccountStore, type AccountRow } from "./store";
 import {
   DEFAULT_ACCOUNT_ID,
+  NEW_CHATS_ACCOUNT_KEY,
   accountOf,
   cleanLabel,
   slugFor,
@@ -193,10 +194,48 @@ function signedInOf(row: AccountRow): AiAccount["signedIn"] {
   return signedInState(row.dir ?? claudeDir());
 }
 
+/**
+ * The account new chats start on when they name none: the owner's stored
+ * choice while that account exists, else the default
+ */
+export function newChatsAccountId(): string {
+  try {
+    const row = queries.getPreference(getDb()).get(NEW_CHATS_ACCOUNT_KEY) as
+      | { value: string }
+      | undefined;
+    const id: unknown = row ? JSON.parse(row.value) : null;
+    if (typeof id === "string" && accountStore().get(id)) return id;
+  } catch {
+    // The default
+  }
+  return DEFAULT_ACCOUNT_ID;
+}
+
+/** The same as a sessions.ai_account value: null for the default */
+export function newChatsAccount(): string | null {
+  if (!accountsOn()) return null;
+  const id = newChatsAccountId();
+  const row = accountStore().get(id);
+  return row && !row.is_default ? row.id : null;
+}
+
+/**
+ * Makes `id` the account new chats start on. Which account is Claude's own
+ * config (the one that can't be removed) never changes
+ */
+export function setNewChatsAccount(id: string): AiAccount {
+  if (!accountStore().get(id)) throw new AccountError("No such account", 404);
+  queries
+    .upsertPreference(getDb())
+    .run(NEW_CHATS_ACCOUNT_KEY, JSON.stringify(id));
+  return accountView(id)!;
+}
+
 /** The accounts as the owner's page sees them */
 export function listAccounts(now = Date.now()): AiAccount[] {
   const store = accountStore();
   const counts = store.counts();
+  const forNewChats = newChatsAccountId();
   return store.list().map((row) => {
     const signedIn = signedInOf(row);
     if (signedIn !== row.signed_in) store.setSignedIn(row.id, signedIn, now);
@@ -206,6 +245,7 @@ export function listAccounts(now = Date.now()): AiAccount[] {
       label: row.label,
       provider: row.provider,
       isDefault: !!row.is_default,
+      forNewChats: row.id === forNewChats,
       dir: row.dir,
       signedIn,
       createdAt: row.created_at,
@@ -405,5 +445,10 @@ export function removeAccount(id: string): { movedTo: string | null } {
     );
   }
   store.remove(id);
+  // New chats were starting on it: back to the default
+  if (newChatsAccountId() === DEFAULT_ACCOUNT_ID)
+    queries
+      .upsertPreference(getDb())
+      .run(NEW_CHATS_ACCOUNT_KEY, JSON.stringify(DEFAULT_ACCOUNT_ID));
   return { movedTo };
 }

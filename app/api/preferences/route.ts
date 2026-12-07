@@ -13,6 +13,7 @@ import { DEFAULT_REPOS_DIR, REPOS_DIR_PREFERENCE_KEY, normalizeReposDir } from "
 import { SIM_CHATS_PREFERENCE_KEY, SIM_PREFERENCE_KEY } from "@/lib/sim/hub-word";
 import { BROWSER_PREFERENCE_KEY } from "@/lib/browser/types";
 import { ownerApproved } from "@/lib/owner-approval/gate";
+import { NEW_CHATS_ACCOUNT_KEY } from "@/lib/ai-accounts/types";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -119,6 +120,12 @@ async function handlePut(request: Request) {
     // POST /api/browser/settings, by the owner's page
     if (key === BROWSER_PREFERENCE_KEY) {
       return NextResponse.json({ error: "Change the browser in Settings, Browser" }, { status: 400 });
+    }
+
+    // The account new chats start on is set only through PATCH
+    // /api/ai-accounts/<id> {forNewChats}, by the owner's page
+    if (key === NEW_CHATS_ACCOUNT_KEY) {
+      return NextResponse.json({ error: "Change it in Settings, AI accounts" }, { status: 400 });
     }
 
     queries.upsertPreference(db).run(key, JSON.stringify(value));

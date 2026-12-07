@@ -6,6 +6,20 @@ import { formatReset } from "@/lib/usage-reset";
 import { openSettings } from "@/stores/settingsPage";
 import { LIMIT_FILL_CLASS, LIMIT_TEXT_CLASS } from "@/lib/agent-state";
 import { cn } from "@/lib/utils";
+import type { Session } from "@/lib/db";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  defaultForNewChats,
+  sessionAccountOf,
+  useAccountChoice,
+  useAccountUsage,
+} from "@/data/ai-accounts";
+import { AccountTile, accountTone } from "@/components/Accounts/AccountBits";
+import { AccountsUsage } from "@/components/Accounts/AccountsUsage";
 
 /** Claude's spark, in Claude's orange whatever the theme */
 export function ClaudeMark({ size = 13 }: { size?: number }) {
@@ -134,19 +148,32 @@ function Meter({
 
 /**
  * The home's usage: Claude's session and week as two violet meters (MiniMax's
- * prompts when there's no Claude), one tap from Settings → Usage.
+ * prompts when there's no Claude), one tap from Settings → Usage. With
+ * Labs' AI accounts on and two or more: one account's, its initial first
+ * (`session`'s when it is a chat on one, else the default for new chats),
+ * and a tap shows every account's
  */
 export function UsagePill({
   variant = "closed",
   className,
+  session: chat,
 }: {
   variant?: UsagePillVariant;
   className?: string;
+  /** The chat in view, if any */
+  session?: Session | null;
 }) {
   const { data: claude } = useClaudeUsage();
   const { data: minimax } = useMinimaxUsage();
+  const accounts = useAccountChoice();
+  const account = accounts
+    ? (accounts.find((a) => a.id === sessionAccountOf(chat)?.id) ??
+      defaultForNewChats(accounts))
+    : undefined;
+  const { data: accountUsage } = useAccountUsage(account?.id, !!account);
 
-  const c = claude && !claude.error ? claude : null;
+  const source = account ? accountUsage : claude;
+  const c = source && !source.error ? source : null;
   const m = minimax?.data ?? null;
   if (!c && !m) return null;
 
@@ -182,7 +209,7 @@ export function UsagePill({
   };
   const label = [
     c &&
-      `Claude usage: session ${Math.round(session)}%${resets(c.five_hour.resets_at, session)}${limited ? ", " : "; "}week ${Math.round(weekly)}%${resets(c.seven_day.resets_at, weekly)}`,
+      `${account ? `${account.label}: ` : ""}Claude usage: session ${Math.round(session)}%${resets(c.five_hour.resets_at, session)}${limited ? ", " : "; "}week ${Math.round(weekly)}%${resets(c.seven_day.resets_at, weekly)}`,
     m && `MiniMax ${Math.round(mPct)}%`,
   ]
     .filter(Boolean)
@@ -212,10 +239,18 @@ export function UsagePill({
     />
   );
 
-  return (
+  const tile = account && accounts && (
+    <AccountTile
+      label={account.label}
+      tone={accountTone(account.id, accounts)}
+      size="xs"
+    />
+  );
+
+  const button = (
     <button
       type="button"
-      onClick={() => openSettings("usage")}
+      onClick={account ? undefined : () => openSettings("usage")}
       aria-label={label}
       className={cn(
         "glass flex shrink-0 text-xs leading-none whitespace-nowrap tabular-nums active:opacity-80",
@@ -229,6 +264,7 @@ export function UsagePill({
       {limited ? (
         <>
           <span className={cn("flex items-center", VARIANT_GAP[variant])}>
+            {tile}
             {meters}
           </span>
           <span className="text-[11px] text-[#6B6B70] dark:text-[#8E8E93]">
@@ -236,8 +272,21 @@ export function UsagePill({
           </span>
         </>
       ) : (
-        meters
+        <>
+          {tile}
+          {meters}
+        </>
       )}
     </button>
+  );
+
+  if (!account || !accounts) return button;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-[340px] max-w-[92vw] p-2">
+        <AccountsUsage accounts={accounts} />
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

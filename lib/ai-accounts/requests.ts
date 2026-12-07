@@ -8,7 +8,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "../db";
 import { agentActorSessionId } from "../agent-actions";
 import { requester, userOnly } from "../permission-guard";
-import { accountStore, accountsOn } from "./server";
+import { accountStore, accountsOn, newChatsAccount } from "./server";
 import { DEFAULT_ACCOUNT_ID } from "./types";
 
 /**
@@ -31,8 +31,9 @@ export function requestedAccount(
  * pick; a chat's own request inherits the account of the chat that made it
  * and can never pick one (an `aiAccount` it sends is ignored, as full
  * access is capped); a request that is neither the owner's nor marked as a
- * chat's is refused when it names one, as full access is. Not Claude, or
- * the flag off: none
+ * chat's is refused when it names one, as full access is. Naming none, a
+ * chat's request gets its parent's and anything else the account the
+ * owner chose for new chats. Not Claude, or the flag off: none
  */
 export function newSessionAccount(
   request: Request,
@@ -53,14 +54,15 @@ export function newSessionAccount(
   if (who.by === null && asked !== undefined) {
     return { refuse: userOnly(who.reason) };
   }
-  return { id: inheritedAccount(request) };
+  const parent = parentSessionId(request);
+  if (parent) return { id: accountOfSession(parent) };
+  return { id: newChatsAccount() };
 }
 
-/** The account of the chat a request comes from (its agent marker), if any */
-export function inheritedAccount(request: Request): string | null {
+/** The chat a request comes from (its agent marker), if any */
+function parentSessionId(request: Request): string | null {
   try {
-    const parent = agentActorSessionId(request);
-    return parent ? accountOfSession(parent) : null;
+    return agentActorSessionId(request);
   } catch {
     return null;
   }

@@ -19,6 +19,13 @@ export const ACCOUNT_ID = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 /** The longest label the owner may give an account */
 export const LABEL_MAX = 40;
 
+/**
+ * The preference holding the account new chats start on when they name
+ * none (an id; unset: the default). Set only through PATCH
+ * /api/ai-accounts/<id> {forNewChats: true}, never PUT /api/preferences
+ */
+export const NEW_CHATS_ACCOUNT_KEY = "aiAccountForNewChats";
+
 export type AccountProvider = "claude";
 
 /**
@@ -33,7 +40,10 @@ export interface AiAccount {
   id: string;
   label: string;
   provider: AccountProvider;
+  /** Claude's own config: the one that can't be removed */
   isDefault: boolean;
+  /** New chats start on it unless they name another (the page's "Default") */
+  forNewChats: boolean;
   /** Its config folder; null for the default (Claude's own) */
   dir: string | null;
   signedIn: SignedIn;

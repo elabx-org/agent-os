@@ -4,7 +4,9 @@ import {
   accountsOn,
   removeAccount,
   renameAccount,
+  setNewChatsAccount,
 } from "@/lib/ai-accounts/server";
+import type { AiAccount } from "@/lib/ai-accounts/types";
 import { ownerWrite } from "@/lib/owner-approval/http";
 import { ownerApproved } from "@/lib/owner-approval/gate";
 
@@ -22,7 +24,12 @@ function failed(error: unknown, what: string) {
   return NextResponse.json({ error: `Couldn't ${what}` }, { status: 500 });
 }
 
-/** PATCH /api/ai-accounts/<id> {label} - renames it. {account} */
+/**
+ * PATCH /api/ai-accounts/<id> {label?, forNewChats?: true} - renames it,
+ * and/or makes it the account new chats start on when they name none (a
+ * stored choice: which account is Claude's own config never changes).
+ * {account}
+ */
 export async function PATCH(request: NextRequest, { params }: Ctx) {
   if (!accountsOn()) return off();
   const refused = ownerWrite(request);
@@ -30,11 +37,23 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
   const { id } = await params;
   const body = (await request.json().catch(() => null)) as {
     label?: unknown;
+    forNewChats?: unknown;
   } | null;
+  const forNewChats = body?.forNewChats;
+  if (forNewChats !== undefined && forNewChats !== true) {
+    return NextResponse.json(
+      { error: "Make another account the default instead" },
+      { status: 400 }
+    );
+  }
   try {
-    return NextResponse.json({ account: renameAccount(id, body?.label) });
+    let account: AiAccount | null = null;
+    if (body?.label !== undefined || !forNewChats)
+      account = renameAccount(id, body?.label);
+    if (forNewChats) account = setNewChatsAccount(id);
+    return NextResponse.json({ account });
   } catch (error) {
-    return failed(error, "rename the account");
+    return failed(error, "change the account");
   }
 }
 

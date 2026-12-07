@@ -321,6 +321,11 @@ export interface CreateSessionInput {
    * the agent's default. Full access is honoured only from the user
    */
   permissionMode?: Mode | null;
+  /**
+   * Labs' AI accounts: the account a Claude chat starts on; left out, the
+   * one chosen for new chats
+   */
+  aiAccount?: string;
 }
 
 interface CreateSessionResponse {

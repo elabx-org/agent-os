@@ -346,6 +346,18 @@ describe("flag off: nothing changes", () => {
       404
     );
 
+    assert.equal(
+      (
+        await (
+          await route("ai-accounts/[id]")
+        ).PATCH(
+          req("PATCH", "/api/ai-accounts/x", owner(), { forNewChats: true }),
+          ctx({ id: "x" })
+        )
+      ).status,
+      404
+    );
+
     const sessions = await route("sessions");
     const res = await sessions.POST(
       req("POST", "/api/sessions", owner(), {
@@ -618,6 +630,114 @@ describe("flag on", () => {
     assert.equal(other.session.ai_account, null);
     // Neither proof nor marker: naming one is refused, as full access is
     assert.equal((await start(bare(), { aiAccount: "work" })).status, 403);
+  });
+
+  test("the default for new chats is the owner's stored choice", async () => {
+    const one = await route("ai-accounts/[id]");
+    const list = await route("ai-accounts");
+    const sessions = await route("sessions");
+    const prefs = await route("preferences");
+    const patch = (
+      headers: Record<string, string>,
+      id: string,
+      body: unknown
+    ) =>
+      one.PATCH(
+        req("PATCH", `/api/ai-accounts/${id}`, headers, body),
+        ctx({ id })
+      );
+    const start = async (headers: Record<string, string>, body = {}) =>
+      (
+        await (
+          await sessions.POST(
+            req("POST", "/api/sessions", headers, {
+              agentType: "claude",
+              workingDirectory: PROJ,
+              ...body,
+            })
+          )
+        ).json()
+      ).session as Session;
+    const accounts = async () =>
+      (await (await list.GET(req("GET", "/api/ai-accounts", owner()))).json())
+        .accounts as { id: string; forNewChats: boolean; isDefault: boolean }[];
+
+    // Unset: the default, which is also Claude's own config
+    let all = await accounts();
+    assert.deepEqual(
+      all.filter((a) => a.forNewChats).map((a) => a.id),
+      ["default"]
+    );
+
+    // Only the owner chooses; only true is taken; an unknown account is 404
+    assert.equal(
+      (await patch(chat("claude-x"), "work", { forNewChats: true })).status,
+      403
+    );
+    assert.equal(
+      (await patch(bare(), "work", { forNewChats: true })).status,
+      403
+    );
+    assert.equal(
+      (await patch(owner(), "work", { forNewChats: false })).status,
+      400
+    );
+    assert.equal(
+      (await patch(owner(), "nope", { forNewChats: true })).status,
+      404
+    );
+    // Not through the preferences route either
+    const put = await prefs.PUT(
+      req("PUT", "/api/preferences", owner(), {
+        key: "aiAccountForNewChats",
+        value: "work",
+      })
+    );
+    assert.equal(put.status, 400);
+
+    const res = await patch(owner(), "work", { forNewChats: true });
+    assert.equal(res.status, 200);
+    const made = (await res.json()).account;
+    assert.equal(made.forNewChats, true);
+    assert.equal(made.label, "Work");
+    all = await accounts();
+    assert.deepEqual(
+      all.filter((a) => a.forNewChats).map((a) => a.id),
+      ["work"]
+    );
+    // Which account is Claude's own config never moves
+    assert.deepEqual(
+      all.filter((a) => a.isDefault).map((a) => a.id),
+      ["default"]
+    );
+
+    // A new chat naming none starts on Work; naming the default stays there
+    assert.equal((await start(owner(), { name: "N" })).ai_account, "work");
+    assert.equal(
+      (await start(owner(), { name: "D", aiAccount: "default" })).ai_account,
+      null
+    );
+    // A chat's own worker still inherits its parent's
+    assert.equal(
+      (await start(chat("claude-on-default"), { name: "C" })).ai_account,
+      null
+    );
+    // Another agent has no account
+    assert.equal(
+      (await start(owner(), { agentType: "shell" })).ai_account,
+      null
+    );
+
+    // Rename and choose together
+    const both = await (
+      await patch(owner(), "work-2", { label: "Spare", forNewChats: true })
+    ).json();
+    assert.equal(both.account.label, "Spare");
+    assert.equal(both.account.forNewChats, true);
+
+    // Back to the default for the tests after this one
+    await patch(owner(), "default", { forNewChats: true });
+    assert.equal((await start(owner(), { name: "B" })).ai_account, null);
   });
 
   test("a fork keeps the parent's account unless the owner picks", async () => {
@@ -924,10 +1044,24 @@ describe("flag on", () => {
     assert.ok((await inUse.json()).chats.length > 0);
     assert.ok(fs.existsSync(workDir));
 
-    // Spare has no chats: it goes, its folder renamed beside it
+    // Spare has no chats: it goes, its folder renamed beside it. It was
+    // the default for new chats: that goes back to the default, and stays
+    // there should an account of the same id come again
+    await one.PATCH(
+      req("PATCH", "/api/ai-accounts/work-2", owner(), { forNewChats: true }),
+      ctx({ id: "work-2" })
+    );
     const spareDir = path.join(ACCOUNTS, "work-2");
     const res = await del("work-2");
     assert.equal(res.status, 200);
+    const { newChatsAccountId } = await import("../../lib/ai-accounts/server");
+    assert.equal(newChatsAccountId(), "default");
+    const pref = db
+      .prepare(
+        "SELECT value FROM preferences WHERE key = 'aiAccountForNewChats'"
+      )
+      .get() as { value: string };
+    assert.equal(JSON.parse(pref.value), "default");
     const { movedTo } = await res.json();
     assert.match(movedTo, /work-2\.removed-\d+$/);
     assert.equal(fs.existsSync(spareDir), false);
