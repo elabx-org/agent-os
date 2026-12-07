@@ -248,13 +248,19 @@ function declaredLength(up: UpPending): number | null {
   return raw === undefined ? null : Number(raw);
 }
 
-/** At most 16 short names; anything else is dropped */
+/**
+ * At most CAPS_MAX short names; anything else is dropped. A machine names
+ * 19 today: at 16 the last ones (pull requests, phone approval, accounts)
+ * fell off the end without a word, so the room is wide and a test holds
+ * the machine's own list under it
+ */
+export const CAPS_MAX = 64;
 function capsOf(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   const out = value.filter(
     (c): c is string => typeof c === "string" && c.length > 0 && c.length <= 16
   );
-  return [...new Set(out)].slice(0, 16);
+  return [...new Set(out)].slice(0, CAPS_MAX);
 }
 
 const TAKE_STATES = new Set(["paused", "already", "gone", "failed"]);
