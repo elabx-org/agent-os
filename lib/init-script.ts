@@ -66,12 +66,30 @@ export function shellIn(cwd: string): string {
 }
 
 /**
- * Generate an init script that shows the AgentOS banner and configures tmux
+ * `export NAME='value'` lines for a launch's own environment (Labs' AI
+ * accounts: CLAUDE_CONFIG_DIR for a chat on another account); "" for none.
+ * Names are checked, values quoted
+ */
+export function envLines(
+  env: Record<string, string> | null | undefined
+): string {
+  if (!env) return "";
+  return Object.entries(env)
+    .filter(([name]) => /^[A-Z_][A-Z0-9_]*$/.test(name))
+    .map(([name, value]) => `export ${name}=${shellQuote(value)}\n`)
+    .join("");
+}
+
+/**
+ * Generate an init script that shows the AgentOS banner and configures tmux.
+ * `env`: exported before anything runs Claude (the background-agent check
+ * included), so the whole launch is under that config
  */
 export function generateInitScript(
   agentCommand: string,
   browser: SessionBrowserEnv = { env: {}, browser: null, force: false },
-  cwd?: string
+  cwd?: string,
+  env?: Record<string, string> | null
 ): string {
   return `#!/bin/bash
 # AgentOS Session Init Script
@@ -123,7 +141,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 # Sign-in links CLIs open go to Agent-OS (lib/browser-helper.ts)
 ${exportLines(browser)}
-# The session's own folder, then the agent
+${envLines(env)}# The session's own folder, then the agent
 ${cdLine(cwd)}${attachLines(agentCommand)}exec ${agentCommand}
 `;
 }
@@ -158,12 +176,48 @@ export function writeShellScript(cwd: string): string {
 
 /**
  * Writes the init script for an agent command, started in `cwd`; returns
- * what tmux runs
+ * what tmux runs. `env`: see generateInitScript
  */
-export function writeInitScript(agentCommand: string, cwd?: string): string {
+export function writeInitScript(
+  agentCommand: string,
+  cwd?: string,
+  env?: Record<string, string> | null
+): string {
   const scriptPath = writeLaunchScript(
     "init",
-    generateInitScript(agentCommand, sessionBrowserEnv(), cwd)
+    generateInitScript(agentCommand, sessionBrowserEnv(), cwd, env)
+  );
+  return `bash ${scriptPath}`;
+}
+
+/**
+ * An AI account's sign-in terminal (Labs' accounts): its config exported,
+ * Claude started so the owner can type /login, and the login shell after
+ * it, still under that config
+ */
+export function generateAccountShellScript(
+  env: Record<string, string>,
+  browser: SessionBrowserEnv,
+  cwd: string
+): string {
+  return `#!/bin/bash
+# AgentOS: sign in to an AI account
+export PATH="$HOME/.local/bin:$PATH"
+${exportLines(browser)}
+${envLines(env)}${cdLine(cwd)}printf '\\nSigning in to this account: type /login in Claude.\\n\\n'
+claude
+exec "\${SHELL:-/bin/sh}" -l
+`;
+}
+
+/** Writes an account's sign-in terminal script; returns what tmux runs */
+export function writeAccountShellScript(
+  env: Record<string, string>,
+  cwd: string
+): string {
+  const scriptPath = writeLaunchScript(
+    "signin",
+    generateAccountShellScript(env, sessionBrowserEnv(), cwd)
   );
   return `bash ${scriptPath}`;
 }

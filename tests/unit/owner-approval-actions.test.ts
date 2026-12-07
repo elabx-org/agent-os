@@ -35,6 +35,7 @@ const NAMES: Record<string, string> = {
   "session:s1": "Fix the login",
   "project:p1": "AgentOS",
   "todo:todo_0123456789ab": "Write the docs",
+  "account:work": "Work",
 };
 const names: ActionContext["name"] = (what, id) =>
   NAMES[`${what}:${id}`] ?? null;
@@ -881,6 +882,32 @@ test("the gaps: plugins, a project's hooks and an approving review", () => {
     "Let AgentOS run 2 new or changed commands in its Claude chats, and let its chats send work to other machines without asking"
   );
   assert.equal(hooksAction("AgentOS", []), null);
+});
+
+test("Labs' AI accounts: adding one and removing one ask; renaming never", () => {
+  expect(
+    "account.add",
+    "Add the AI account Work laptop, a new Claude sign-in",
+    "POST",
+    "/api/ai-accounts",
+    { label: "Work laptop" }
+  );
+  assert.equal(kind("POST", "/api/ai-accounts", {}), null);
+  assert.equal(kind("POST", "/api/ai-accounts", { label: 7 }), null);
+  expect(
+    "account.remove",
+    "Remove the AI account Work",
+    "DELETE",
+    "/api/ai-accounts/work"
+  );
+  // An unknown one is named by its id
+  assert.equal(
+    words("DELETE", "/api/ai-accounts/home"),
+    "Remove the AI account home"
+  );
+  assert.equal(kind("PATCH", "/api/ai-accounts/work", { label: "W" }), null);
+  assert.equal(kind("POST", "/api/ai-accounts/work/sign-in-session"), null);
+  assert.equal(kind("GET", "/api/ai-accounts"), null);
 });
 
 test("every kind is reached by a test above or the full-access hook", () => {

@@ -18,6 +18,7 @@ import {
   patchNewDraft,
 } from "@/stores/newSurface";
 import { fetchAsUser } from "@/lib/client/user-fetch";
+import { useAccountChoice } from "@/data/ai-accounts";
 
 export type RunAs = "session" | "background";
 
@@ -99,6 +100,14 @@ export function useNewForm({
   // Settings → Claude Code: what "Default" starts a Claude session on
   const { models: claudeDefaults } = useClaudeModels();
 
+  // Labs' AI accounts: the account picked here; null, the default for new
+  // chats (the server's own choice, so nothing is sent)
+  const accounts = useAccountChoice();
+  const [aiAccount, setAiAccount] = useState<string | null>(null);
+  useEffect(() => {
+    if (open) setAiAccount(null);
+  }, [open]);
+
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
 
@@ -169,7 +178,10 @@ export function useNewForm({
     submitting.current = true;
     try {
       if (worktree && !(await trust.ensure())) return;
-      await session.handleSubmit({ featureName });
+      await session.handleSubmit({
+        featureName,
+        aiAccount: showAccount ? (aiAccount ?? undefined) : undefined,
+      });
     } finally {
       submitting.current = false;
     }
@@ -190,6 +202,10 @@ export function useNewForm({
     if (!showModel) session.setModel("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showModel]);
+
+  // Which AI account: a Claude chat, with two accounts or more
+  const showAccount =
+    !background && session.agentType === "claude" && !!accounts;
 
   // Modes only for agents that take them; the rest keep auto-approve
   const showPermissions =
@@ -297,6 +313,11 @@ export function useNewForm({
     /** A Claude session's sub-agents (background agents run as they are) */
     showSubagents: !background && session.agentType === "claude",
     showPermissions,
+    /** Labs' AI accounts: the accounts to pick from, when shown */
+    accounts: showAccount ? accounts : null,
+    /** The picked account's id; null: the default for new chats */
+    aiAccount,
+    setAiAccount,
     /** The branch Own worktree makes, as the server will name it */
     branch,
     /** The branch field: what was typed, else the suggestion */

@@ -98,6 +98,21 @@ export interface UsageAnswer extends UsageSummary {
   scan: UsageScanState;
   /** Prices as of this date (lib/usage/prices.ts) */
   pricesAsOf: string;
+  /**
+   * Labs' AI accounts on: the range's totals per account, by the account
+   * each AgentOS chat is on now ("other": conversations AgentOS didn't
+   * start). A conversation carried on under another account counts whole
+   * under the one it is on now
+   */
+  accounts?: UsageAccountTotal[];
+}
+
+export interface UsageAccountTotal extends Amount {
+  /** An account id, or "other" */
+  id: string;
+  label: string;
+  chats: number;
+  messages: number;
 }
 
 export interface UsageScanState {

@@ -13,6 +13,7 @@ import path from "path";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { PLAN_TOOLS } from "./claude-plan";
+import { accountDirsOnDisk } from "./ai-accounts/links";
 
 const execFileAsync = promisify(execFile);
 
@@ -88,12 +89,27 @@ export function claudeDir(): string {
 }
 
 /**
+ * The config folders a running Claude may have recorded itself in, `first`
+ * first: the chat's own (lib/ai-accounts/server.ts claudeDirFor), then
+ * Claude's own config and every AI account's folder (Labs' accounts). A
+ * pid's record is only ever in one of them
+ */
+export function sessionMetaDirs(first: string = claudeDir()): string[] {
+  const dirs = [first];
+  for (const dir of [claudeDir(), ...accountDirsOnDisk()])
+    if (!dirs.includes(dir)) dirs.push(dir);
+  return dirs;
+}
+
+/**
  * What Claude Code says about the session running in a tmux pane, from
- * ~/.claude/sessions/<pid>.json: its id, folder and the name other sessions
- * reach it by (ListAgents / SendMessage)
+ * <config>/sessions/<pid>.json: its id, folder and the name other sessions
+ * reach it by (ListAgents / SendMessage). `dir`: the chat's config folder
+ * when known (its AI account's); the others are looked in after it
  */
 export async function readClaudeSessionMeta(
-  tmuxName: string
+  tmuxName: string,
+  dir?: string
 ): Promise<{ sessionId: string; cwd: string; name?: string } | null> {
   let pid: string;
   try {
@@ -110,18 +126,24 @@ export async function readClaudeSessionMeta(
   }
   if (!/^\d+$/.test(pid)) return null;
 
-  let meta: SessionMeta;
-  try {
-    meta = JSON.parse(
-      fs.readFileSync(path.join(claudeDir(), "sessions", `${pid}.json`), "utf8")
-    );
-  } catch {
-    return null;
+  let meta: SessionMeta | null = null;
+  let found = "";
+  for (const config of sessionMetaDirs(dir)) {
+    try {
+      meta = JSON.parse(
+        fs.readFileSync(path.join(config, "sessions", `${pid}.json`), "utf8")
+      );
+      found = config;
+      break;
+    } catch {
+      // Not this config's
+    }
   }
+  if (!meta) return null;
   // Sent to the background ("parked"), the conversation goes on as a
   // background job under a new id; the pane's process still names the old one
   if (typeof meta.parkedJobId === "string") {
-    const job = findBackgroundJob(meta.parkedJobId);
+    const job = findBackgroundJob(meta.parkedJobId, found);
     if (job) meta = job;
   }
   const { sessionId, cwd } = meta;
@@ -138,8 +160,11 @@ type SessionMeta = {
   jobId?: unknown;
 };
 
-function findBackgroundJob(jobId: string): SessionMeta | null {
-  const dir = path.join(claudeDir(), "sessions");
+function findBackgroundJob(
+  jobId: string,
+  config: string = claudeDir()
+): SessionMeta | null {
+  const dir = path.join(config, "sessions");
   let names: string[];
   try {
     names = fs.readdirSync(dir).filter((n) => n.endsWith(".json"));

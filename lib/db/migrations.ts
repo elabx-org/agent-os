@@ -1608,6 +1608,41 @@ const migrations: Migration[] = [
       `);
     }),
   },
+  {
+    id: 95,
+    name: "add_ai_accounts",
+    up: atomic((db) => {
+      // Labs' "Several AI accounts" (lib/ai-accounts). ai_accounts: one
+      // Claude config folder per sign-in. id is a slug made here, never a
+      // path from a request; dir is NULL for the default account (Claude's
+      // own config, CLAUDE_CONFIG_DIR left as the server has it). signed_in
+      // is what the last existence check of the login file said ('yes',
+      // 'no' or 'unknown' on macOS, where the login is in the Keychain),
+      // signed_in_at when. sessions.ai_account: the chat's account; NULL is
+      // the default
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS ai_accounts (
+          id TEXT PRIMARY KEY,
+          label TEXT NOT NULL,
+          provider TEXT NOT NULL DEFAULT 'claude' CHECK (provider IN ('claude')),
+          dir TEXT,
+          is_default INTEGER NOT NULL DEFAULT 0,
+          signed_in TEXT CHECK (signed_in IN ('yes', 'no', 'unknown')),
+          signed_in_at INTEGER,
+          created_at INTEGER NOT NULL
+        );
+      `);
+      db.prepare(
+        `INSERT OR IGNORE INTO ai_accounts (id, label, provider, dir, is_default, created_at)
+         VALUES ('default', 'Default', 'claude', NULL, 1, ?)`
+      ).run(Date.now());
+      const cols = db.prepare(`PRAGMA table_info(sessions)`).all() as {
+        name: string;
+      }[];
+      if (!cols.some((c) => c.name === "ai_account"))
+        db.exec(`ALTER TABLE sessions ADD COLUMN ai_account TEXT`);
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

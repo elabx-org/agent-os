@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withAccounts } from "@/lib/ai-accounts/server";
 import { exec } from "child_process";
 import { promisify } from "util";
 import { getDb, queries, type Session } from "@/lib/db";
@@ -31,7 +32,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Session not found" }, { status: 404 });
     }
 
-    return NextResponse.json({ session });
+    // Labs' AI accounts: its account (flag off: the row as it is)
+    return NextResponse.json({ session: withAccounts([session])[0] });
   } catch (error) {
     console.error("Error fetching session:", error);
     return NextResponse.json(

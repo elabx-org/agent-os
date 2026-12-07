@@ -38,6 +38,8 @@ import { safeBranch } from "@/lib/session-move-types";
 import { simChatsMarker } from "@/lib/sim/chat-marker";
 import { ownerApproved } from "@/lib/owner-approval/gate";
 import { newSessionAsk } from "@/lib/owner-approval/raise";
+import { setSessionAccount, withAccounts } from "@/lib/ai-accounts/server";
+import { newSessionAccount } from "@/lib/ai-accounts/requests";
 
 // GET /api/sessions - List all sessions and groups
 export async function GET(request: NextRequest) {
@@ -57,7 +59,9 @@ export async function GET(request: NextRequest) {
     }));
 
     return NextResponse.json({
-      sessions,
+      // Labs' AI accounts: each Claude chat's account (and, at a limit,
+      // the others it could carry on under); flag off, as they are
+      sessions: withAccounts(sessions),
       groups: formattedGroups,
       // The simulator sign's marker: only while a chat uses one
       ...simChatsMarker(request),
@@ -261,6 +265,11 @@ async function handlePost(request: NextRequest) {
       ? rawAgentType
       : "claude";
 
+    // Labs' AI accounts: the owner's pick, else the account of the chat
+    // that asked (a chat can't pick one); Claude only
+    const account = newSessionAccount(request, body, agentType);
+    if ("refuse" in account) return account.refuse;
+
     // Auto-generate name if not provided
     const name =
       providedName?.trim() ||
@@ -358,6 +367,8 @@ async function handlePost(request: NextRequest) {
       projectId
     );
 
+    if (account.id) setSessionAccount(id, account.id);
+
     if (startedBy) {
       db.prepare("UPDATE sessions SET started_by = ? WHERE id = ?").run(
         JSON.stringify(startedBy),
@@ -440,7 +451,7 @@ async function handlePost(request: NextRequest) {
       session: Session;
       setup?: SetupResult;
       initialPrompt?: string;
-    } = { session };
+    } = { session: withAccounts([session])[0] };
     if (setupResult) {
       response.setup = setupResult;
     }

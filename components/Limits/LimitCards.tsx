@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Hourglass } from "lucide-react";
+import { ChevronDown, Hourglass, Loader2, Repeat } from "lucide-react";
 import { toast } from "sonner";
 import { GroupCard } from "@/components/a/GroupCard";
 import { MachineTag } from "@/components/Machines/MachineTag";
@@ -23,6 +23,16 @@ import {
 import type { MachineTag as Tag } from "@/lib/machine-now";
 import type { Session } from "@/lib/db";
 import { cn } from "@/lib/utils";
+import {
+  otherAccountsOf,
+  refreshAccounts,
+  switchChatAccount,
+  useAccountChoice,
+  useAccountUsage,
+} from "@/data/ai-accounts";
+import { usageWords } from "@/components/Accounts/AccountBits";
+import { announceRestarted } from "@/components/Session/AccountSwitch";
+import type { AiAccount } from "@/lib/ai-accounts/types";
 
 /** The card's "in 2 h 10 min" moves on by the minute */
 const CLOCK_MS = 30_000;
@@ -125,6 +135,117 @@ function useContinueSwitch(sessions: Session[]) {
   return { set, pending };
 }
 
+/**
+ * Labs' AI accounts: the account these chats could carry on under, the
+ * first another account not at a limit and not signed out; none when the
+ * flag is off or there's one account
+ */
+function useCarryOnAccount(sessions: Session[]): AiAccount | null {
+  const accounts = useAccountChoice();
+  if (!accounts || !sessions.length) return null;
+  const others = otherAccountsOf(sessions[0]);
+  for (const other of others) {
+    if (other.limited) continue;
+    const account = accounts.find((a) => a.id === other.id);
+    if (account && account.signedIn !== "no") return account;
+  }
+  return null;
+}
+
+/**
+ * "Work has room (5-hour 8%, week 21%)…" and Carry on with Work: each chat
+ * moves to that account (the same conversation, a restart) and then gets
+ * its "continue" now, through the existing resume route. Asked each time:
+ * nothing switches by itself
+ */
+function CarryOn({
+  account,
+  chats,
+}: {
+  account: AiAccount;
+  chats: LimitCardEntry[];
+}) {
+  const queryClient = useQueryClient();
+  const { data: usage } = useAccountUsage(account.id);
+  const [sending, setSending] = useState(false);
+  const room = usageWords(usage, "room");
+  const many = chats.length > 1;
+
+  const carryOn = async () => {
+    if (sending) return;
+    setSending(true);
+    try {
+      for (const chat of chats) {
+        const moved = await switchChatAccount(chat.session.id, account.id);
+        if ("busy" in moved) {
+          toast.error(`${chat.title}: ${moved.error}`);
+          continue;
+        }
+        // Inside the chat: its terminal attaches to the restarted Claude
+        if (!chat.onOpen) announceRestarted(moved.session);
+        const res = await fetchAsUser(
+          `/api/sessions/${chat.session.id}/resume`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ when: "now" }),
+          }
+        );
+        if (!res.ok) {
+          const body = (await res.json().catch(() => null)) as {
+            error?: string;
+            reason?: string;
+          } | null;
+          toast.error(`${chat.title}: ${resumeErrorText(res.status, body)}`);
+        }
+      }
+      toast(
+        many
+          ? `${chats.length} chats carry on with ${account.label}`
+          : `Carrying on with ${account.label}`
+      );
+    } catch (e) {
+      toast.error(
+        e instanceof Error
+          ? e.message
+          : `Couldn't carry on with ${account.label}`
+      );
+    } finally {
+      setSending(false);
+      refreshAccounts(queryClient);
+      for (const c of chats)
+        queryClient.invalidateQueries({
+          queryKey: queueKeys.session(c.session.id),
+        });
+    }
+  };
+
+  return (
+    <>
+      <p className="text-foreground/90 mt-1 text-[14px] leading-snug">
+        <b className="font-semibold">{account.label} has room</b>
+        {room && <span className="text-muted-foreground"> ({room})</span>}.{" "}
+        {many
+          ? "Each chat picks up its same conversation, with everything it knows so far."
+          : "It picks up this same conversation, with everything it knows so far."}
+      </p>
+      <button
+        type="button"
+        onClick={() => void carryOn()}
+        disabled={sending}
+        className="pill pill-primary mt-1 h-[44px] w-full touch-manipulation rounded-[22px] active:opacity-80 disabled:opacity-50"
+      >
+        {sending ? (
+          <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
+        ) : (
+          <Repeat aria-hidden className="h-4 w-4" />
+        )}
+        Carry on with {account.label}
+      </button>
+    </>
+  );
+}
+
 function LimitCard({
   group,
   chats,
@@ -140,6 +261,7 @@ function LimitCard({
   const sessions = chats.map((c) => c.session);
   const on = continueAllOn(sessions);
   const toggle = useContinueSwitch(sessions);
+  const carryOnWith = useCarryOnAccount(sessions);
   if (!first) return null;
   const many = chats.length > 1;
   const title = groupTitle(chats.length, first.title, group.until, now);
@@ -171,6 +293,9 @@ function LimitCard({
       <span className="text-foreground/75 tabular-nums">
         {resetLine(group.until, now)}
       </span>
+      {!remote && carryOnWith && (
+        <CarryOn account={carryOnWith} chats={chats} />
+      )}
 
       {remote ? (
         <span className="text-muted-foreground text-[13px]">

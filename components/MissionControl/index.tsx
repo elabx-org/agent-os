@@ -289,7 +289,10 @@ export function MissionControl({
                   ))}
               </p>
             </div>
-            <UsagePill variant={PILL[mode]} />
+            <UsagePill
+              variant={PILL[mode]}
+              session={sessions.find((s) => s.id === activeSessionId)}
+            />
           </header>
         )}
 
@@ -348,7 +351,13 @@ export function MissionControl({
         wide ? "bg-page" : "bg-background"
       )}
     >
-      {bar && <NowBar needs={counts.needs} working={counts.working} />}
+      {bar && (
+        <NowBar
+          needs={counts.needs}
+          working={counts.working}
+          session={sessions.find((s) => s.id === activeSessionId)}
+        />
+      )}
       <FoldSplit
         el={ref}
         className="flex-1"
@@ -391,7 +400,16 @@ function today(): string {
  * date, what needs you and what's working as chips (a shape and a colour),
  * then the usage and New
  */
-function NowBar({ needs, working }: { needs: number; working: number }) {
+function NowBar({
+  needs,
+  working,
+  session,
+}: {
+  needs: number;
+  working: number;
+  /** The chat in view: the usage pill shows its AI account (Labs') */
+  session?: Session;
+}) {
   return (
     <div className="border-nx-ln flex h-[var(--nx-topbar)] flex-none items-center gap-2.5 overflow-hidden border-b px-4 whitespace-nowrap">
       <h1 className="text-[0.875rem] font-semibold">Now</h1>
@@ -414,7 +432,7 @@ function NowBar({ needs, working }: { needs: number; working: number }) {
         </span>
       )}
       <span className="min-w-0 flex-1" />
-      <UsagePill variant="wide" className="flex-none" />
+      <UsagePill variant="wide" className="flex-none" session={session} />
       <button
         type="button"
         onClick={() => openNew()}

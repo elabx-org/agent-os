@@ -19,6 +19,7 @@ import {
   Contrast,
   FlaskConical,
   Globe,
+  KeyRound,
   Keyboard,
   Laptop,
   PanelRight,
@@ -75,6 +76,8 @@ import { useSimSettingsOnHub } from "@/components/Simulator/SimulatorSettingsRow
 import { useDevices } from "@/data/devices";
 import { DevicesSection, devicesSummary } from "./DevicesSection";
 import { ApprovalsSection } from "./ApprovalsSection";
+import { AccountsSection, accountsSummary } from "./AccountsSection";
+import { useAiAccounts } from "@/data/ai-accounts";
 import { BrowserSection } from "@/components/Browser/BrowserSection";
 import { useFlag } from "@/hooks/useFlags";
 import { Chevron, SettingGroup } from "./SettingGroup";
@@ -92,6 +95,7 @@ const SECTION_TILE = {
   duo: { icon: Columns2, color: "#4F46E5" },
   usage: { icon: Zap, color: "#6D28D9" },
   claude: { icon: Asterisk, color: "#C2410C" },
+  accounts: { icon: KeyRound, color: "#9333EA" },
   sessions: { icon: Terminal, color: "#3F3F46" },
   uploads: { icon: Video, color: "#047857" },
   server: { icon: Globe, color: "#0284C7" },
@@ -248,6 +252,9 @@ function SettingsLayer(props: NotificationsSectionProps) {
   const approvalLog = useFlag("phoneApprovalLog");
   const phoneApproval = useFlag("phoneApproval");
   const chatBrowser = useFlag("chatBrowser");
+  // Labs' Several AI accounts: its section only while the flag is on
+  const accountsOn = useFlag("accounts");
+  const { data: aiAccounts } = useAiAccounts();
   // Labs' Usage: tokens, cost and chats per project in place of the plain
   // limits, on a wider page
   const usagePage = useFlag("usage");
@@ -261,6 +268,7 @@ function SettingsLayer(props: NotificationsSectionProps) {
     "column",
     ...(native ? (["duo"] as const) : []),
     "claude",
+    ...(accountsOn ? (["accounts"] as const) : []),
     "uploads",
     "sessions",
     ...(native && !serverInColumn ? (["server"] as const) : []),
@@ -292,6 +300,7 @@ function SettingsLayer(props: NotificationsSectionProps) {
     duo: <DuoSection />,
     usage: usagePage ? <UsagePage /> : <UsageSection />,
     claude: <ClaudeCodeSection />,
+    accounts: <AccountsSection />,
     sessions: <SessionsSection />,
     uploads: <UploadsSection />,
     labs: <LabsSection />,
@@ -318,6 +327,7 @@ function SettingsLayer(props: NotificationsSectionProps) {
     server: typeof window !== "undefined" ? window.location.host : undefined,
     machines: machines ? machinesSummary(machines.machines) : undefined,
     devices: devicesSummary(devices),
+    accounts: accountsOn ? accountsSummary(aiAccounts) : undefined,
   };
 
   const open = (s: SettingsSection) => {

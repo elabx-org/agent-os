@@ -8,6 +8,7 @@ export type SettingsSection =
   | "duo"
   | "usage"
   | "claude"
+  | "accounts"
   | "sessions"
   | "uploads"
   | "server"

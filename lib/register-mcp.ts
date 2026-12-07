@@ -118,3 +118,89 @@ export async function registerMcp(port: number): Promise<void> {
     }
   }
 }
+
+export interface RegisterForDeps {
+  /** Runs a program: execFile's (bin, args, options) */
+  run?: (
+    bin: string,
+    args: string[],
+    options: { env: NodeJS.ProcessEnv; timeout: number }
+  ) => Promise<unknown>;
+  /** The claude CLI's path, or null when it isn't installed */
+  claudeBin?: () => Promise<string | null>;
+  /** This install's launcher (scripts/agent-os) */
+  launcher?: string;
+  /** Whether this is the real install (another home registers nothing) */
+  realInstall?: boolean;
+}
+
+/**
+ * Registers `agent-os mcp` with Claude Code for one more config folder
+ * (Labs' "Several AI accounts": each account is its own CLAUDE_CONFIG_DIR,
+ * with its own .claude.json where user-scope MCP servers live). The same
+ * rules as registerMcp: only what's missing, only the real install,
+ * AGENTOS_MCP_REGISTER=0 turns it off, never on a linked machine
+ */
+export async function registerMcpFor(
+  configDir: string,
+  port: number,
+  deps: RegisterForDeps = {}
+): Promise<"registered" | "present" | "skipped"> {
+  if (process.env.AGENTOS_MCP_REGISTER === "0") return "skipped";
+  const home =
+    process.env.AGENT_OS_HOME || path.join(os.homedir(), ".agent-os");
+  const real =
+    deps.realInstall ??
+    path.resolve(home) === path.join(os.homedir(), ".agent-os");
+  if (!real || isMachineMode()) return "skipped";
+  const launcher =
+    deps.launcher ?? path.join(process.cwd(), "scripts", "agent-os");
+  if (!fs.existsSync(launcher)) return "skipped";
+  const env = {
+    ...process.env,
+    PATH: [
+      path.join(os.homedir(), ".local/bin"),
+      path.join(os.homedir(), ".npm-global/bin"),
+      "/config/.npm-global/bin",
+      process.env.PATH,
+    ].join(":"),
+    CLAUDE_CONFIG_DIR: configDir,
+  };
+  const runIt =
+    deps.run ??
+    ((
+      bin: string,
+      args: string[],
+      options: { env: NodeJS.ProcessEnv; timeout: number }
+    ) => run(bin, args, options));
+  const bin = deps.claudeBin
+    ? await deps.claudeBin()
+    : await run("bash", ["-c", "command -v claude"], { env })
+        .then(({ stdout }) => stdout.trim() || null)
+        .catch(() => null);
+  if (!bin) return "skipped";
+  try {
+    await runIt(bin, ["mcp", "get", "agent-os"], { env, timeout: 20000 });
+    return "present";
+  } catch {
+    // Not registered for this config (get exits non-zero)
+  }
+  const url = port === 3011 ? null : `http://localhost:${port}`;
+  await runIt(
+    bin,
+    [
+      "mcp",
+      "add",
+      "-s",
+      "user",
+      ...(url ? ["-e", `AGENTOS_URL=${url}`] : []),
+      "agent-os",
+      "--",
+      launcher,
+      "mcp",
+    ],
+    { env, timeout: 20000 }
+  );
+  console.log(`[mcp] registered agent-os with claude for ${configDir}`);
+  return "registered";
+}

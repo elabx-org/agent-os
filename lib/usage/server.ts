@@ -11,8 +11,10 @@ import path from "path";
 import { cachedClaudeUsage } from "@/lib/claude-usage";
 import { claudeDir } from "@/lib/claude-transcript";
 import { getDb } from "@/lib/db";
+import { accountStore, accountsOn } from "@/lib/ai-accounts/server";
+import { DEFAULT_ACCOUNT_ID } from "@/lib/ai-accounts/types";
 import { PRICES_AS_OF } from "./prices";
-import { KEEP_MS, scanPass, type Found } from "./scan";
+import { KEEP_MS, scanPass, type Found, type HourRow } from "./scan";
 import { pruneUsage, usageStore } from "./store";
 import {
   rowsFrom,
@@ -22,6 +24,7 @@ import {
 } from "./summary";
 import type {
   PassResult,
+  UsageAccountTotal,
   UsageAnswer,
   UsageRange,
   UsageScanState,
@@ -193,5 +196,63 @@ export function usageAnswer(
     limits,
     scan: usageScanState(),
     pricesAsOf: PRICES_AS_OF,
+    ...(accountsOn()
+      ? { accounts: accountTotals(rows, range, timeZone, now) }
+      : {}),
   };
+}
+
+/**
+ * The range's totals per AI account (Labs' accounts): each row goes with
+ * the account its AgentOS chat is on, by Claude session id; "other" for
+ * conversations AgentOS didn't start
+ */
+export function accountTotals(
+  rows: HourRow[],
+  range: UsageRange,
+  timeZone: string,
+  now: number
+): UsageAccountTotal[] {
+  const db = getDb();
+  const byChat = new Map<string, string>();
+  for (const s of db
+    .prepare(
+      `SELECT claude_session_id, ai_account FROM sessions
+       WHERE claude_session_id IS NOT NULL`
+    )
+    .all() as { claude_session_id: string; ai_account: string | null }[])
+    byChat.set(s.claude_session_id, s.ai_account || DEFAULT_ACCOUNT_ID);
+  const groups = new Map<string, HourRow[]>();
+  for (const row of rows) {
+    const id = byChat.get(row.chat) ?? "other";
+    const list = groups.get(id) ?? [];
+    list.push(row);
+    groups.set(id, list);
+  }
+  const labels = new Map(
+    accountStore()
+      .list()
+      .map((a) => [a.id, a.label])
+  );
+  const out: UsageAccountTotal[] = [];
+  for (const [id, list] of groups) {
+    const { totals } = summarize({
+      rows: list,
+      range,
+      now,
+      timeZone,
+      projectOf: () => ({ key: "all", name: "all", projectId: null }),
+    });
+    if (!totals.tokens && !totals.messages) continue;
+    out.push({
+      id,
+      label: labels.get(id) ?? (id === "other" ? "Other" : id),
+      tokens: totals.tokens,
+      cost: totals.cost,
+      unpriced: totals.unpriced,
+      chats: totals.chats,
+      messages: totals.messages,
+    });
+  }
+  return out.sort((a, b) => b.tokens - a.tokens);
 }

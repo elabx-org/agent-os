@@ -11,7 +11,11 @@ import path from "path";
 import { execFile } from "child_process";
 import { promisify } from "util";
 // Relative imports: the push watcher loads this in server.ts too
-import { readTranscript, type ChatItem } from "./claude-transcript";
+import {
+  readTranscript,
+  sessionMetaDirs,
+  type ChatItem,
+} from "./claude-transcript";
 import { getDb } from "./db";
 
 const execFileAsync = promisify(execFile);
@@ -96,20 +100,22 @@ export async function parkedJobPanes(): Promise<Map<string, string>> {
   } catch {
     return new Map();
   }
-  const dir = path.join(
-    process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"),
-    "sessions"
-  );
+  // Claude's own config, then each AI account's (Labs' accounts): a pane's
+  // Claude records itself in the one it runs under
+  const dirs = sessionMetaDirs().map((config) => path.join(config, "sessions"));
   const parked = new Map<string, string>();
   for (const [pid, name] of panes) {
-    try {
-      const meta = JSON.parse(
-        fs.readFileSync(path.join(dir, `${pid}.json`), "utf8")
-      );
-      if (typeof meta.parkedJobId === "string")
-        parked.set(meta.parkedJobId, name);
-    } catch {
-      // Not Claude Code, or no record
+    for (const dir of dirs) {
+      try {
+        const meta = JSON.parse(
+          fs.readFileSync(path.join(dir, `${pid}.json`), "utf8")
+        );
+        if (typeof meta.parkedJobId === "string")
+          parked.set(meta.parkedJobId, name);
+        break;
+      } catch {
+        // Not Claude Code, or no record here
+      }
     }
   }
   return parked;

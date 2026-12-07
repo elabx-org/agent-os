@@ -17,6 +17,7 @@ const NAME_SQL: Record<NameKind, string> = {
   session: "SELECT name AS name FROM sessions WHERE id = ?",
   project: "SELECT name AS name FROM projects WHERE id = ?",
   todo: "SELECT title AS name FROM todos WHERE id = ?",
+  account: "SELECT label AS name FROM ai_accounts WHERE id = ?",
 };
 
 function nameOf(what: NameKind, id: string): string | null {

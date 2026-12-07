@@ -11,7 +11,13 @@ import {
 import { capForAgent, effectiveMode, flagsFor } from "@/lib/permission-mode";
 import { buildSummary } from "@/lib/summarize";
 import { sessionCwd } from "@/lib/transcript-locate";
-import { cdLine } from "@/lib/init-script";
+import { cdLine, envLines } from "@/lib/init-script";
+import {
+  carriedAccount,
+  prepareAccountLaunch,
+  setSessionAccount,
+} from "@/lib/ai-accounts/server";
+import { pickedAccount } from "@/lib/ai-accounts/requests";
 import { tmuxNameOf } from "@/lib/session-launch";
 import { sendText } from "@/lib/tmux-send";
 import { ownerApproved } from "@/lib/owner-approval/gate";
@@ -76,6 +82,12 @@ async function handlePost(
     if (!session) {
       return NextResponse.json({ error: "Session not found" }, { status: 404 });
     }
+    // Labs' AI accounts: the fresh session keeps this one's account unless
+    // the owner picks another (aiAccount). This is also the way on when a
+    // conversation can't be resumed under another account: a fresh start
+    // from its summary, on that account
+    const account = pickedAccount(request, body);
+    if ("refuse" in account) return account.refuse;
 
     // Full access carries over to the fresh session for the user only; an
     // agent's gets the capped mode (lib/permission-guard.ts). Checked before
@@ -140,6 +152,8 @@ async function handlePost(
           .updateSessionPermissionMode(db)
           .run(newMode, null, autoApprove ? 1 : 0, newId);
       }
+      const accountId = carriedAccount(session, agentType, account.picked);
+      if (accountId) setSessionAccount(newId, accountId);
 
       newSession = queries.getSession(db).get(newId) as Session;
       if (autoApprove) announceFullAccess(newSession);
@@ -147,7 +161,14 @@ async function handlePost(
 
       // Start new tmux session with Claude directly
       // In its folder whatever folder tmux starts the pane in (cdLine)
+      // Under its AI account's config when it has one (Labs' accounts)
+      const accountExport = envLines(prepareAccountLaunch(newSession))
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => `${line}; `)
+        .join("");
       const claudeCmd =
+        accountExport +
         cdLine(cwd).trimEnd() +
         "; " +
         ["claude", ...flagsFor("claude", newMode)].join(" ");

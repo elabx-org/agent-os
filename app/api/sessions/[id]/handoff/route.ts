@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/user-proof";
 import { HandoffRefused, handoff } from "@/lib/handoff";
 import { isHandoffAgent, type HandoffResult } from "@/lib/handoff-types";
 import { ownerApproved } from "@/lib/owner-approval/gate";
+import { pickedAccount } from "@/lib/ai-accounts/requests";
 import { handoffAsk } from "@/lib/owner-approval/raise";
 
 // POST /api/sessions/[id]/handoff {agentType, model?, permissionMode?} -
@@ -43,11 +44,17 @@ async function handlePost(
     );
   }
 
+  // Labs' AI accounts: the owner may pick the successor's (this route is
+  // the owner's alone); left out, it keeps the source's
+  const account = pickedAccount(request, body);
+  if ("refuse" in account) return account.refuse;
+
   try {
     const result: HandoffResult = await handoff(session, {
       agentType,
       model,
       permissionMode,
+      ...(account.picked ? { aiAccount: account.picked.id } : {}),
     });
     return NextResponse.json(result, { status: 201 });
   } catch (error) {

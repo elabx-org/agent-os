@@ -33,9 +33,18 @@ interface Gathering {
 /** A limit event told about is remembered this long past its reset */
 const REMEMBER_MS = 60 * 60_000;
 
-/** The event's key: its kind and its reset to the minute */
-export function noticeKey(kind: LimitKind, until: number | null): string {
-  return `${kind}|${until === null ? "unknown" : Math.round(until / 60_000)}`;
+/**
+ * The event's key: its kind and its reset to the minute, and the AI
+ * account when it isn't the default (Labs' accounts: two sign-ins' limits
+ * are two events)
+ */
+export function noticeKey(
+  kind: LimitKind,
+  until: number | null,
+  account?: string | null
+): string {
+  const key = `${kind}|${until === null ? "unknown" : Math.round(until / 60_000)}`;
+  return account ? `${key}|${account}` : key;
 }
 
 export function createLimitNotices(deps: LimitNoticeDeps) {
@@ -64,11 +73,12 @@ export function createLimitNotices(deps: LimitNoticeDeps) {
   function add(
     chat: { sessionId: string; title: string },
     kind: LimitKind,
-    until: number | null
+    until: number | null,
+    account?: string | null
   ): void {
     const now = deps.now();
     for (const [key, expires] of told) if (expires <= now) told.delete(key);
-    const key = noticeKey(kind, until);
+    const key = noticeKey(kind, until, account);
     if (told.has(key)) return;
     const g = gathering.get(key);
     if (g) {

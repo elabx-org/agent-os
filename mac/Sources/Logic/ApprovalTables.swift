@@ -119,6 +119,8 @@ enum ApprovalTables {
         "push.destination": "Change where phone notifications go: {what}",
         "sessions.killAll": "Kill all sessions",
         "session.delete": "Delete session {session}",
+        "account.add": "Add the AI account {label}, a new Claude sign-in",
+        "account.remove": "Remove the AI account {account}",
         "file.delete": "Delete file {file}",
         "agent.delete": "Delete background agent {agent}",
         "devices.signOut": "Sign out a device",

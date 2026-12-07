@@ -15,6 +15,11 @@ import { getProvider } from "./providers";
 import { getProviderDefinition } from "./providers/registry";
 import { statusDetector } from "./status-detector";
 import { wrapWithBanner } from "./banner";
+import {
+  carriedAccount,
+  prepareAccountLaunch,
+  setSessionAccount,
+} from "./ai-accounts/server";
 import { runInBackground } from "./async-operations";
 import { writeClaudeStateSettings } from "./claude-state";
 import { writeMcpConfig } from "./project-context";
@@ -212,9 +217,19 @@ export async function spawnWorker(
   });
   const flagsStr = flags.join(" ");
 
+  // A Claude worker keeps its conductor's AI account (Labs' accounts)
+  const lead = queries.getSession(db).get(conductorSessionId) as
+    | Session
+    | undefined;
+  const accountId = lead ? carriedAccount(lead, agentType, undefined) : null;
+  if (accountId) setSessionAccount(sessionId, accountId);
+  const accountEnv = accountId
+    ? prepareAccountLaunch({ ai_account: accountId, agent_type: agentType })
+    : null;
+
   // Create tmux session with the agent and banner
   const agentCmd = `${provider.command} ${flagsStr}`;
-  const newSessionCmd = wrapWithBanner(agentCmd, cwd);
+  const newSessionCmd = wrapWithBanner(agentCmd, cwd, accountEnv);
   const createCmd = `tmux new-session -d -s "${tmuxSessionName}" -c "${cwd}" "${newSessionCmd}"`;
 
   try {

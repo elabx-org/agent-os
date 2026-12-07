@@ -29,6 +29,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { fetchAsUser, refusalText } from "@/lib/client/user-fetch";
+import { sessionAccountOf, useAccountChoice } from "@/data/ai-accounts";
+import { AccountSwitch } from "./AccountSwitch";
 import {
   currentEffort,
   currentModel,
@@ -235,6 +237,9 @@ function SwitchBody({
   const { status, transcriptModel } = useClaudeState(session.id, claude);
   const { preview, switchModel, handOff } = useHandoff(session, true);
   const { data: cli } = useCliStatus();
+  // Labs' AI accounts, two or more: which one this Claude chat runs on
+  const accountChoice = useAccountChoice();
+  const accountShown = claude && !!accountChoice && !!sessionAccountOf(session);
 
   const current = claude
     ? currentModel(status?.model ?? transcriptModel, session.model)
@@ -576,6 +581,13 @@ function SwitchBody({
           </p>
         )}
       </div>
+
+      {accountShown && (
+        <>
+          <div className="h-px shrink-0 bg-[var(--hair)]" />
+          <AccountSwitch session={session} onDone={onClose} />
+        </>
+      )}
 
       <div className="h-px shrink-0 bg-[var(--hair)]" />
 

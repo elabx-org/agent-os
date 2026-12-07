@@ -79,6 +79,7 @@ import {
 import { clearMoving, isMoving, markMoving } from "./worktree-moving";
 import { createWorktree, deleteWorktree } from "./worktrees";
 import type { CreateWorktreeOptions } from "./worktrees";
+import { claudeJsonFiles } from "./ai-accounts/server";
 
 const execFileAsync = promisify(execFile);
 
@@ -1283,7 +1284,9 @@ const liveDeps = (): WorktreeMoveDeps => {
     acceptTrust: async (session, sourceCwd) => {
       const pane = tmuxTrustPane(`=${tmuxNameOf(session)}:`);
       if (!TRUST_SCREEN.test(await pane.read())) return false;
-      if (!(await folderTrusted(sourceCwd))) return false;
+      // Trust is in the chat's own .claude.json (its AI account's)
+      if (!(await folderTrusted(sourceCwd, claudeJsonFiles(session))))
+        return false;
       return answerTrust(pane);
     },
     findPort: findAvailablePort,

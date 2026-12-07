@@ -76,6 +76,9 @@ export interface Session {
   // Migration 41: JSON StartedBy (lib/session-started-by.ts) when a session
   // on another machine started it
   started_by: string | null;
+  // Migration 95 (lib/ai-accounts): the chat's AI account; NULL: the
+  // default (Claude's own config)
+  ai_account?: string | null;
 }
 
 /** What an agent tried on a session's permissions (lib/agent-actions.ts) */

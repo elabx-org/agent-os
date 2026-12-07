@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Folder,
   GitBranch,
+  KeyRound,
   Layers,
   Loader2,
   Shield,
@@ -52,6 +53,7 @@ import { WorkingDirectoryInput } from "@/components/NewSessionDialog/WorkingDire
 import { CreatingOverlay } from "@/components/NewSessionDialog/CreatingOverlay";
 import { getProviderDefinition } from "@/lib/providers/registry";
 import type { NewFormState } from "./useNewForm";
+import { AccountItems, AccountValue } from "./AccountChoice";
 
 /**
  * A session's Default is Settings → Claude Code's model, named; background
@@ -629,7 +631,10 @@ export function NewForm({
         <div
           className={cn(
             "grid gap-2.5",
-            form.showPermissions ? "grid-cols-2" : "grid-cols-3"
+            // An AI account box makes five (three, then two) or four
+            form.showPermissions === !!form.accounts
+              ? "grid-cols-3"
+              : "grid-cols-2"
           )}
         >
           <button
@@ -703,6 +708,33 @@ export function NewForm({
               <DropdownMenuContent align="start" className="max-w-80 min-w-64">
                 <DropdownMenuLabel>Permissions</DropdownMenuLabel>
                 <ModeItems form={form} />
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          {form.accounts && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="AI account"
+                  className={cn(opt, "hover:bg-accent/50 text-left")}
+                >
+                  <KeyRound aria-hidden className={ROW_ICON} />
+                  <span className="min-w-0 flex-1 truncate">
+                    <AccountValue
+                      accounts={form.accounts}
+                      picked={form.aiAccount}
+                    />
+                  </span>
+                  <ChevronDown aria-hidden className={CHEVRON} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="max-w-80 min-w-64">
+                <AccountItems
+                  accounts={form.accounts}
+                  picked={form.aiAccount}
+                  onPick={form.setAiAccount}
+                />
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -801,6 +833,29 @@ export function NewForm({
             <DropdownMenuContent align="end" className="min-w-56">
               <DropdownMenuLabel>Model</DropdownMenuLabel>
               <ModelItems form={form} />
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        {form.accounts && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <OptionRow
+                icon={KeyRound}
+                label="AI account"
+                value={
+                  <AccountValue
+                    accounts={form.accounts}
+                    picked={form.aiAccount}
+                  />
+                }
+              />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-64">
+              <AccountItems
+                accounts={form.accounts}
+                picked={form.aiAccount}
+                onPick={form.setAiAccount}
+              />
             </DropdownMenuContent>
           </DropdownMenu>
         )}

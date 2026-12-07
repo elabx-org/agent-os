@@ -269,19 +269,58 @@ export type UsageClient = ReturnType<typeof createUsageClient>;
 
 // On globalThis: server.ts (the detector) and the route (Next's bundle) load
 // separate copies of this module
-const shared = globalThis as unknown as { __agentosUsage?: UsageClient };
+const shared = globalThis as unknown as {
+  __agentosUsage?: UsageClient;
+  __agentosAccountUsage?: Map<string, { dir: string; client: UsageClient }>;
+};
 
-function client(): UsageClient {
-  shared.__agentosUsage ??= createUsageClient();
-  return shared.__agentosUsage;
+/**
+ * Another AI account (Labs' "Several AI accounts", lib/ai-accounts): its
+ * config folder holds its own sign-in, read exactly as the default's is
+ * (the same client, another path), with a cache file of its own
+ */
+export interface UsageAccount {
+  id: string;
+  dir: string;
 }
 
-/** The usage, from the cache when fresh; never more than once a minute */
-export async function getClaudeUsage(): Promise<UsageResult> {
-  return client().get();
+/** An account's cache file beside the default's usage-cache.json */
+export function accountCacheFile(id: string): string {
+  return path.join(
+    process.env.AGENT_OS_HOME || path.join(os.homedir(), ".agent-os"),
+    `usage-cache-${id}.json`
+  );
+}
+
+function client(account?: UsageAccount | null): UsageClient {
+  if (!account) {
+    shared.__agentosUsage ??= createUsageClient();
+    return shared.__agentosUsage;
+  }
+  const clients = (shared.__agentosAccountUsage ??= new Map());
+  const known = clients.get(account.id);
+  if (known && known.dir === account.dir) return known.client;
+  const made = createUsageClient({
+    credentialsPath: path.join(account.dir, ".credentials.json"),
+    cacheFile: accountCacheFile(account.id),
+  });
+  clients.set(account.id, { dir: account.dir, client: made });
+  return made;
+}
+
+/**
+ * The usage, from the cache when fresh; never more than once a minute.
+ * `account`: another AI account's; left out, the default's
+ */
+export async function getClaudeUsage(
+  account?: UsageAccount | null
+): Promise<UsageResult> {
+  return client(account).get();
 }
 
 /** The last good figures without asking (null when none), for the detector */
-export function cachedClaudeUsage(): UsageResponse | null {
-  return client().cached();
+export function cachedClaudeUsage(
+  account?: UsageAccount | null
+): UsageResponse | null {
+  return client(account).cached();
 }
