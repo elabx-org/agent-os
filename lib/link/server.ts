@@ -50,6 +50,7 @@ import { depthOfActor } from "../session-started-by";
 import { onTakenAck, takenFor } from "../backup/taken";
 import { onMachineBack } from "../backup/takes";
 import { simWordFor } from "../sim/hub-word";
+import { hubBrowserFor } from "../browser/machines";
 import { simRelayRefusal } from "../sim/relay-guard";
 
 // server.ts and the Next route bundles are separate module graphs in one
@@ -118,6 +119,7 @@ export function linkHub(): LinkHub {
     onMachineBack,
     hubKey: hubIdentity,
     simFor: simWordFor,
+    browserFor: hubBrowserFor,
   });
   return shared.__agentosLinkHub;
 }

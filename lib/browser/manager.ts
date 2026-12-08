@@ -83,6 +83,12 @@ export interface BrowserDeps {
   sessionAlive: (sessionId: string) => boolean;
   noteRecent: (ask: RecentAsk) => void;
   allowAlways: (host: string, projectId: string | null) => void;
+  /**
+   * The owner can be asked about a new site here. Absent: yes. A linked
+   * machine's browser can't ask (the owner watches the server), so there
+   * a site that would be asked about, or a private one, is plainly refused
+   */
+  asks?: () => boolean;
 }
 
 export interface Answer {
@@ -243,10 +249,19 @@ export class BrowserHub {
     if (d.ok) return true;
     // data:, blob: and the like never reach Fetch; anything else odd stops
     if (d.host) e.blocked = countBlocked(e.blocked, d.host);
-    if (mainFrame && d.code === "asked" && d.host) this.ask(e, d.host, url);
+    if (mainFrame && d.code === "asked" && d.host && this.canAsk())
+      this.ask(e, d.host, url);
     else if (mainFrame)
       this.note(e, "server", "Stopped the page going to", shortUrl(url));
     return false;
+  }
+
+  private canAsk(): boolean {
+    try {
+      return this.deps.asks?.() !== false;
+    } catch {
+      return false;
+    }
   }
 
   private async refreshPorts(e: Entry, force = false) {
@@ -528,6 +543,11 @@ export class BrowserHub {
     await this.refreshPorts(probe, !existing);
     const d = this.decide(probe, url);
     if (!d.ok) {
+      if ((d.code === "asked" || d.code === "private") && !this.canAsk()) {
+        if (existing)
+          this.note(existing, "chat", "Was stopped going to", shortUrl(url));
+        return refuse("not_here", { host: d.host });
+      }
       if (d.code === "asked" && d.host) {
         if (existing?.declined.has(d.host))
           return refuse("declined", { host: d.host });

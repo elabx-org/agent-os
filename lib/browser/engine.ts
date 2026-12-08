@@ -16,9 +16,9 @@ import type { EngineView } from "./types";
 
 const execFileAsync = promisify(execFile);
 
-/** chrome, chromium, google-chrome(-stable), chromium-browser, headless_shell... */
+/** chrome, chromium, google-chrome(-stable), chromium-browser, headless_shell, macOS's apps... */
 export const ENGINE_NAME_RE =
-  /^(chrome|chromium|chromium-browser|google-chrome(-stable|-beta|-unstable)?|chrome-headless-shell|headless_shell|Google Chrome|Chromium)$/;
+  /^(chrome|chromium|chromium-browser|google-chrome(-stable|-beta|-unstable)?|chrome-headless-shell|headless_shell|Google Chrome|Chromium|Microsoft Edge)$/;
 
 /** Pure: a path the owner may set at all */
 export function enginePathShape(p: unknown): string | null {
@@ -71,7 +71,7 @@ export async function checkEngine(p: unknown): Promise<EngineView> {
       },
     });
     const version = stdout.toString().trim().split("\n")[0].slice(0, 80);
-    if (!/chrom/i.test(version))
+    if (!/chrom|microsoft edge/i.test(version))
       return {
         state: "bad",
         path: shape,
@@ -89,6 +89,15 @@ export async function checkEngine(p: unknown): Promise<EngineView> {
   }
 }
 
+/** Where macOS keeps Chrome, Edge and Chromium in an Applications folder */
+export function macApps(dir: string): string[] {
+  return [
+    "Google Chrome.app/Contents/MacOS/Google Chrome",
+    "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    "Chromium.app/Contents/MacOS/Chromium",
+  ].map((p) => path.join(dir, p));
+}
+
 /** Places a Chrome may be on this server, newest Playwright build first */
 export function engineCandidates(): string[] {
   const out = [
@@ -97,8 +106,8 @@ export function engineCandidates(): string[] {
     "/usr/bin/google-chrome",
     "/usr/bin/google-chrome-stable",
     "/opt/google/chrome/chrome",
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    ...macApps("/Applications"),
+    ...macApps(path.join(os.homedir(), "Applications")),
   ].filter(runnable);
   const cache = path.join(os.homedir(), ".cache", "ms-playwright");
   try {
@@ -141,4 +150,72 @@ export async function engineFor(
   const now = await checkEngine(p);
   shared.__agentosBrowserEngine = now;
   return now;
+}
+
+// ---------- on a linked machine ----------
+
+/**
+ * A linked machine can run its chats' browser: the rig's fake, or a
+ * Chrome, Edge or Chromium already installed where engineCandidates looks
+ * (looked at, never run, never downloaded). Its hello names browser1 only
+ * then (lib/link/machine.ts)
+ */
+export function browserHere(): boolean {
+  if (fakeBrowserOn()) return true;
+  try {
+    return engineCandidates().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+const NONE_AGAIN_MS = 60_000;
+const machineShared = globalThis as typeof globalThis & {
+  __agentosMachineEngine?: { at: number; view: EngineView };
+};
+
+/**
+ * The browser a linked machine's chats use: the first installed one that
+ * answers its --version as Chrome, Edge or Chromium. Nobody sets a path on
+ * a machine; a found one is kept, none is looked for again after a minute
+ */
+export async function machineEngine(
+  now = Date.now(),
+  candidates: () => string[] = engineCandidates
+): Promise<EngineView> {
+  if (fakeBrowserOn())
+    return {
+      state: "fake",
+      path: null,
+      version: "Fake browser (test rig)",
+      text: null,
+    };
+  const was = machineShared.__agentosMachineEngine;
+  if (
+    was &&
+    (was.view.state === "ready" ? runnable(was.view.path ?? "") : true) &&
+    (was.view.state === "ready" || now - was.at < NONE_AGAIN_MS)
+  )
+    return was.view;
+  let view: EngineView = {
+    state: "none",
+    path: null,
+    version: null,
+    text: "No Chrome, Edge or Chromium is installed on this machine.",
+  };
+  for (const p of candidates()) {
+    const checked = await checkEngine(p);
+    if (checked.state === "ready") {
+      view = checked;
+      break;
+    }
+  }
+  machineShared.__agentosMachineEngine = { at: now, view };
+  return view;
+}
+
+/** The path machineEngine found last, for the manager's settings (sync) */
+export function machineEnginePath(): string | null {
+  const v = machineShared.__agentosMachineEngine?.view;
+  return v?.state === "ready" ? v.path : null;
 }

@@ -18,6 +18,7 @@ import { linkDialIn, linkRequest, linkUpgrade } from "./lib/link/server";
 import { isMachineMode, startMachineLink } from "./lib/link/machine";
 import { simUpgrade } from "./lib/sim/socket";
 import { watchSimFlag } from "./lib/sim/hub-word";
+import { watchBrowserFlag } from "./lib/browser/machines";
 import {
   isPlainShell,
   isTmuxClient,
@@ -727,6 +728,8 @@ app.prepare().then(() => {
     // Labs' iOS Simulator saved: a hub tells its linked Macs, and this
     // computer's own pages close when it went off (a callback, no ticker)
     watchSimFlag();
+    // Labs' Browser for chats saved: linked machines hear their word again
+    watchBrowserFlag();
     scheduleStoreSync();
     startPushWatcher();
     startTickers();

@@ -10,7 +10,7 @@ type Params = { params: Promise<{ id: string }> };
 // browser for the owner's panel (a fresh one at most every 700 ms). The
 // owner's page only; 404 when nothing is open or the Labs flag is off
 export async function GET(request: Request, { params }: Params) {
-  const guard = ownerGuard(request, "read");
+  const guard = ownerGuard(request, "read", "chat");
   if (guard) return guard.refuse;
   const { id } = await params;
   if (!CHAT_SESSION_RE.test(id))

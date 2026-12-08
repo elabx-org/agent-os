@@ -5,7 +5,11 @@ import { toast } from "sonner";
 import { SettingGroup, SettingRow } from "@/components/Settings/SettingGroup";
 import { Switch } from "@/components/ui/switch";
 import { useBrowserChange, useBrowserSettings } from "@/data/browser";
-import type { AllowEntry, RecentAsk } from "@/lib/browser/types";
+import type {
+  AllowEntry,
+  BrowserMachineView,
+  RecentAsk,
+} from "@/lib/browser/types";
 
 /** The section's grey heading above its card (.t-sec) */
 function Heading({ children, aside }: { children: ReactNode; aside?: string }) {
@@ -47,6 +51,13 @@ function when(at: number): string {
     hour: "numeric",
     minute: "2-digit",
   });
+}
+
+function machineHint(m: BrowserMachineView): string {
+  if (!m.online) return m.on ? "On · offline now" : "Offline now";
+  if (!m.able)
+    return "It needs Chrome, Edge or Chromium installed there, and an AgentOS update";
+  return m.on ? "On · runs there, never here" : "Off";
 }
 
 const rowButton =
@@ -144,6 +155,36 @@ export function BrowserSection() {
         is never reachable from it. At most {data.most} open at once; each
         closes after 10 minutes unused or an hour at most.
       </Note>
+
+      {!!data.machines?.length && (
+        <>
+          <Heading>Chats on linked machines</Heading>
+          <SettingGroup>
+            {data.machines.map((m) => (
+              <SettingRow
+                key={m.id}
+                label={`Chats on ${m.name} use its own browser`}
+                hint={machineHint(m)}
+              >
+                <Switch
+                  data-browser-machine={m.id}
+                  aria-label={`Chats on ${m.name} use its own browser`}
+                  checked={m.on}
+                  disabled={busy || (!m.on && m.able === false)}
+                  onCheckedChange={(on) =>
+                    void run({ machine: { id: m.id, on } })
+                  }
+                />
+              </SettingRow>
+            ))}
+          </SettingGroup>
+          <Note>
+            A chat there opens that machine&apos;s own dev servers in a hidden
+            browser on that machine, with a fresh profile deleted afterwards.
+            Other sites stay closed to it there. Off: its chats have no browser.
+          </Note>
+        </>
+      )}
 
       <Heading>Browser on this server</Heading>
       <SettingGroup>

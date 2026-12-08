@@ -297,6 +297,12 @@ export type HubFrame =
        * (lib/link/sim-word.ts): whether the simulator is on, and its settings
        */
       sim?: unknown;
+      /**
+       * Approved, on a sealed link, to a machine that named CAP_BROWSER
+       * (lib/link/browser-word.ts): whether its own chats may use the
+       * browser there
+       */
+      browser?: boolean;
     }
   /**
    * That setting, when it changes on either side; raw: the second switch;
@@ -308,6 +314,7 @@ export type HubFrame =
       raw?: boolean;
       commands?: boolean;
       sim?: unknown;
+      browser?: boolean;
     }
   | { t: "refused"; reason: string }
   | {

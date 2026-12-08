@@ -289,7 +289,11 @@ export function BrowserPanel({
         ) : v.engine === "none" || v.engine === "bad" ? (
           <Empty
             title="No browser is set up on this machine"
-            line="Choose Chrome or Chromium in Settings, Browser."
+            line={
+              v.where
+                ? `Install Chrome, Edge or Chromium on ${v.where}.`
+                : "Choose Chrome or Chromium in Settings, Browser."
+            }
           />
         ) : (
           <Empty
@@ -297,7 +301,9 @@ export function BrowserPanel({
             line={
               v.ended
                 ? `It closed: ${v.ended}.`
-                : `When ${agent} opens a page, you watch it here.`
+                : v.where
+                  ? `When ${agent} opens a page on ${v.where}, you watch it here.`
+                  : `When ${agent} opens a page, you watch it here.`
             }
           />
         )}
@@ -444,8 +450,11 @@ export function BrowserPanel({
             <Square aria-hidden className="h-3.5 w-3.5" />
             Stop
           </Btn>
-          <span className="text-muted-foreground ml-auto text-[12px]">
-            Running on this server
+          <span
+            data-browser-where={v.where ? "machine" : "server"}
+            className="text-muted-foreground ml-auto truncate text-[12px]"
+          >
+            {v.where ? `Running on ${v.where}` : "Running on this server"}
           </span>
         </div>
         {v.blocked.length > 0 && (

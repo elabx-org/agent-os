@@ -271,6 +271,7 @@ test("stored settings: anything odd is the default, lists cleaned", () => {
     noSandbox: false,
     allow: [],
     recent: [],
+    machines: [],
   });
   const s = settingsOf(
     {

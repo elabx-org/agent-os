@@ -127,8 +127,28 @@ const KEYS: Record<BrowserKey, { code: string; vk: number; text?: string }> = {
   End: { code: "End", vk: 35 },
 };
 
-/** Chrome's switches: nothing of the owner's, nothing phoning home */
-export function chromeArgs(o: LaunchOptions): string[] {
+/** Linux's own: macOS has no /dev/shm, and keeps passwords in its keychain */
+const LINUX_ONLY = new Set([
+  "--password-store=basic",
+  "--disable-dev-shm-usage",
+]);
+
+/**
+ * Chrome's switches: nothing of the owner's, nothing phoning home. Always
+ * headless (no window), always its own throwaway profile. On macOS (a
+ * linked Mac's chats) also never the keychain (--use-mock-keychain, so no
+ * keychain prompt), never without its sandbox, and nothing Linux-only
+ */
+export function chromeArgs(
+  o: LaunchOptions,
+  platform: NodeJS.Platform = process.platform
+): string[] {
+  const args = baseArgs(o);
+  if (platform !== "darwin") return args;
+  return args.filter((a) => !LINUX_ONLY.has(a) && a !== "--no-sandbox");
+}
+
+function baseArgs(o: LaunchOptions): string[] {
   const v = VIEWPORTS[o.viewport];
   return [
     `--user-data-dir=${o.profileDir}`,

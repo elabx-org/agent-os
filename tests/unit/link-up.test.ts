@@ -11,6 +11,7 @@ import {
 import { CAP_PULLS } from "../../lib/link/pulls-word";
 import { CAP_APPROVE } from "../../lib/link/up-approval-rules";
 import { CAP_ACCOUNTS } from "../../lib/ai-accounts/match";
+import { CAP_BROWSER } from "../../lib/link/browser-word";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -413,6 +414,7 @@ test("up: the machine hears what it may ask, at welcome and when it changes", as
       CAP_PULLS,
       CAP_APPROVE,
       CAP_ACCOUNTS,
+      CAP_BROWSER,
     ])
   );
   assert.equal(r.hub.hasCap(MACHINE_ID, CAP_APPROVE), true);
