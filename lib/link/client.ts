@@ -38,6 +38,7 @@ import {
   CAP_PIPE_POSE,
 } from "./sim-word";
 import { CAP_PULLS } from "./pulls-word";
+import { CAP_BROWSER, browserWordOf } from "./browser-word";
 import { CAP_APPROVE } from "./up-approval-rules";
 import {
   BIN_BODY,
@@ -181,6 +182,16 @@ export interface LinkClientOptions {
    * only then does its hello name CAP_SIM. Absent: it does
    */
   simHere?: () => boolean;
+  /**
+   * This machine can run the chat browser (lib/browser/engine.ts
+   * browserHere): only then does its hello name CAP_BROWSER. Absent: it does
+   */
+  browserHere?: () => boolean;
+  /**
+   * The proven hub's word on this machine's chats using its browser changed
+   * (false when there is none, or the link dropped)
+   */
+  onBrowserWord?: (on: boolean) => void;
   /**
    * The hub key this machine pinned (lib/link/hub-pin.ts), read at each
    * connection. Absent: never pinned, never pins.
@@ -359,6 +370,12 @@ export class LinkClient {
    * on this sealed link and named CAP_SIM said; null whenever unsure
    */
   sim: SimWord | null = null;
+  /**
+   * Whether this machine's own chats may use its browser (lib/browser): only
+   * what a hub that proved its identity on this sealed link and named
+   * CAP_BROWSER said; false whenever unsure
+   */
+  browser = false;
   /**
    * And whether its chats may run commands here without asking (lib/commands):
    * only from a hub that proved its identity on this sealed link and named
@@ -678,6 +695,7 @@ export class LinkClient {
           CAP_PULLS,
           CAP_APPROVE,
           CAP_ACCOUNTS,
+          ...(this.options.browserHere?.() === false ? [] : [CAP_BROWSER]),
         ],
         hubNonce,
         linkKey: linkKey.publicKey,
@@ -812,6 +830,7 @@ export class LinkClient {
         case "agents":
           // The owner's own use: not tied to the agents switch
           this.setSim(frame.sim, !!seal);
+          this.setBrowser(frame.browser, !!seal);
           this.agents = frame.allowed === true;
           // An older hub never says: no
           this.agentsRaw = frame.allowed === true && frame.raw === true;
@@ -856,6 +875,10 @@ export class LinkClient {
           );
           this.setSim(
             frame.status === "approved" ? frame.sim : undefined,
+            !!seal
+          );
+          this.setBrowser(
+            frame.status === "approved" ? frame.browser : undefined,
             !!seal
           );
           this.setCommands(
@@ -945,6 +968,7 @@ export class LinkClient {
       this.agents = null;
       this.agentsRaw = false;
       this.setSim(undefined, false);
+      this.setBrowser(undefined, false);
       // Runs going on here carry on: only the hub's own word stops them
       this.commands = false;
       this.hubCaps = new Set();
@@ -1072,6 +1096,26 @@ export class LinkClient {
       this.options.onSimWord?.(next);
     } catch (error) {
       console.error("[link] the simulator word:", error);
+    }
+  }
+
+  /**
+   * The hub's word on this machine's chats using its browser (lib/browser).
+   * Taken only on a sealed link from a hub that proved its identity and
+   * named CAP_BROWSER; anything else is off
+   */
+  private setBrowser(raw: unknown, sealed: boolean): void {
+    const next = browserWordOf(raw, {
+      sealed,
+      proven: this.hubProven,
+      named: this.hubCaps.has(CAP_BROWSER),
+    });
+    if (next === this.browser) return;
+    this.browser = next;
+    try {
+      this.options.onBrowserWord?.(next);
+    } catch (error) {
+      console.error("[link] the browser word:", error);
     }
   }
 

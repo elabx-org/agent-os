@@ -19,6 +19,7 @@ import {
   type Seal,
 } from "./seal";
 import { CAP_SIM, type SimWord } from "./sim-word";
+import { CAP_BROWSER } from "./browser-word";
 import { CAP_PULLS, pullsArrived } from "./pulls-word";
 import { CAP_APPROVE } from "./up-approval-rules";
 import { CAP_ACCOUNTS } from "../ai-accounts/match";
@@ -161,6 +162,11 @@ export interface HubDeps {
   hubKey?(): (MachineKey & { startedAt?: number; settledAt?: number }) | null;
   /** The simulator's word for this machine (lib/sim/hub-word.ts) */
   simFor?(machine: MachineRow): SimWord | null;
+  /**
+   * Whether this machine's own chats may use the browser there
+   * (lib/browser/machines.ts); absent: never said, so it stays off
+   */
+  browserFor?(machine: MachineRow): boolean;
 }
 
 interface PendingResponse {
@@ -390,8 +396,27 @@ export class LinkHub {
       ...(tunnel.sealed && tunnel.caps.has(CAP_SIM) && this.deps.simFor
         ? { sim: this.deps.simFor(machine) }
         : {}),
+      ...this.browserWord(tunnel, machine),
     };
     tunnel.ws.send(JSON.stringify(frame));
+  }
+
+  /** Said only on a sealed link, to a machine that named CAP_BROWSER */
+  private browserWord(
+    tunnel: Pick<Tunnel, "sealed" | "caps">,
+    machine: MachineRow
+  ): { browser?: boolean } {
+    if (
+      !tunnel.sealed ||
+      !tunnel.caps.has(CAP_BROWSER) ||
+      !this.deps.browserFor
+    )
+      return {};
+    try {
+      return { browser: this.deps.browserFor(machine) === true };
+    } catch {
+      return { browser: false };
+    }
   }
 
   /** The same for every connected machine (Labs' iOS Simulator changed) */
@@ -658,12 +683,14 @@ export class LinkHub {
           CAP_PULLS,
           CAP_APPROVE,
           CAP_ACCOUNTS,
+          CAP_BROWSER,
         ],
         ...(t.caps.has(CAP_UP) ? { up: this.upAllowed(machine) } : {}),
         ...identity(),
         ...(t.sealed && t.caps.has(CAP_SIM) && this.deps.simFor
           ? { sim: this.deps.simFor(machine) }
           : {}),
+        ...this.browserWord(t, machine),
       });
       // Before anything else on this connection: a take-over still under
       // way stops if it can, then the machine learns what to pause
