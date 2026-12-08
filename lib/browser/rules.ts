@@ -413,6 +413,8 @@ export function refusalText(
       return `${host} points somewhere the browser never goes (a link-local, metadata or reserved address).`;
     case "private":
       return `${host} is on a private network. Only the owner can allow it, in Settings, Browser.`;
+    case "not_here":
+      return `${host} doesn't open in the browser on this machine. Here it opens only this chat's own dev servers (http://localhost:<port>). Tell the user if you need another site.`;
     case "asked":
       return `The owner hasn't allowed ${host} yet, so the browser stopped and asked them. Wait for their answer, then call browser_open again.`;
     case "declined":

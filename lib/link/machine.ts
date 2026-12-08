@@ -42,6 +42,7 @@ import { APPROVAL_INBOX } from "./up-approval-rules";
 import { heldBackFrom, readRefusedUpdate } from "./update-rules";
 import { signInHeaders, type SignInConfig } from "./signin";
 import { checkHubSnoozes } from "../attention/rules";
+import { browserHere } from "../browser/engine";
 import { replaceHubSnoozes } from "../attention/store";
 
 export interface LinkConfig {
@@ -435,6 +436,15 @@ export function startMachineLink(localPort: number): LinkClient | null {
           )
         )
         .catch((error) => console.error("[link] the simulator word:", error));
+    },
+    // Its chats' browser (lib/browser): named only with one installed here;
+    // the hub's word off closes what its chats had open
+    browserHere: () => browserHere(),
+    onBrowserWord: (on) => {
+      if (on) return;
+      void import("../browser/server")
+        .then((m) => m.closeAllBrowsers("Chats' browser was turned off"))
+        .catch((error) => console.error("[link] the browser word:", error));
     },
     linkProof,
     onTaken,

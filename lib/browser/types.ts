@@ -72,6 +72,7 @@ export const BROWSER_CODES = [
   "not_yours",
   "blocked_address",
   "private",
+  "not_here",
   "asked",
   "declined",
   "owner_driving",
@@ -98,6 +99,7 @@ export function browserStatus(code: BrowserCode): number {
     case "not_yours":
     case "blocked_address":
     case "private":
+    case "not_here":
       return 403;
     case "rate":
     case "shots_rate":

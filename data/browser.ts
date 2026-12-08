@@ -38,7 +38,10 @@ async function lineOf(res: Response): Promise<string> {
     text?: string;
   };
   if (res.status === 404 && body.error === "not_found")
-    return "There is no browser for chats here. It runs on the server, for chats on the server, while Browser for chats is on in Settings, Labs.";
+    return (
+      body.text ??
+      "There is no browser for chats here. It runs on the server, for chats on the server, while Browser for chats is on in Settings, Labs."
+    );
   if (res.status === 403) return body.text ?? refusalText(body);
   if (res.status >= 500 || !body.error)
     return "AgentOS couldn't be reached. Try again.";

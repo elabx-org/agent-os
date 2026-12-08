@@ -94,7 +94,8 @@ export function SessionDock({ session }: { session: Session }) {
   // Simulator while Labs' iOS Simulator is on (with no Mac, it says why)
   const simOn = useFlag("simulator");
   // Browser while Labs' Browser for chats is on (a chat on a linked
-  // machine has none yet: the panel says so)
+  // machine uses that machine's own while the owner turned it on there in
+  // Settings, Browser; otherwise the panel says so)
   const browserOn = useFlag("chatBrowser");
   // Run while Labs' Runs is on, for a chat on this server (the one place
   // its runs start), as the chat's run cards

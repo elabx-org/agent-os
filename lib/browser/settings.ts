@@ -8,7 +8,7 @@
 
 import { getDb, queries } from "../db";
 import { getFlag } from "../flags";
-import { isMachineMode } from "../link/machine";
+import { hubUp, isMachineMode, readLinkConfig } from "../link/machine";
 import { settingsOf, withAllowed } from "./rules";
 import {
   BROWSER_PREFERENCE_KEY,
@@ -23,6 +23,37 @@ export function browserLabOn(): boolean {
     return getFlag("chatBrowser") && !isMachineMode();
   } catch {
     return false;
+  }
+}
+
+/**
+ * On a linked machine: its own chats may use a browser here. Only what its
+ * proven hub said on a sealed link (lib/link/client.ts setBrowser): Labs'
+ * Browser for chats on the hub and the owner's switch for this machine
+ */
+export function machineBrowserOn(): boolean {
+  try {
+    if (!isMachineMode()) return false;
+    const c = (
+      globalThis as { __agentosLinkClient?: { browser?: unknown } | null }
+    ).__agentosLinkClient;
+    return c?.browser === true;
+  } catch {
+    return false;
+  }
+}
+
+/** A browser may run here: the server's Labs flag, or a machine's word */
+export function browserHereOn(): boolean {
+  return browserLabOn() || machineBrowserOn();
+}
+
+/** What the owner calls this linked machine */
+export function machineName(): string {
+  try {
+    return hubUp().name || readLinkConfig()?.name || "this machine";
+  } catch {
+    return "this machine";
   }
 }
 

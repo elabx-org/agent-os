@@ -1,10 +1,15 @@
 /**
  * Who may call the chat browser's routes. Server only.
  *
- * - Labs' "Browser for chats" off, or this AgentOS is a linked machine:
- *   404 for every route, as if it weren't there. Nothing is started.
- * - A linked machine's call, or anything over the link: 403, always (this
- *   slice is the server's own browser, for the server's own chats).
+ * - Labs' "Browser for chats" off: 404 for every route, as if it weren't
+ *   there. Nothing is started.
+ * - A linked machine's call, or anything over the link: 403, always (a
+ *   server's browser is for the server's own chats).
+ * - On a linked machine (lib/browser/machines.ts): its own chats' browser,
+ *   only while its proven hub's word is on (403 machine_off); one chat's
+ *   view, picture and the owner's ops also for the owner's page looking at
+ *   this machine through the hub (the link's per-boot mark, the user's
+ *   proof); Settings stay the server's (404).
  * - "chat" (POST /api/browser/chat): only a chat on this server through
  *   the agent-os MCP tools (x-agentos-origin: agent, named by its own
  *   x-agentos-actor), never a page (no Origin, no Sec-Fetch-Site).
@@ -24,7 +29,9 @@ import {
   LINK_RELAY_HEADER,
 } from "../link/protocol";
 import { isUserPageRequest, requireUser } from "../user-proof";
-import { browserLabOn } from "./settings";
+import { LINK_LOCAL_HEADER, linkMarked } from "../edge-trust";
+import { isMachineMode } from "../link/machine";
+import { browserLabOn, machineBrowserOn, machineName } from "./settings";
 import { CHAT_SESSION_RE } from "./types";
 
 export const NO_STORE = { "Cache-Control": "no-store" };
@@ -48,11 +55,48 @@ export function overLink(request: Request): boolean {
   );
 }
 
+/**
+ * On a linked machine: what came down the link from its hub carrying this
+ * boot's mark (the owner's page, looking at this machine) is the only link
+ * call let through; AgentOS's own calls, relays and other machines' are not
+ */
+export function overLinkButOwner(request: Request): boolean {
+  if (
+    LINK_HEADERS.some((h) => request.headers.has(h)) ||
+    fromMachine(request) !== null
+  )
+    return true;
+  for (const k of request.headers.keys()) {
+    const key = k.toLowerCase();
+    if (key === LINK_LOCAL_HEADER) {
+      const value = request.headers.get(k);
+      if (!value || !linkMarked({ [LINK_LOCAL_HEADER]: value } as never))
+        return true;
+    } else if (key.startsWith("x-agentos-link-")) return true;
+  }
+  return false;
+}
+
+/** Said to a chat on a linked machine whose owner hasn't turned it on */
+export function machineOffText(name: string): string {
+  return `Chats on ${name} can't use a browser: the owner hasn't turned it on for ${name}. They can in AgentOS on their server: Settings, Browser, "Chats on ${name} use its own browser". Tell the user instead of retrying.`;
+}
+
 /** The chat calling, by its session id, or the refusal */
 export function chatGuard(
   request: Request
 ): { sessionId: string } | { refuse: NextResponse } {
-  if (!browserLabOn())
+  // A linked machine's own chats: only while its hub's word is on (Labs'
+  // flag there and the owner's switch for this machine)
+  if (isMachineMode()) {
+    if (!machineBrowserOn())
+      return {
+        refuse: browserJson(
+          { error: machineOffText(machineName()), code: "machine_off" },
+          403
+        ),
+      };
+  } else if (!browserLabOn())
     return { refuse: browserJson({ error: "not_found" }, 404) };
   if (overLink(request))
     return {
@@ -85,14 +129,32 @@ export function chatGuard(
   return { sessionId };
 }
 
-/** The owner's page, or the refusal */
+/**
+ * The owner's page, or the refusal. scope "chat": one chat's browser (its
+ * view, picture and the owner's ops), which on a linked machine whose
+ * hub's word is on is also the owner's page looking at it through the
+ * hub; "hub" (Settings): the server only
+ */
 export function ownerGuard(
   request: Request,
-  need: "read" | "owner"
+  need: "read" | "owner",
+  scope: "hub" | "chat" = "hub"
 ): { refuse: NextResponse } | null {
-  if (!browserLabOn())
+  const machine = isMachineMode();
+  if (machine && scope === "chat" && !machineBrowserOn())
+    return {
+      refuse: browserJson(
+        {
+          error: "not_found",
+          code: "machine_off",
+          text: `Chats on ${machineName()} use a browser only when you turn it on, in Settings, Browser on your server.`,
+        },
+        404
+      ),
+    };
+  if (machine ? scope !== "chat" : !browserLabOn())
     return { refuse: browserJson({ error: "not_found" }, 404) };
-  if (overLink(request))
+  if (machine ? overLinkButOwner(request) : overLink(request))
     return {
       refuse: browserJson({ error: "user_only", code: "machine" }, 403),
     };
