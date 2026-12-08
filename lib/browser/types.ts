@@ -218,6 +218,11 @@ export interface BrowserSettings {
   noSandbox: boolean;
   allow: AllowEntry[];
   recent: RecentAsk[];
+  /**
+   * Linked machines whose own chats use a browser on that machine (the
+   * owner's switch per machine, Settings, Browser); none by default
+   */
+  machines: string[];
 }
 
 export const SETTINGS_DEFAULT: BrowserSettings = {
@@ -226,7 +231,11 @@ export const SETTINGS_DEFAULT: BrowserSettings = {
   noSandbox: false,
   allow: [],
   recent: [],
+  machines: [],
 };
+
+/** Machines on the owner's list, at most */
+export const MACHINES_MAX = 64;
 
 export type ActivityWho = "chat" | "owner" | "server";
 
@@ -271,6 +280,11 @@ export interface BrowserView {
   engine?: EngineView["state"];
   /** The chat's project's name, for "Always for <project>" */
   projectName?: string | null;
+  /**
+   * Where the browser runs, for a chat on a linked machine (its name);
+   * absent: this server
+   */
+  where?: string | null;
 }
 
 export interface EngineView {
@@ -293,4 +307,20 @@ export interface BrowserSettingsView {
   open: { sessionId: string; title: string; url: string | null }[];
   projects: { id: string; name: string }[];
   most: number;
+  /** Linked machines, for "Chats there use its own browser" */
+  machines?: BrowserMachineView[];
+}
+
+/** One linked machine in Settings, Browser */
+export interface BrowserMachineView {
+  id: string;
+  name: string;
+  online: boolean;
+  /**
+   * It said it can run a browser (browser1): a Chrome, Edge or Chromium is
+   * installed there and its AgentOS is new enough; null while it is offline
+   */
+  able: boolean | null;
+  /** The owner's switch */
+  on: boolean;
 }

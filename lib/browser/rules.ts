@@ -7,6 +7,7 @@
 import {
   ACTIVITY_MAX,
   ALLOW_MAX,
+  MACHINES_MAX,
   BLOCKED_MAX,
   BROWSER_KEYS,
   CHAT_BROWSER_OPS,
@@ -490,7 +491,7 @@ export function cleanRecent(v: unknown, now: number): RecentAsk[] {
 /** The stored value as settings: anything off or odd is the default */
 export function settingsOf(v: unknown, now: number): BrowserSettings {
   if (!v || typeof v !== "object" || Array.isArray(v))
-    return { ...SETTINGS_DEFAULT, allow: [], recent: [] };
+    return { ...SETTINGS_DEFAULT, allow: [], recent: [], machines: [] };
   const o = v as Record<string, unknown>;
   return {
     on: o.on === true,
@@ -503,7 +504,30 @@ export function settingsOf(v: unknown, now: number): BrowserSettings {
     noSandbox: o.noSandbox === true,
     allow: cleanAllow(o.allow),
     recent: cleanRecent(o.recent, now),
+    machines: cleanMachines(o.machines),
   };
+}
+
+const MACHINE_ID = /^m_[0-9a-f]{12}$/;
+
+/** Machine ids, each once, at most MACHINES_MAX */
+export function cleanMachines(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const out: string[] = [];
+  for (const id of v)
+    if (typeof id === "string" && MACHINE_ID.test(id) && !out.includes(id))
+      out.push(id);
+  return out.slice(0, MACHINES_MAX);
+}
+
+/** The list with this machine on or off */
+export function withMachine(
+  machines: readonly string[],
+  id: string,
+  on: boolean
+): string[] {
+  const rest = machines.filter((m) => m !== id);
+  return on ? cleanMachines([...rest, id]) : rest;
 }
 
 /** The list with this host for this project added (once), or removed */

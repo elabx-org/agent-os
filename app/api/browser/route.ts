@@ -2,6 +2,7 @@ import { getDb, queries, type Project } from "@/lib/db";
 import { engineCandidates, engineFor } from "@/lib/browser/engine";
 import { fakeBrowserOn } from "@/lib/browser/fake";
 import { browserFailed, browserJson, ownerGuard } from "@/lib/browser/guard";
+import { machineViews } from "@/lib/browser/machines";
 import { browserHub } from "@/lib/browser/server";
 import { readBrowserSettings } from "@/lib/browser/settings";
 import { BROWSERS_MAX, type BrowserSettingsView } from "@/lib/browser/types";
@@ -29,6 +30,7 @@ export async function GET(request: Request) {
       open: browserHub().openSessions(),
       projects,
       most: BROWSERS_MAX,
+      machines: machineViews(),
     };
     return browserJson(view);
   } catch (error) {

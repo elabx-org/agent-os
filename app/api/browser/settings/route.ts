@@ -15,9 +15,14 @@ import {
   removeAllowed,
 } from "@/lib/browser/settings";
 import { ALLOW_MAX } from "@/lib/browser/types";
+import { tellMachineBrowser } from "@/lib/browser/machines";
+import { withMachine } from "@/lib/browser/rules";
+import { machineById } from "@/lib/link/store";
 import { ownerApproved } from "@/lib/owner-approval/gate";
 
 export const dynamic = "force-dynamic";
+
+const MACHINE_ID = /^m_[0-9a-f]{12}$/;
 
 const bad = (error = "That change isn't right.") =>
   browserJson({ error, code: "bad_request" }, 400);
@@ -38,6 +43,8 @@ function projectOf(
 //   {noSandbox: boolean}        Run without Chrome's sandbox
 //   {allow: {host, projectId}}  add an allowed site (projectId null: all)
 //   {disallow: {host, projectId}} remove one
+//   {machine: {id, on}}         chats on that linked machine use its own
+//                               browser (that machine is told at once)
 // The owner's page with its fresh proof only: never a chat, never a linked
 // machine. 404 with Labs' Browser for chats off
 async function handlePost(request: Request) {
@@ -82,6 +89,29 @@ async function handlePost(request: Request) {
         );
       changeBrowserSettings((v) => ({ ...v, chromePath: engine.path }));
       return browserJson({ engine });
+    }
+    if ("machine" in body) {
+      const v = body.machine as Record<string, unknown>;
+      if (
+        !v ||
+        typeof v !== "object" ||
+        Array.isArray(v) ||
+        Object.keys(v).length !== 2 ||
+        typeof v.id !== "string" ||
+        !MACHINE_ID.test(v.id) ||
+        typeof v.on !== "boolean"
+      )
+        return bad();
+      const id = v.id;
+      const on = v.on;
+      if (machineById(id)?.status !== "approved")
+        return bad("That machine isn't linked.");
+      const s = changeBrowserSettings((x) => ({
+        ...x,
+        machines: withMachine(x.machines, id, on),
+      }));
+      tellMachineBrowser(id);
+      return browserJson({ machine: { id, on: s.machines.includes(id) } });
     }
     if ("allow" in body || "disallow" in body) {
       const add = "allow" in body;

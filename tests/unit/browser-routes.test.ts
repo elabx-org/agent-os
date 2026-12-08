@@ -326,3 +326,68 @@ test("a chat drives; the owner watches, answers, takes over and stops", async ()
   await change(o, { chats: false });
   assert.equal(hubMod.browserHub().count, 0);
 });
+
+test("a machine's switch: owner only, an approved machine, off by default, its word follows", async () => {
+  flags.setFlags({ chatBrowser: true });
+  const store = await import("../../lib/link/store");
+  const { hubBrowserFor } = await import("../../lib/browser/machines");
+  const m = store.createPendingMachine({
+    name: "Mac Studio",
+    publicKey: "k".repeat(43),
+    platform: "darwin",
+    sha: null,
+    signedInAs: null,
+  });
+  const o = await owner();
+  // Pending: not yet
+  assert.equal(
+    (await change(o, { machine: { id: m.id, on: true } })).status,
+    400
+  );
+  store.approveMachine(m.id);
+  const row = () => store.machineById(m.id)!;
+  // Off by default, in the view and the word
+  let s = await readSettings(o);
+  const listed = s.body.machines.find((x: { id: string }) => x.id === m.id);
+  assert.deepEqual(listed, {
+    id: m.id,
+    name: "Mac Studio",
+    online: false,
+    able: null,
+    on: false,
+  });
+  assert.equal(hubBrowserFor(row()), false);
+  // Never a chat, a linked machine or the link
+  for (const h of [agent(), await forged(), await machine(), await overLink()])
+    assert.equal(
+      (await change(h, { machine: { id: m.id, on: true } })).status,
+      403
+    );
+  // Bodies checked whole
+  for (const bad of [
+    { machine: { id: m.id, on: "yes" } },
+    { machine: { id: "m_nothex", on: true } },
+    { machine: { id: m.id, on: true, extra: 1 } },
+    { machine: [m.id] },
+    { machine: { id: "m_0123456789ab", on: true } },
+  ])
+    assert.equal((await change(o, bad)).status, 400, JSON.stringify(bad));
+  const r = await change(o, { machine: { id: m.id, on: true } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.machine, { id: m.id, on: true });
+  assert.equal(hubBrowserFor(row()), true);
+  s = await readSettings(o);
+  assert.equal(
+    s.body.machines.find((x: { id: string }) => x.id === m.id).on,
+    true
+  );
+  // Labs' flag off: the word is off, whatever the switch
+  flags.setFlags({ chatBrowser: false });
+  assert.equal(hubBrowserFor(row()), false);
+  flags.setFlags({ chatBrowser: true });
+  assert.equal(
+    (await change(o, { machine: { id: m.id, on: false } })).body.machine.on,
+    false
+  );
+  assert.equal(hubBrowserFor(row()), false);
+});
