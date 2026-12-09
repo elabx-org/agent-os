@@ -936,7 +936,7 @@ export function NextProjectPage({
         <button
           type="button"
           onClick={settings}
-          className="bg-nx-acbg text-nx-ac2 inline-flex min-h-[30px] w-max items-center rounded-full px-3 text-[length:var(--nx-fs-sm)] font-medium"
+          className="bg-nx-acbg text-nx-ac2 inline-flex min-h-[30px] max-w-full items-center self-start rounded-full px-3 py-1 text-left text-[length:var(--nx-fs-sm)] font-medium"
         >
           {suggestionsLine(suggestions)}
         </button>
