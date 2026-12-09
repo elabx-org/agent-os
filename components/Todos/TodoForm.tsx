@@ -151,9 +151,7 @@ export function TodoForm({
       onChange={(e) => set({ projectId: e.target.value })}
       className={cn(fieldClass(touch), "w-full")}
     >
-      <option value="">
-        {todo ? "No project" : "No project (shows everywhere)"}
-      </option>
+      <option value="">No project</option>
       {(projects ?? []).map((p) => (
         <option key={p.id} value={p.id}>
           {p.name}
