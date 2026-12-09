@@ -195,7 +195,7 @@ export function MissionControl({
             pullsHere ||
             todosHere ||
             autosHere) && (
-            <div className="-mb-2 flex min-w-0 items-center gap-2">
+            <div className="-mb-2 flex min-w-0 flex-wrap items-center justify-end gap-x-2">
               {onClose && (
                 <button
                   type="button"

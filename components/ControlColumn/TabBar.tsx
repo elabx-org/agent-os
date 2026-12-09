@@ -56,7 +56,8 @@ export function TabBar({ className }: { className?: string }) {
                 tab.badge ? `${tab.label}, ${tab.badge} waiting` : undefined
               }
               className={cn(
-                "relative flex h-[54px] min-w-0 flex-1 touch-manipulation flex-col items-center justify-center gap-0.5 rounded-[27px] text-[10px] font-semibold outline-none",
+                // By its name's width, so "Needs you" isn't cut short beside "Now"
+                "relative flex h-[54px] min-w-0 flex-auto touch-manipulation flex-col items-center justify-center gap-0.5 rounded-[27px] px-1 text-[10px] font-semibold outline-none",
                 "focus-visible:ring-ring focus-visible:ring-2",
                 tab.selected
                   ? "text-foreground bg-black/8 dark:bg-white/14"
