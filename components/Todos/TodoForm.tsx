@@ -44,6 +44,7 @@ export function TodoForm({
   world,
   todo,
   projectId: fixedProject,
+  defaultProject,
   touch,
   onDone,
   onCancel,
@@ -54,6 +55,8 @@ export function TodoForm({
   todo?: Todo;
   /** A new to-do in this project on this server (the project page) */
   projectId?: string;
+  /** A new to-do starts in this project, by name (the page's project filter) */
+  defaultProject?: string;
   touch: boolean;
   onDone?: (todo: Todo | null) => void;
   onCancel?: () => void;
@@ -64,7 +67,15 @@ export function TodoForm({
     title: todo?.title ?? "",
     notes: todo?.notes ?? "",
     machine: todo?.machine ?? ANY,
-    projectId: todo?.projectId ?? fixedProject ?? "",
+    projectId:
+      todo?.projectId ??
+      fixedProject ??
+      (defaultProject
+        ? (world
+            .projectsOn(HERE)
+            ?.find((p) => p.name.toLowerCase() === defaultProject.toLowerCase())
+            ?.id ?? "")
+        : ""),
     priority: todo?.priority ?? "none",
     due: todo?.due ?? "",
   }));
@@ -131,6 +142,31 @@ export function TodoForm({
   };
 
   const size = touch ? "text-[13px]" : "text-[length:var(--nx-fs-sm)]";
+  const projectSelect = (
+    <select
+      data-todo-field="project"
+      aria-label="Project"
+      value={draft.projectId}
+      disabled={!!fixedProject && !todo}
+      onChange={(e) => set({ projectId: e.target.value })}
+      className={cn(fieldClass(touch), "w-full")}
+    >
+      <option value="">
+        {todo ? "No project" : "No project (shows everywhere)"}
+      </option>
+      {(projects ?? []).map((p) => (
+        <option key={p.id} value={p.id}>
+          {p.name}
+        </option>
+      ))}
+      {/* Kept by name when its machine can't be read now */}
+      {draft.projectId && !projects?.some((p) => p.id === draft.projectId) && (
+        <option value={draft.projectId}>
+          {todo?.projectName ?? "This project"}
+        </option>
+      )}
+    </select>
+  );
   return (
     <form
       data-todo-form={todo ? "edit" : "add"}
@@ -167,23 +203,25 @@ export function TodoForm({
           </button>
         )}
       </div>
+      {/* A new to-do's project is in plain sight, not behind the details */}
+      {!todo && !fixedProject && projectSelect}
       {!todo && (
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
           className={cn(
-            "text-nx-t3 hover:text-foreground flex w-max items-center gap-1",
+            "text-nx-t3 hover:text-foreground flex max-w-full min-w-0 items-center gap-1 text-left",
             touch ? "min-h-[44px] text-[14px]" : "min-h-[24px]",
             size
           )}
         >
           {open ? (
-            <ChevronUp aria-hidden className="h-3.5 w-3.5" />
+            <ChevronUp aria-hidden className="h-3.5 w-3.5 flex-none" />
           ) : (
-            <ChevronDown aria-hidden className="h-3.5 w-3.5" />
+            <ChevronDown aria-hidden className="h-3.5 w-3.5 flex-none" />
           )}
-          Notes, priority, due date, project and machine
+          <span className="min-w-0">Notes, priority, due date, machine</span>
         </button>
       )}
       {open && (
@@ -262,29 +300,12 @@ export function TodoForm({
                   ))}
                 </select>
               </label>
-              <label className="flex min-w-0 flex-col gap-1">
-                <span className={cn("text-nx-t3", size)}>Project</span>
-                <select
-                  value={draft.projectId}
-                  disabled={!!fixedProject && !todo}
-                  onChange={(e) => set({ projectId: e.target.value })}
-                  className={fieldClass(touch)}
-                >
-                  <option value="">No project</option>
-                  {(projects ?? []).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                  {/* Kept by name when its machine can't be read now */}
-                  {draft.projectId &&
-                    !projects?.some((p) => p.id === draft.projectId) && (
-                      <option value={draft.projectId}>
-                        {todo?.projectName ?? "This project"}
-                      </option>
-                    )}
-                </select>
-              </label>
+              {todo && (
+                <label className="flex min-w-0 flex-col gap-1">
+                  <span className={cn("text-nx-t3", size)}>Project</span>
+                  {projectSelect}
+                </label>
+              )}
             </div>
           )}
         </>

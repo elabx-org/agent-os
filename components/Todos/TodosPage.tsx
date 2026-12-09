@@ -29,7 +29,7 @@ import {
 import { cn } from "@/lib/utils";
 import { setMacPageDetail } from "@/stores/macHost";
 import { placesStore } from "@/stores/places";
-import { filterTodos, sortTodos } from "@/lib/todos/view";
+import { filterTodos, NO_PROJECT, sortTodos } from "@/lib/todos/view";
 import { HERE } from "@/lib/todos/types";
 import { StartSheet, type StartWish } from "./StartSheet";
 import { TodoCard, TodoMark, whereLine, type TodoActions } from "./TodoCard";
@@ -207,8 +207,13 @@ export function TodosPage({ page, view, onOpenSession }: PageProps<"todos">) {
     const names = new Map<string, string>();
     for (const t of todos)
       if (t.projectName) names.set(t.projectName.toLowerCase(), t.projectName);
+    // This server's projects too, so a project can be picked before it has
+    // a to-do
+    for (const p of world.projectsOn(HERE) ?? [])
+      if (!names.has(p.name.toLowerCase()))
+        names.set(p.name.toLowerCase(), p.name);
     return [...names.values()].sort((a, b) => a.localeCompare(b));
-  }, [todos]);
+  }, [todos, world]);
   const items = useMemo<Item[]>(
     () =>
       filterTodos(
@@ -442,7 +447,14 @@ export function TodosPage({ page, view, onOpenSession }: PageProps<"todos">) {
       )}
     >
       <TodoForm
+        // A new to-do starts in the project the page is narrowed to
+        key={filters.project}
         world={world}
+        defaultProject={
+          filters.project && filters.project !== NO_PROJECT
+            ? filters.project
+            : undefined
+        }
         touch={touch}
         autoFocus={adding}
         onDone={() => setAdding(false)}
