@@ -31,6 +31,7 @@ export const OWNER_BROWSER_OPS = [
   "key",
   "scroll",
   "back",
+  "open",
 ] as const;
 export type OwnerBrowserOp = (typeof OWNER_BROWSER_OPS)[number];
 
@@ -73,6 +74,7 @@ export const BROWSER_CODES = [
   "blocked_address",
   "private",
   "not_here",
+  "not_listed",
   "asked",
   "declined",
   "owner_driving",
@@ -100,6 +102,7 @@ export function browserStatus(code: BrowserCode): number {
     case "blocked_address":
     case "private":
     case "not_here":
+    case "not_listed":
       return 403;
     case "rate":
     case "shots_rate":
@@ -160,6 +163,8 @@ export const RECENT_MS = 7 * 24 * 60 * 60_000;
 export const FRAME_MIN_MS = 700;
 /** How often the owner's panel asks for a new picture and the activity */
 export const PANEL_POLL_MS = 1500;
+/** ...and the picture, while the owner drives (never below FRAME_MIN_MS) */
+export const OWNER_POLL_MS = Math.max(FRAME_MIN_MS, 700);
 export const HOST_MAX = 253;
 
 /** A chat's pace, per chat */
