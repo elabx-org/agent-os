@@ -202,7 +202,7 @@ export function footActions<T extends { id: string; tone?: string }>(
 
 /** A RunView id as a notification's link carries it, each kind its own pattern */
 const RUN_LINK =
-  /^(?:command:cmd_[0-9a-f]{12}|job:job_[0-9a-f]{12}|script:sr_[a-z0-9]{1,64}|agent:[\w-]{1,100}|workflow:[\w-]{1,100}:wf_[\w-]{1,64}|pipeline:pl_[0-9a-f]{12})$/;
+  /^(?:command:cmd_[0-9a-f]{12}|job:job_[0-9a-f]{12}|script:sr_[a-z0-9]{1,64}|agent:[\w-]{1,100}|workflow:[\w-]{1,100}:wf_[\w-]{1,64}|pipeline:pl_[0-9a-f]{12}|ask:ask_[0-9a-f]{12})$/;
 
 export const isRunLink = (id: string | null | undefined): id is string =>
   typeof id === "string" && id.length <= 300 && RUN_LINK.test(id);

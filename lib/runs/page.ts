@@ -35,13 +35,17 @@ import {
   type ScriptHistorySource,
   type UsualTime,
 } from "./history";
+import { ASK_ID } from "../asks/types";
 import {
+  askRun,
   automationRun,
   context,
   listRuns,
   planRun,
+  sessionThere,
   transcriptOf,
 } from "./server";
+import { researchFacts, type ResearchFacts } from "./sources/asks";
 import { agentToRun } from "./sources/agents";
 import { commandStepInput, commandToRun } from "./sources/commands";
 import { jobToRun } from "./sources/jobs";
@@ -115,6 +119,8 @@ export interface RunPageData {
   pipeline?: PipelinePage | null;
   /** A command run that is a pipeline's step: that pipeline run */
   partOf?: { runId: string; title: string } | null;
+  /** A research run's question, report and chat (Labs' Research) */
+  research?: ResearchFacts | null;
 }
 
 export const RUN_ID_MAX = 300;
@@ -130,7 +136,8 @@ export type RunRef =
   | { source: "workflow"; sessionId: string; runId: string }
   | { source: "pipeline"; id: string }
   | { source: "plan"; id: string }
-  | { source: "automation"; id: number };
+  | { source: "automation"; id: number }
+  | { source: "research"; id: string };
 
 /** A RunView id, checked against each kind's own pattern; null: not a run */
 export function parseRunId(raw: string): RunRef | null {
@@ -165,6 +172,8 @@ export function parseRunId(raw: string): RunRef | null {
       return AUTOMATION_RUN_ID.test(rest)
         ? { source: "automation", id: Number(rest) }
         : null;
+    case "ask":
+      return ASK_ID.test(rest) ? { source: "research", id: rest } : null;
     default:
       return null;
   }
@@ -236,7 +245,30 @@ export async function runPage(
       return planPage(ref.id);
     case "automation":
       return automationPage(ref.id);
+    case "research":
+      return researchPage(ref.id, now);
   }
+}
+
+// ---- a research run (Labs' Research) ----
+
+function researchPage(id: string, now: number): RunPageData | null {
+  const found = askRun(id);
+  if (!found) return null;
+  const { run, view } = found;
+  const page = empty(
+    view,
+    singleGraph({
+      kind: "agent",
+      title: view.title,
+      state: view.state,
+      startedAt: view.startedAt,
+      endedAt: view.endedAt,
+    })
+  );
+  page.graph.where = view.where;
+  page.research = researchFacts(run, sessionThere, now);
+  return page;
 }
 
 // ---- an automation's run (Labs' Automations) ----

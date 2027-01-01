@@ -242,6 +242,8 @@ test("the user sees every run, newest first, with counts", async () => {
     // So is Labs' Coordinator chats
     plan: "off",
     automation: "off",
+    // And Labs' Research
+    research: "off",
   });
   // Nowhere has commands on
   assert.deepEqual((body as Body & { commands?: unknown }).commands, {

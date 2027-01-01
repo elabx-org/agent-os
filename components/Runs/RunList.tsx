@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ChevronLeft,
   CirclePlay,
+  Search,
   SquareTerminal,
   Workflow,
 } from "lucide-react";
@@ -27,6 +28,7 @@ import { openSettings } from "@/stores/settingsPage";
 import { openPage } from "@/stores/workspacePage";
 import { CommandSheet } from "./CommandSheet";
 import { PipelinesSheet } from "./PipelinesSheet";
+import { ResearchSheet } from "./ResearchSheet";
 import { NO_FILTER, RunMenus, RunSegments, type RunFilter } from "./RunFilters";
 import { RunRow } from "./RunRow";
 import { pagePad, useRunsLayout } from "./layout";
@@ -274,6 +276,33 @@ export function RunList({
       defaultSession={defaultSession}
     />
   );
+  // Labs' Research: the owner asks, a chat here writes a report
+  const researchOn = useFlag("research");
+  const [researchSheet, setResearchSheet] = useState(false);
+  if (!researchOn) hiddenKinds.push("research");
+  const researchButton = researchOn && (
+    <button
+      type="button"
+      onClick={() => setResearchSheet(true)}
+      aria-label="Research"
+      title="Research"
+      className={cn(
+        "pill pill-secondary flex flex-none items-center gap-1.5 whitespace-nowrap",
+        bar
+          ? "h-[var(--nx-btn-sm)] px-2 text-[length:var(--nx-fs-sm)] min-[1200px]:px-3"
+          : "h-[44px] px-4 text-[15px]"
+      )}
+    >
+      <Search aria-hidden className="h-4 w-4 flex-none" />
+      <span className={cn(bar && "hidden min-[1200px]:inline")}>Research</span>
+    </button>
+  );
+  const researchSheetView = researchOn && (
+    <ResearchSheet
+      open={researchSheet}
+      onClose={() => setResearchSheet(false)}
+    />
+  );
   const commandSheet = canCommand && (
     <CommandSheet
       open={sheet}
@@ -413,6 +442,7 @@ export function RunList({
           {menus}
           {commandButton}
           {pipelinesButton}
+          {researchButton}
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-2 pt-1 pb-6">
           {notes}
@@ -420,8 +450,14 @@ export function RunList({
         </div>
         {commandSheet}
         {pipelinesSheetView}
+        {researchSheetView}
       </div>
     );
+
+  // The narrow header's buttons, in one row under the title
+  const narrowButtons = [commandButton, pipelinesButton, researchButton].filter(
+    Boolean
+  );
 
   return (
     <div
@@ -451,17 +487,19 @@ export function RunList({
           </div>
           {wide && commandButton}
           {wide && pipelinesButton}
+          {wide && researchButton}
           {!wide && <div className="flex flex-none pb-0.5">{menus}</div>}
         </div>
-        {!wide && commandButton && !pipelinesButton && (
+        {!wide && narrowButtons.length === 1 && (
           <div className="flex min-w-0 [&>button]:w-full min-[440px]:[&>button]:w-auto">
-            {commandButton}
+            {narrowButtons}
           </div>
         )}
-        {!wide && pipelinesButton && (
-          <div className="flex min-w-0 gap-2 [&>button]:min-w-0 [&>button]:flex-1 [&>button]:justify-center min-[440px]:[&>button]:flex-none">
+        {!wide && narrowButtons.length > 1 && (
+          <div className="flex min-w-0 flex-wrap gap-2 [&>button]:max-w-full [&>button]:flex-auto [&>button]:justify-center min-[440px]:[&>button]:flex-none">
             {commandButton}
             {pipelinesButton}
+            {researchButton}
           </div>
         )}
         <div className="flex min-w-0 items-center gap-2">
@@ -475,6 +513,7 @@ export function RunList({
       {body}
       {commandSheet}
       {pipelinesSheetView}
+      {researchSheetView}
     </div>
   );
 }

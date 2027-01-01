@@ -17,6 +17,7 @@ export const RUN_SOURCES = [
   "pipeline",
   "plan",
   "automation",
+  "research",
 ] as const;
 export type RunSource = (typeof RUN_SOURCES)[number];
 
@@ -101,7 +102,7 @@ export interface CommandFacts {
 }
 
 export interface RunView {
-  /** 'job:<id>' | 'script:<sr_id>' | 'workflow:<sessionId>:<runId>' | 'agent:<id>' | 'command:<id>' */
+  /** 'job:<id>' | 'script:<sr_id>' | 'workflow:<sessionId>:<runId>' | 'agent:<id>' | 'command:<id>' | 'ask:<id>' */
   id: string;
   source: RunSource;
   /** The raw id in its own system */

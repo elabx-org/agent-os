@@ -37,7 +37,10 @@ import {
 } from "./format";
 import { automationStore } from "../automations/store";
 import type { AutomationRun } from "../automations/types";
+import { askStore } from "../asks/store";
+import type { AskRun } from "../asks/types";
 import { agentToRun } from "./sources/agents";
+import { askToRun } from "./sources/asks";
 import { automationToRun } from "./sources/automations";
 import { commandToRun } from "./sources/commands";
 import { jobToRun } from "./sources/jobs";
@@ -364,6 +367,28 @@ export function automationRun(
   return { run, view: automationViews(context(), [run])[0] };
 }
 
+/** Labs' Research, read as it is stored; off with the flag */
+const asksOn = () => getFlag("research") && !isMachineMode();
+
+/** The chat is still in AgentOS's list */
+export function sessionThere(id: string): boolean {
+  return !!getDb().prepare(`SELECT 1 FROM sessions WHERE id = ?`).get(id);
+}
+
+function askRuns(ctx: Context): RunView[] | "off" {
+  if (!asksOn()) return "off";
+  return askStore(getDb())
+    .list(200)
+    .map((run) => askToRun(run, ctx.hub, sessionThere));
+}
+
+/** One research run, for its page; null when there is none or it's off */
+export function askRun(id: string): { run: AskRun; view: RunView } | null {
+  if (!asksOn()) return null;
+  const run = askStore(getDb()).get(id);
+  return run ? { run, view: askToRun(run, context().hub, sessionThere) } : null;
+}
+
 async function agentRuns(ctx: Context): Promise<RunView[]> {
   const agents = await cachedBackgroundAgents();
   const home = process.env.HOME || os.homedir();
@@ -411,6 +436,8 @@ async function readSources(
   await take("plan", () => planRuns(ctx, scope));
   // The owner's alone: no chat started an automation, so none is a chat's own
   if (!agent) await take("automation", () => automationRuns(ctx));
+  // The owner's alone too: a chat can't start research
+  if (!agent) await take("research", () => askRuns(ctx));
   return { runs: all, sources };
 }
 

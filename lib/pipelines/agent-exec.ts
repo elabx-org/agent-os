@@ -8,103 +8,37 @@
  * it can't send jobs or run commands of its own), and its end. Server only.
  */
 
-import { getDb, queries, type Session } from "../db";
 import type { JobRow } from "../jobs/store";
-import { runAgentStep, type AgentLook, type AgentRunDeps } from "./agent-run";
+import { runAgentStep, type AgentRunDeps } from "./agent-run";
+import { endSession, lookAtSession, startMarkedClaude } from "./agent-session";
 import type { AgentWire } from "./extra-steps";
 import { abortableSleep } from "./sim-run";
 import { startOwnStep } from "./sim-exec";
 
-const sessionOf = (id: string) =>
-  (queries.getSession(getDb()).get(id) as Session | undefined) ?? null;
-
 async function realAgentDeps(wire: AgentWire): Promise<AgentRunDeps> {
-  const [machine, peer, runner, settings, started, move, settle] =
-    await Promise.all([
-      import("../link/machine"),
-      import("../backup/peer"),
-      import("../jobs/runner"),
-      import("../jobs/settings"),
-      import("../session-started-by"),
-      import("../session-move"),
-      import("../settle"),
-    ]);
+  const [machine, peer, runner, settings] = await Promise.all([
+    import("../link/machine"),
+    import("../backup/peer"),
+    import("../jobs/runner"),
+    import("../jobs/settings"),
+  ]);
   return {
     allowed: () => machine.hubCommands() && machine.hubAgents() === true,
     machineName: () => peer.here().name,
     from: () => "its server",
     strip: (cwd) => runner.stripAgentConfig(cwd),
-    start: async ({ cwd, prompt, title }) => {
-      const { session } = await runner.localApi<{ session: Session }>(
-        "POST",
-        "/api/sessions",
-        {
-          name: `Pipeline: ${title}`.slice(0, 80),
-          workingDirectory: cwd,
-          projectId: "uncategorized",
-          agentType: "claude",
-          // What the owner chose for jobs on this machine, never full access
-          autoApprove: false,
-          permissionMode: settings.jobMode(),
-          useWorktree: false,
-          initialPrompt: prompt,
-          launch: true,
-        }
-      );
-      // Marked as a job's: it can't send jobs or run commands itself
-      const by = started.parseStartedBy(session.started_by);
-      getDb()
-        .prepare(`UPDATE sessions SET started_by = ? WHERE id = ?`)
-        .run(
-          JSON.stringify({
-            ...(by ?? {
-              machineId: "hub",
-              machine: "its server",
-              depth: 1,
-              at: Date.now(),
-            }),
-            job: { id: wire.run, title: wire.title, chat: null },
-          }),
-          session.id
-        );
-      // The copy's own Claude files were taken out: its trust question is answered
-      void move.trustScreen(session, true).catch(() => {});
-      return session.id;
-    },
-    look: async (id): Promise<AgentLook> => {
-      const session = sessionOf(id);
-      if (!session) return { kind: "gone" };
-      const [launch, origin, reply] = await Promise.all([
-        import("../session-launch"),
-        import("../agent-origin"),
-        import("../session-reply-context"),
-      ]);
-      if (!(await launch.isRunning(session))) return { kind: "gone" };
-      const [context, prompt] = await Promise.all([
-        reply.sessionReplyContext(session).catch(() => null),
-        origin.readScreenPrompt(launch.tmuxNameOf(session)).catch(() => null),
-      ]);
-      if (prompt && (!context || context.kind === "working"))
-        return {
-          kind: "waiting",
-          question: prompt.question || prompt.title || null,
-        };
-      if (!context || context.kind === "working") return { kind: "working" };
-      if (context.kind === "ask" || context.kind === "permission")
-        return {
-          kind: "waiting",
-          question: context.question ?? context.excerpt ?? null,
-        };
-      return { kind: "done", text: context.text || context.excerpt || "" };
-    },
-    end: async (id) => {
-      const session = sessionOf(id);
-      if (session)
-        await settle.settleSession(session, {
-          reason: "job_done",
-          force: true,
-        });
-    },
+    // What the owner chose for jobs on this machine, never full access; the
+    // copy's own Claude files were taken out, so its trust question is answered
+    start: ({ cwd, prompt, title }) =>
+      startMarkedClaude({
+        name: `Pipeline: ${title}`,
+        cwd,
+        prompt,
+        permissionMode: settings.jobMode(),
+        job: { id: wire.run, title: wire.title },
+      }),
+    look: lookAtSession,
+    end: endSession,
     sleep: abortableSleep,
     now: () => Date.now(),
   };

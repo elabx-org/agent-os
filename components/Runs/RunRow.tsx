@@ -29,8 +29,10 @@ export function durationCell(run: RunView, now: number): string {
 const from = (run: RunView) =>
   (run.trigger ? triggerText(run.trigger) : null) ??
   run.startedBy?.name ??
-  // A command the person started from Runs
-  (run.source === "command" ? "You" : "Not from a chat");
+  // A command or research the person started from Runs
+  (run.source === "command" || run.source === "research"
+    ? "You"
+    : "Not from a chat");
 
 /**
  * One run in the list. Wide: the title and what started it, then the
@@ -95,7 +97,8 @@ export function RunRow({
               <User aria-hidden className="h-3 w-3 flex-none" />
             ) : run.trigger ? (
               <Zap aria-hidden className="h-3 w-3 flex-none" />
-            ) : run.source === "command" && !run.startedBy ? (
+            ) : (run.source === "command" || run.source === "research") &&
+              !run.startedBy ? (
               // The person started it themselves, not a chat
               <User aria-hidden className="h-3 w-3 flex-none" />
             ) : (

@@ -10,6 +10,9 @@
 
 import fs from "fs";
 import path from "path";
+import { askStore } from "../asks/store";
+import { sourcesText } from "../asks/prompt";
+import type { AskRun } from "../asks/types";
 import { here } from "../backup/peer";
 import { agentosHome } from "../commands/exec";
 import { HERE } from "../commands/types";
@@ -159,6 +162,27 @@ const logFinal = (raw: string | null): boolean => {
   }
 };
 
+/** Records a notice and sends it, as the push settings allow */
+function deliver(
+  notice: RunNotice,
+  config: ReturnType<typeof readPushConfig>,
+  send: (msg: PushMessage) => Promise<unknown>
+): void {
+  const { runId, ...msg } = notice;
+  // The run's end, not its chat's turn: the chat isn't marked unread
+  const entry = recordNotification({ ...msg, aboutRun: true });
+  if (!config.ntfy.enabled && !config.apns.enabled) return;
+  if (msg.sessionId && isWatching(msg.sessionId)) return;
+  const push: PushMessage = { ...msg };
+  const site = config.publicUrl.replace(/\/+$/, "");
+  if (site) push.webUrl = `${site}/?run=${encodeURIComponent(runId)}`;
+  void send(push)
+    .then((report) =>
+      setDelivered(entry.id, report as Parameters<typeof setDelivered>[1])
+    )
+    .catch((error) => console.error("[runs] notify:", error));
+}
+
 /**
  * Tells each run that ended in the last 15 minutes and wasn't told yet,
  * once. Never throws into its ticker
@@ -207,24 +231,78 @@ export function noticeRunEnds(
       if (claim.run(now, row.id).changes === 0) continue;
       const notice = runNotice(row, machineName(row.machine_id), settings);
       if (!notice) continue;
-      const { runId, ...msg } = notice;
-      // The run's end, not its chat's turn: the chat isn't marked unread
-      const entry = recordNotification({ ...msg, aboutRun: true });
-      told++;
       config ??= readPushConfig();
-      if (!config.ntfy.enabled && !config.apns.enabled) continue;
-      if (msg.sessionId && isWatching(msg.sessionId)) continue;
-      const push: PushMessage = { ...msg };
-      const site = config.publicUrl.replace(/\/+$/, "");
-      if (site) push.webUrl = `${site}/?run=${encodeURIComponent(runId)}`;
-      void send(push)
-        .then((report) =>
-          setDelivered(entry.id, report as Parameters<typeof setDelivered>[1])
-        )
-        .catch((error) => console.error("[runs] notify:", error));
+      deliver(notice, config, send);
+      told++;
     }
   } catch (error) {
     console.error("[runs] notify:", error);
+  }
+  return told;
+}
+
+/**
+ * What to tell of one ended research run (Labs' Research), or null: a
+ * failed one when "a run fails" is on, a finished one when either switch
+ * is on (the owner asked for it and is waiting for it); never a stopped one
+ */
+export function askNotice(
+  run: Pick<AskRun, "id" | "kind" | "state" | "question" | "error" | "legs">,
+  settings: RunNotify
+): RunNotice | null {
+  if (run.kind !== "research") return null;
+  const question = run.question.replace(/\s+/g, " ").trim();
+  const short =
+    question.length > 100 ? `${question.slice(0, 99).trimEnd()}…` : question;
+  const base = { kind: "finished" as const, runId: `ask:${run.id}` };
+  if (run.state === "failed") {
+    if (!settings.failed) return null;
+    return {
+      ...base,
+      title: `Research failed: ${short}`,
+      body: run.error || "It stopped before it wrote a report.",
+    };
+  }
+  if (run.state === "done") {
+    if (!settings.failed && !settings.long) return null;
+    const sources = run.legs.reduce((n, l) => n + (l.sources || 0), 0);
+    return {
+      ...base,
+      title: `Research finished: ${short}`,
+      body: `The report is ready, with ${sourcesText(sources)}.`,
+    };
+  }
+  return null;
+}
+
+/**
+ * Tells each research run that ended in the last 15 minutes and wasn't
+ * told yet, once (claimed on its notified_at). With the flag off, an end
+ * seen now is marked as passed by. Never throws into its ticker
+ */
+export function noticeAskEnds(
+  now = Date.now(),
+  send: (msg: PushMessage) => Promise<unknown> = sendPush
+): number {
+  if (isMachineMode()) return 0;
+  let told = 0;
+  try {
+    const store = askStore(getDb());
+    const runs = store.untold(now - NOTICE_WINDOW_MS);
+    if (runs.length === 0) return 0;
+    const on = getFlag("research");
+    const settings = readRunNotify();
+    let config: ReturnType<typeof readPushConfig> | null = null;
+    for (const run of runs) {
+      if (!store.claimNotice(run.id, now) || !on) continue;
+      const notice = askNotice(run, settings);
+      if (!notice) continue;
+      config ??= readPushConfig();
+      deliver(notice, config, send);
+      told++;
+    }
+  } catch (error) {
+    console.error("[runs] notify research:", error);
   }
   return told;
 }

@@ -50,6 +50,7 @@ import {
   WhereChip,
   type HeaderButton,
 } from "./RunHeader";
+import { ResearchDetail } from "./ResearchDetail";
 import { durationCell, machineIcon } from "./RunRow";
 import { sendFailure } from "./SendFailureButton";
 import { StepGraph, useStickyPick } from "./StepGraph";
@@ -467,6 +468,20 @@ export function RunDetail({
           )}
         </div>
       </div>
+    );
+  }
+
+  // A research run (Labs' Research): its question and report, not steps
+  if (run.source === "research") {
+    const to = run.actions.open;
+    return (
+      <ResearchDetail
+        data={data}
+        run={run}
+        now={now}
+        onOpenChat={to ? () => open(to) : null}
+        onRefetch={() => void refetch()}
+      />
     );
   }
 
