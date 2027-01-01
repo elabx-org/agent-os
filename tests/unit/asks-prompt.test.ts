@@ -139,7 +139,7 @@ describe("parseNewAsk", () => {
       ask: { kind: "research", question: "Why?", depth: "thorough" },
     });
     const d = parseNewAsk({ kind: "research", question: "Why?" });
-    assert.ok(d.ok && d.ask.depth === "quick");
+    assert.ok(d.ok && d.ask.kind === "research" && d.ask.depth === "quick");
   });
 
   test("refuses what it can't be", () => {

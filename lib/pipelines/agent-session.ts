@@ -1,6 +1,7 @@
 /**
  * A Claude session AgentOS starts on this server for work of its own (a
- * pipeline's agent step, a research run): started through this server's
+ * pipeline's agent step, a research run, a comparison's chat, which may
+ * name its agent and model): started through this server's
  * sessions API, never with full access, marked as a job's so it can't send
  * jobs or run commands itself, its folder's trust question answered; then
  * looked at until its turn is over, and ended. Server only.
@@ -20,6 +21,10 @@ export interface MarkedStart {
   permissionMode: string;
   /** The job mark: the run it is part of, and its title */
   job: { id: string; title: string };
+  /** Left out: Claude */
+  agentType?: string;
+  /** Left out or null: the agent's default, as the sessions API picks it */
+  model?: string | null;
 }
 
 /** Starts the session; answers its id */
@@ -38,7 +43,8 @@ export async function startMarkedClaude(input: MarkedStart): Promise<string> {
       name: input.name.slice(0, 80),
       workingDirectory: input.cwd,
       projectId: "uncategorized",
-      agentType: "claude",
+      agentType: input.agentType ?? "claude",
+      ...(input.model ? { model: input.model } : {}),
       autoApprove: false,
       permissionMode: input.permissionMode,
       useWorktree: false,

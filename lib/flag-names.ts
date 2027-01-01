@@ -37,6 +37,7 @@ export const FLAG_NAMES = [
   "pipelineTriggers",
   "bringIn",
   "research",
+  "compare",
 ] as const;
 
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -138,6 +139,10 @@ export const FLAG_DEFAULTS: Flags = {
   // on this server searches and reads the web, then writes a report. Off:
   // nothing runs and the Research button isn't shown
   research: false,
+  // Labs' Compare models (lib/asks): one prompt, answered by two to four
+  // models in chats of their own; the names stay hidden until the owner
+  // picks. Off: nothing runs and the Compare models button isn't shown
+  compare: false,
 };
 
 export const FLAGS_PREFERENCE_KEY = "flags";
@@ -305,6 +310,10 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   research: {
     label: "Research",
     hint: "You type a question and a Claude chat on this server writes a report on it. That chat can search and read the web without asking you, and write only in its own folder. Anything else it asks you first. Needs Runs",
+  },
+  compare: {
+    label: "Compare models",
+    hint: "You type one prompt and pick two to four models. Each answers in its own chat on this server, which asks you first before it does anything. You see the answers as A, B, C with the names hidden, and the names show once you pick the best. Needs Runs",
   },
 };
 

@@ -37,10 +37,11 @@ import {
 } from "./format";
 import { automationStore } from "../automations/store";
 import type { AutomationRun } from "../automations/types";
+import { compareView, type CompareView } from "../asks/compare";
 import { askStore } from "../asks/store";
-import type { AskRun } from "../asks/types";
+import type { AskKind, AskRun } from "../asks/types";
 import { agentToRun } from "./sources/agents";
-import { askToRun } from "./sources/asks";
+import { askToRun, compareToRun } from "./sources/asks";
 import { automationToRun } from "./sources/automations";
 import { commandToRun } from "./sources/commands";
 import { jobToRun } from "./sources/jobs";
@@ -367,26 +368,50 @@ export function automationRun(
   return { run, view: automationViews(context(), [run])[0] };
 }
 
-/** Labs' Research, read as it is stored; off with the flag */
-const asksOn = () => getFlag("research") && !isMachineMode();
+/** Labs' Research or Compare models, read as it is stored; off with its flag */
+const asksOn = (kind: AskKind) => getFlag(kind) && !isMachineMode();
 
 /** The chat is still in AgentOS's list */
 export function sessionThere(id: string): boolean {
   return !!getDb().prepare(`SELECT 1 FROM sessions WHERE id = ?`).get(id);
 }
 
-function askRuns(ctx: Context): RunView[] | "off" {
-  if (!asksOn()) return "off";
+/** A comparison's run comes from its blinded view only */
+const compareRun = (run: AskRun, hub: Context["hub"], now: number) => {
+  const compare = compareView(run, sessionThere, now);
+  return { compare, view: compareToRun(compare, hub) };
+};
+
+function askRuns(ctx: Context, kind: AskKind): RunView[] | "off" {
+  if (!asksOn(kind)) return "off";
+  const now = Date.now();
   return askStore(getDb())
     .list(200)
-    .map((run) => askToRun(run, ctx.hub, sessionThere));
+    .filter((run) => run.kind === kind)
+    .map((run) =>
+      kind === "compare"
+        ? compareRun(run, ctx.hub, now).view
+        : askToRun(run, ctx.hub, sessionThere)
+    );
 }
 
-/** One research run, for its page; null when there is none or it's off */
-export function askRun(id: string): { run: AskRun; view: RunView } | null {
-  if (!asksOn()) return null;
+/**
+ * One research run or comparison, for its page; null when there is none
+ * or its flag is off. A comparison comes with its blinded view
+ */
+export function askRun(
+  id: string,
+  now = Date.now()
+): { run: AskRun; view: RunView; compare: CompareView | null } | null {
   const run = askStore(getDb()).get(id);
-  return run ? { run, view: askToRun(run, context().hub, sessionThere) } : null;
+  if (!run || !asksOn(run.kind)) return null;
+  if (run.kind === "compare")
+    return { run, ...compareRun(run, context().hub, now) };
+  return {
+    run,
+    view: askToRun(run, context().hub, sessionThere),
+    compare: null,
+  };
 }
 
 async function agentRuns(ctx: Context): Promise<RunView[]> {
@@ -437,7 +462,8 @@ async function readSources(
   // The owner's alone: no chat started an automation, so none is a chat's own
   if (!agent) await take("automation", () => automationRuns(ctx));
   // The owner's alone too: a chat can't start research
-  if (!agent) await take("research", () => askRuns(ctx));
+  if (!agent) await take("research", () => askRuns(ctx, "research"));
+  if (!agent) await take("compare", () => askRuns(ctx, "compare"));
   return { runs: all, sources };
 }
 

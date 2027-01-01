@@ -1,5 +1,7 @@
 /**
- * Labs' Research, tables ask_runs and ask_legs (migration 102). A queued
+ * Labs' Research and Compare models, tables ask_runs and ask_legs
+ * (migration 102). A comparison's pick and reveal are set once, each with
+ * a compare-and-set on revealed_at. A queued
  * run is claimed with a compare-and-set on its state before its chat is
  * started, so two passes never start it twice. Server only.
  */
@@ -156,17 +158,20 @@ export function askStore(db: Database.Database = getDb()) {
       depth: AskDepth;
       folder: string;
       legs: { agent: string; model: string | null }[];
+      /** Compare: the order the legs are shown in */
+      shownOrder?: number[] | null;
       now: number;
     }): AskRun {
       db.transaction(() => {
         db.prepare(
-          `INSERT INTO ask_runs (id, kind, question, depth, state, folder, created_at)
-           VALUES (?, ?, ?, ?, 'queued', ?, ?)`
+          `INSERT INTO ask_runs (id, kind, question, depth, state, shown_order, folder, created_at)
+           VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)`
         ).run(
           input.id,
           input.kind,
           input.question,
           input.depth,
+          input.shownOrder ? JSON.stringify(input.shownOrder) : null,
           input.folder,
           input.now
         );
@@ -247,6 +252,33 @@ export function askStore(db: Database.Database = getDb()) {
       db.prepare(
         `UPDATE ask_legs SET ${set.sql} WHERE run_id = ? AND n = ?`
       ).run(...set.values, id, n);
+    },
+
+    /**
+     * A comparison's pick (a leg number, or null to show the names only),
+     * once: false when its names were already shown
+     */
+    reveal(id: string, pick: number | null, now: number): boolean {
+      return (
+        db
+          .prepare(
+            `UPDATE ask_runs SET pick = ?, revealed_at = ?
+             WHERE id = ? AND kind = 'compare' AND revealed_at IS NULL`
+          )
+          .run(pick, now, id).changes > 0
+      );
+    },
+
+    /** Every comparison with a pick, for the tally */
+    picked(limit = 1000): AskRun[] {
+      return withLegs(
+        db
+          .prepare(
+            `SELECT * FROM ask_runs WHERE kind = 'compare' AND pick IS NOT NULL
+             ORDER BY created_at DESC LIMIT ?`
+          )
+          .all(limit) as RunRow[]
+      );
     },
 
     remove(id: string): void {

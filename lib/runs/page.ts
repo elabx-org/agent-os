@@ -35,6 +35,7 @@ import {
   type ScriptHistorySource,
   type UsualTime,
 } from "./history";
+import type { CompareView } from "../asks/compare";
 import { ASK_ID } from "../asks/types";
 import {
   askRun,
@@ -121,6 +122,8 @@ export interface RunPageData {
   partOf?: { runId: string; title: string } | null;
   /** A research run's question, report and chat (Labs' Research) */
   research?: ResearchFacts | null;
+  /** A comparison's prompt and answers, blinded until its names are shown */
+  compare?: CompareView | null;
 }
 
 export const RUN_ID_MAX = 300;
@@ -137,6 +140,7 @@ export type RunRef =
   | { source: "pipeline"; id: string }
   | { source: "plan"; id: string }
   | { source: "automation"; id: number }
+  /** Research or a comparison (both ask:<id>), told apart by the run */
   | { source: "research"; id: string };
 
 /** A RunView id, checked against each kind's own pattern; null: not a run */
@@ -250,12 +254,12 @@ export async function runPage(
   }
 }
 
-// ---- a research run (Labs' Research) ----
+// ---- a research run (Labs' Research) or a comparison (Compare models) ----
 
 function researchPage(id: string, now: number): RunPageData | null {
-  const found = askRun(id);
+  const found = askRun(id, now);
   if (!found) return null;
-  const { run, view } = found;
+  const { run, view, compare } = found;
   const page = empty(
     view,
     singleGraph({
@@ -267,7 +271,8 @@ function researchPage(id: string, now: number): RunPageData | null {
     })
   );
   page.graph.where = view.where;
-  page.research = researchFacts(run, sessionThere, now);
+  if (compare) page.compare = compare;
+  else page.research = researchFacts(run, sessionThere, now);
   return page;
 }
 

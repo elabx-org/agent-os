@@ -156,10 +156,7 @@ test("what a new run may be", async () => {
     (await start(o, { ...GOOD, question: "x".repeat(2001) })).body.code,
     "too_long"
   );
-  assert.equal(
-    (await start(o, { ...GOOD, kind: "compare" })).body.code,
-    "kind"
-  );
+  assert.equal((await start(o, { ...GOOD, kind: "poll" })).body.code, "kind");
   assert.equal((await start(o, { ...GOOD, depth: "deep" })).body.code, "depth");
   const text = await list.POST(
     new Request(`https://${HOST}/api/asks`, {
