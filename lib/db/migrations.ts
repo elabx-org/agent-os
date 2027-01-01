@@ -1803,6 +1803,49 @@ const migrations: Migration[] = [
       addColumnIfMissing(db, "machine_jobs", "tests", "TEXT");
     }),
   },
+  {
+    id: 102,
+    name: "ask_runs",
+    up: atomic((db) => {
+      // Labs' Research (lib/asks): a question the owner asked, worked on by
+      // one chat here (a leg) or, for compare, several. pick, shown_order
+      // and revealed_at are compare's, unused until it is built
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS ask_runs (
+          id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          question TEXT NOT NULL,
+          depth TEXT NOT NULL,
+          state TEXT NOT NULL,
+          error TEXT,
+          pick INTEGER,
+          shown_order TEXT,
+          revealed_at INTEGER,
+          folder TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          started_at INTEGER,
+          ended_at INTEGER,
+          notified_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_ask_runs_state ON ask_runs(state, created_at);
+        CREATE TABLE IF NOT EXISTS ask_legs (
+          run_id TEXT NOT NULL,
+          n INTEGER NOT NULL,
+          agent TEXT NOT NULL,
+          model TEXT,
+          session_id TEXT,
+          state TEXT NOT NULL,
+          answer TEXT,
+          sources INTEGER NOT NULL DEFAULT 0,
+          question TEXT,
+          error TEXT,
+          started_at INTEGER,
+          ended_at INTEGER,
+          PRIMARY KEY (run_id, n)
+        );
+      `);
+    }),
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

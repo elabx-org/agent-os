@@ -197,6 +197,7 @@ export const SOURCE_WORD: Record<RunSource, string> = {
   pipeline: "Pipeline",
   plan: "Plan",
   automation: "Automation",
+  research: "Research",
 };
 
 /** The kind beside a title in the list, short */
@@ -215,6 +216,7 @@ export const SOURCE_PLURAL: Record<RunSource, string> = {
   pipeline: "Pipelines",
   plan: "Plans",
   automation: "Automations",
+  research: "Research",
 };
 
 /** What started a run with a trigger: "Started by: schedule", "Tried by you" */

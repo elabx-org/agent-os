@@ -38,6 +38,7 @@ import { startUsageLoop } from "./usage/loop";
 import { startResetLoop } from "./owner-approval/reset-notice";
 import { startSimGrants } from "./sim/chat-grants-real";
 import { startTodoWatch } from "./todos/watch";
+import { startAsksLoop } from "./asks/server";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Settled sessions keep their turn snapshots this long (M8) */
@@ -163,6 +164,9 @@ export function startTickers(): void {
     // Labs' Coordinator chats (lib/coordinator/loop.ts): the same, for its
     // own flag
     startCoordinatorLoop();
+    // Labs' Research (lib/asks/server.ts): research chats here followed,
+    // queued ones started; no timer at all while the flag is off
+    startAsksLoop();
     // Which simulator each chat may use (lib/sim/chat-grants.ts): chats'
     // temporary simulators a restart left are deleted, idle ones and those
     // of ended chats too

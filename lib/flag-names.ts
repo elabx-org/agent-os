@@ -36,6 +36,7 @@ export const FLAG_NAMES = [
   "accounts",
   "pipelineTriggers",
   "bringIn",
+  "research",
 ] as const;
 
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -133,6 +134,10 @@ export const FLAG_DEFAULTS: Flags = {
   // can be listed and brought into AgentOS (lib/outside-chats.ts). Off:
   // nothing is read and the link isn't shown
   bringIn: false,
+  // Labs' Research (lib/asks): the owner types a question and a Claude chat
+  // on this server searches and reads the web, then writes a report. Off:
+  // nothing runs and the Research button isn't shown
+  research: false,
 };
 
 export const FLAGS_PREFERENCE_KEY = "flags";
@@ -296,6 +301,10 @@ export const FLAG_LABELS: Record<FlagName, { label: string; hint: string }> = {
   bringIn: {
     label: "Bring in chats from the terminal",
     hint: "Lists the Claude Code chats you started with claude in a terminal on this server, so you can carry one on in AgentOS. Bringing one in starts a session that resumes it; the chat's file is left as it is",
+  },
+  research: {
+    label: "Research",
+    hint: "You type a question and a Claude chat on this server writes a report on it. That chat can search and read the web without asking you, and write only in its own folder. Anything else it asks you first. Needs Runs",
   },
 };
 
