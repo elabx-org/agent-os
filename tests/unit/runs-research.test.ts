@@ -25,6 +25,7 @@ import type { AskLeg, AskRun, AskState } from "../../lib/asks/types";
 
 let sources: typeof import("../../lib/runs/sources/asks");
 let page: typeof import("../../lib/runs/page");
+let screen: typeof import("../../lib/runs/screen");
 let notify: typeof import("../../lib/runs/notify");
 let flags: typeof import("../../lib/flags");
 let runsServer: typeof import("../../lib/runs/server");
@@ -34,6 +35,7 @@ let db: import("better-sqlite3").Database;
 before(async () => {
   sources = await import("../../lib/runs/sources/asks");
   page = await import("../../lib/runs/page");
+  screen = await import("../../lib/runs/screen");
   notify = await import("../../lib/runs/notify");
   flags = await import("../../lib/flags");
   runsServer = await import("../../lib/runs/server");
@@ -212,6 +214,12 @@ test("parseRunId takes ask:<id> only in its own form", () => {
   assert.equal(page.parseRunId("ask:ask_0123"), null);
   assert.equal(page.parseRunId("ask:../x"), null);
   assert.equal(page.parseRunId("research:ask_0123456789ab"), null);
+});
+
+test("a notice's link to it opens its page", () => {
+  assert.equal(screen.isRunLink("ask:ask_0123456789ab"), true);
+  assert.equal(screen.isRunLink("ask:ask_0123456789abc"), false);
+  assert.equal(screen.isRunLink("ask:ask_0123456789ab/../x"), false);
 });
 
 describe("the list and the page", () => {
