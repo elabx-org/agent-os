@@ -29,6 +29,7 @@ import {
   countBlocked,
   newPace,
   onPage,
+  ownerRefusalText,
   pushActivity,
   refusalText,
   shortUrl,
@@ -151,6 +152,8 @@ export function ownerWords(call: OwnerCall): string {
       return `You scrolled ${call.direction}`;
     case "back":
       return "You went back";
+    case "open":
+      return "You opened";
     default:
       return activityLine(call).text;
   }
@@ -565,22 +568,12 @@ export class BrowserHub {
         this.note(existing, "chat", "Was stopped going to", shortUrl(url));
       return refuse(d.code, { host: d.host });
     }
-    let addresses: string[];
-    try {
-      addresses = await this.deps.resolve(d.host);
-    } catch {
-      return refuse("nav_failed", { host: d.host });
-    }
-    const r = checkResolved(d, addresses);
-    if (!r.ok) {
+    const r = await this.resolved(d);
+    if (r === "unresolved") return refuse("nav_failed", { host: d.host });
+    if (r) {
       if (existing)
         this.note(existing, "chat", "Was stopped going to", shortUrl(url));
-      return refuse(
-        r.code === "nav_failed" ? "nav_failed" : "blocked_address",
-        {
-          host: d.host,
-        }
-      );
+      return refuse(r, { host: d.host });
     }
 
     let e = existing;
@@ -625,6 +618,24 @@ export class BrowserHub {
         viewport: entry.viewport,
       });
     });
+  }
+
+  /**
+   * What DNS gives for an address checkUrl let through: null when fine,
+   * "unresolved" when DNS itself failed
+   */
+  private async resolved(
+    d: Extract<UrlDecision, { ok: true }>
+  ): Promise<"unresolved" | "nav_failed" | "blocked_address" | null> {
+    let addresses: string[];
+    try {
+      addresses = await this.deps.resolve(d.host);
+    } catch {
+      return "unresolved";
+    }
+    const r = checkResolved(d, addresses);
+    if (r.ok) return null;
+    return r.code === "nav_failed" ? "nav_failed" : "blocked_address";
   }
 
   private async drive(e: Entry, call: ChatCall): Promise<Answer> {
@@ -717,7 +728,12 @@ export class BrowserHub {
 
   async ownerCall(sessionId: string, body: unknown): Promise<Answer> {
     const checked = checkOwnerCall(body);
-    if (!checked.ok) return refuse(checked.code);
+    if (!checked.ok) {
+      const address = (body as { op?: unknown } | null)?.op === "open";
+      return refuse(checked.code, {
+        text: address ? ownerRefusalText(checked.code) : undefined,
+      });
+    }
     const call = checked.call;
     const e = this.entries.get(sessionId);
     if (!e)
@@ -737,7 +753,53 @@ export class BrowserHub {
       e.owner = true;
       this.note(e, "owner", "You took over");
     }
+    if (call.op === "open")
+      return this.run(e, () => this.ownerOpen(e, call.url));
     return this.run(e, () => this.ownerDrive(e, call));
+  }
+
+  /**
+   * The owner's own address while they drive: it opens only what the
+   * chat's own open would without asking (the chat's dev servers, the
+   * owner's allowed sites, a site allowed once for this chat), by the same
+   * rules; anything else is refused in words, never asked about or allowed
+   */
+  private async ownerOpen(e: Entry, raw: string): Promise<Answer> {
+    const page = e.page;
+    if (!page) return refuse("not_open");
+    const url = fromPreviewLink(raw, this.deps.preview()) ?? raw;
+    const no = (code: BrowserCode, host?: string): Answer => {
+      this.note(e, "owner", "You were stopped going to", shortUrl(url));
+      return refuse(code === "asked" ? "not_listed" : code, {
+        host,
+        text: ownerRefusalText(code, { host, asks: this.canAsk() }),
+      });
+    };
+    await this.refreshPorts(e, true);
+    const d = this.decide(e, url);
+    if (!d.ok) return no(d.code, d.host);
+    const r = await this.resolved(d);
+    if (r) return no(r === "unresolved" ? "nav_failed" : r, d.host);
+    e.last = this.deps.now();
+    let nav: Awaited<ReturnType<PageDriver["navigate"]>>;
+    try {
+      nav = await page.navigate(d.url);
+    } catch {
+      return refuse("failed", { text: ownerRefusalText("failed") });
+    }
+    e.frame = null;
+    await this.where(e);
+    if (!nav.ok && !nav.timeout) {
+      this.note(e, "owner", "Couldn't open", shortUrl(d.url));
+      return refuse("nav_failed", { host: d.host });
+    }
+    this.note(
+      e,
+      "owner",
+      ownerWords({ op: "open", url: d.url }),
+      shortUrl(e.url ?? d.url)
+    );
+    return { status: 200, body: { ok: true, url: e.url } };
   }
 
   private async ownerDrive(e: Entry, call: OwnerCall): Promise<Answer> {

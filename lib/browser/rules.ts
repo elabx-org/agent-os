@@ -32,6 +32,7 @@ import {
   type RecentAsk,
   type ViewportName,
 } from "./types";
+import { classifyHost } from "./address";
 
 export type ChatCall =
   | { op: "open"; url: string; viewport: ViewportName | null }
@@ -160,6 +161,7 @@ export type OwnerCall =
   | { op: "takeover" }
   | { op: "handback" }
   | { op: "back" }
+  | { op: "open"; url: string }
   | { op: "answer"; ask: string; choice: AskChoice }
   | { op: "click"; x: number; y: number }
   | { op: "type"; text: string }
@@ -209,8 +211,62 @@ export function checkOwnerCall(body: unknown): Checked<OwnerCall> {
       if (!onlyKeys(b, ["op", "direction"])) return bad;
       if (b.direction !== "up" && b.direction !== "down") return bad;
       return { ok: true, call: { op, direction: b.direction } };
+    case "open": {
+      if (!onlyKeys(b, ["op", "url"])) return bad;
+      if (typeof b.url !== "string") return bad;
+      const a = ownerAddress(b.url);
+      if (!a.ok) return a;
+      return { ok: true, call: { op, url: a.url } };
+    }
   }
   return bad;
+}
+
+/**
+ * What the owner typed in the address field, as an address: a scheme is
+ * added when there is none ("localhost:5173/x" and other loopback or
+ * private IP hosts get http://, any other host https://), and only http and
+ * https are taken (never file:, javascript:, data:, chrome: or about:).
+ * The address rules (policy.ts checkUrl) still decide where it may go
+ */
+export function ownerAddress(
+  input: string
+):
+  | { ok: true; url: string }
+  | { ok: false; code: "bad_url" | "scheme" | "too_long" } {
+  const text = input.trim();
+  if (!text) return { ok: false, code: "bad_url" };
+  if (text.length > URL_MAX) return { ok: false, code: "too_long" };
+  if (/[\s\u0000-\u001f\\]/.test(text)) return { ok: false, code: "bad_url" };
+  let full = text;
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(text);
+  // "localhost:5173" is a host and a port, "javascript:x" a scheme
+  if (scheme && !/^[a-z][a-z0-9+.-]*:\d+(?:[/?#]|$)/i.test(text)) {
+    const name = scheme[1].toLowerCase();
+    if (name !== "http" && name !== "https")
+      return { ok: false, code: "scheme" };
+    if (!text.slice(scheme[0].length).startsWith("//"))
+      return { ok: false, code: "bad_url" };
+  } else {
+    if (text.startsWith("/")) return { ok: false, code: "bad_url" };
+    const host = /^(\[[^\]]*\]|[^/?#:]*)/.exec(text)?.[1] ?? "";
+    if (!host) return { ok: false, code: "bad_url" };
+    const kind = classifyHost(host.replace(/^\[|\]$/g, ""));
+    const plain =
+      kind === "loopback" || (kind === "private" && /^[\d.]+$|^\[/.test(host));
+    full = `${plain ? "http" : "https"}://${text}`;
+  }
+  let url: URL;
+  try {
+    url = new URL(full);
+  } catch {
+    return { ok: false, code: "bad_url" };
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:")
+    return { ok: false, code: "scheme" };
+  if (!url.hostname) return { ok: false, code: "bad_url" };
+  if (url.href.length > URL_MAX) return { ok: false, code: "too_long" };
+  return { ok: true, url: url.href };
 }
 
 /** A point inside the page as it is drawn, in CSS pixels */
@@ -413,6 +469,8 @@ export function refusalText(
       return `${host} points somewhere the browser never goes (a link-local, metadata or reserved address).`;
     case "private":
       return `${host} is on a private network. Only the owner can allow it, in Settings, Browser.`;
+    case "not_listed":
+      return `${host} isn't on the owner's allowed list.`;
     case "not_here":
       return `${host} doesn't open in the browser on this machine. Here it opens only this chat's own dev servers (http://localhost:<port>). Tell the user if you need another site.`;
     case "asked":
@@ -435,6 +493,37 @@ export function refusalText(
       return "The page took too long. It may still be loading: take a screenshot.";
     case "failed":
       return "It didn't work. Try again.";
+  }
+}
+
+/**
+ * Why the owner's own address (the field while they drive) didn't open, in
+ * words for them. Only what the chat could open without asking opens; a
+ * site that would be asked about is never asked about, nor allowed, here
+ */
+export function ownerRefusalText(
+  code: BrowserCode,
+  p: { host?: string; asks?: boolean } = {}
+): string {
+  switch (code) {
+    case "asked":
+    case "private":
+    case "not_listed":
+      return p.asks === false
+        ? "Here only this chat's own dev servers open."
+        : "That site isn't on your allowed list. Add it in Settings, Browser.";
+    case "not_yours":
+      return "On localhost only this chat's own dev servers open, and that port isn't one of them.";
+    case "port_refused":
+      return "That port is AgentOS itself, or one the browser never opens.";
+    case "scheme":
+      return "Only http and https addresses open.";
+    case "too_long":
+      return `That address is too long: at most ${URL_MAX} characters.`;
+    case "failed":
+      return "It didn't open. Try again.";
+    default:
+      return refusalText(code, p);
   }
 }
 

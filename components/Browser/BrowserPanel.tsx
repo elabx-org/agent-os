@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type MouseEvent, type ReactNode } from "react";
+import { useId, useState, type MouseEvent, type ReactNode } from "react";
 import {
   ArrowDown,
   ArrowLeft,
@@ -203,10 +203,16 @@ export function BrowserPanel({
   const layout = useRunsLayout();
   const { isTouch } = useViewport();
   const { data: v, error } = useBrowserView(session.id);
+  const owner = v?.state === "owner";
   const [tick, setTick] = useState(0);
-  const frame = useBrowserFrame(session.id, !!v?.open, tick);
+  // A quicker picture while the owner drives
+  const frame = useBrowserFrame(session.id, !!v?.open, tick, owner);
   const act = useBrowserAct(session.id);
   const [text, setText] = useState("");
+  // The address field while driving: null follows the page's own address
+  const [address, setAddress] = useState<string | null>(null);
+  const [goError, setGoError] = useState<string | null>(null);
+  const goErrorId = useId();
   const [busy, setBusy] = useState(false);
   const agent = agentName(session.agent_type);
   const page = variant === "page";
@@ -215,15 +221,36 @@ export function BrowserPanel({
     setBusy(true);
     try {
       await act(body);
-      setTick((t) => t + 1);
+      if (body.op === "handback") {
+        setAddress(null);
+        setGoError(null);
+      }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "It didn't work");
     } finally {
       setBusy(false);
+      // A fresh picture right after
+      setTick((t) => t + 1);
     }
   };
 
-  const owner = v?.state === "owner";
+  const here = v?.url && v.url !== "about:blank" ? v.url : "";
+  const go = async () => {
+    const url = (address ?? here).trim();
+    if (!url || busy) return;
+    setBusy(true);
+    setGoError(null);
+    try {
+      await act({ op: "open", url });
+      setAddress(null);
+    } catch (e) {
+      setGoError(e instanceof Error ? e.message : "It didn't open");
+    } finally {
+      setBusy(false);
+      setTick((t) => t + 1);
+    }
+  };
+
   const vp = VIEWPORTS[v?.viewport ?? "phone"];
 
   const onPicture = (e: MouseEvent<HTMLImageElement>) => {
@@ -246,24 +273,75 @@ export function BrowserPanel({
     </button>
   );
 
+  const driving = !!v?.open && owner;
   const header = (
     <header className="flex min-h-11 min-w-0 flex-none items-center gap-2">
       {back}
-      <div className="bg-secondary flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5">
-        <Globe aria-hidden className="text-muted-foreground h-4 w-4 shrink-0" />
-        <span
-          data-browser-url=""
-          className="min-w-0 flex-1 truncate text-[13px]"
-          title={v?.url ?? undefined}
+      {driving ? (
+        <form
+          data-browser-go=""
+          className="flex min-w-0 flex-1 items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void go();
+          }}
         >
-          {v?.open ? shortUrl(v.url) || "Blank page" : "Browser"}
-        </span>
-        {v?.open && (
-          <span className="text-muted-foreground shrink-0 text-[12px]">
-            {vp.label}
+          <div className="bg-secondary nx-touch:min-h-11 flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 pointer-coarse:min-h-11">
+            <Globe
+              aria-hidden
+              className="text-muted-foreground h-4 w-4 shrink-0"
+            />
+            <input
+              data-browser-url=""
+              value={address ?? here}
+              onChange={(e) => {
+                setAddress(e.target.value);
+                setGoError(null);
+              }}
+              onFocus={(e) => e.currentTarget.select()}
+              type="text"
+              inputMode="url"
+              enterKeyHint="go"
+              autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              maxLength={2048}
+              aria-label="Address"
+              aria-invalid={goError ? true : undefined}
+              aria-describedby={goError ? goErrorId : undefined}
+              placeholder="localhost:5173 or an allowed site"
+              className="nx-touch:min-h-11 nx-touch:text-[16px] min-h-9 w-full min-w-0 flex-1 truncate bg-transparent text-[13px] outline-none pointer-coarse:min-h-11 pointer-coarse:text-[16px]"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={busy || !(address ?? here).trim()}
+            className="bg-primary text-primary-foreground nx-touch:min-h-11 min-h-9 shrink-0 rounded-lg px-3 text-[13px] font-medium disabled:opacity-50 pointer-coarse:min-h-11"
+          >
+            Go
+          </button>
+        </form>
+      ) : (
+        <div className="bg-secondary flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5">
+          <Globe
+            aria-hidden
+            className="text-muted-foreground h-4 w-4 shrink-0"
+          />
+          <span
+            data-browser-url=""
+            className="min-w-0 flex-1 truncate text-[13px]"
+            title={v?.url ?? undefined}
+          >
+            {v?.open ? shortUrl(v.url) || "Blank page" : "Browser"}
           </span>
-        )}
-      </div>
+          {v?.open && (
+            <span className="text-muted-foreground shrink-0 text-[12px]">
+              {vp.label}
+            </span>
+          )}
+        </div>
+      )}
       {onClose && (
         <PanelClose
           label="Browser"
@@ -489,6 +567,16 @@ export function BrowserPanel({
       )}
     >
       {header}
+      {driving && goError && (
+        <p
+          id={goErrorId}
+          role="alert"
+          data-browser-go-error=""
+          className="text-destructive -mt-2 flex-none text-[12px] [overflow-wrap:anywhere]"
+        >
+          {goError}
+        </p>
+      )}
       {body}
     </div>
   );

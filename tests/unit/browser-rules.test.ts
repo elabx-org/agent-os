@@ -142,7 +142,11 @@ test("owner calls: answers, input, stop", () => {
     op: "scroll",
     direction: "up",
   });
-  assert.equal(owner({ op: "open", url: "https://x" }), "bad_request");
+  // The owner's own address (checked again by the address rules)
+  assert.deepEqual(owner({ op: "open", url: "https://x" }), {
+    op: "open",
+    url: "https://x/",
+  });
   assert.equal(owner({ op: "stop", x: 1 }), "bad_request");
 });
 

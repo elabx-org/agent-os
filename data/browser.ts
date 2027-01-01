@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchAsUser, refusalText } from "@/lib/client/user-fetch";
 import {
+  OWNER_POLL_MS,
   PANEL_POLL_MS,
   type BrowserSettingsView,
   type BrowserView,
@@ -89,39 +90,55 @@ export function useBrowserView(sessionId: string, enabled = true) {
 
 /**
  * The live picture: a fresh one each time the last has come in, at least
- * PANEL_POLL_MS apart, only while the browser is open and the panel is
- * shown. The object URL of the newest, or null
+ * PANEL_POLL_MS apart (OWNER_POLL_MS while the owner drives), only while
+ * the browser is open and the panel is shown; a new tick asks at once. A
+ * picture asked for before the one on screen never replaces it. The
+ * object URL of the newest, or null
  */
-export function useBrowserFrame(sessionId: string, open: boolean, tick = 0) {
+export function useBrowserFrame(
+  sessionId: string,
+  open: boolean,
+  tick = 0,
+  fast = false
+) {
   const [src, setSrc] = useState<string | null>(null);
   const urlRef = useRef<string | null>(null);
+  // Each ask's number, and the number of the one on screen
+  const askedRef = useRef(0);
+  const shownRef = useRef(0);
   useEffect(() => {
     if (!open) return;
     let stop = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    const every = fast ? OWNER_POLL_MS : PANEL_POLL_MS;
     const once = async () => {
       try {
         if (document.visibilityState === "visible") {
+          const n = ++askedRef.current;
           const res = await fetchAsUser(
             `/api/browser/sessions/${encodeURIComponent(sessionId)}/screenshot`,
             { cache: "no-store" }
           );
           if (res.ok && !stop) {
-            const url = URL.createObjectURL(await res.blob());
-            if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-            urlRef.current = url;
-            setSrc(url);
+            const blob = await res.blob();
+            if (!stop && n > shownRef.current) {
+              shownRef.current = n;
+              const url = URL.createObjectURL(blob);
+              if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+              urlRef.current = url;
+              setSrc(url);
+            }
           }
         }
       } catch {}
-      if (!stop) timer = setTimeout(once, PANEL_POLL_MS);
+      if (!stop) timer = setTimeout(once, every);
     };
     void once();
     return () => {
       stop = true;
       if (timer) clearTimeout(timer);
     };
-  }, [sessionId, open, tick]);
+  }, [sessionId, open, tick, fast]);
   useEffect(
     () => () => {
       if (urlRef.current) URL.revokeObjectURL(urlRef.current);
