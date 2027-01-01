@@ -50,6 +50,7 @@ import {
   WhereChip,
   type HeaderButton,
 } from "./RunHeader";
+import { CompareDetail } from "./CompareDetail";
 import { ResearchDetail } from "./ResearchDetail";
 import { durationCell, machineIcon } from "./RunRow";
 import { sendFailure } from "./SendFailureButton";
@@ -484,6 +485,20 @@ export function RunDetail({
       />
     );
   }
+
+  // A comparison (Labs' Compare models): its prompt and answers
+  if (run.source === "compare")
+    return (
+      <CompareDetail
+        data={data}
+        run={run}
+        now={now}
+        onOpenSession={(sessionId) =>
+          open({ kind: "session", sessionId, machineId: null })
+        }
+        onRefetch={() => void refetch()}
+      />
+    );
 
   const graph = data.graph;
   const step = findStep(graph, picked);

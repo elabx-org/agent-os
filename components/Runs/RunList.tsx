@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ChevronLeft,
   CirclePlay,
+  Columns3,
   Search,
   SquareTerminal,
   Workflow,
@@ -27,6 +28,7 @@ import { setMacPageDetail } from "@/stores/macHost";
 import { openSettings } from "@/stores/settingsPage";
 import { openPage } from "@/stores/workspacePage";
 import { CommandSheet } from "./CommandSheet";
+import { CompareSheet } from "./CompareSheet";
 import { PipelinesSheet } from "./PipelinesSheet";
 import { ResearchSheet } from "./ResearchSheet";
 import { NO_FILTER, RunMenus, RunSegments, type RunFilter } from "./RunFilters";
@@ -303,6 +305,33 @@ export function RunList({
       onClose={() => setResearchSheet(false)}
     />
   );
+  // Labs' Compare models: one prompt, several models, names hidden
+  const compareOn = useFlag("compare");
+  const [compareSheet, setCompareSheet] = useState(false);
+  if (!compareOn) hiddenKinds.push("compare");
+  const compareButton = compareOn && (
+    <button
+      type="button"
+      onClick={() => setCompareSheet(true)}
+      aria-label="Compare models"
+      title="Compare models"
+      className={cn(
+        "pill pill-secondary flex flex-none items-center gap-1.5 whitespace-nowrap",
+        bar
+          ? // The longest words: the last to show as the bar grows
+            "h-[var(--nx-btn-sm)] px-2 text-[length:var(--nx-fs-sm)] min-[1400px]:px-3"
+          : "h-[44px] px-4 text-[15px]"
+      )}
+    >
+      <Columns3 aria-hidden className="h-4 w-4 flex-none" />
+      <span className={cn(bar && "hidden min-[1400px]:inline")}>
+        Compare models
+      </span>
+    </button>
+  );
+  const compareSheetView = compareOn && (
+    <CompareSheet open={compareSheet} onClose={() => setCompareSheet(false)} />
+  );
   const commandSheet = canCommand && (
     <CommandSheet
       open={sheet}
@@ -443,6 +472,7 @@ export function RunList({
           {commandButton}
           {pipelinesButton}
           {researchButton}
+          {compareButton}
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-2 pt-1 pb-6">
           {notes}
@@ -451,13 +481,17 @@ export function RunList({
         {commandSheet}
         {pipelinesSheetView}
         {researchSheetView}
+        {compareSheetView}
       </div>
     );
 
   // The narrow header's buttons, in one row under the title
-  const narrowButtons = [commandButton, pipelinesButton, researchButton].filter(
-    Boolean
-  );
+  const narrowButtons = [
+    commandButton,
+    pipelinesButton,
+    researchButton,
+    compareButton,
+  ].filter(Boolean);
 
   return (
     <div
@@ -485,9 +519,16 @@ export function RunList({
               {summary}
             </p>
           </div>
-          {wide && commandButton}
-          {wide && pipelinesButton}
-          {wide && researchButton}
+          {wide && (
+            // Wrapping, so four buttons never push past a narrow window,
+            // and never taking the title's room
+            <div className="flex max-w-[65%] min-w-0 flex-wrap justify-end gap-2">
+              {commandButton}
+              {pipelinesButton}
+              {researchButton}
+              {compareButton}
+            </div>
+          )}
           {!wide && <div className="flex flex-none pb-0.5">{menus}</div>}
         </div>
         {!wide && narrowButtons.length === 1 && (
@@ -500,6 +541,7 @@ export function RunList({
             {commandButton}
             {pipelinesButton}
             {researchButton}
+            {compareButton}
           </div>
         )}
         <div className="flex min-w-0 items-center gap-2">
@@ -514,6 +556,7 @@ export function RunList({
       {commandSheet}
       {pipelinesSheetView}
       {researchSheetView}
+      {compareSheetView}
     </div>
   );
 }
