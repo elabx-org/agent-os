@@ -11,6 +11,7 @@
 import fs from "fs";
 import path from "path";
 import { askStore } from "../asks/store";
+import { answersText } from "../asks/compare";
 import { sourcesText } from "../asks/prompt";
 import type { AskRun } from "../asks/types";
 import { here } from "../backup/peer";
@@ -242,19 +243,38 @@ export function noticeRunEnds(
 }
 
 /**
- * What to tell of one ended research run (Labs' Research), or null: a
- * failed one when "a run fails" is on, a finished one when either switch
- * is on (the owner asked for it and is waiting for it); never a stopped one
+ * What to tell of one ended research run (Labs' Research) or comparison
+ * (Compare models), or null: a failed one when "a run fails" is on, a
+ * finished one when either switch is on (the owner asked for it and is
+ * waiting for it); never a stopped one. A comparison's notice names no model
  */
 export function askNotice(
   run: Pick<AskRun, "id" | "kind" | "state" | "question" | "error" | "legs">,
   settings: RunNotify
 ): RunNotice | null {
-  if (run.kind !== "research") return null;
   const question = run.question.replace(/\s+/g, " ").trim();
   const short =
     question.length > 100 ? `${question.slice(0, 99).trimEnd()}…` : question;
   const base = { kind: "finished" as const, runId: `ask:${run.id}` };
+  if (run.kind === "compare") {
+    if (run.state === "failed") {
+      if (!settings.failed) return null;
+      return {
+        ...base,
+        title: `Compare failed: ${short}`,
+        body: run.error || "Fewer than two models answered.",
+      };
+    }
+    if (run.state !== "done") return null;
+    if (!settings.failed && !settings.long) return null;
+    const answered = run.legs.filter((l) => l.state === "done").length;
+    return {
+      ...base,
+      title: `Compare ready: ${short}`,
+      body: `${answersText(answered)} are in. Pick the best one.`,
+    };
+  }
+  if (run.kind !== "research") return null;
   if (run.state === "failed") {
     if (!settings.failed) return null;
     return {
@@ -276,9 +296,9 @@ export function askNotice(
 }
 
 /**
- * Tells each research run that ended in the last 15 minutes and wasn't
- * told yet, once (claimed on its notified_at). With the flag off, an end
- * seen now is marked as passed by. Never throws into its ticker
+ * Tells each research run or comparison that ended in the last 15 minutes
+ * and wasn't told yet, once (claimed on its notified_at). With its flag
+ * off, an end seen now is marked as passed by. Never throws into its ticker
  */
 export function noticeAskEnds(
   now = Date.now(),
@@ -290,11 +310,11 @@ export function noticeAskEnds(
     const store = askStore(getDb());
     const runs = store.untold(now - NOTICE_WINDOW_MS);
     if (runs.length === 0) return 0;
-    const on = getFlag("research");
+    const on = { research: getFlag("research"), compare: getFlag("compare") };
     const settings = readRunNotify();
     let config: ReturnType<typeof readPushConfig> | null = null;
     for (const run of runs) {
-      if (!store.claimNotice(run.id, now) || !on) continue;
+      if (!store.claimNotice(run.id, now) || !on[run.kind]) continue;
       const notice = askNotice(run, settings);
       if (!notice) continue;
       config ??= readPushConfig();

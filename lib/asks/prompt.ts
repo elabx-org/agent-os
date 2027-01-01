@@ -1,6 +1,7 @@
 /**
  * What a research chat is told, and what is read back from its report:
- * the number of sources it lists and the run's title. Pure.
+ * the number of sources it lists and the run's title. What a comparison's
+ * chats are told, too. Pure.
  */
 
 import { REPORT_FILE, type AskDepth } from "./types";
@@ -95,12 +96,38 @@ export function countSources(report: string): number {
   return seen.size;
 }
 
+/**
+ * The first message of each chat in a comparison: the owner's prompt,
+ * answered in the chat's final message, with no tools and no name
+ */
+export function comparePrompt(question: string): string {
+  return [
+    "The owner of this AgentOS is comparing how different AI models answer the same prompt. Answer it as well as you can.",
+    "",
+    "The prompt, between the lines:",
+    "-----",
+    question.trim(),
+    "-----",
+    "",
+    "Give your whole answer in your final message, in Markdown where it helps.",
+    "Don't use any tools, don't run commands and don't write any files. Don't ask questions back: if something is unclear, say what you assumed.",
+    "The comparison is blind: do not say which model you are or which company made you.",
+  ].join("\n");
+}
+
+const clipLine = (text: string, max: number) => {
+  const one = text.replace(/\s+/g, " ").trim();
+  return one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one;
+};
+
 /** "Research: <question…>", on one line */
 export function askTitle(question: string, max = 80): string {
-  const one = question.replace(/\s+/g, " ").trim();
-  const clipped =
-    one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one;
-  return `Research: ${clipped || "a question"}`;
+  return `Research: ${clipLine(question, max) || "a question"}`;
+}
+
+/** "Compare: <prompt…>", on one line */
+export function compareTitle(question: string, max = 80): string {
+  return `Compare: ${clipLine(question, max) || "a prompt"}`;
 }
 
 /** "1 source", "7 sources" */

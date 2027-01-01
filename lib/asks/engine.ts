@@ -1,10 +1,13 @@
 /**
- * Labs' Research: the engine. One pass follows every run that has a chat
+ * Labs' Research and Compare models: the engine. One pass follows every
+ * run that has a chat
  * (the same look and settle rule as a pipeline's agent step,
  * lib/pipelines/agent-run.ts), stops those past their time, and starts
  * queued runs while fewer than RUNNING_MAX are going. A run has legs: one
- * chat each, with its own agent, model and folder; research has one. Its
- * state is its legs' (lib/asks/rules.ts runStateOf). Everything outside
+ * chat each, with its own agent, model and folder; research has one, a
+ * comparison one per model. Its state is its legs' (lib/asks/rules.ts
+ * runStateOf, lib/asks/compare.ts compareStateOf). RUNNING_MAX counts
+ * runs, of both kinds together, not chats. Everything outside
  * (the store, the chats, the folders, the clock) comes in through AskDeps,
  * so the tests drive it. Server only.
  */
@@ -12,14 +15,32 @@
 import path from "path";
 import { claudeFailure } from "../jobs/types";
 import { LOOK_MS, SETTLE_MS, type AgentLook } from "../pipelines/agent-run";
-import { askTitle, countSources, researchPrompt } from "./prompt";
+import {
+  clipAnswer,
+  compareChatName,
+  compareErrorOf,
+  compareStateOf,
+  pickOf,
+  positionOf,
+  randomOrder,
+  revealRefusal,
+} from "./compare";
+import {
+  askTitle,
+  comparePrompt,
+  countSources,
+  researchPrompt,
+} from "./prompt";
 import { runErrorOf, runStateOf } from "./rules";
 import { newAskId, type AskStore } from "./store";
 import {
   ASK_WORDS,
+  COMPARE_TIME_LIMIT_MS,
+  COMPARE_WORDS,
   RUNNING_MAX,
   TIME_LIMIT_MS,
   isLiveAsk,
+  type AskKind,
   type AskLeg,
   type AskRun,
   type NewAsk,
@@ -32,9 +53,17 @@ export interface AskDeps {
   now(): number;
   /** The run's own folder, under the AgentOS data folder */
   folderFor(id: string): string;
-  /** Makes a leg's empty folder, with the chat's scoped permissions in it */
-  prepare(cwd: string): Promise<void>;
-  /** Starts a leg's chat; answers its session id */
+  /**
+   * Makes a leg's empty folder: research's with the chat's scoped
+   * permissions in it, a comparison's with nothing at all
+   */
+  prepare(cwd: string, kind: AskKind): Promise<void>;
+  /** 0..k-1, at random: a comparison's shown order */
+  random(k: number): number;
+  /**
+   * Starts a leg's chat, on the leg's agent and model; `title` is its name
+   * (a comparison's is neutral, "Compare A"). Answers its session id
+   */
   start(input: {
     run: AskRun;
     leg: AskLeg;
@@ -58,25 +87,40 @@ export const legFolder = (run: Pick<AskRun, "folder" | "legs">, n: number) =>
 const QUESTION_CLIP = 300;
 const key = (leg: Pick<AskLeg, "runId" | "n">) => `${leg.runId}:${leg.n}`;
 
-/** A new run, queued; the next pass starts it */
+/**
+ * A new run, queued; the next pass starts it. A comparison's legs are in
+ * the order ticked, and shown in a random order kept with the run
+ */
 export function createAsk(input: NewAsk, deps: AskDeps): AskRun {
   const id = newAskId();
+  const legs =
+    input.kind === "compare"
+      ? input.choices.map((c) => ({ agent: c.agent, model: c.model }))
+      : [{ agent: "claude", model: null }];
   return deps.store.insert({
     id,
     kind: input.kind,
     question: input.question,
-    depth: input.depth,
+    depth: input.kind === "research" ? input.depth : "quick",
     folder: deps.folderFor(id),
-    legs: [{ agent: "claude", model: null }],
+    legs,
+    shownOrder:
+      input.kind === "compare"
+        ? randomOrder(legs.length, (k) => deps.random(k))
+        : null,
     now: deps.now(),
   });
 }
+
+const timeLimitOf = (run: Pick<AskRun, "kind">) =>
+  run.kind === "compare" ? COMPARE_TIME_LIMIT_MS : TIME_LIMIT_MS;
 
 /** The run's state from its legs, stored; true when it is over now */
 function settleRun(id: string, deps: AskDeps): boolean {
   const run = deps.store.get(id);
   if (!run || !isLiveAsk(run.state)) return false;
-  const state = runStateOf(run.legs);
+  const compare = run.kind === "compare";
+  const state = compare ? compareStateOf(run.legs) : runStateOf(run.legs);
   if (isLiveAsk(state)) {
     if (state !== run.state && state !== "queued")
       deps.store.updateRun(id, { state });
@@ -84,7 +128,12 @@ function settleRun(id: string, deps: AskDeps): boolean {
   }
   deps.store.updateRun(id, {
     state,
-    error: state === "done" ? null : runErrorOf(run.legs),
+    error:
+      state === "done"
+        ? null
+        : compare
+          ? compareErrorOf(run.legs)
+          : runErrorOf(run.legs),
     ended_at: deps.now(),
   });
   for (const leg of run.legs) deps.seen.delete(key(leg));
@@ -111,10 +160,34 @@ async function finishLeg(
   if (failure) {
     deps.store.updateLeg(run.id, leg.n, {
       state: "failed",
-      error: `Claude could not work: ${failure}`,
+      error:
+        run.kind === "compare"
+          ? `It could not work: ${failure}`
+          : `Claude could not work: ${failure}`,
       question: null,
       ended_at: now,
     });
+  } else if (run.kind === "compare") {
+    // Its answer is its last message; nothing is read from its folder
+    const answer = text ? clipAnswer(text) : null;
+    deps.store.updateLeg(
+      run.id,
+      leg.n,
+      answer
+        ? {
+            state: "done",
+            answer,
+            question: null,
+            error: null,
+            ended_at: now,
+          }
+        : {
+            state: "failed",
+            error: said === null ? ASK_WORDS.gone : COMPARE_WORDS.noAnswer,
+            question: null,
+            ended_at: now,
+          }
+    );
   } else {
     const report = await deps
       .readReport(legFolder(run, leg.n))
@@ -146,7 +219,7 @@ async function finishLeg(
 async function followRun(run: AskRun, deps: AskDeps): Promise<boolean> {
   const now = deps.now();
   const since = run.startedAt ?? run.createdAt;
-  if (now - since >= TIME_LIMIT_MS) {
+  if (now - since >= timeLimitOf(run)) {
     for (const leg of run.legs) {
       if (!isLiveAsk(leg.state)) continue;
       deps.store.updateLeg(run.id, leg.n, {
@@ -209,17 +282,22 @@ async function followRun(run: AskRun, deps: AskDeps): Promise<boolean> {
 
 /** Starts a claimed run's chats */
 async function startRun(run: AskRun, deps: AskDeps): Promise<void> {
-  const title = askTitle(run.question);
+  const compare = run.kind === "compare";
   for (const leg of run.legs) {
     const cwd = legFolder(run, leg.n);
     try {
-      await deps.prepare(cwd);
+      await deps.prepare(cwd, run.kind);
       const session = await deps.start({
         run,
         leg,
         cwd,
-        prompt: researchPrompt(run.question, run.depth),
-        title,
+        prompt: compare
+          ? comparePrompt(run.question)
+          : researchPrompt(run.question, run.depth),
+        // A comparison's chats say nothing of their model in the sidebar
+        title: compare
+          ? compareChatName(positionOf(run, leg.n))
+          : askTitle(run.question),
       });
       deps.store.updateLeg(run.id, leg.n, {
         session_id: session,
@@ -311,6 +389,40 @@ export async function stopAsk(
   return { ok: true, run: deps.store.get(id) };
 }
 
+/**
+ * The owner's pick of a comparison's answer, by the position it is shown
+ * at; its names are shown from then on
+ */
+export function pickAnswer(
+  id: string,
+  position: unknown,
+  deps: Pick<AskDeps, "store" | "now">
+): AskActionResult {
+  const run = deps.store.get(id);
+  if (!run || run.kind !== "compare")
+    return { ok: false, status: 404, error: ASK_WORDS.notFound };
+  const pick = pickOf(run, position);
+  if (!pick.ok) return pick;
+  if (!deps.store.reveal(id, pick.n, deps.now()))
+    return { ok: false, status: 409, error: COMPARE_WORDS.shown };
+  return { ok: true, run: deps.store.get(id) };
+}
+
+/** The owner's "Show names without picking" */
+export function revealNames(
+  id: string,
+  deps: Pick<AskDeps, "store" | "now">
+): AskActionResult {
+  const run = deps.store.get(id);
+  if (!run || run.kind !== "compare")
+    return { ok: false, status: 404, error: ASK_WORDS.notFound };
+  const refusal = revealRefusal(run);
+  if (refusal) return { ok: false, ...refusal };
+  if (!deps.store.reveal(id, null, deps.now()))
+    return { ok: false, status: 409, error: COMPARE_WORDS.shown };
+  return { ok: true, run: deps.store.get(id) };
+}
+
 /** The owner's Delete, once it is over: its row and its folder go */
 export async function deleteAsk(
   id: string,
@@ -351,10 +463,14 @@ export async function recoverAsks(deps: AskDeps): Promise<number> {
   return failed;
 }
 
-/** Every run still going stops (Labs' Research was turned off) */
-export async function stopAllAsks(deps: AskDeps): Promise<number> {
+/** Every run still going (of one kind) stops: its Labs flag was turned off */
+export async function stopAllAsks(
+  deps: AskDeps,
+  kind?: AskKind
+): Promise<number> {
   let n = 0;
   for (const run of deps.store.inStates(["queued", "running", "waiting"])) {
+    if (kind && run.kind !== kind) continue;
     const r = await stopAsk(run.id, deps);
     if (r.ok) n++;
   }

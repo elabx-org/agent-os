@@ -1,10 +1,14 @@
 /**
- * Runs from Labs' Research (lib/asks, ask_runs): a question the owner
- * asked, worked on by a chat on this server. Its page's facts too: the
- * report, what the chat is asking, its chat. Pure.
+ * Runs from Labs' Research and Compare models (lib/asks, ask_runs): a
+ * question the owner asked, worked on by a chat on this server, or a
+ * prompt several models answered. Its page's facts too: the report, what
+ * the chat is asking, its chat; a comparison's answers. A comparison's run
+ * is made from its blinded view alone (lib/asks/compare.ts compareView),
+ * so it can't carry more than that does. Pure.
  */
 
-import { askTitle, sourcesText } from "../../asks/prompt";
+import { answersText, type CompareView } from "../../asks/compare";
+import { askTitle, compareTitle, sourcesText } from "../../asks/prompt";
 import { workingText } from "../../asks/rules";
 import {
   RUNNING_MAX,
@@ -133,5 +137,78 @@ export function researchFacts(
         : run.state === "running" || run.state === "waiting"
           ? workingText(now - (run.startedAt ?? run.createdAt))
           : null,
+  };
+}
+
+function compareWhere(view: CompareView): string {
+  const answered = view.answers.filter((a) => a.state === "done").length;
+  switch (view.state) {
+    case "queued":
+      return "Waiting for a free place";
+    case "running":
+      return "Working";
+    case "waiting":
+      return "Waiting for you";
+    case "done":
+      return view.revealed ? answersText(answered) : "Pick one";
+    case "failed":
+      return view.error || "Failed";
+    case "stopped":
+      return "Stopped";
+  }
+}
+
+/** A comparison's run, from its blinded view */
+export function compareToRun(
+  view: CompareView,
+  hub: { id: string; name: string }
+): RunView {
+  const live = isLiveAsk(view.state);
+  const startedAt = view.startedAt ?? view.createdAt;
+  const endedAt = live ? null : (view.endedAt ?? null);
+  const asking = view.answers.find((a) => a.state === "waiting");
+  const answered = view.answers.filter((a) => a.state === "done").length;
+  // Its chat only once the names are shown: the pick's, else the first's
+  const chat = view.revealed
+    ? ((view.picked !== null ? view.answers[view.picked]?.sessionId : null) ??
+      view.answers.find((a) => a.sessionId)?.sessionId ??
+      null)
+    : null;
+  return {
+    id: `ask:${view.id}`,
+    source: "compare",
+    sourceId: view.id,
+    title: clip(compareTitle(view.question), TITLE_MAX),
+    detail:
+      view.state === "waiting"
+        ? asking?.asking
+          ? `Answer ${asking.letter} is asking: ${asking.asking}`
+          : "One of them is asking you something"
+        : view.state === "done" && !view.revealed
+          ? `${answersText(answered)}, names hidden`
+          : view.state === "failed"
+            ? view.error
+            : null,
+    where: compareWhere(view),
+    state: STATE[view.state],
+    startedAt,
+    endedAt,
+    durationMs: endedAt !== null ? Math.max(0, endedAt - startedAt) : null,
+    machine: hub,
+    project: null,
+    startedBy: null,
+    actions: {
+      open: chat ? { kind: "session", sessionId: chat, machineId: null } : null,
+      cancel: live
+        ? {
+            method: "POST",
+            path: `/api/asks/${view.id}`,
+            body: { action: "stop" },
+            asUser: true,
+            hub: true,
+          }
+        : null,
+      again: null,
+    },
   };
 }

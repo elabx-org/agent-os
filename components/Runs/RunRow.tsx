@@ -26,13 +26,17 @@ export function durationCell(run: RunView, now: number): string {
   return ms === null ? "" : durationText(ms);
 }
 
+/** The owner started these from Runs themselves, never a chat */
+const byYou = (run: RunView) =>
+  run.source === "command" ||
+  run.source === "research" ||
+  run.source === "compare";
+
 const from = (run: RunView) =>
   (run.trigger ? triggerText(run.trigger) : null) ??
   run.startedBy?.name ??
-  // A command or research the person started from Runs
-  (run.source === "command" || run.source === "research"
-    ? "You"
-    : "Not from a chat");
+  // A command, research or a comparison the person started from Runs
+  (byYou(run) ? "You" : "Not from a chat");
 
 /**
  * One run in the list. Wide: the title and what started it, then the
@@ -97,8 +101,7 @@ export function RunRow({
               <User aria-hidden className="h-3 w-3 flex-none" />
             ) : run.trigger ? (
               <Zap aria-hidden className="h-3 w-3 flex-none" />
-            ) : (run.source === "command" || run.source === "research") &&
-              !run.startedBy ? (
+            ) : byYou(run) && !run.startedBy ? (
               // The person started it themselves, not a chat
               <User aria-hidden className="h-3 w-3 flex-none" />
             ) : (

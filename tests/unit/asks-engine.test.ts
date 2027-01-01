@@ -65,6 +65,7 @@ function fake(): Fake {
     now: () => f.clock.now,
     folderFor: (id) => path.join(tmp, "research", id),
     prepare: async () => {},
+    random: () => 0,
     start: async ({ cwd, prompt, title }) => {
       if (f.failStart) throw new Error("no");
       f.started.push({ cwd, prompt, title });

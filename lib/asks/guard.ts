@@ -1,5 +1,5 @@
 /**
- * Labs' Research: who may call /api/asks (lib/asks/rules.ts
+ * Labs' Research and Compare models: who may call /api/asks (lib/asks/rules.ts
  * askCallerRefusal decides). The owner's page alone: reading needs the
  * page's proof (as /api/runs does), a change the owner's proof
  * (lib/owner-only.ts's requireUser). A chat, a linked machine or anything
@@ -19,6 +19,7 @@ import {
 } from "@/lib/link/protocol";
 import { isUserPageRequest, requireUser } from "@/lib/user-proof";
 import { askCallerRefusal, type AskRefusal } from "./rules";
+import { ASK_KINDS, COMPARE_WORDS, type AskKind } from "./types";
 
 export const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -40,15 +41,19 @@ const overLink = (request: Request) =>
     k.toLowerCase().startsWith("x-agentos-link-")
   );
 
-/** The refusal to send back, or null when the owner's page may go on */
+/**
+ * The refusal to send back, or null when the owner's page may go on. 404
+ * unless the Labs flag of one of `kinds` is on
+ */
 export function askGuard(
   request: Request,
-  need: "read" | "write"
+  need: "read" | "write",
+  kinds: readonly AskKind[] = ASK_KINDS
 ): NextResponse | null {
   const proof = need === "write" ? requireUser(request) : null;
   const refusal = askCallerRefusal(
     {
-      flagOn: getFlag("research"),
+      flagOn: kinds.some((kind) => getFlag(kind)),
       machineMode: isMachineMode(),
       machine: overLink(request) || !!fromMachine(request),
       agent: isAgentOrigin(request),
@@ -67,11 +72,17 @@ export function askGuard(
       },
       403
     );
+  // A chat asking about comparisons only is told in their words
+  if (refusal.code === "owner_only" && !kinds.includes("research"))
+    return refusalJson({ ...refusal, error: COMPARE_WORDS.ownerOnly });
   return refusalJson(refusal);
 }
+
+/** Its Labs flag is on: a run of a kind that is off is not found */
+export const kindIsOn = (kind: AskKind) => getFlag(kind);
 
 /** The answer when a route throws: nothing about why goes to the caller */
 export function failed(error: unknown): NextResponse {
   console.error("[asks]", error);
-  return askJson({ error: "Something went wrong with research" }, 500);
+  return askJson({ error: "Something went wrong with that run" }, 500);
 }

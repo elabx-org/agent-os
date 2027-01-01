@@ -50,7 +50,8 @@ still asks.
 
 ## Limits
 
-- At most 2 research runs go at once. Others wait their turn.
+- At most 2 runs go at once, research and comparisons (Compare
+  models) together. Others wait their turn.
 - A run is stopped after 30 minutes and marked as failed ("It ran out
   of time").
 - A question can be up to 2000 characters.

@@ -333,9 +333,10 @@ describe("notices", () => {
     );
     assert.equal(notify.askNotice(run("stopped"), both), null);
     assert.equal(notify.askNotice(run("running"), both), null);
-    assert.equal(
-      notify.askNotice(run("done", { kind: "compare" }), both),
-      null
+    // A comparison has its own words (tests/unit/asks-compare.test.ts)
+    assert.match(
+      notify.askNotice(run("done", { kind: "compare" }), both)?.title ?? "",
+      /^Compare ready: /
     );
     const long = notify.askNotice(
       run("done", { question: "q".repeat(300) }),

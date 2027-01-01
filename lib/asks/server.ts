@@ -1,13 +1,16 @@
 /**
- * Labs' Research on this server: the engine's real deps (lib/asks/engine.ts)
- * and the loop that runs its passes. Each run gets an empty folder of its
- * own, <AgentOS data>/research/<id>/, with only the chat's scoped
- * permissions in it (.claude/settings.json, lib/asks/prompt.ts
- * RESEARCH_SETTINGS); its chat starts there in Ask first, marked as a job's.
- * The loop runs on the hub only, and only with the flag on; a Labs save
- * turning it off stops every run still going. Server only.
+ * Labs' Research and Compare models on this server: the engine's real deps
+ * (lib/asks/engine.ts) and the loop that runs its passes. Each run gets an
+ * empty folder of its own, <AgentOS data>/research/<id>/. Research's has
+ * only the chat's scoped permissions in it (.claude/settings.json,
+ * lib/asks/prompt.ts RESEARCH_SETTINGS); a comparison's leg-<n> folders
+ * have nothing at all, so each of its chats asks first for anything. Every
+ * chat starts in Ask first, marked as a job's. The loop runs on the hub
+ * only, and only with one of the two flags on; a run whose flag is off is
+ * stopped. Server only.
  */
 
+import { randomInt } from "crypto";
 import fs from "fs";
 import fsp from "fs/promises";
 import path from "path";
@@ -29,7 +32,13 @@ import {
 } from "./engine";
 import { RESEARCH_SETTINGS } from "./prompt";
 import { askStore } from "./store";
-import { ASK_ID, REPORT_FILE, REPORT_MAX } from "./types";
+import {
+  ASK_ID,
+  ASK_KINDS,
+  REPORT_FILE,
+  REPORT_MAX,
+  type AskKind,
+} from "./types";
 
 export const researchRoot = () => path.join(agentosHome(), "research");
 
@@ -58,8 +67,18 @@ export async function readReportFile(cwd: string): Promise<string | null> {
   }
 }
 
-/** An empty folder for the chat, with its scoped permissions */
-export async function prepareFolder(cwd: string): Promise<void> {
+/**
+ * An empty folder for the chat: research's with its scoped permissions, a
+ * comparison's with nothing, so nothing is allowed without asking
+ */
+export async function prepareFolder(
+  cwd: string,
+  kind: AskKind = "research"
+): Promise<void> {
+  if (kind === "compare") {
+    await fsp.mkdir(cwd, { recursive: true, mode: 0o700 });
+    return;
+  }
   await fsp.mkdir(path.join(cwd, ".claude"), { recursive: true, mode: 0o700 });
   await fsp.writeFile(
     path.join(cwd, ".claude", "settings.json"),
@@ -93,14 +112,19 @@ export function realAskDeps(): AskDeps {
     now: () => Date.now(),
     folderFor: (id) => path.join(researchRoot(), id),
     prepare: prepareFolder,
-    start: ({ run, cwd, prompt, title }) =>
+    random: (k) => randomInt(k),
+    start: ({ run, leg, cwd, prompt, title }) =>
       startMarkedClaude({
         name: title,
         cwd,
         prompt,
-        // Ask first, never more: the folder's settings allow the rest
+        // Ask first, never more: research's folder settings allow the rest
         permissionMode: "manual",
         job: { id: run.id, title },
+        // A comparison's leg: its own agent and model
+        ...(run.kind === "compare"
+          ? { agentType: leg.agent, model: leg.model }
+          : {}),
       }),
     look: lookAtSession,
     readReport: readReportFile,
@@ -113,8 +137,12 @@ export function realAskDeps(): AskDeps {
   };
 }
 
-/** Labs' Research is on, here on the hub */
-export const asksOn = () => getFlag("research") && !isMachineMode();
+/** Each kind runs under the Labs flag of its own name */
+export const kindOn = (kind: AskKind) => getFlag(kind);
+
+/** Labs' Research or Compare models is on, here on the hub */
+export const asksOn = () =>
+  !isMachineMode() && ASK_KINDS.some((kind) => kindOn(kind));
 
 const wanted = () => !tickersDisabled() && asksOn();
 
@@ -137,8 +165,12 @@ export async function askTick(): Promise<void> {
       if (failed) console.log(`[asks] ${failed} cut off by the restart`);
     }
     // Nothing to follow most of the time: one cheap query
-    if (deps.store.count(["queued", "running", "waiting"]) > 0)
+    if (deps.store.count(["queued", "running", "waiting"]) > 0) {
+      // A run whose flag is off (turned off while AgentOS was down) stops
+      for (const kind of ASK_KINDS)
+        if (!kindOn(kind)) await stopAllAsks(deps, kind);
       await askPass(deps);
+    }
     noticeAskEnds();
   } catch (error) {
     console.error("[asks] tick:", error);
@@ -169,11 +201,13 @@ export function startAsksLoop(): void {
   if (!s.hooked) {
     s.hooked = true;
     onFlagsSaved((patch) => {
-      if (!("research" in patch)) return;
-      if (patch.research === false && !isMachineMode())
-        void stopAllAsks(realAskDeps()).catch((error) =>
-          console.error("[asks] stopping:", error)
-        );
+      if (!("research" in patch) && !("compare" in patch)) return;
+      for (const kind of ASK_KINDS) {
+        if (patch[kind] === false && !isMachineMode())
+          void stopAllAsks(realAskDeps(), kind).catch((error) =>
+            console.error("[asks] stopping:", error)
+          );
+      }
       sync();
     });
   }

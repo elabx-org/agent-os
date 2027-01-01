@@ -18,6 +18,7 @@ export const RUN_SOURCES = [
   "plan",
   "automation",
   "research",
+  "compare",
 ] as const;
 export type RunSource = (typeof RUN_SOURCES)[number];
 
